@@ -106,8 +106,6 @@ export function agentMovable(body: AgentGizmoBody): Movable {
     },
     // Both players see a body, and its place goes with the puppet itself.
     sharing: 'seen',
-    // Carried, it goes on looking at whoever carries it.
-    faces: true,
     lift: 0,
     intersect(origin, direction) {
       if (!body.pose()) return null;

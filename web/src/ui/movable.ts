@@ -47,10 +47,10 @@ export interface Movable {
   /** The player's alone, and stays so: its menu has no switch for sharing. */
   readonly private?: boolean;
   /**
-   * Flat things that turn to whoever moves them: the stick sideways does not turn them, and they are
-   * not put on the floor when low. Their gizmo also shows from further away.
+   * Floor-standing things whose `base()` sits on `y = 0`: dragged below `FLOOR_SNAP_M`, they snap to `y = 0`
+   * and show the floor ring.
    */
-  readonly faces?: boolean;
+  readonly floor?: boolean;
   /** How far along the ray it is, or null. */
   intersect(origin: THREE.Vector3, direction: THREE.Vector3): number | null;
   /**
@@ -98,7 +98,6 @@ export function windowMovable(window: UiWindow, of: WindowMovable): Movable {
     },
     sharing: of.sharing,
     ...(of.private ? { private: true } : {}),
-    faces: true,
     intersect: (origin, direction) => window.intersect(origin, direction),
     face: (origin, direction) => window.intersect(origin, direction),
     top: (out) => out.set(0, window.heightM / 2, 0).applyQuaternion(window.group.quaternion).add(window.group.position),

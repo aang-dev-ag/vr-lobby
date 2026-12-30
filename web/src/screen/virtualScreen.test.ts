@@ -93,4 +93,18 @@ describe('VirtualScreen crisp fallback material', () => {
     screen.dispose();
     expect(planeDisposed).not.toHaveBeenCalled();
   });
+
+  it('hits only the front face by default and both sides when requested', () => {
+    const screen = new VirtualScreen({ label: 'Desktop', widthM: 2, heightM: 1, maxAnisotropy: 4 });
+    const frontOrigin = new THREE.Vector3(0, 0, 2);
+    const frontDir = new THREE.Vector3(0, 0, -1);
+    const backOrigin = new THREE.Vector3(0, 0, -2);
+    const backDir = new THREE.Vector3(0, 0, 1);
+
+    expect(screen.intersectRay(frontOrigin, frontDir)?.distance).toBeCloseTo(2);
+    expect(screen.intersectRay(backOrigin, backDir)).toBeNull();
+    expect(screen.intersectRay(backOrigin, backDir, true)?.distance).toBeCloseTo(2);
+    expect(screen.intersectRay(backOrigin, frontDir, true)).toBeNull();
+    screen.dispose();
+  });
 });

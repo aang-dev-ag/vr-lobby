@@ -24,7 +24,11 @@ export function clampPlacement(p: Placement): Placement {
       clamp(p.pos[1], HEIGHT_LIMIT_M[0], HEIGHT_LIMIT_M[1]),
       clamp(p.pos[2], -ROOM_LIMIT_M, ROOM_LIMIT_M),
     ],
-    yaw: p.yaw,
+    yaw: Number.isFinite(p.yaw)
+      ? Math.abs(p.yaw) <= Math.PI
+        ? p.yaw
+        : Math.atan2(Math.sin(p.yaw), Math.cos(p.yaw))
+      : 0,
     pitch: clamp(p.pitch, -1.3, 1.3),
     size: clamp(p.size, MIN_SIZE_M, MAX_SIZE_M),
   };

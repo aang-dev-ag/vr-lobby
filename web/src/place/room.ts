@@ -15,9 +15,9 @@ function lazyArranger(load: Promise<Arranger | null>): SceneGizmos & { toggleMen
     else arranger = made;
   });
   return {
-    aim: (source, origin, direction) => arranger?.aim(source, origin, direction) ?? null,
+    aim: (source, origin, direction, orientation, rigYaw) => arranger?.aim(source, origin, direction, orientation, rigYaw) ?? null,
     clearAim: (source) => arranger?.clearAim(source),
-    setLocalHand: (hand, position, bare) => arranger?.setLocalHand(hand, position, bare),
+    setLocalHand: (hand, position, bare, quaternion) => arranger?.setLocalHand(hand, position, bare, quaternion),
     press: (source, button) => arranger?.press(source, button) ?? false,
     release: (source, button) => arranger?.release(source, button) ?? false,
     releaseAll: () => arranger?.releaseAll(),
@@ -28,7 +28,7 @@ function lazyArranger(load: Promise<Arranger | null>): SceneGizmos & { toggleMen
     },
     stick: (source, x, y, dtSec) => arranger?.stick(source, x, y, dtSec) ?? false,
     pull: (key) => arranger?.pull(key),
-    carry: (source, origin, point) => arranger?.carry(source, origin, point) ?? false,
+    carry: (source, origin, point, orientation, rigYaw) => arranger?.carry(source, origin, point, orientation, rigYaw) ?? false,
     toggleMenu: (key) => arranger?.toggleMenu(key),
     get menuFor() {
       return arranger?.menuFor ?? null;

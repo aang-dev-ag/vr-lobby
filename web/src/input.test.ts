@@ -6,6 +6,7 @@ import { AVATAR_FLAG_HAS_HANDS, HAND_JOINTS_BYTES, HAND_JOINT_COUNT, decodeAvata
 import {
   RECENTER_HOLD_SEC,
   resolveHandedness,
+  routeGizmoStick,
   selectXRInputSources,
   stepHoldTrigger,
 } from './scene/xrInputs.ts';
@@ -212,6 +213,14 @@ describe('XR input selection and hold recalibration', () => {
     // Release resets state.
     s = stepHoldTrigger(false, 0.016, s.heldSec, s.triggered);
     expect(s).toEqual({ heldSec: 0, triggered: false, fired: false });
+  });
+
+  it('keeps the turning stick sideways axis turning the player while holding a gizmo', () => {
+    expect(routeGizmoStick(false, false, true, { x: 0.7, y: -0.4 })).toEqual({ x: 0.7, y: -0.4 });
+    expect(routeGizmoStick(true, false, true, { x: 0.8, y: -0.2 })).toEqual({ x: 0.8, y: 0 });
+    expect(routeGizmoStick(true, true, true, { x: 0.2, y: -0.9 })).toEqual({ x: 0, y: 0 });
+    expect(routeGizmoStick(true, false, false, { x: 0.8, y: -0.2 })).toEqual({ x: 0, y: 0 });
+    expect(routeGizmoStick(true, true, false, { x: 0.2, y: -0.9 })).toEqual({ x: 0, y: 0 });
   });
 });
 

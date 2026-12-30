@@ -236,15 +236,16 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
           if (on !== screens.prefs(id).shared) control(id, 'share');
         },
       },
-      faces: true,
       intersect: (origin, direction) => {
-        const hit = screen()?.intersectRay(origin, direction);
+        const hit = screen()?.intersectRay(origin, direction, true);
         return hit?.part === 'body' ? hit.distance : null;
       },
       face(origin, direction) {
         // Where its pointer reaches a computer, the grip is the right mouse button there.
         const now = screens.get(id);
-        return now && takesGrip(now) ? null : this.intersect(origin, direction);
+        if (now && takesGrip(now)) return null;
+        const hit = screen()?.intersectRay(origin, direction);
+        return hit?.part === 'body' ? hit.distance : null;
       },
       top: (out) => {
         const now = screen();

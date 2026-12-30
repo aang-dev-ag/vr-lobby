@@ -4,22 +4,26 @@ import { isControlMessage, type PlacementItem } from '../protocol/packets.ts';
 import { roughMeasure } from '../ui/fonts.ts';
 import { windowMovable, type Movable, type ThingOption } from '../ui/movable.ts';
 import { menuContent } from '../ui/optionsMenu.ts';
+import { ScreenRoom } from '../screen/screenRoom.ts';
+import { agentMovable } from '../world/agentGizmo.ts';
 import { Window } from '../ui/elements.ts';
 import { UiWindow } from '../ui/window.ts';
-import { Arranger } from './arranger.ts';
+import { Arranger, WRIST_DEADZONE_RAD, WRIST_TURN_GAIN, wristRoll } from './arranger.ts';
 import { furniture } from './movables.ts';
 import { PlacementBook } from './placements.ts';
 
 const HEAD = new THREE.Vector3(0, 1.5, 2);
 const toward = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z).sub(HEAD).normalize();
+const rollQuat = (rollRad: number, pitchRad = 0, yawRad = 0): THREE.Quaternion =>
+  new THREE.Quaternion().setFromEuler(new THREE.Euler(pitchRad, yawRad, -rollRad, 'YXZ'));
 
 function setupWith(movables: () => readonly Movable[]) {
   const book = new PlacementBook();
   const sent: Array<{ item: PlacementItem; done: boolean }> = [];
   const arranger = new Arranger({ book, movables, moved: (item, done) => sent.push({ item, done }), head: () => HEAD, measure: roughMeasure });
   let now = 0;
-  const point = (direction: THREE.Vector3, ms = 100): number | null => {
-    const distance = arranger.aim('right', HEAD, direction);
+  const point = (direction: THREE.Vector3, ms = 100, orientation?: THREE.Quaternion, rigYaw?: number): number | null => {
+    const distance = arranger.aim('right', HEAD, direction, orientation, rigYaw);
     arranger.update((now += ms));
     return distance;
   };
@@ -183,29 +187,100 @@ describe('the gizmo', () => {
     expect(isControlMessage({ type: 'placement', peer_id: 0, items: [sent.at(-1)!.item] })).toBe(true);
   });
 
-  it('turns with the stick sideways, and leaves the stick alone when nothing is carried', () => {
+  it('pushes with the stick forward/back, leaves sideways to turn the player, and latches push against release drift', () => {
     const { object, arranger, point, atGizmo } = setup();
     expect(arranger.stick('right', 1, 0, 0.5)).toBe(false);
     atGizmo();
     arranger.press('right', 'right');
-    expect(arranger.stick('right', 1, 0, 0.5)).toBe(true);
+    expect(arranger.stick('right', 1, 0, 0.5)).toBe(false);
     point(toward(0, 2.14, 0));
-    expect(object.rotation.y).toBeCloseTo(-0.9);
+    expect(object.rotation.y).toBe(0);
     const before = object.position.z;
-    arranger.stick('right', 0, -1, 0.5);
+    expect(arranger.stick('right', 0, -1, 0.5)).toBe(true);
     point(toward(0, 2.14, 0));
     expect(object.position.z).toBeLessThan(before);
+    // Diagonal release drift while latched stays consumed; centering unlatches sideways turning.
+    expect(arranger.stick('right', 0.9, -0.2, 0.1)).toBe(true);
+    expect(arranger.stick('right', 0, 0, 0.016)).toBe(false);
+    expect(arranger.stick('right', 1, 0, 0.5)).toBe(false);
   });
 
-  it('shows what is pointed at from inside another thing, such as with a hand over the table', () => {
+  it('turns with wrist roll past the deadzone, wraps across ±π, and freezes cleanly at the vertical pole', () => {
+    const { object, arranger, point, atGizmo } = setup();
+    atGizmo();
+    point(toward(0, 2.14, 0), 100, rollQuat(0));
+    arranger.press('right', 'right');
+    // Inside deadzone: no rotation.
+    point(toward(0, 2.14, 0), 100, rollQuat(WRIST_DEADZONE_RAD * 0.5));
+    expect(object.rotation.y).toBe(0);
+    // Twist clockwise past deadzone by 0.5 rad (0.58 total).
+    point(toward(0, 2.14, 0), 100, rollQuat(WRIST_DEADZONE_RAD + 0.5));
+    expect(object.rotation.y).toBeCloseTo(-0.5 * WRIST_TURN_GAIN, 3);
+    // Crossing ±π in two steps stays continuous instead of jumping 2π.
+    point(toward(0, 2.14, 0), 100, rollQuat(Math.PI - 0.1));
+    const nearPi = object.rotation.y;
+    point(toward(0, 2.14, 0), 100, rollQuat(-Math.PI + 0.1));
+    expect(object.rotation.y).toBeCloseTo(nearPi - 0.2 * WRIST_TURN_GAIN, 3);
+    // Pointing straight up freezes roll; returning at a new roll re-anchors with zero jump.
+    const beforePole = object.rotation.y;
+    point(toward(0, 2.14, 0), 100, rollQuat(0, Math.PI / 2 - 0.05));
+    expect(object.rotation.y).toBeCloseTo(beforePole, 5);
+    point(toward(0, 2.14, 0), 100, rollQuat(0.4));
+    expect(object.rotation.y).toBeCloseTo(beforePole, 5);
+    point(toward(0, 2.14, 0), 100, rollQuat(0.6));
+    expect(object.rotation.y).toBeCloseTo(beforePole - 0.2 * WRIST_TURN_GAIN, 3);
+  });
+
+  it('rotates a carried object rigidly when the player rig turns', () => {
+    const { object, arranger, point, atGizmo } = setup();
+    atGizmo();
+    point(toward(0, 2.14, 0), 100, rollQuat(0), 0.2);
+    arranger.press('right', 'right');
+    point(toward(0, 2.14, 0), 100, rollQuat(0), 0.2 + Math.PI / 6);
+    expect(object.rotation.y).toBeCloseTo(Math.PI / 6, 3);
+    arranger.release('right', 'right');
+  });
+
+  it('uses the tracked wrist quaternion for bare hands and breaks out of tap on wrist twist', () => {
+    const { object, arranger, point, atGizmo } = setup();
+    const hand = new THREE.Vector3(0.3, 1, 1.7);
+    arranger.setLocalHand('right', hand, true, rollQuat(0));
+    atGizmo();
+    point(toward(0, 2.14, 0), 100, rollQuat(0));
+    arranger.press('right', 'left');
+    // Twisting past deadzone breaks out of tap without a jump, then continues turning from handRoll.
+    arranger.setLocalHand('right', hand, true, rollQuat(WRIST_DEADZONE_RAD + 0.05));
+    point(toward(0, 2.14, 0), 100, rollQuat(0));
+    expect(object.rotation.y).toBeCloseTo(0, 5);
+    const afterBreak = WRIST_DEADZONE_RAD + 0.05;
+    arranger.setLocalHand('right', hand, true, rollQuat(afterBreak + WRIST_DEADZONE_RAD + 0.4));
+    point(toward(0, 2.14, 0), 100, rollQuat(0));
+    expect(object.rotation.y).toBeCloseTo(-0.4 * WRIST_TURN_GAIN, 3);
+    arranger.release('right', 'left');
+  });
+
+  it('shows what is pointed at from up to 12 m away, and from inside another thing', () => {
     const box = new THREE.Box3(new THREE.Vector3(-1, 0, -1), new THREE.Vector3(1, 2, 1));
     const around = new THREE.Group();
     around.position.set(0, 0, 2);
     const ahead = new THREE.Group();
+    ahead.position.set(0, 0, -4);
     const movables = [furniture('desk', 'Desk', around, new THREE.Vector3(), box), furniture('board', 'Board', ahead, new THREE.Vector3(), box)];
     const { point } = setupWith(() => movables);
-    point(toward(0, 1, 0));
-    expect(point(toward(0, 2.14, 0))).not.toBeNull();
+    point(toward(0, 1, -4));
+    expect(point(toward(0, 2.14, -4))).not.toBeNull();
+  });
+
+  it('shows an object beyond 3.5 m while standing inside another object', () => {
+    const box = new THREE.Box3(new THREE.Vector3(-1, 0, -1), new THREE.Vector3(1, 2, 1));
+    const around = new THREE.Group();
+    around.position.set(0, 0, 2);
+    const far = new THREE.Group();
+    far.position.set(0, 0, -3);
+    const movables = [furniture('desk', 'Desk', around, new THREE.Vector3(), box), furniture('board', 'Board', far, new THREE.Vector3(), box)];
+    const { point } = setupWith(() => movables);
+    point(toward(0, 1, -3));
+    expect(point(toward(0, 2.14, -3))).not.toBeNull();
   });
 
   it('puts furniture where the record has it', () => {
@@ -234,22 +309,137 @@ describe('a gizmo a hand is on', () => {
 });
 
 describe('a window of the player’s own, by its gizmo', () => {
-  it('keeps facing them, and where it stands is neither recorded nor told', () => {
-    const { window, arranger, book, sent, point, atGizmo, top } = setupWindow();
+  it('keeps its yaw when moved, turns with wrist roll, leaves sideways stick free, does not snap to the floor, and is neither recorded nor told', () => {
+    const { window, movable, arranger, book, sent, point, atGizmo, top } = setupWindow();
+    const ys: number[] = [];
+    const moveTo = movable.moveTo.bind(movable);
+    movable.moveTo = (to, yaw) => {
+      ys.push(to.y);
+      moveTo(to, yaw);
+    };
+    const initialYaw = window.group.rotation.y;
     atGizmo();
+    point(top(), 100, rollQuat(0));
     arranger.press('right', 'right');
-    point(top());
+    point(top(), 100, rollQuat(0));
     expect(window.group.position.distanceTo(new THREE.Vector3(0, 1.4, 0))).toBeLessThan(0.01);
-    point(toward(1.5, 1.8, 0));
+    point(toward(1.5, 1.8, 0), 100, rollQuat(0));
     expect(window.group.position.x).toBeGreaterThan(1);
-    // Turned towards the head, which the stick sideways does not change.
-    const yaw = Math.atan2(HEAD.x - window.group.position.x, HEAD.z - window.group.position.z);
-    expect(window.group.rotation.y).toBeCloseTo(yaw, 3);
-    arranger.stick('right', 1, 0, 0.5);
-    point(toward(1.5, 1.8, 0));
-    expect(window.group.rotation.y).toBeCloseTo(yaw, 3);
+    expect(window.group.rotation.y).toBeCloseTo(initialYaw, 3);
+    expect(arranger.stick('right', 1, 0, 0.5)).toBe(false);
+    point(toward(1.5, 1.8, 0), 100, rollQuat(WRIST_DEADZONE_RAD + 0.5));
+    expect(window.group.rotation.y).toBeCloseTo(initialYaw - 0.5 * WRIST_TURN_GAIN, 3);
+    const beforeZ = window.group.position.z;
+    expect(arranger.stick('right', 0, -1, 0.5)).toBe(true);
+    point(toward(1.5, 1.8, 0), 100, rollQuat(WRIST_DEADZONE_RAD + 0.5));
+    expect(window.group.position.z).toBeLessThan(beforeZ);
+    ys.length = 0;
+    point(toward(0, -1, 0), 100, rollQuat(WRIST_DEADZONE_RAD + 0.5));
+    expect(ys.at(-1)).toBeLessThan(0);
+    expect((arranger.group.children[0] as THREE.Mesh).visible).toBe(false);
     arranger.release('right', 'right');
     expect([book.all(), sent]).toEqual([[], []]);
+  });
+
+  it('turns a screen with wrist roll and wheel, pivots around a face grip, and shows its gizmo from behind', () => {
+    vi.stubGlobal('document', {
+      createElement: (tag: string) =>
+        tag === 'canvas' ? { width: 0, height: 0, getContext: () => null } : { play: async () => {}, readyState: 4 },
+    });
+    vi.stubGlobal('MediaStream', class {});
+    const room = new ScreenRoom(4);
+    try {
+      room.set('local', [{ id: 'c1', stream: null, label: 'Screen', placement: { pos: [0, 1.5, 0], yaw: 0, pitch: 0, size: 2 } }]);
+      const screen = room.get('local', 'c1')!;
+      const movable: Movable = {
+        key: 'screen:c1',
+        title: 'Screen',
+        sharing: { shared: () => false, set: () => {} },
+        intersect: (origin, direction) => {
+          const hit = screen.intersectRay(origin, direction, true);
+          return hit?.part === 'body' ? hit.distance : null;
+        },
+        face: (origin, direction) => {
+          const hit = screen.intersectRay(origin, direction);
+          return hit?.part === 'body' ? hit.distance : null;
+        },
+        top: (out) => out.set(0, screen.heightM / 2, 0).applyQuaternion(screen.group.quaternion).add(screen.group.position),
+        base: (out) => out.copy(screen.group.position),
+        yaw: () => screen.group.rotation.y,
+        moveTo: (to, yaw) => void room.moveTo('c1', [to.x, to.y, to.z], yaw),
+      };
+      const { arranger, point } = setupWith(() => [movable]);
+      const dir = toward(0.5, 1.5, 0);
+      const dist = movable.face!(HEAD, dir)!;
+      const heldWorld = HEAD.clone().addScaledVector(dir, dist);
+      const heldLocal = screen.group.worldToLocal(heldWorld.clone());
+      point(dir, 100, rollQuat(0));
+      expect(arranger.grip('right', HEAD, dir, dist)).toBe(true);
+      expect(arranger.stick('right', 1, 0, 0.5)).toBe(false);
+      expect(screen.group.rotation.y).toBe(0);
+      point(dir, 100, rollQuat(WRIST_DEADZONE_RAD + 0.5));
+      expect(screen.group.rotation.y).toBeCloseTo(-0.5 * WRIST_TURN_GAIN, 3);
+      expect(screen.group.localToWorld(heldLocal.clone()).distanceTo(heldWorld)).toBeLessThan(0.01);
+      const beforeZ = screen.group.position.z;
+      expect(arranger.stick('right', 0, -1, 0.5)).toBe(true);
+      point(dir, 100, rollQuat(WRIST_DEADZONE_RAD + 0.5));
+      expect(screen.group.position.z).toBeLessThan(beforeZ);
+      arranger.release('right', 'right');
+
+      const yawBeforeWheel = screen.group.rotation.y;
+      const flatPoint = (direction: THREE.Vector3): void => {
+        arranger.aim('flat', HEAD, direction);
+        arranger.update(500);
+      };
+      const top = movable.top(new THREE.Vector3());
+      flatPoint(toward(screen.group.position.x, screen.group.position.y, screen.group.position.z));
+      flatPoint(toward(top.x, top.y + 0.14, top.z));
+      expect(arranger.press('flat', 'left')).toBe(true);
+      expect(arranger.stick('flat', 0, 1, 0)).toBe(true);
+      arranger.update(600);
+      expect(screen.group.rotation.y).toBeCloseTo(yawBeforeWheel + Math.PI / 12, 3);
+      arranger.release('flat', 'left');
+
+      room.moveTo('c1', [0, 1.5, 0], Math.PI);
+      expect(movable.face!(HEAD, toward(0, 1.5, 0))).toBeNull();
+      point(toward(0, 1.5, 0));
+      const backTop = movable.top(new THREE.Vector3());
+      expect(point(toward(backTop.x, backTop.y + 0.14, backTop.z))).not.toBeNull();
+    } finally {
+      room.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('turns an agent body with wrist roll instead of overwriting its yaw', () => {
+    const pose = { pos: [0, 1.5, 0] as [number, number, number], rot: [0, 0, 0, 1] as [number, number, number, number] };
+    const movable = agentMovable({
+      key: 'a1',
+      pose: () => pose,
+      put: (pos, rot) => Object.assign(pose, { pos, rot }),
+      spot: () => [0, 1.9, 0],
+      sign: () => ({ asking: false, near: false }),
+      choices: () => ({
+        name: 'Builder',
+        state: 'idle',
+        conversation: { open: false, toggle: () => {} },
+        callHere: () => {},
+        thoughts: { on: false, set: () => {} },
+        log: { on: false, set: () => {} },
+        putAway: () => {},
+      }),
+      chosen: () => {},
+    });
+    const { arranger, point } = setupWith(() => [movable]);
+    point(toward(0, 1.5, 0));
+    point(toward(0, 1.9, 0), 100, rollQuat(0));
+    const initialYaw = movable.yaw();
+    expect(arranger.press('right', 'right')).toBe(true);
+    expect(arranger.stick('right', 1, 0, 0.5)).toBe(false);
+    expect(movable.yaw()).toBeCloseTo(initialYaw, 3);
+    point(toward(0, 1.9, 0), 100, rollQuat(WRIST_DEADZONE_RAD + 0.5));
+    expect(movable.yaw()).toBeCloseTo(initialYaw - 0.5 * WRIST_TURN_GAIN, 3);
+    arranger.release('right', 'right');
   });
 
   it('is carried on by the press that pulled it into the room, until that press ends', () => {
@@ -409,6 +599,20 @@ describe('the menu of a gizmo', () => {
     expect(words(['more'])).toEqual(['‹ Back', 'Divider', 'Under here.']);
     // One that is gone is left again.
     expect(words(['gone'])).toEqual(words([]));
+  });
+});
+
+describe('wristRoll', () => {
+  it('measures gravity-referenced steering-wheel roll invariant to pitch and yaw, and guards the poles', () => {
+    expect(wristRoll(rollQuat(0))).toBeCloseTo(0, 6);
+    expect(wristRoll(rollQuat(0.5))).toBeCloseTo(0.5, 6);
+    expect(wristRoll(rollQuat(-0.5))).toBeCloseTo(-0.5, 6);
+    expect(wristRoll(rollQuat(0, Math.PI / 4, Math.PI / 3))).toBeCloseTo(0, 6);
+    const rolled = rollQuat(0.4, 0.3, 0);
+    const rigTurned = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 1.2).multiply(rolled);
+    expect(wristRoll(rigTurned)).toBeCloseTo(wristRoll(rolled)!, 6);
+    expect(wristRoll(rollQuat(0, Math.PI / 2 - 0.1))).toBeNull();
+    expect(wristRoll(rollQuat(0, -Math.PI / 2 + 0.1))).toBeNull();
   });
 });
 

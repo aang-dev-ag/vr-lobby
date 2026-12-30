@@ -17,6 +17,10 @@ describe('where screens stand', () => {
     // A screen above the head looks down at it.
     expect(facing([0, 3, 0], [0, 1.5, 2]).pitch).toBeGreaterThan(0);
     expect(clampPlacement({ pos: [99, -5, 0], yaw: 1, pitch: 9, size: 99 })).toEqual({ pos: [9, 0.1, 0], yaw: 1, pitch: 1.3, size: MAX_SIZE_M });
+    expect(clampPlacement({ pos: [0, 1, 0], yaw: Math.PI + 0.5, pitch: 0, size: 2 }).yaw).toBeCloseTo(-Math.PI + 0.5);
+    expect(clampPlacement({ pos: [0, 1, 0], yaw: -Math.PI - 0.5, pitch: 0, size: 2 }).yaw).toBeCloseTo(Math.PI - 0.5);
+    expect(clampPlacement({ pos: [0, 1, 0], yaw: 1, pitch: 0, size: 2 }).yaw).toBe(1);
+    expect(clampPlacement({ pos: [0, 1, 0], yaw: Number.NaN, pitch: 0, size: 2 }).yaw).toBe(0);
     expect(resizedWidth(1, 0.1, 16 / 9)).toBe(2);
     expect(resizedWidth(0.1, 1, 2)).toBe(4);
   });

@@ -74,7 +74,7 @@ export class XRHands {
   ): void {
     if (!hand) {
       interactable?.setLocalHand(side, null, null);
-      gizmos?.setLocalHand(side, null, bare);
+      gizmos?.setLocalHand(side, null, bare, null);
       return;
     }
     const at = this.tmpHandPos
@@ -83,7 +83,7 @@ export class XRHands {
     const turn = this.tmpHandQuat
       .set(hand.wristQuat[0], hand.wristQuat[1], hand.wristQuat[2], hand.wristQuat[3])
       .premultiply(xrRig.quaternion);
-    gizmos?.setLocalHand(side, at, bare);
+    gizmos?.setLocalHand(side, at, bare, turn);
     interactable?.setLocalHand(side, at, turn);
   }
 
