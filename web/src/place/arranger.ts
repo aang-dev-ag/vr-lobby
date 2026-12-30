@@ -141,6 +141,8 @@ export interface ArrangerOptions {
   measure?: Measure;
   /** When true, twisting the wrist rotates a held gizmo in the opposite direction. */
   invertWristTurn?: () => boolean;
+  /** Lets go of what `movables` holds on to. */
+  dispose?: () => void;
 }
 
 export class Arranger implements SceneGizmos {
@@ -167,6 +169,12 @@ export class Arranger implements SceneGizmos {
   private pulled: string | null = null;
   private nowMs = 0;
   private readonly tmp = new THREE.Vector3();
+  /** Where the gizmo being drawn is; not `tmp`, which the next thing asked about takes. */
+  private readonly spot = new THREE.Vector3();
+  /** Scratch of `update`: the keys there are, those a pointer has, and those that stand by themselves. */
+  private readonly live = new Set<string>();
+  private readonly taken = new Set<string>();
+  private readonly stands = new Set<string>();
 
   constructor(private readonly options: ArrangerOptions) {
     this.group.name = 'arranger';
@@ -204,8 +212,8 @@ export class Arranger implements SceneGizmos {
     return false;
   }
 
-  private find(key: string): Movable | undefined {
-    return this.options.movables().find((m) => m.key === key);
+  private find(key: string, movables = this.options.movables()): Movable | undefined {
+    return movables.find((m) => m.key === key);
   }
 
   private handleSpot(movable: Movable): THREE.Vector3 {
@@ -227,17 +235,17 @@ export class Arranger implements SceneGizmos {
   }
 
   /** The gizmo a hand is touching. */
-  private inReach(source: Source): Movable | null {
+  private inReach(source: Source, movables: readonly Movable[]): Movable | null {
     const hand = source === 'flat' ? null : this.hands[source];
     if (!hand) return null;
-    for (const movable of this.options.movables()) {
+    for (const movable of movables) {
       if (this.handleSpot(movable).distanceTo(hand) <= HANDLE_REACH_M) return movable;
     }
     return null;
   }
 
   /** Decides whose gizmo shows for a pointer, and whether it is on one. */
-  private look(p: Pointer): void {
+  private look(p: Pointer, movables: readonly Movable[]): void {
     p.onHandle = false;
     // A gizmo that shows, whichever pointer called it up, is taken by any.
     let best: Movable | null = null;
@@ -249,10 +257,10 @@ export class Arranger implements SceneGizmos {
       bestDist = dist;
     };
     for (const source of SOURCES) take(this.pointers[source].shown);
-    for (const movable of this.options.movables()) if (movable.sign?.().standing) take(movable);
+    for (const movable of movables) if (movable.sign?.().standing) take(movable);
     if (best) p.onHandle = true;
     else {
-      for (const movable of this.options.movables()) {
+      for (const movable of movables) {
         const dist = movable.intersect(p.origin, p.direction);
         if (dist === null || dist >= bestDist || dist > MAX_DIST_M) continue;
         best = movable;
@@ -301,8 +309,9 @@ export class Arranger implements SceneGizmos {
       p.onMenu = true;
       return menu;
     }
-    this.look(p);
-    if (this.inReach(source)) return 0;
+    const movables = this.options.movables();
+    this.look(p, movables);
+    if (this.inReach(source, movables)) return 0;
     return p.onHandle && p.shown ? this.handleDistance(p.shown, p) : null;
   }
 
@@ -379,10 +388,11 @@ export class Arranger implements SceneGizmos {
       }
       return true;
     }
-    const near = this.inReach(source);
+    const movables = this.options.movables();
+    const near = this.inReach(source, movables);
     const movable = near ?? (p.onHandle ? p.shown : null);
     // The list is made anew as things come and go.
-    const current = movable && this.find(movable.key);
+    const current = movable && this.find(movable.key, movables);
     if (!current) {
       // Pressed elsewhere: the menu goes, and the press does what it does there.
       this.closeMenu();
@@ -608,7 +618,10 @@ export class Arranger implements SceneGizmos {
   update(nowMs: number): void {
     this.nowMs = nowMs;
     if (this.holds.size === 0) this.floorMark.visible = false;
-    const live = new Set(this.options.movables().map((m) => m.key));
+    const movables = this.options.movables();
+    const live = this.live;
+    live.clear();
+    for (const movable of movables) live.add(movable.key);
     if (this.menu) {
       if (!live.has(this.menu.of.key)) this.closeMenu();
       else this.menu.view.refresh(this.menu.of);
@@ -624,21 +637,28 @@ export class Arranger implements SceneGizmos {
       }
       this.draw(source, p, hold);
     }
-    this.drawStanding();
+    this.drawStanding(movables);
   }
 
-  private drawStanding(): void {
-    const taken = new Set(SOURCES.map((source) => (this.holds.get(source)?.movable ?? this.pointers[source].shown)?.key));
-    const standing = this.options.movables().filter((m) => !taken.has(m.key) && m.sign?.().standing);
-    for (const [key, handle] of this.standing) {
-      if (standing.some((m) => m.key === key)) continue;
-      handle.removeFromParent();
-      this.standing.delete(key);
+  private drawStanding(movables: readonly Movable[]): void {
+    const { taken, stands } = this;
+    taken.clear();
+    stands.clear();
+    for (const source of SOURCES) {
+      const of = this.holds.get(source)?.movable ?? this.pointers[source].shown;
+      if (of) taken.add(of.key);
     }
-    for (const movable of standing) {
+    for (const movable of movables) {
+      if (taken.has(movable.key) || !movable.sign?.().standing) continue;
+      stands.add(movable.key);
       let handle = this.standing.get(movable.key);
       if (!handle) this.standing.set(movable.key, (handle = this.addHandle()));
-      this.dress(handle, movable, this.options.head(), false, false);
+      this.dress(handle, movable, this.spot.copy(this.handleSpot(movable)), this.options.head(), false, false);
+    }
+    for (const [key, handle] of this.standing) {
+      if (stands.has(key)) continue;
+      handle.removeFromParent();
+      this.standing.delete(key);
     }
   }
 
@@ -648,9 +668,8 @@ export class Arranger implements SceneGizmos {
     return handle;
   }
 
-  /** Puts a gizmo over `movable` as it is to look now. */
-  private dress(handle: THREE.Group, movable: Movable, from: THREE.Vector3, lit: boolean, held: boolean): void {
-    const spot = this.handleSpot(movable);
+  /** Puts a gizmo over `movable`, at `spot`, as it is to look now. */
+  private dress(handle: THREE.Group, movable: Movable, spot: THREE.Vector3, from: THREE.Vector3, lit: boolean, held: boolean): void {
     const size = this.size(spot, from);
     const sign = movable.sign?.();
     handle.visible = true;
@@ -690,9 +709,9 @@ export class Arranger implements SceneGizmos {
       return;
     }
     p.handle ??= this.addHandle();
-    const spot = this.handleSpot(shown).clone();
+    const spot = this.spot.copy(this.handleSpot(shown));
     const size = this.size(spot, p.origin);
-    this.dress(p.handle, shown, p.origin, hold !== undefined || p.onHandle, hold !== undefined);
+    this.dress(p.handle, shown, spot, p.origin, hold !== undefined || p.onHandle, hold !== undefined);
     if (hold && !shown.sign) p.handle.rotation.y = hold.yaw;
 
     const say = !hold && p.onHandle && this.menu?.of.key !== shown.key;
@@ -727,6 +746,7 @@ export class Arranger implements SceneGizmos {
 
   dispose(): void {
     this.closeMenu();
+    this.options.dispose?.();
     this.group.removeFromParent();
     for (const source of SOURCES) this.pointers[source].words?.tag.dispose();
     for (const sign of this.signs.values()) sign.dispose();

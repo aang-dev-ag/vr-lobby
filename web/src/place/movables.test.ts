@@ -1,13 +1,14 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createFakeStore, encodeFake } from '../world/fakeStore.testhelper.ts';
 import { createWorldRuntime } from '../world/worldRuntime.ts';
 import { WorldView } from '../world/worldView.ts';
 import { buildThings, type Thing } from '../world/prototypes/build.ts';
 import * as make from '../world/prototypes/builders.ts';
 import { groupTag, isArrangeable } from '../world/sets.ts';
-import { groupMovable, replace, worldMovable } from './movables.ts';
+import { groupMovable, INSIDE_DIST_M, replace, worldMovable } from './movables.ts';
 import { PlacementBook } from './placements.ts';
+import { createRoomArranger } from './roomArranger.ts';
 
 async function makeRoom() {
   const store = createFakeStore(0);
@@ -114,5 +115,130 @@ describe('what was built as one set', () => {
     buildThings(store, lane(), 'bowling');
     buildThings(store, [{ name: 'ball', specs: make.ball([0, 1, 0]) }]);
     expect(groupTag(store.get('ball')!)).toBe('g-bowling');
+  });
+});
+
+describe('a group of a hundred things and more', () => {
+  const COUNT = 105;
+  const DOWN = new THREE.Vector3(0, 0, -1);
+  const AWAY = new THREE.Vector3(0, 1, 0);
+
+  /** Posts 0.2 m wide and 1 m tall, 15 to a row, a metre apart. */
+  async function playground() {
+    const room = await makeRoom();
+    for (let i = 0; i < COUNT; i++) {
+      room.store.spawn({ ...PILLAR, id: `post-${String(i).padStart(3, '0')}`, pos: [i % 15, 0.5, -Math.floor(i / 15)], tags: ['g-playground'] });
+    }
+    room.frame();
+    return room;
+  }
+
+  it('works its boxes out once, and again only after a member has changed', async () => {
+    const { store, view, runtime, book, frame } = await playground();
+    const movable = groupMovable('g-playground', [...store.entities()], { store, runtime, view, book });
+    const boxes = vi.spyOn(THREE.Box3.prototype, 'setFromCenterAndSize');
+    try {
+      const out = new THREE.Vector3();
+      expect(movable.top(out).toArray()).toEqual([expect.closeTo(7), expect.closeTo(1), expect.closeTo(-3)]);
+      expect(movable.base(out).toArray()).toEqual([expect.closeTo(0), expect.closeTo(0), expect.closeTo(0)]);
+      for (let i = 0; i < 50; i++) {
+        movable.top(out);
+        movable.intersect(new THREE.Vector3(0, 0.5, 2), DOWN);
+      }
+      expect(boxes).toHaveBeenCalledTimes(COUNT);
+
+      // The nearest of the row, from outside; from inside; over the posts but through the whole; and nowhere near.
+      expect(movable.intersect(new THREE.Vector3(0, 0.5, 2), DOWN)).toBeCloseTo(1.9);
+      expect(movable.intersect(new THREE.Vector3(3, 0.5, -2), AWAY)).toBe(INSIDE_DIST_M);
+      expect(movable.intersect(new THREE.Vector3(0.5, 0.5, 2), DOWN)).toBeNull();
+      expect(movable.intersect(new THREE.Vector3(0, 0.5, 2), AWAY)).toBeNull();
+
+      store.update('post-000', { pos: [-4, 2.5, 0] });
+      frame(1);
+      boxes.mockClear();
+      expect(movable.intersect(new THREE.Vector3(-4, 2.5, 2), DOWN)).toBeCloseTo(1.9);
+      expect(movable.intersect(new THREE.Vector3(0, 0.5, 2), DOWN)).toBeCloseTo(2.9);
+      expect(movable.base(out).toArray()).toEqual([expect.closeTo(-4), expect.closeTo(0), expect.closeTo(0)]);
+      expect(movable.top(out).x).toBeCloseTo(5);
+      expect(boxes).toHaveBeenCalledTimes(COUNT);
+
+      // Turned and resized in place.
+      store.update('post-001', { rot: [0, 0, Math.SQRT1_2, Math.SQRT1_2], scale: 2 });
+      frame(1);
+      expect(movable.intersect(new THREE.Vector3(1.9, 0.5, 2), DOWN)).toBeCloseTo(1.8);
+      store.remove('post-002');
+      // The ray goes on to the one in the row behind.
+      expect(movable.intersect(new THREE.Vector3(2, 0.95, 2), DOWN)).toBeCloseTo(2.9);
+    } finally {
+      boxes.mockRestore();
+    }
+  });
+
+  it('has its room read once, however often the gizmo asks, until something comes, goes or changes kind', async () => {
+    const { store, view, runtime, book, frame } = await playground();
+    const subscribed = new Set<unknown>();
+    const listen = store.subscribe.bind(store);
+    store.subscribe = (listener) => {
+      subscribed.add(listener);
+      const stop = listen(listener);
+      return () => {
+        subscribed.delete(listener);
+        stop();
+      };
+    };
+    const read = vi.spyOn(store, 'entities');
+    const head = new THREE.Vector3(0, 1.5, 2);
+    let asked = 0;
+    const arranger = createRoomArranger(
+      {
+        storage: { getItem: () => null, setItem: () => {} },
+        scene: { scene: new THREE.Scene(), getListenerPose: () => ({ pos: head, forward: DOWN }) as never },
+        desk: { group: new THREE.Group() } as never,
+        deskShown: () => false,
+        putDeskAway: () => {},
+        own: () => (asked++, []),
+        board: () => null,
+        localPeerId: () => 0,
+        world: () => ({ store, runtime, view }),
+        onGrab: () => {},
+        send: () => {},
+      },
+      book,
+      () => {},
+    );
+    const toPost = new THREE.Vector3(0, 0.5, 0).sub(head).normalize();
+    arranger.setLocalHand('right', new THREE.Vector3(0, 1, 1), false);
+    const frameOf = (now: number): void => {
+      asked = 0;
+      arranger.aim('right', head, toPost);
+      arranger.update(now);
+      expect(asked).toBe(2);
+    };
+    for (let i = 1; i <= 20; i++) frameOf(i * 14);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(arranger.press('right', 'left')).toBe(false);
+
+    // Moved: the same things, so the room is not read again.
+    store.update('post-000', { pos: [0, 0.5, 0.5] });
+    frame(1);
+    frameOf(300);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    const changes = [
+      () => store.spawn({ ...PILLAR, id: 'lone' }),
+      () => store.update('lone', { tags: ['g-other'] }),
+      () => store.update('lone', { grabbable: true }),
+      () => store.remove('lone'),
+      () => store.clear(),
+    ];
+    changes.forEach((change, i) => {
+      change();
+      frameOf(400 + i * 14);
+      expect(read).toHaveBeenCalledTimes(2 + i);
+    });
+
+    expect(subscribed.size).toBe(1);
+    arranger.dispose();
+    expect(subscribed.size).toBe(0);
   });
 });

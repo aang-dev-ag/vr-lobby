@@ -78,14 +78,32 @@ const SHAPELESS_M = 0.1;
 export const worldKey = (id: string): string => `world:${id}`;
 export const groupKey = (tag: string): string => `group:${tag}`;
 
-function halfExtents(entity: WorldEntity, rotation: THREE.Quaternion): THREE.Vector3 {
-  if (!entity.shape) return new THREE.Vector3(SHAPELESS_M, SHAPELESS_M, SHAPELESS_M);
-  const local: Vec3Tuple = [0, 0, 0];
-  shapeHalfExtents(entity.shape, entity.scale ?? 1, local);
-  // The box of the turned box.
-  const e = new THREE.Matrix4().makeRotationFromQuaternion(rotation).elements;
-  const axis = (row: number): number => Math.abs(e[row]) * local[0] + Math.abs(e[row + 4]) * local[1] + Math.abs(e[row + 8]) * local[2];
-  return new THREE.Vector3(axis(0), axis(1), axis(2));
+const scratchLocal: Vec3Tuple = [0, 0, 0];
+const scratchCentre = new THREE.Vector3();
+const scratchHalf = new THREE.Vector3();
+const scratchRot = new THREE.Quaternion();
+const scratchHit = new THREE.Vector3();
+
+/** Half the sides of the box around the entity's shape, turned by `rotation`, into `out`. */
+function halfExtentsInto(entity: WorldEntity, rotation: THREE.Quaternion, out: THREE.Vector3): THREE.Vector3 {
+  if (!entity.shape) return out.setScalar(SHAPELESS_M);
+  const [a, b, c] = shapeHalfExtents(entity.shape, entity.scale ?? 1, scratchLocal);
+  // The box of the turned box: the rows of the rotation matrix, without making one.
+  const { x, y, z, w } = rotation;
+  const xx = 2 * x * x;
+  const yy = 2 * y * y;
+  const zz = 2 * z * z;
+  const xy = 2 * x * y;
+  const xz = 2 * x * z;
+  const yz = 2 * y * z;
+  const wx = 2 * w * x;
+  const wy = 2 * w * y;
+  const wz = 2 * w * z;
+  return out.set(
+    Math.abs(1 - (yy + zz)) * a + Math.abs(xy - wz) * b + Math.abs(xz + wy) * c,
+    Math.abs(xy + wz) * a + Math.abs(1 - (xx + zz)) * b + Math.abs(yz - wx) * c,
+    Math.abs(xz - wy) * a + Math.abs(yz + wx) * b + Math.abs(1 - (xx + yy)) * c,
+  );
 }
 
 const turned = (yaw: number, rot: Readonly<QuatTuple>): THREE.Quaternion =>
@@ -96,14 +114,15 @@ function boxOf(id: string, { store, view }: Pick<WorldMovableDeps, 'store' | 'vi
   const entity = store.get(id);
   if (!entity) return false;
   const now = view.objectFor(id);
-  const centre = now ? now.position.clone() : new THREE.Vector3(...entity.pos);
-  out.setFromCenterAndSize(centre, halfExtents(entity, now?.quaternion ?? new THREE.Quaternion(...entity.rot)).multiplyScalar(2));
+  const centre = now ? now.position : scratchCentre.fromArray(entity.pos);
+  const rot = now ? now.quaternion : scratchRot.fromArray(entity.rot);
+  out.setFromCenterAndSize(centre, halfExtentsInto(entity, rot, scratchHalf).multiplyScalar(2));
   return true;
 }
 
 function hitBox(box: THREE.Box3, ray: THREE.Ray): number | null {
   if (box.containsPoint(ray.origin)) return INSIDE_DIST_M;
-  const at = ray.intersectBox(box, new THREE.Vector3());
+  const at = ray.intersectBox(box, scratchHit);
   return at ? at.distanceTo(ray.origin) : null;
 }
 
@@ -114,10 +133,11 @@ function hitBox(box: THREE.Box3, ray: THREE.Ray): number | null {
 export function worldMovable(id: string, deps: WorldMovableDeps): Movable {
   const { store, runtime, view, book, onGrab } = deps;
   const key = worldKey(id);
+  const extents = new THREE.Vector3();
   const half = (): THREE.Vector3 => {
     const entity = store.get(id);
-    if (!entity) return new THREE.Vector3();
-    return halfExtents(entity, view.objectFor(id)?.quaternion ?? new THREE.Quaternion(...entity.rot));
+    if (!entity) return extents.setScalar(0);
+    return halfExtentsInto(entity, view.objectFor(id)?.quaternion ?? scratchRot.fromArray(entity.rot), extents);
   };
   const centre = (out: THREE.Vector3): THREE.Vector3 => {
     const now = view.objectFor(id);
@@ -173,6 +193,97 @@ function anchorOf(scenery: readonly WorldEntity[], box: (entity: WorldEntity) =>
   return first ? box(first).getCenter(out).setY(floor) : out.set(0, 0, 0);
 }
 
+/** The boxes of a group as it is shown now. */
+interface GroupShape {
+  /** Of every member that is there, and `bounds` around them all. */
+  parts: readonly THREE.Box3[];
+  bounds: THREE.Box3;
+  anchor: THREE.Vector3;
+  /** Over the middle of its scenery, and over whatever stands on that. */
+  top: THREE.Vector3;
+}
+
+/** Position, turn, scale, and whether it is scenery. */
+const SEEN = 9;
+
+/**
+ * A group's boxes, worked out again only when a member came, went or changed. Every call looks at each
+ * member, which costs far less than its box does: a frame asks many times and a group has a hundred.
+ */
+function groupShape(members: readonly WorldEntity[], deps: WorldMovableDeps): () => GroupShape {
+  const { store, view } = deps;
+  const entities: Array<WorldEntity | undefined> = [];
+  const shapes: Array<WorldEntity['shape']> = [];
+  const seen: number[] = [];
+  const boxes: THREE.Box3[] = [];
+  const parts: THREE.Box3[] = [];
+  const scenery: WorldEntity[] = [];
+  const sceneryBoxes = new Map<WorldEntity, THREE.Box3>();
+  const foot = new THREE.Box3();
+  const made: GroupShape = { parts, bounds: new THREE.Box3(), anchor: new THREE.Vector3(), top: new THREE.Vector3() };
+  let size = -1;
+  let dirty = false;
+
+  const note = (at: number, value: number): void => {
+    if (seen[at] === value) return;
+    seen[at] = value;
+    dirty = true;
+  };
+
+  const changed = (): boolean => {
+    dirty = members.length !== size;
+    size = members.length;
+    for (let i = 0; i < size; i++) {
+      const entity = store.get(members[i]!.id);
+      if (entity !== entities[i] || entity?.shape !== shapes[i]) {
+        entities[i] = entity;
+        shapes[i] = entity?.shape;
+        dirty = true;
+      }
+      if (!entity) continue;
+      const object = view.objectFor(entity.id);
+      const at = i * SEEN;
+      note(at, object ? object.position.x : entity.pos[0]);
+      note(at + 1, object ? object.position.y : entity.pos[1]);
+      note(at + 2, object ? object.position.z : entity.pos[2]);
+      note(at + 3, object ? object.quaternion.x : entity.rot[0]);
+      note(at + 4, object ? object.quaternion.y : entity.rot[1]);
+      note(at + 5, object ? object.quaternion.z : entity.rot[2]);
+      note(at + 6, object ? object.quaternion.w : entity.rot[3]);
+      note(at + 7, entity.scale ?? 1);
+      note(at + 8, isArrangeable(entity) ? 1 : 0);
+    }
+    return dirty;
+  };
+
+  return () => {
+    if (!changed()) return made;
+    parts.length = scenery.length = 0;
+    sceneryBoxes.clear();
+    made.bounds.makeEmpty();
+    foot.makeEmpty();
+    for (let i = 0; i < size; i++) {
+      const entity = entities[i];
+      const box = (boxes[i] ??= new THREE.Box3());
+      if (!entity || !boxOf(entity.id, deps, box)) continue;
+      parts.push(box);
+      made.bounds.union(box);
+      if (!isArrangeable(entity)) continue;
+      scenery.push(entity);
+      sceneryBoxes.set(entity, box);
+      foot.union(box);
+    }
+    anchorOf(scenery, (entity) => sceneryBoxes.get(entity)!, made.anchor);
+    let y = foot.max.y;
+    for (const box of parts) {
+      const centre = box.getCenter(scratchCentre);
+      if (centre.x >= foot.min.x && centre.x <= foot.max.x && centre.z >= foot.min.z && centre.z <= foot.max.z) y = Math.max(y, box.max.y);
+    }
+    foot.getCenter(made.top).setY(y);
+    return made;
+  };
+}
+
 /**
  * One gizmo for what was built together: it takes the scenery and what is played with along, as they lie to
  * each other. What a player has in a hand stays there. `members` is read anew at every call.
@@ -180,45 +291,35 @@ function anchorOf(scenery: readonly WorldEntity[], box: (entity: WorldEntity) =>
 export function groupMovable(tag: string, members: readonly WorldEntity[], deps: WorldMovableDeps): Movable {
   const { store, runtime, view, book, onGrab } = deps;
   const key = groupKey(tag);
-  const box = new THREE.Box3();
-  const foot = new THREE.Box3();
   const ray = new THREE.Ray();
-  const now = (entity: WorldEntity): THREE.Box3 => (boxOf(entity.id, deps, box), box);
-  const scenery = (): WorldEntity[] => members.filter(isArrangeable);
+  const shape = groupShape(members, deps);
   let held: { yaw: number; parts: Array<{ id: string; from: THREE.Vector3; rot: QuatTuple }> } | null = null;
-  let anchor = new THREE.Vector3();
+  const anchor = new THREE.Vector3();
   const name = tag.slice(2).replace(/[-_]+/g, ' ');
   return {
     key,
     title: name.charAt(0).toUpperCase() + name.slice(1),
     sharing: 'both',
     floor: true,
-    base: (out) => anchorOf(scenery(), now, out),
-    // Over the middle of its scenery, and over whatever stands on that.
-    top(out) {
-      foot.makeEmpty();
-      for (const entity of scenery()) foot.union(now(entity));
-      let y = foot.max.y;
-      for (const entity of members) {
-        now(entity).getCenter(out);
-        if (out.x >= foot.min.x && out.x <= foot.max.x && out.z >= foot.min.z && out.z <= foot.max.z) y = Math.max(y, box.max.y);
-      }
-      return foot.getCenter(out).setY(y);
-    },
+    base: (out) => out.copy(shape().anchor),
+    top: (out) => out.copy(shape().top),
     yaw: () => book.get(key)?.yaw ?? 0,
     intersect(origin, direction) {
       ray.set(origin, direction);
+      const { parts, bounds } = shape();
+      // Most rays are nowhere near it.
+      if (bounds.isEmpty() || !ray.intersectsBox(bounds)) return null;
       let best: number | null = null;
-      for (const entity of members) {
-        const dist = boxOf(entity.id, deps, box) ? hitBox(box, ray) : null;
+      for (const box of parts) {
+        const dist = hitBox(box, ray);
         if (dist !== null && (best === null || dist < best)) best = dist;
       }
       return best;
     },
     grab() {
       const free = (id: string): boolean => !!view.objectFor(id) && !runtime.isHeld(id) && !runtime.isPeerHeld(id);
-      if (!scenery().every(({ id }) => free(id))) return false;
-      anchor = anchorOf(scenery(), now, new THREE.Vector3());
+      if (!members.filter(isArrangeable).every(({ id }) => free(id))) return false;
+      anchor.copy(shape().anchor);
       const parts: NonNullable<typeof held>['parts'] = [];
       for (const { id } of members) {
         if (!free(id)) continue;
@@ -267,7 +368,7 @@ function replaceGroup(tag: string, made: readonly WorldEntity[], { store, book }
   const scenery = made.filter(isArrangeable);
   if (!item?.from || scenery.length === 0) return;
   const boxAsMade = (entity: WorldEntity): THREE.Box3 =>
-    new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(...entity.pos), halfExtents(entity, new THREE.Quaternion(...entity.rot)).multiplyScalar(2));
+    new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(...entity.pos), halfExtentsInto(entity, scratchRot.fromArray(entity.rot), scratchHalf).multiplyScalar(2));
   if (!sameSpot(anchorOf(scenery, boxAsMade, new THREE.Vector3()).toArray(), item.from)) return;
   const from = new THREE.Vector3(...item.from);
   const to = new THREE.Vector3(...item.pos);
@@ -291,7 +392,7 @@ export function replace(made: readonly WorldEntity[], deps: Made): void {
     }
     const item = isArrangeable(entity) ? book.get(worldKey(entity.id)) : undefined;
     if (!item?.from || !sameSpot(entity.pos, item.from)) continue;
-    const half = halfExtents(entity, turned(item.yaw, entity.rot));
+    const half = halfExtentsInto(entity, turned(item.yaw, entity.rot), scratchHalf);
     const [x, y, z] = item.pos;
     store.update(entity.id, { pos: [x, y + half.y, z], rot: turned(item.yaw, entity.rot).toArray() as QuatTuple });
   }

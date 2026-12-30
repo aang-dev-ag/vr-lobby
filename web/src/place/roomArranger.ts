@@ -8,7 +8,7 @@ import type { LobbyScene } from '../scene/lobbyScene.ts';
 import type { Movable } from '../ui/movable.ts';
 import type { StandingBoard } from '../ui/standingBoard.ts';
 import { Arranger } from './arranger.ts';
-import type { WorldEntity } from '../world/types.ts';
+import type { WorldChange, WorldEntity, WorldStore } from '../world/types.ts';
 import { groupTag, isArrangeable } from '../world/sets.ts';
 import { furniture, groupMovable, worldMovable, type WorldMovableDeps } from './movables.ts';
 import type { PlacementBook } from './placements.ts';
@@ -29,7 +29,8 @@ export interface RoomPlacementOptions {
   /** Null until it has arrived (changes/deferredBoard.ts). */
   summaryBoard?: () => StandingBoard | null;
   localPeerId: () => number;
-  world: () => Pick<WorldMovableDeps, 'store' | 'runtime' | 'view'>;
+  /** A store that cannot be subscribed to (a test's) is read through at every call. */
+  world: () => Pick<WorldMovableDeps, 'runtime' | 'view'> & { store: WorldMovableDeps['store'] & Partial<Pick<WorldStore, 'subscribe'>> };
   onGrab: (id: string) => void;
   send: (msg: ControlMessage) => void;
 }
@@ -37,6 +38,12 @@ export interface RoomPlacementOptions {
 function standing(bounds: Readonly<{ width: number; height: number; depth: number }>): THREE.Box3 {
   const { width, height, depth } = bounds;
   return new THREE.Box3(new THREE.Vector3(-width / 2, 0, -depth / 2), new THREE.Vector3(width / 2, height, depth / 2));
+}
+
+/** Whether a change can alter which world things there are to move; where they are is read from them. */
+function changesMembers(change: WorldChange): boolean {
+  if (change.kind === 'update') return 'tags' in change.patch || 'body' in change.patch || 'grabbable' in change.patch;
+  return change.kind === 'spawn' || change.kind === 'remove' || change.kind === 'reset';
 }
 
 export function createRoomArranger(options: RoomPlacementOptions, book: PlacementBook, moved: (item: PlacementItem) => void): Arranger {
@@ -54,10 +61,56 @@ export function createRoomArranger(options: RoomPlacementOptions, book: Placemen
   });
 
   interface Known {
+    store: object;
     entities: Map<string, Movable>;
     groups: Map<string, { members: WorldEntity[]; movable: Movable }>;
+    /** What of the world has a gizmo, as of when it was last read. */
+    list: Movable[];
+    stale: boolean;
+    unwatch?: (() => void) | undefined;
   }
-  const made = new WeakMap<object, Known>();
+  let known: Known | null = null;
+
+  function watch(store: ReturnType<RoomPlacementOptions['world']>['store']): Known {
+    known?.unwatch?.();
+    const next: Known = { store, entities: new Map(), groups: new Map(), list: [], stale: true };
+    next.unwatch = store.subscribe?.((change) => {
+      if (changesMembers(change)) next.stale = true;
+    });
+    return next;
+  }
+
+  /** What the agents and the examples made. Read anew only after something came, went or changed its kind. */
+  function worldMovables(): readonly Movable[] {
+    const world = options.world();
+    if (known?.store !== world.store) known = watch(world.store);
+    const { entities, groups, list, unwatch } = known;
+    if (unwatch && !known.stale) return list;
+    known.stale = false;
+    const deps = { ...world, book, onGrab: options.onGrab };
+    list.length = 0;
+    for (const group of groups.values()) group.members.length = 0;
+    for (const entity of world.store.entities()) {
+      const tag = groupTag(entity);
+      if (tag !== null) {
+        let group = groups.get(tag);
+        if (!group) {
+          const members: WorldEntity[] = [];
+          groups.set(tag, (group = { members, movable: groupMovable(tag, members, deps) }));
+        }
+        group.members.push(entity);
+        continue;
+      }
+      if (!isArrangeable(entity)) continue;
+      let movable = entities.get(entity.id);
+      if (!movable) entities.set(entity.id, (movable = worldMovable(entity.id, deps)));
+      list.push(movable);
+    }
+    // What is all played with, such as a lone ball, has no gizmo: hands and physics move it.
+    for (const { members, movable } of groups.values()) if (members.some(isArrangeable)) list.push(movable);
+    return list;
+  }
+
   /** The furniture, what the agents and the examples made, and the player's own things. */
   function movables(): Movable[] {
     const list: Movable[] = [...options.own()];
@@ -66,29 +119,7 @@ export function createRoomArranger(options: RoomPlacementOptions, book: Placemen
     const summary = options.summaryBoard?.();
     if (summary) list.push((summaryMovable ??= boardOnPosts(SUMMARY_PLACEMENT_KEY, summary, standing(SUMMARY_BOARD_BOUNDS))));
     if (options.deskShown()) list.push(deskMovable);
-    const world = options.world();
-    const deps = { ...world, book, onGrab: options.onGrab };
-    let known = made.get(world.store);
-    if (!known) made.set(world.store, (known = { entities: new Map(), groups: new Map() }));
-    for (const group of known.groups.values()) group.members.length = 0;
-    for (const entity of world.store.entities()) {
-      const tag = groupTag(entity);
-      if (tag !== null) {
-        let group = known.groups.get(tag);
-        if (!group) {
-          const members: WorldEntity[] = [];
-          known.groups.set(tag, (group = { members, movable: groupMovable(tag, members, deps) }));
-        }
-        group.members.push(entity);
-        continue;
-      }
-      if (!isArrangeable(entity)) continue;
-      let movable = known.entities.get(entity.id);
-      if (!movable) known.entities.set(entity.id, (movable = worldMovable(entity.id, deps)));
-      list.push(movable);
-    }
-    // What is all played with, such as a lone ball, has no gizmo: hands and physics move it.
-    for (const { members, movable } of known.groups.values()) if (members.some(isArrangeable)) list.push(movable);
+    for (const movable of worldMovables()) list.push(movable);
     return list;
   }
 
@@ -98,6 +129,10 @@ export function createRoomArranger(options: RoomPlacementOptions, book: Placemen
     moved,
     head: () => scene.getListenerPose().pos,
     invertWristTurn: () => scene.comfort?.wristTurn === 'reversed',
+    dispose: () => {
+      known?.unwatch?.();
+      known = null;
+    },
   });
   scene.scene.add(arranger.group);
   return arranger;
