@@ -152,8 +152,9 @@ what is kept, and a guest saves nothing of it.
 
 ## 7. Persistence, export, migration
 
-- `navigator.storage.persist()` at start. If refused, a notice says so and what helps, and the Storage drawer on the
-  page has a button to ask again.
+- `navigator.storage.persist()` at start. If refused, the page's button reads *Storage (not protected)*; the drawer
+  behind it says what helps and has a button to ask again. No timed notice at start: it would redraw the page later,
+  while the player is in VR.
 - **Export** is one file: records, logs and blobs. **Not in it:** tokens (further bridges' tokens are taken out of
   their settings), the lobby link's key, and the person key, which the browser will not give out. After the site's
   data is cleared, an import brings back everything else; pairing is done again.

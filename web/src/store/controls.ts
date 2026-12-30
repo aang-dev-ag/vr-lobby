@@ -8,8 +8,8 @@ import { setShares, SHARED_KINDS, shares } from './sharing.ts';
 
 const size = (bytes: number): string => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KiB` : `${(bytes / 1024 / 1024).toFixed(1)} MiB`);
 
-/** `updated`: this build took over from an older one, so the player has been told already. */
-export function wireStorageControls(say: (text: string) => void, updated: boolean): void {
+/** `say` is for answering the player's own press: a timed notice by itself would redraw the page later, in VR. */
+export function wireStorageControls(say: (text: string) => void): void {
   const el = <T extends HTMLElement>(id: string): T | null => document.getElementById(id) as T | null;
   const button = el<HTMLButtonElement>('btn-storage');
   const drawer = el('storage-drawer');
@@ -30,19 +30,20 @@ export function wireStorageControls(say: (text: string) => void, updated: boolea
     const kept = persistence === 'granted' ? 'The browser keeps this.' : persistence === 'refused' ? REFUSED_NOTICE : 'This browser cannot promise to keep it.';
     status.textContent = problem ? `The database cannot be used (${problem}). Settings are kept as before.` : `${kept}${usage ? ` ${size(usage)} used.` : ''}`;
     ask.classList.toggle('hidden', persistence !== 'refused');
-  };
-  const request = async (tell: boolean): Promise<void> => {
-    const result = await requestPersistence();
-    if (tell && result === 'refused') say(REFUSED_NOTICE);
-    await show();
+    // Told on the button, once and for as long as it is so.
+    button.textContent = persistence === 'refused' ? 'Storage (not protected)' : 'Storage';
   };
 
   button.onclick = () => {
     drawer.classList.toggle('hidden');
     void show();
   };
-  ask.onclick = () => void request(true);
-  if (keptStore()?.persistent) void request(!updated);
+  ask.onclick = () =>
+    void requestPersistence().then((result) => {
+      if (result === 'refused') say(REFUSED_NOTICE);
+      return show();
+    });
+  if (keptStore()?.persistent) void requestPersistence().then(show);
 
   const download = async (): Promise<void> => {
     const store = keptStore();

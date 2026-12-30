@@ -1562,7 +1562,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   $<HTMLButtonElement>('btn-agent-voice').onclick = () => voicePicker.toggle();
   cleanups.push(() => { voicePicker.dispose(); roomVoices.dispose(); keeping.dispose(); });
   listen('pagehide', () => keeping.save());
-  wireStorageControls(showCaption, handoff !== null);
+  wireStorageControls(showCaption);
 
   /** The puppet an op is about: the one it names, or else its agent's own body. */
   function puppetOf(args: Record<string, unknown>, named: unknown = args.id): string {
