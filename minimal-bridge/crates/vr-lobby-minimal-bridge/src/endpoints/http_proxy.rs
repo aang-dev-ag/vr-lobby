@@ -12,9 +12,9 @@ use futures_util::{SinkExt, StreamExt};
 use http::header::{HeaderMap, HeaderName, HeaderValue};
 use vr_lobby_minimal_bridge_proto::{BridgeFrame, HttpHeader};
 
-use super::secret::present;
+use super::secret::{SecretLookup, present};
 use super::{Answered, CONNECT_TIMEOUT, StreamGuard, StreamRequest, target_url};
-use crate::contracts::{BridgeState, EndpointConfig, MAX_BODY_BYTES, Refusal, StreamTarget};
+use crate::contracts::{EndpointConfig, MAX_BODY_BYTES, Refusal, StreamTarget};
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_TIMEOUT: Duration = Duration::from_secs(300);
@@ -98,7 +98,7 @@ fn failed(req_id: u32, error: &str) -> BridgeFrame {
 
 /// The request as it is to be sent, with the endpoint's secret.
 async fn build(
-    state: &BridgeState,
+    secrets: &SecretLookup,
     client: &reqwest::Client,
     endpoint: &EndpointConfig,
     request: &Request,
@@ -113,7 +113,7 @@ async fn build(
         .filter(|method| *method != http::Method::CONNECT && *method != http::Method::TRACE)
         .ok_or_else(|| Refusal::new("invalid", "the method is not allowed"))?;
     let mut headers = request_headers(&request.headers)?;
-    present(state, endpoint, &mut url, &mut headers).await?;
+    present(secrets, endpoint, &mut url, &mut headers).await?;
     let mut builder = client.request(method, url).headers(headers);
     if let Some(body) = &request.body_b64 {
         let body = STANDARD
@@ -126,7 +126,7 @@ async fn build(
 
 /// `Err` is a request that was refused; one that got no answer is an `http.response`.
 pub(super) async fn forward(
-    state: &BridgeState,
+    secrets: &SecretLookup,
     client: &reqwest::Client,
     endpoint: &EndpointConfig,
     req_id: u32,
@@ -135,7 +135,7 @@ pub(super) async fn forward(
     let timeout = request.timeout_ms.map_or(DEFAULT_TIMEOUT, |ms| {
         Duration::from_millis(ms.into()).min(MAX_TIMEOUT)
     });
-    let builder = build(state, client, endpoint, &request).await?;
+    let builder = build(secrets, client, endpoint, &request).await?;
     Ok(answer(req_id, builder.timeout(timeout)).await)
 }
 
@@ -148,7 +148,7 @@ struct HttpTarget {
 /// Sends the request and waits for the status and headers. The body then takes as long as it
 /// takes: it ends with the socket.
 pub(super) async fn stream(
-    state: &BridgeState,
+    secrets: &SecretLookup,
     client: &reqwest::Client,
     endpoint: &EndpointConfig,
     request: StreamRequest,
@@ -165,7 +165,7 @@ pub(super) async fn stream(
         body_b64: request.body_b64,
         timeout_ms: None,
     };
-    let builder = build(state, client, endpoint, &request).await?;
+    let builder = build(secrets, client, endpoint, &request).await?;
     let response = tokio::time::timeout(MAX_TIMEOUT, builder.send())
         .await
         .map_err(|_| Refusal::new("failed", "the endpoint did not answer in time"))?

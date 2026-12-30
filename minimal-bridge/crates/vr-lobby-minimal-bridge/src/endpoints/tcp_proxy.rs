@@ -10,11 +10,9 @@ use tokio::net::TcpStream;
 use tokio_rustls::rustls::pki_types::ServerName;
 use url::Url;
 
-use super::{
-    CONNECT_TIMEOUT, StreamGuard, StreamRequest, address, endpoint_secret, nothing_extra,
-    target_url,
-};
-use crate::contracts::{BridgeState, EndpointConfig, Refusal, StreamTarget};
+use super::secret::SecretLookup;
+use super::{CONNECT_TIMEOUT, StreamGuard, StreamRequest, address, nothing_extra, target_url};
+use crate::contracts::{EndpointConfig, Refusal, StreamTarget};
 
 const READ_BYTES: usize = 32 * 1024;
 /// "Unsupported data": a text message on a byte stream.
@@ -42,22 +40,21 @@ async fn dial(url: &Url) -> Option<Box<dyn Bytes>> {
 }
 
 pub(super) async fn connect(
-    state: &BridgeState,
+    secrets: &SecretLookup,
     endpoint: &EndpointConfig,
     request: &StreamRequest,
     guard: StreamGuard,
 ) -> Result<Box<dyn StreamTarget>, Refusal> {
     nothing_extra(request)?;
     let url = target_url(endpoint, None, None)?;
+    let secret = secrets.get(endpoint).await?;
     let failed = || Refusal::new("failed", "could not connect to the endpoint");
     let mut upstream = tokio::time::timeout(CONNECT_TIMEOUT, dial(&url))
         .await
         .ok()
         .flatten()
         .ok_or_else(failed)?;
-    if let (Some(preamble), Some(secret)) =
-        (&endpoint.preamble, endpoint_secret(state, endpoint).await?)
-    {
+    if let (Some(preamble), Some(secret)) = (&endpoint.preamble, secret) {
         let first = preamble.replace("{secret}", secret.expose());
         let sent = upstream.write_all(first.as_bytes()).await;
         sent.and(upstream.flush().await).map_err(|_| failed())?;

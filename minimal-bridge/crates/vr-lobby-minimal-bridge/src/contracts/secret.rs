@@ -34,7 +34,7 @@ impl fmt::Display for Secret {
 }
 
 /// Where a secret is: `keyring:<name>`, `file:<path>` or `env:<VAR>`. Never the secret itself.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
 #[serde(try_from = "String")]
 pub enum SecretRef {
     Keyring(String),

@@ -5,7 +5,7 @@ cannot do itself, and nothing else. Plan: [docs/MINIMAL-BRIDGE-PLAN.md](../docs/
 [protocol/minimal-bridge-v1.md](../protocol/minimal-bridge-v1.md).
 
 **Status (2026-12-29): implemented end-to-end across `minimal-bridge/` and `web/src/minimalBridge/`.** Guardrail limits:
-`<= 500` code lines per `.rs` file, `<= 7,750` total code lines in `crates/vr-lobby-minimal-bridge/src/`, zero
+`<= 500` code lines per `.rs` file, `<= 7,850` total code lines in `crates/vr-lobby-minimal-bridge/src/`, zero
 `#[allow(...)]`.
 
 ## Scope
@@ -50,6 +50,19 @@ cargo nextest run --locked                                                      
 cargo deny check
 cargo run --locked -p vr-lobby-minimal-bridge-proto --bin export_schema         # --check in CI
 node ../scripts/check-minimal-bridge.mjs --cargo
+```
+
+### macOS Keychain prompts after rebuilding
+
+A freshly built macOS binary gets a new ad-hoc code signature, so macOS asks on screen again before the bridge may read
+a `keyring:` item. While that prompt is waiting, requests using that secret time out after 5 s with a warning instead of
+hanging, and work again without restarting the bridge once you answer.
+
+Signing each build with a stable self-signed identity should avoid repeated prompts across rebuilds, though this is
+untested:
+
+```sh
+codesign --force --sign <identity> --identifier vr-lobby-minimal-bridge <binary>
 ```
 
 ## Video

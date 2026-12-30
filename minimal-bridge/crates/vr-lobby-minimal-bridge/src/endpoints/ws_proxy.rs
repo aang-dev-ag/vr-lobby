@@ -12,12 +12,9 @@ use tokio_tungstenite::tungstenite::protocol::CloseFrame as UpstreamClose;
 use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async_with_config};
 
-use super::secret::present;
-use super::{
-    CONNECT_TIMEOUT, StreamGuard, StreamRequest, bad_url, endpoint_secret, secret_header,
-    target_url,
-};
-use crate::contracts::{BridgeState, EndpointAuth, EndpointConfig, Refusal, StreamTarget};
+use super::secret::{SecretLookup, present, secret_header};
+use super::{CONNECT_TIMEOUT, StreamGuard, StreamRequest, bad_url, target_url};
+use crate::contracts::{EndpointAuth, EndpointConfig, Refusal, StreamTarget};
 use crate::security::TOKEN_PROTOCOL;
 
 /// How long closing waits for a side that does not read.
@@ -40,7 +37,7 @@ fn is_token(name: &str) -> bool {
 }
 
 pub(super) async fn connect(
-    state: &BridgeState,
+    secrets: &SecretLookup,
     endpoint: &EndpointConfig,
     request: StreamRequest,
     guard: StreamGuard,
@@ -56,7 +53,7 @@ pub(super) async fn connect(
     let mut protocols = request.subprotocols;
     let mut added = HeaderMap::new();
     if endpoint.auth == EndpointAuth::WsSubprotocol {
-        if let Some(secret) = endpoint_secret(state, endpoint).await? {
+        if let Some(secret) = secrets.get(endpoint).await? {
             // A second bridge takes the same pair: the configured secret replaces the page's,
             // as a subprotocol may be offered only once.
             if let Some(at) = protocols.iter().position(|name| name == TOKEN_PROTOCOL) {
@@ -66,7 +63,7 @@ pub(super) async fn connect(
             protocols.splice(0..0, ours);
         }
     } else {
-        present(state, endpoint, &mut url, &mut added).await?;
+        present(secrets, endpoint, &mut url, &mut added).await?;
     }
     let mut upstream = url.as_str().into_client_request().map_err(|_| bad_url())?;
     upstream.headers_mut().extend(added);

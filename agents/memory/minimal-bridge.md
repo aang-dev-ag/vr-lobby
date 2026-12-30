@@ -76,7 +76,8 @@ the plan's audit of `bridge/` and its research, not measured on this code.
 - The user wants the bridge (and the PC helper) generic, so that later features are web updates only: forward a
   device or program whole (any key, any pointer button, bytes, datagrams), not the one use the page has today.
 - Approved by the user on 2026-12-30: the total ceiling of `crates/vr-lobby-minimal-bridge/src/` goes from 6,500 to at
-  most 8,000 code lines for that work. It is set to 7,750. The 500-line cap per file stands.
+  most 8,000 code lines for that work (set to 7,750, then raised to 7,850 on 2026-12-30 for bounded/deduplicated
+  endpoint secret reads). The 500-line cap per file stands.
 - Not yet tried against a real Sunshine host, real Windows (helper) or a headset: sound, touch, gamepads, `pty` on
   Windows, AV1/H.265.
 - A release archive's `FILES` lists what the tray installs, so a release may add a file. A tray older than that

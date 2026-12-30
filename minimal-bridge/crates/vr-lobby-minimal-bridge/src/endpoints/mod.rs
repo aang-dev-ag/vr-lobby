@@ -13,15 +13,16 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use anyhow::{Context, anyhow};
+use anyhow::anyhow;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 use vr_lobby_minimal_bridge_proto::{BridgeFrame, HttpHeader, PageFrame};
 
+use self::secret::SecretLookup;
 use crate::contracts::{
-    BridgeState, EndpointAuth, EndpointConfig, EndpointProtocol, FeatureSeam, FrameSink,
-    PageSession, PageSlot, Refusal, STREAM_TICKET_TTL, Secret, StreamTarget, locked,
+    BridgeState, EndpointConfig, EndpointProtocol, FeatureSeam, FrameSink, PageSession, PageSlot,
+    Refusal, STREAM_TICKET_TTL, StreamTarget, locked,
 };
 
 /// `http.request`s in flight at one time.
@@ -61,6 +62,7 @@ impl Drop for StreamGuard {
 
 pub struct EndpointsFeature {
     pub state: BridgeState,
+    secrets: SecretLookup,
     session: PageSlot,
     open: OpenStreams,
     requests: Arc<Semaphore>,
@@ -70,14 +72,22 @@ pub struct EndpointsFeature {
 
 impl EndpointsFeature {
     pub fn new(state: BridgeState) -> Self {
+        let secrets = SecretLookup::new(state.secrets.clone());
         Self {
             state,
+            secrets,
             session: PageSlot::default(),
             open: OpenStreams::default(),
             requests: Arc::new(Semaphore::new(MAX_REQUESTS)),
             streams: Arc::new(Semaphore::new(MAX_STREAMS)),
             client: http_proxy::client().ok(),
         }
+    }
+
+    /// Overrides how long a request waits for a secret read (tests).
+    pub fn with_secret_timeout(mut self, timeout: Duration) -> Self {
+        self.secrets = self.secrets.with_timeout(timeout);
+        self
     }
 
     fn end_session(&self, next: Option<FrameSink>) {
@@ -125,9 +135,9 @@ impl EndpointsFeature {
         let Some(client) = self.client.clone() else {
             return session.refuse(req_id, no_client());
         };
-        let state = self.state.clone();
+        let secrets = self.secrets.clone();
         session.answer(req_id, permit, async move {
-            http_proxy::forward(&state, &client, &endpoint, req_id, request).await
+            http_proxy::forward(&secrets, &client, &endpoint, req_id, request).await
         });
     }
 
@@ -145,10 +155,11 @@ impl EndpointsFeature {
             _permit: permit,
         };
         let state = self.state.clone();
+        let secrets = self.secrets.clone();
         let client = self.client.clone();
         let pending = session.request(req_id);
         tokio::spawn(async move {
-            let opening = open_stream(&state, client, &endpoint, request, guard);
+            let opening = open_stream(&state, &secrets, client, &endpoint, request, guard);
             let opened = tokio::select! {
                 () = pending.cancel.cancelled() => return,
                 opened = opening => opened,
@@ -199,6 +210,7 @@ type Answered = (u16, Vec<HttpHeader>);
 /// Connects to the endpoint, then makes its ticket.
 async fn open_stream(
     state: &BridgeState,
+    secrets: &SecretLookup,
     client: Option<reqwest::Client>,
     endpoint: &EndpointConfig,
     request: StreamRequest,
@@ -220,12 +232,12 @@ async fn open_stream(
         EndpointProtocol::Http => {
             let client = client.ok_or_else(no_client)?;
             let (answer, target) =
-                http_proxy::stream(state, &client, endpoint, request, guard).await?;
+                http_proxy::stream(secrets, &client, endpoint, request, guard).await?;
             answered = Some(answer);
             target
         }
-        EndpointProtocol::Ws => ws_proxy::connect(state, endpoint, request, guard).await?,
-        EndpointProtocol::Tcp => tcp_proxy::connect(state, endpoint, &request, guard).await?,
+        EndpointProtocol::Ws => ws_proxy::connect(secrets, endpoint, request, guard).await?,
+        EndpointProtocol::Tcp => tcp_proxy::connect(secrets, endpoint, &request, guard).await?,
         EndpointProtocol::Udp => udp_proxy::connect(endpoint, &request, guard).await?,
     };
     let id = state
@@ -303,51 +315,6 @@ fn target_url(
         return Err(bad_url());
     }
     Ok(url)
-}
-
-/// The secret that `auth` presents, resolved off the async threads: a keyring may ask and wait.
-async fn endpoint_secret(
-    state: &BridgeState,
-    endpoint: &EndpointConfig,
-) -> Result<Option<Secret>, Refusal> {
-    if endpoint.auth == EndpointAuth::None {
-        return Ok(None);
-    }
-    let secrets = state.secrets.clone();
-    let reference = endpoint.secret_ref.clone();
-    let resolved = tokio::task::spawn_blocking(move || {
-        let reference = reference.context("auth without a secret_ref")?;
-        secrets.resolve(&reference)
-    })
-    .await;
-    match resolved {
-        Ok(Ok(secret)) => Ok(Some(secret)),
-        _ => Err(Refusal::new(
-            "failed",
-            "the endpoint's secret is not available",
-        )),
-    }
-}
-
-/// A header that holds the secret, marked so that it is never printed.
-fn secret_header(value: &str) -> Result<http::HeaderValue, Refusal> {
-    let mut value = http::HeaderValue::from_str(value)
-        .map_err(|_| Refusal::new("failed", "the endpoint's secret cannot be sent"))?;
-    value.set_sensitive(true);
-    Ok(value)
-}
-
-/// `Authorization` for `bearer` and `token`.
-fn authorization(
-    auth: EndpointAuth,
-    secret: &Secret,
-) -> Result<Option<http::HeaderValue>, Refusal> {
-    let scheme = match auth {
-        EndpointAuth::Bearer => "Bearer",
-        EndpointAuth::Token => "Token",
-        _ => return Ok(None),
-    };
-    secret_header(&format!("{scheme} {}", secret.expose())).map(Some)
 }
 
 impl FeatureSeam for EndpointsFeature {

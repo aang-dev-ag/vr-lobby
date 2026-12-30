@@ -20,7 +20,7 @@ import { FILE_LENGTH_RULE } from './file-length-rule.mjs';
 export const MAX_CODE_LINES = 500;
 export const ALLOW_COUNT_RATCHET = 0;
 /** Of all of crates/vr-lobby-minimal-bridge/src/ together. */
-export const MAX_BRIDGE_SRC_CODE_LINES = 7750;
+export const MAX_BRIDGE_SRC_CODE_LINES = 7850;
 
 export const FORBIDDEN_CRATES = [
   'openssl-sys',
