@@ -91,6 +91,7 @@ fn spawn(feature: &ExecFeature, id: &str, cwd_subpath: Option<&str>) {
         env: None,
         env_dirs: None,
         cwd_subpath: cwd_subpath.map(str::to_owned),
+        terminal: None,
     };
     feature.page_frame(frame).expect("a frame of exec");
 }

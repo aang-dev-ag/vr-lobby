@@ -309,15 +309,15 @@ fn extract(archive: &Path, kind: ArchiveKind, into: &Path, name: &str) -> Result
         .extract_file(into, name);
     let file = into.join(name);
     let regular = fs::symlink_metadata(&file).is_ok_and(|m| m.is_file() && m.len() > 0);
-    if extracted.is_err() || !regular {
-        return Ok(false);
-    }
+    let found = extracted.is_ok() && regular;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o755))?;
+        if found {
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o755))?;
+        }
     }
-    Ok(true)
+    Ok(found)
 }
 
 /// Takes the wanted files out of the archive, by name: those the program was built to expect, and
