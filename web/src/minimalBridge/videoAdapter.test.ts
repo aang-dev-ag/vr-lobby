@@ -121,10 +121,11 @@ describe('the sources', () => {
 describe('the sound', () => {
   const answerSdp = 'm=audio 9 RTP\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 minptime=10;useinbandfec=1\r\n';
 
-  it('is asked of a bridge that forwards it, unless turned off', async () => {
+  it('is asked of a bridge that forwards it, once turned on', async () => {
     for (const [extra, asked] of [
-      [{ version: 3 }, true],
-      [{ version: 2 }, undefined],
+      [{ version: 3, screen_sound: true }, true],
+      [{ version: 2, screen_sound: true }, undefined],
+      [{ version: 3 }, undefined],
       [{ version: 3, screen_sound: false }, undefined],
     ] as const) {
       const t = setup({}, extra);

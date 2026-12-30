@@ -114,7 +114,7 @@ export function buildBridgeConfig({ manifest, primary, remotes, prefs, agents, a
       options: VIDEO_PRESETS.map((p) => ({ value: p.id, name: p.name })),
     });
     // Takes effect when a screen is shown next.
-    settings.push({ key: 'video.sound', label: 'Screen sound', value: prefs.screen_sound === false ? OFF : ON, options: SWITCH });
+    settings.push({ key: 'video.sound', label: 'Screen sound', value: prefs.screen_sound === true ? ON : OFF, options: SWITCH });
   }
   const stt = sttChoices(manifest, prefs.remotes);
   if (stt.length > 0) settings.push({ key: 'stt', label: 'Speech to text', value: choiceValue(prefs.stt), options: speechOptions(stt) });

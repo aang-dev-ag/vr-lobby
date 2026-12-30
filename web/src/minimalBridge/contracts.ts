@@ -230,7 +230,10 @@ export interface MinimalBridgePrefs {
   thread_guests?: StoredGuest[];
   /** By video source. */
   video: Record<string, VideoStreamPrefs>;
-  /** False leaves forwarded screens silent; absent is on. */
+  /**
+   * True asks for the sound of forwarded screens. Off unless chosen: a source may be the PC that shows the page
+   * (`host = "127.0.0.1"`), whose sound would be played again, captured again and echo. The page cannot tell.
+   */
   screen_sound?: boolean;
   stt?: SpeechToTextPrefs;
   tts?: TextToSpeechPrefs;

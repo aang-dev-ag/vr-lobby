@@ -130,11 +130,11 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
 
   const ask = async (sourceId: string, token: symbol): Promise<void> => {
     let stored: Partial<VideoStreamPrefs> | undefined;
-    let sound = true;
+    let sound = false;
     try {
       const prefs = await opts.storage.get('prefs', PREFS_KEY);
       stored = prefs?.video?.[sourceId];
-      sound = prefs?.screen_sound !== false;
+      sound = prefs?.screen_sound === true;
     } catch (err) {
       console.warn('[vr-lobby] the video preferences cannot be read:', err);
     }
