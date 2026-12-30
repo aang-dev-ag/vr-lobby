@@ -42,6 +42,7 @@ function make(over: Partial<TalkControlOptions> = {}) {
     pointed: () => null,
     isPanel: () => false,
     roomField: () => null,
+    remoteField: () => null,
     blurRoomField: () => {},
     say: () => {},
     tellFriend: vi.fn(),

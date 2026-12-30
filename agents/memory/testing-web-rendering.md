@@ -63,3 +63,5 @@ bridge from the first.
 
 - A friend who closed their tab left `connectionState` at `connected` with the data channels already shut: ask
   `peer.linked`, not the connection state. Local signaling does not reconnect a friend who comes back.
+- A screen of the friend's changes its height for a moment after it appears (its video has no size yet), so a scripted click
+  computed at once lands elsewhere. Wait until the point found by `flatInput.flatHitTest` stays put. Seen 2026-12-29.

@@ -411,3 +411,4 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
     },
   };
 }
+export type LocalScreenControls = ReturnType<typeof createLocalScreenControls>;

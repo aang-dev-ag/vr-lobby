@@ -202,7 +202,7 @@ function item(p: Pass, el: Extract<UiElement, { type: 'Item' }>, x: number, y: n
   const titles = wrapText(el.title, TYPE.body, inner, 2, p.measure);
   const details = el.detail === '' ? [] : wrapText(el.detail, TYPE.small, inner, 2, p.measure);
   const h = Math.max(SPACE.row, titles.length * TYPE.body.line + details.length * TYPE.small.line + 24);
-  const region = hit(p, { x, y, w, h, ...(el.press ? { press: el.press } : {}) });
+  const region = hit(p, { x, y, w, h, ...owned(el), ...(el.press ? { press: el.press } : {}) });
   box(p, x, y, w, h, SPACE.radius, el.press ? PALETTE.button : PALETTE.card, region);
   let cy = y + (h - titles.length * TYPE.body.line - details.length * TYPE.small.line) / 2;
   for (const line of titles) {
@@ -216,10 +216,12 @@ function item(p: Pass, el: Extract<UiElement, { type: 'Item' }>, x: number, y: n
   return h;
 }
 
+const owned = (el: { ownerOnly?: true }): { ownerOnly?: true } => (el.ownerOnly ? { ownerOnly: true } : {});
+
 const keyed = (el: { key?: string }): { key?: string } => (el.key === undefined ? {} : { key: el.key });
 
 function button(p: Pass, el: Extract<UiElement, { type: 'Button' }>, x: number, y: number, w: number, h: number = SPACE.button): number {
-  const region = hit(p, { x, y, w, h, ...keyed(el), ...(el.press ? { press: el.press } : {}) });
+  const region = hit(p, { x, y, w, h, ...keyed(el), ...owned(el), ...(el.press ? { press: el.press } : {}) });
   const fill = CONTROL_FILL[el.on ? 'on' : el.style === 'normal' ? 'plain' : el.style];
   box(p, x, y, w, h, SPACE.radius, fill, region);
   const label = (el.cut === 'middle' ? fitEnds : fitText)(el.label, TYPE.button, w - 32, p.measure);
@@ -228,7 +230,7 @@ function button(p: Pass, el: Extract<UiElement, { type: 'Button' }>, x: number, 
 }
 
 function toggle(p: Pass, el: Extract<UiElement, { type: 'Toggle' }>, x: number, y: number, w: number, h: number = SPACE.row): number {
-  const region = hit(p, { x, y, w, h, ...keyed(el), ...(el.set ? { press: () => el.set!(!el.on) } : {}) });
+  const region = hit(p, { x, y, w, h, ...keyed(el), ...owned(el), ...(el.set ? { press: () => el.set!(!el.on) } : {}) });
   box(p, x, y, w, h, SPACE.radius, 'transparent', region);
   if (el.label !== '') text(p, x + 12, y + h / 2, fitText(el.label, TYPE.body, w - SWITCH.w - 36, p.measure), TYPE.body, PALETTE.ink);
   const at = el.label === '' ? x + (w - SWITCH.w) / 2 : x + w - SWITCH.w - 12;

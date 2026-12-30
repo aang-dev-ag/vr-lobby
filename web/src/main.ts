@@ -81,7 +81,7 @@ import {
 import { createLocalScreenControls } from './screen/localScreenControls.ts';
 import { createLocalScreens, handedScreens, type LocalScreen } from './screen/localScreens.ts';
 import { type ScreenShareHandle } from './screen/screenCapture.ts';
-import { LobbyScene, type SceneHandoff, type ScreenHit } from './scene/lobbyScene.ts';
+import { LobbyScene, type SceneHandoff } from './scene/lobbyScene.ts';
 import { ShareGovernor } from './screen/shareQuality.ts';
 import { BACKDROPS, DEFAULT_BACKDROP_ID } from './scene/backdrops.ts';
 import { handPoseToWire, type HandPose, type Handedness } from './xr/hands.ts';
@@ -91,6 +91,7 @@ import { DiagnosticsMonitor } from './diag/monitor.ts';
 import { DeferredChangeBoard } from './changes/deferredBoard.ts';
 import { createRoomPlacements } from './place/room.ts';
 import { renderChatList } from './world/chatList.ts';
+import { createScreenLink } from './screen/screenLink.ts';
 import { createTalkControl } from './world/talkControl.ts';
 import { agentMenuConfig } from './world/agentMenuConfig.ts';
 import { createLinkViewer } from './world/linkViewer.ts';
@@ -100,7 +101,6 @@ import { menuPanel, migratePinnedViews, pressMenu, type MenuActions } from './xr
 import { createPinnedPanels, panelWidth } from './screen/pinnedPanels.ts';
 import { facing as facingHead } from './screen/layout.ts';
 import type { Movable } from './ui/movable.ts';
-import { SharedElements } from './ui/share.ts';
 import { createRequestPicture, pictureActions } from './world/requestPicture.ts';
 import { createShotTally } from './world/shotTally.ts';
 import {
@@ -939,7 +939,22 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   // `roomUi` is made below; nothing is asked of it before the first frame.
-  const sharedElements = new SharedElements(() => [...roomUi.elements(), ...aiPanel.elements(), ...linkViewer.elements()], () => peer?.connectionState === 'connected');
+  const screenLink = createScreenLink({
+    peerId: () => localPeerId,
+    remotePeerId: () => remotePeerId,
+    remoteName: () => remoteDisplayName,
+    connected: () => peer?.connectionState === 'connected',
+    send: (m) => peer?.sendControl(m),
+    say: (text) => showCaption(text),
+    elements: () => [...roomUi.elements(), ...aiPanel.elements(), ...linkViewer.elements(), ...personas.elements()],
+    // All made below; nothing here is reached before they are.
+    scene: () => lobbyScene,
+    controls: () => screenControls,
+    pinned: () => pinned,
+    field: () => personas.field,
+    blurRoomField: () => personas.blur(),
+    screenTouched: () => talk.dictation.screenTouched(),
+  });
   const screenControls = createLocalScreenControls({
     screens: localScreens,
     // Made below; nothing here is reached before it is.
@@ -958,7 +973,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       storedMouse: readStored(FORWARDED_MOUSE_KEY),
       storeMouse: (value) => writeStored(FORWARDED_MOUSE_KEY, value),
     },
-    elements: () => sharedElements.screens,
+    elements: () => screenLink.shared.screens,
     // A pulled panel is painted again with who sees it.
     shareChanged: (id) => {
       if (pinned.has(id)) pinned.repaint(id);
@@ -972,31 +987,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     page: { share: btnShare, list: screenList, bridgeRow: aiVideo, bridgeList: aiVideoList, gone: () => handedOver },
   });
   const { forwarded } = screenControls;
-
-  let pointerHit: ScreenHit | null = null;
-  let pointerDirty = false;
-  let lastPointerTxMs = 0;
-
-  function flushPointer(nowMs: number, force = false): void {
-    if (!pointerDirty || (!force && nowMs - lastPointerTxMs < 33)) return;
-    pointerDirty = false;
-    lastPointerTxMs = nowMs;
-    const hit = pointerHit;
-    peer?.sendControl({
-      type: 'pointer',
-      peer_id: localPeerId,
-      visible: hit !== null,
-      u: hit?.u ?? 0,
-      v: hit?.v ?? 0,
-      screen_owner_peer_id: hit?.screen === 'local' ? localPeerId : remotePeerId,
-      // A friend's one screen from an older build has no id of its own.
-      ...(hit?.id ? { screen_id: hit.id } : {}),
-    });
-    // Never warp the physical mouse while merely hovering in flatscreen 2D Chrome.
-    if (hit && (lobbyScene.inVR || lobbyScene.isFlatDraggingScreen)) {
-      screenControls.input(hit, { action: 'move' });
-    }
-  }
 
   // A live update replaces the page markup, so this build always renders into the canvas it found.
   const lobbyScene = new LobbyScene(canvas, {
@@ -1028,34 +1018,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       setStatus(msg);
       setXrBanner(msg, level);
     },
-    onScreenPointer: (hit) => {
-      if (hit?.screen === 'local' && pinned.has(hit.id)) pinned.point(hit.id, hit.u, hit.v);
-      else pinned.point(null);
-      const visibilityChanged = (hit === null) !== (pointerHit === null);
-      pointerHit = hit;
-      pointerDirty = true;
-      if (hit?.screen === 'local') screenControls.focus(hit.id);
-      if (visibilityChanged) flushPointer(performance.now(), true);
-    },
-    onScreenButton: (hit, button, down) => {
-      // A panel of the wrist menu: pressed here, not on a computer.
-      if (hit.screen === 'local' && pinned.has(hit.id)) {
-        if (button === 'left') pinned.button(hit.id, hit.u, hit.v, down);
-        return;
-      }
-      if (down && hit.screen === 'local') {
-        personas.blur();
-        if (!lobbyScene.inVR && document.activeElement instanceof HTMLElement) document.activeElement.blur();
-        screenControls.focus(hit.id);
-        talk.dictation.screenTouched();
-      }
-      screenControls.input(hit, { action: down ? 'down' : 'up', button });
-    },
-    onScreenScroll: (hit, dy) => {
-      if (hit.screen === 'local' && pinned.has(hit.id)) return pinned.scroll(hit.id, dy);
-      if (hit.screen === 'local') talk.dictation.screenTouched();
-      screenControls.input(hit, { action: 'scroll', dy });
-    },
+    ...screenLink.events,
     onScreenPlaced: (id, placement, done) => screenControls.placed(id, placement, done),
     onWristMenu: (target) => pressWristMenu(target),
     onTalkButton: (side, down, aimed) => {
@@ -1819,7 +1782,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const changes = new DeferredChangeBoard(handoff !== null, lobbyScene.scene, {
     announce: { settings: () => ({ on: comfort.settings.announce === 'on', volume: Number(comfort.settings.announceVolume) / 100 }), audio: () => (gameVoice.paused ? null : voiceEngine.audioContext), caption: (text) => showCaption(text) },
   }, () => room.apply());
-  lobbyScene.screens.elements = sharedElements;
+  lobbyScene.screens.elements = screenLink.shared;
   lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, linkViewer.panel, actorView, ...changes.panels(), roomUi.panel, personas.panel], questions.question, (panel) => {
     if (panel !== personas.panel) personas.blur();
   });
@@ -2459,10 +2422,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     scene: lobbyScene,
     screens: screenControls,
     keyboard: agent,
-    pointed: () => pointerHit,
+    pointed: screenLink.pointed,
     isPanel: (id) => pinned.has(id),
     roomField: () => personas.typing(),
     blurRoomField: () => personas.blur(),
+    remoteField: screenLink.remoteField,
     say: showCaption,
     tellFriend: (talking) => peer?.sendWorld({ type: 'world_talk', on: talking }),
     gone: () => handedOver,
@@ -2707,7 +2671,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
     const remoteSeatIdx = role === 'host' ? 1 : 0;
 
-    flushPointer(nowMs);
+    screenLink.flushPointer(nowMs);
 
     // Send compact binary avatar packet @ 30 Hz (33.3 ms interval). The head and hands are sent
     // relative to our seat, in exactly the frame the local view is rendered from.
@@ -2879,7 +2843,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     captionPanel.update(worldMs, aiPanel.obstacle);
     roomUi.update(dtSec);
     linkViewer.update();
-    if (sharedElements.update(worldMs)) screenControls.share();
+    screenLink.update(worldMs);
     questions.update();
     talk.update(dtSec);
   }
@@ -3002,6 +2966,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     voiceShare.peerClosed();
     chatShare.reset();
     personas.peerLeft();
+    screenLink.peerLeft();
     friendLog.closed();
     peer?.close();
     peer = null;
@@ -3023,6 +2988,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   function handleControlMessage(msg: ControlMessage): void {
+    if (screenLink.receive(msg)) return;
     switch (msg.type) {
       case 'persona':
         personas.receive(msg);
@@ -3086,9 +3052,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
           setStatus(`${remoteDisplayName} is back on lobby voice chat`);
         }
         remotePausedForGame = msg.handoff_reason !== undefined;
-        break;
-      case 'pointer':
-        lobbyScene.updateRemotePointer(msg.visible, msg.u, msg.v, msg.screen_owner_peer_id, localPeerId, msg.screen_id);
         break;
       case 'game_library':
         // An empty list means the friend switched their shelf off (or has nothing installed).
@@ -3164,13 +3127,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         },
         onRemoteScreens: (list) => {
           remoteSharing = list.length > 0;
-          lobbyScene.screens.set(
-            'remote',
-            list.map((s) => ({ id: s.id, stream: s.stream, label: `${remoteDisplayName}'s ${s.label}`, placement: s.placement })),
-          );
-          for (const s of list) {
-            lobbyScene.screens.get('remote', s.id)?.setControlHint(`View only — ${remoteDisplayName}'s screen (you can point, not click)`);
-          }
+          screenLink.show(list);
         },
         onControlMessage: handleControlMessage,
         onAvatarPacket: (pkt, recvMs) => {
@@ -3226,6 +3183,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     voiceEngine.removePeer(`peer-${remotePeerId}`);
     remoteSharing = false;
     lobbyScene.screens.set('remote', []);
+    screenLink.peerLeft();
     forgetRemoteShelf();
     peer = createPeer(signaling);
     peerGreeted = false;
@@ -3726,7 +3684,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     friendChats.dispose();
     linkViewer.dispose();
     pinned.dispose();
-    sharedElements.dispose();
+    screenLink.dispose();
     aiPanel.dispose();
     changes.dispose();
     room.arranger.dispose();

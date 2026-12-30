@@ -275,6 +275,7 @@ function drawLine(doc: Doc, segments: readonly Segment[], x: number, y: number, 
         w: w + 8,
         h: lineH,
         press: () => onLink(link.href, link.label),
+        ownerOnly: true,
         hint: link.display,
       });
       doc.p.ops.push({ op: 'box', x: x + dx - 4, y: y - lineH / 2 + 2, w: w + 8, h: Math.max(1, lineH - 4), r: 8, fill: 'transparent', stroke: '', hit: hitIndex });

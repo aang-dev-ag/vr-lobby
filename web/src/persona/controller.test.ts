@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { fieldTarget, type FieldElement } from '../audio/dictation.ts';
+import { asGuest, guestActing } from '../ui/guest.ts';
 import type { UiContent, UiElement } from '../ui/elements.ts';
 import type { PageMessage, Prompt } from '../world/bridgeV2.ts';
 import type { StateMessage } from './instances.ts';
@@ -42,6 +43,8 @@ const toggle = (label: string) => toggles((shown.get('personas')!.content as UiC
 function fakeField(): { input: FieldInput; element: () => (FieldElement & { isConnected: boolean }) | null } {
   let active: (FieldElement & { isConnected: boolean }) | null = null;
   let openOpts: FieldOpenOptions | null = null;
+  /** The label of the field while the friend holds it. */
+  let guests: string | null = null;
   const clamp = (len: number, s: number, e: number): [number, number] => {
     const c = (n: number): number => Math.min(len, Math.max(0, Math.round(n)));
     const a = c(s);
@@ -51,6 +54,7 @@ function fakeField(): { input: FieldInput; element: () => (FieldElement & { isCo
   const input: FieldInput = {
     open(opts) {
       openOpts = opts;
+      guests = guestActing() ? opts.label : null;
       const [s, e] = opts.selection ? clamp(opts.value.length, opts.selection[0], opts.selection[1]) : [opts.value.length, opts.value.length];
       const el = {
         value: opts.value,
@@ -84,8 +88,13 @@ function fakeField(): { input: FieldInput; element: () => (FieldElement & { isCo
       if (active) active.isConnected = false;
       active = null;
       openOpts = null;
+      guests = null;
     },
     element: () => active as HTMLTextAreaElement | null,
+    guestLabel: () => guests,
+    ownerBusy: () => false,
+    guestIdle: () => false,
+    edit: () => {},
   };
   return { input, element: () => active };
 }
@@ -236,6 +245,25 @@ describe('the persona windows', () => {
     t.personas.frame({ type: 'persona.prompt', prompt: PROMPT });
     shown.get('approval')!.onClose!();
     expect(t.sent.filter((f) => f.type === 'persona.answer')).toEqual([expect.objectContaining({ id: 1, allow: false })]);
+  });
+});
+
+describe('a field on a shared persona window', () => {
+  it('changes hands when the other of the two presses it', async () => {
+    const t = await page();
+    t.personas.open();
+    press('personas', 'New persona');
+
+    fieldOf('Name').press!();
+    asGuest(() => fieldOf('Name').press!());
+    expect(t.field.input.guestLabel()).toBe("the persona's name");
+
+    // The owner leaving what they were at does not end the friend's field; pressing it takes it back.
+    t.personas.blur();
+    expect(t.field.input.guestLabel()).not.toBeNull();
+    fieldOf('Name').press!();
+    expect(t.field.input.guestLabel()).toBeNull();
+    expect(fieldOf('Name').active).toBe(true);
   });
 });
 

@@ -62,6 +62,8 @@ export interface TalkControlOptions {
   roomField: () => unknown;
   /** Leaves that field. */
   blurRoomField: () => void;
+  /** The field of the friend's shared panel that the player holds. */
+  remoteField: () => TextTarget | null;
   /** A line in view. */
   say: (text: string) => void;
   /** The friend is told that the player talks to their agent, or has stopped. */
@@ -106,6 +108,7 @@ export function createTalkControl(opts: TalkControlOptions) {
       return screen ? { key: screen, label: screen.label || 'your screen', keyboard: screen.forwarded ? screens.forwarded.keyboardOf(screen.sourceId ?? '') : opts.keyboard } : null;
     },
     pasteShare: () => screens.pasteShare(),
+    remote: () => opts.remoteField(),
     history: { read: () => readStored(DICTATION_HISTORY_KEY), store: (v) => writeStored(DICTATION_HISTORY_KEY, v) },
     copy: copyBrowserClipboard,
     say: (text) => opts.say((page.status.textContent = text)),

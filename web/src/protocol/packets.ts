@@ -1,3 +1,4 @@
+import { isPanelMessage, type PanelMessage } from './panel.ts';
 import { ARKIT52_COUNT } from './arkit52.ts';
 
 export const PROTOCOL_VERSION = 2;
@@ -117,6 +118,8 @@ export interface WireScreen extends Placement {
   label: string;
   width: number;
   height: number;
+  /** A panel its receiver may press and type in (`panel_input`). Older builds ignore it and only look. */
+  usable?: boolean;
 }
 
 /** One chunk of the two pages' talk about personas (persona/peer.ts, docs/PERSONAS.md §5). */
@@ -187,6 +190,7 @@ export type ControlMessage =
       peer_id: number;
       screens: WireScreen[];
     }
+  | PanelMessage
   | {
       type: 'rtc_signal';
       signal: Extract<SignalingMessage, { type: 'sdp' | 'ice' }>;
@@ -763,6 +767,6 @@ export function isControlMessage(value: unknown): value is ControlMessage {
     case 'chat_scroll':
       return isPeerId(v.peer_id) && isPeerId(v.owner) && typeof v.key === 'string' && CHAT_WINDOW_KEY.test(v.key) && isScrolledUp(v.up);
     default:
-      return isPlacementMessage(v);
+      return isPlacementMessage(v) || isPanelMessage(v);
   }
 }

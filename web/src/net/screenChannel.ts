@@ -16,6 +16,8 @@ export interface SharedScreen {
   width: number;
   height: number;
   placement: Placement;
+  /** The friend can press it and type in it. */
+  usable?: boolean;
 }
 
 /** One of the friend's. */
@@ -27,6 +29,8 @@ export interface FriendScreen {
   /** Null from a friend on version 1: it stands in its default place. */
   placement: Placement | null;
   stream: MediaStream | null;
+  /** We can press it and type in it. */
+  usable?: boolean;
 }
 
 /** What survives a live update; platform objects and plain data only. */
@@ -204,7 +208,7 @@ export class ScreenChannel {
       const mid = sender && pc.getTransceivers().find((t) => t.sender === sender)?.mid;
       if (mid === undefined || mid === null) return [];
       const { pos, yaw, pitch, size } = s.placement;
-      return [{ id: s.id, mid, label: s.label.slice(0, 128), width: s.width, height: s.height, pos, yaw, pitch, size }];
+      return [{ id: s.id, mid, label: s.label.slice(0, 128), width: s.width, height: s.height, pos, yaw, pitch, size, ...(s.usable ? { usable: true } : {}) }];
     });
     this.deps.send({ type: 'screens', peer_id, screens });
   }
@@ -251,6 +255,7 @@ export class ScreenChannel {
         height: s.height,
         placement: { pos: s.pos, yaw: s.yaw, pitch: s.pitch, size: s.size },
         stream: this.tracks.get(s.mid)?.stream ?? null,
+        ...(s.usable === true ? { usable: true } : {}),
       }));
     } else if (this.friendState) {
       const live = [...this.tracks.values()].find((t) => t.track.readyState === 'live');
