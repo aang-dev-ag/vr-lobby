@@ -702,6 +702,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "comm-dashboard"
+version = "0.1.0"
+dependencies = [
+ "cairo-rs",
+ "comm-core",
+ "comm-panel",
+ "comm-render",
+ "comm-system",
+ "log",
+]
+
+[[package]]
 name = "comm-lobby"
 version = "0.1.0"
 dependencies = [

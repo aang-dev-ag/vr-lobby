@@ -1,0 +1,13 @@
+[package]
+name = "comm-dashboard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cairo-rs = { version = "0.22.11", default-features = false, features = ["freetype", "png"] }
+comm-core = { path = "../core" }
+comm-panel = { path = "../panel" }
+comm-render = { path = "../render" }
+comm-system = { path = "../system" }
+log = "0.4"

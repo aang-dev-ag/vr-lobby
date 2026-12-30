@@ -1,0 +1,250 @@
+//! The dashboard tab's words. Those of frame-perf-overlay's pages are ported from its `i18n.cpp` (MIT, © sasaken1102r
+//! and contributors); the Lobby page's are ours. The panel's own words are in `comm_core::text`.
+
+mod en;
+mod ja;
+
+use comm_core::text::Lang;
+
+pub struct UiText {
+    pub lang: Lang,
+    pub title: &'static str,
+    pub sentence_break: &'static str,
+    pub panel_shown: &'static str,
+    pub panel_hidden: &'static str,
+    pub on: &'static str,
+    pub off: &'static str,
+
+    pub page_lobby: &'static str,
+    pub page_placement: &'static str,
+    pub page_layout: &'static str,
+    pub page_profiles: &'static str,
+    pub page_logs: &'static str,
+
+    // Footer
+    pub row_language: &'static str,
+    pub row_autostart: &'static str,
+    pub autostart_next_launch: &'static str,
+    pub autostart_not_installed: &'static str,
+    pub autostart_busy: &'static str,
+    pub autostart_failed: &'static str,
+    pub footer: &'static str,
+    pub layout_footer: &'static str,
+    pub quit: &'static str,
+    pub quit_confirm: &'static str,
+
+    // The update bar. `%s` is filled with `fill`.
+    pub update_up_to_date: &'static str,
+    pub update_checking: &'static str,
+    pub update_available: &'static str,
+    pub update_button: &'static str,
+    pub update_manual: &'static str,
+    pub update_confirm: &'static str,
+    pub update_confirm_hint: &'static str,
+    pub update_confirm_yes: &'static str,
+    pub update_confirm_no: &'static str,
+    pub update_installing: &'static str,
+    pub update_installed: &'static str,
+    pub update_install_failed: &'static str,
+    pub update_check_failed: &'static str,
+    pub update_check_now: &'static str,
+    pub update_retry: &'static str,
+    pub update_dismiss: &'static str,
+
+    // Placement
+    pub card_panel: &'static str,
+    pub row_show: &'static str,
+    pub row_size: &'static str,
+    pub row_opacity: &'static str,
+    pub row_clock: &'static str,
+    pub clock_12: &'static str,
+    pub clock_24: &'static str,
+    pub reset: &'static str,
+    pub row_position: &'static str,
+    pub row_attachment: &'static str,
+    pub attach_head: &'static str,
+    pub attach_left: &'static str,
+    pub attach_right: &'static str,
+    pub attach_room: &'static str,
+    pub bring_in_front: &'static str,
+    pub room_hint: &'static str,
+    pub room_not_placed: &'static str,
+    pub bottom_left: &'static str,
+    pub bottom_center: &'static str,
+    pub bottom_right: &'static str,
+    pub top_left: &'static str,
+    pub top_right: &'static str,
+    pub wrist_preset: &'static str,
+    /// `%s` is the distance in cm.
+    pub wrist_offset: &'static str,
+    pub position_now: &'static str,
+    pub pos_x: &'static str,
+    pub pos_y: &'static str,
+    pub pos_z: &'static str,
+    pub row_nudge: &'static str,
+    pub move_left: &'static str,
+    pub move_right: &'static str,
+    pub move_up: &'static str,
+    pub move_down: &'static str,
+    pub nearer: &'static str,
+    pub farther: &'static str,
+    pub card_facing: &'static str,
+    pub yaw_left: &'static str,
+    pub yaw_right: &'static str,
+    pub pitch_up: &'static str,
+    pub pitch_down: &'static str,
+    pub roll_left: &'static str,
+    pub roll_right: &'static str,
+    pub face_me: &'static str,
+    pub face_forward: &'static str,
+    pub angle_step_1: &'static str,
+    pub angle_step_5: &'static str,
+    pub yaw_name: &'static str,
+    pub pitch_name: &'static str,
+    pub roll_name: &'static str,
+    pub row_wrist_fade: &'static str,
+    pub row_fade_angle: &'static str,
+    pub row_curve: &'static str,
+
+    // The Layout page
+    pub look_title: &'static str,
+    pub look_hint: &'static str,
+    pub look_custom: &'static str,
+    pub look_classic_desc: &'static str,
+    pub look_cards_desc: &'static str,
+    pub look_redux_desc: &'static str,
+    pub look_custom_desc: &'static str,
+    pub look_in_use: &'static str,
+    pub look_tap_again: &'static str,
+    pub editor_title: &'static str,
+    pub editor_hint: &'static str,
+    pub editor_column: &'static str,
+    pub editor_add_target: &'static str,
+    pub editor_remove_column: &'static str,
+    pub editor_add_column: &'static str,
+    pub editor_empty_column: &'static str,
+    pub editor_drop_new_column: &'static str,
+    pub editor_compact: &'static str,
+    pub editor_drop_to_remove: &'static str,
+    pub palette_title: &'static str,
+    pub palette_hint: &'static str,
+    pub palette_group_cards: &'static str,
+    pub palette_group_redux: &'static str,
+    pub palette_group_whole: &'static str,
+    pub palette_network: &'static str,
+    pub preview: &'static str,
+    pub settings_close: &'static str,
+    pub no_settings: &'static str,
+    pub layout_saved: &'static str,
+    pub layout_stale: &'static str,
+    pub layout_save_failed: &'static str,
+    pub row_compact: &'static str,
+    pub row_items: &'static str,
+    pub row_sum_same_name: &'static str,
+    pub row_hide_system: &'static str,
+
+    // Profiles
+    pub card_profiles: &'static str,
+    pub profile_count: &'static str,
+    pub profile_none: &'static str,
+    pub profile_active: &'static str,
+    pub profile_unsaved: &'static str,
+    pub profile_use: &'static str,
+    pub profile_save: &'static str,
+    pub profile_rename: &'static str,
+    pub profile_delete: &'static str,
+    pub profile_new: &'static str,
+    pub profile_presets_moved: &'static str,
+    pub profile_built_in: &'static str,
+    pub preset_classic: &'static str,
+    pub preset_cards: &'static str,
+    pub preset_redux: &'static str,
+    pub profile_tap_again: &'static str,
+    pub tap_again: &'static str,
+    pub profile_delete_again: &'static str,
+    pub profile_not_saved: &'static str,
+    pub profile_hint: &'static str,
+    pub profile_keyboard: &'static str,
+
+    // Logs
+    pub logs_title: &'static str,
+    pub logs_intro: &'static str,
+    pub logs_summary: &'static str,
+    pub logs_timeline: &'static str,
+    pub logs_where: &'static str,
+    pub logs_dir: &'static str,
+    pub logs_sessions_what: &'static str,
+    pub logs_saves_what: &'static str,
+    pub logs_crashes_what: &'static str,
+    pub logs_four_ways: &'static str,
+    pub card_session_record: &'static str,
+    pub session_record_hint: &'static str,
+    pub session_record_off: &'static str,
+    pub no_session_yet: &'static str,
+    pub card_direct_record: &'static str,
+    pub direct_record_hint: &'static str,
+    pub card_direct_save: &'static str,
+    pub save_now: &'static str,
+    pub direct_save_hint: &'static str,
+    pub card_crash_record: &'static str,
+    pub crash_record_hint: &'static str,
+    pub row_power_off: &'static str,
+    pub power_off_unknown: &'static str,
+    pub recording: &'static str,
+    pub recorded: &'static str,
+    pub record_failed: &'static str,
+    pub cant_write: &'static str,
+    /// `%s` twice: the time, the seconds.
+    pub saved: &'static str,
+    pub save_failed: &'static str,
+    pub crash_record_failed: &'static str,
+
+    // The Lobby page
+    pub card_connection: &'static str,
+    pub card_invite: &'static str,
+    pub lobby_disabled: &'static str,
+    pub lobby_in_call: &'static str,
+    pub row_microphone: &'static str,
+    pub mic_live: &'static str,
+    pub mic_muted: &'static str,
+    pub row_voice: &'static str,
+    pub you: &'static str,
+    pub joining_invite: &'static str,
+    pub hosting_invite: &'static str,
+    pub hosting_wait: &'static str,
+    pub type_invite: &'static str,
+    pub forget_invite: &'static str,
+    pub row_name: &'static str,
+    pub change_name: &'static str,
+    pub invite_hint: &'static str,
+    pub invite_keyboard: &'static str,
+    pub name_keyboard: &'static str,
+}
+
+pub fn ui_text(lang: Lang) -> &'static UiText {
+    match lang {
+        Lang::En => &en::ENGLISH,
+        Lang::Ja => &ja::JAPANESE,
+    }
+}
+
+/// Puts `values` into the `%s` of `format`, in order.
+pub fn fill(format: &str, values: &[&str]) -> String {
+    let mut parts = format.split("%s");
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for (i, part) in parts.enumerate() {
+        out.push_str(values.get(i).copied().unwrap_or_default());
+        out.push_str(part);
+    }
+    out
+}
+
+/// A built-in layout's name by its key.
+pub fn preset_name<'a>(text: &'static UiText, key: &'a str) -> &'a str {
+    match key {
+        "classic" => text.preset_classic,
+        "cards" => text.preset_cards,
+        "redux" => text.preset_redux,
+        other => other,
+    }
+}

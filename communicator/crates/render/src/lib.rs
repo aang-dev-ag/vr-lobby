@@ -11,9 +11,11 @@ pub mod grid;
 mod redux;
 pub mod theme;
 pub mod widgets;
+mod wrap;
 
 pub use context::{ProcessItem, ProcessLists, WidgetContext};
 pub use draw::{Fonts, Pen};
 pub use grid::GridRenderer;
+pub use wrap::wrap_lines;
 /// Width of one grid column (px).
 pub const COLUMN_WIDTH: i32 = 512;

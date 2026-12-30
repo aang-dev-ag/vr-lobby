@@ -10,5 +10,6 @@ exec docker run --rm \
     -v frame-communicator-target:/target \
     -v frame-communicator-cargo:/root/.cargo/registry \
     -e CARGO_TARGET_DIR=/target \
+    ${COMM_DUMP_DIR:+-v "$COMM_DUMP_DIR:/dump" -e COMM_DUMP_DIR=/dump} \
     -w /src/communicator \
     "$image" cargo "$@"
