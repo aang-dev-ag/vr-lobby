@@ -103,7 +103,7 @@ const CRISP_SCREEN_FRAG = /* glsl */ `
       vec3 wgt = amp * peak;
       c = clamp((c + (n + s + e + w) * wgt) / (1.0 + 4.0 * wgt), 0.0, 1.0);
     }
-    // VideoTexture is uploaded as RGBA8 display sRGB, matching the WebGL/XR display output.
+    // The video is uploaded as RGBA8 display sRGB, matching the WebGL/XR display output.
     gl_FragColor = vec4(c, 1.0);
   }
 `;
@@ -137,7 +137,7 @@ export function quadLayerHalfExtents(
  * Virtual floating Steam screen supporting:
  * 1. Chrome 147+ WebXR XRQuadLayer underlay + alpha punch-through (single-resample crisp text),
  *    uploading video frames strictly on requestVideoFrameCallback().
- * 2. VideoTexture eye-buffer fallback (sRGB, mipmaps on rvfc, up to 16x anisotropy, 5-tap CAS shader).
+ * 2. Video texture eye-buffer fallback (display sRGB, mipmaps on rvfc, up to 16x anisotropy, 5-tap CAS shader).
  */
 export class VirtualScreen {
   readonly group = new THREE.Group();
@@ -160,7 +160,10 @@ export class VirtualScreen {
   private readonly hintHolder = new THREE.Group();
   private statusText = 'Waiting for video…';
   /** Stands in for the screen in pictures for an AI agent; made for the first one. */
-  private videoTex: THREE.VideoTexture | null = null;
+  private videoTex: THREE.Texture | null = null;
+  /** The size the video texture's storage was made for; 0 before the first upload. */
+  private videoTexW = 0;
+  private videoTexH = 0;
   private readonly maxAnisotropy: number;
   private label: string;
   private hasStream = false;
@@ -211,6 +214,8 @@ export class VirtualScreen {
     });
     this.bezelMesh = new THREE.Mesh(bezelGeo, bezelMat);
     this.bezelMesh.position.z = -0.012;
+    // The bezel and the screen change only in layoutMeshes, which updates their matrices.
+    this.bezelMesh.matrixAutoUpdate = false;
     this.group.add(this.bezelMesh);
 
     const screenGeo = new THREE.PlaneGeometry(1, 1);
@@ -229,6 +234,7 @@ export class VirtualScreen {
     this.screenMesh = new THREE.Mesh(screenGeo, this.fallbackMat);
     this.screenMesh.name = `virtual-screen-${options.label}`;
     this.screenMesh.visible = false;
+    this.screenMesh.matrixAutoUpdate = false;
     this.group.add(this.screenMesh);
 
     this.hint = new Tag({ size: HINT_LETTER_M, px: 36, face: 'pill', wrapEm: 48, maxLines: 2 });
@@ -248,6 +254,8 @@ export class VirtualScreen {
     this.screenMesh.scale.set(w, h, 1);
     this.waiting.resize(w, h);
     this.bezelMesh.scale.set(w + 0.07, h + 0.07, 1);
+    this.screenMesh.updateMatrix();
+    this.bezelMesh.updateMatrix();
     if (this.chrome) {
       this.chrome.grip.mesh.position.set(w / 2 + GRIP * 0.65, -h / 2 - GRIP * 0.4, 0.01);
       this.layoutMark();
@@ -417,16 +425,10 @@ export class VirtualScreen {
     void this.video.play().catch(() => {});
 
     this.videoTex?.dispose();
-    const tex = new THREE.VideoTexture(this.video);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.minFilter = THREE.LinearMipmapLinearFilter;
-    tex.magFilter = THREE.LinearFilter;
-    tex.wrapS = THREE.ClampToEdgeWrapping;
-    tex.wrapT = THREE.ClampToEdgeWrapping;
-    tex.anisotropy = this.maxAnisotropy;
-    tex.generateMipmaps = true; // THREE.VideoTexture updates via requestVideoFrameCallback
-    this.videoTex = tex;
-    this.fallbackMat.uniforms.uMap.value = tex;
+    this.videoTex = this.createVideoTexture();
+    this.videoTexW = 0;
+    this.videoTexH = 0;
+    this.fallbackMat.uniforms.uMap.value = this.videoTex;
     this.fallbackMat.uniforms.uTexSize.value.set(this.sourceWidth, this.sourceHeight);
     this.screenMesh.material = this.usingUnderlay ? this.punchThroughMat : this.fallbackMat;
     this.screenMesh.visible = true;
@@ -441,9 +443,49 @@ export class VirtualScreen {
     this.video.srcObject = null;
     this.videoTex?.dispose();
     this.videoTex = null;
+    this.videoTexW = 0;
+    this.videoTexH = 0;
     this.fallbackMat.uniforms.uMap.value = null;
     this.usingUnderlay = false;
     this.screenMesh.material = this.fallbackMat;
+  }
+
+  /**
+   * A plain texture rather than a THREE.VideoTexture: Three.js gives it immutable storage once and then
+   * only updates it in place, instead of allocating it again for every frame.
+   */
+  private createVideoTexture(): THREE.Texture {
+    const tex = new THREE.Texture(this.video);
+    // RGBA8 holding display sRGB, which the crisp shader writes out as it is.
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.anisotropy = this.maxAnisotropy;
+    tex.generateMipmaps = true;
+    return tex;
+  }
+
+  /** Marks the video's current frame for upload; false while the video does not know its size. */
+  private flagVideoUpload(): boolean {
+    const { videoWidth: w, videoHeight: h } = this.video;
+    if (!this.videoTex || !(w > 0 && h > 0)) return false;
+    if (w !== this.videoTexW || h !== this.videoTexH) {
+      // Three.js sizes the storage from the element's width and height, which stay 0 unless set.
+      this.video.width = w;
+      this.video.height = h;
+      // Storage cannot be resized, so another size takes another texture.
+      if (this.videoTexW > 0) {
+        this.videoTex.dispose();
+        this.videoTex = this.createVideoTexture();
+        this.fallbackMat.uniforms.uMap.value = this.videoTex;
+      }
+      this.videoTexW = w;
+      this.videoTexH = h;
+    }
+    this.videoTex.needsUpdate = true;
+    return true;
   }
 
   /**
@@ -452,6 +494,8 @@ export class VirtualScreen {
    */
   drawInScene(): () => void {
     if (this.screenMesh.material !== this.punchThroughMat) return () => {};
+    // Frames go to the layer alone, so the texture has none of its own until asked here.
+    if (this.video.videoWidth > 0 && this.video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) this.flagVideoUpload();
     this.screenMesh.material = this.fallbackMat;
     return () => void (this.screenMesh.material = this.punchThroughMat);
   }
@@ -535,6 +579,8 @@ export class VirtualScreen {
     this.xrLayer = null;
     this.usingUnderlay = false;
     this.screenMesh.material = this.canvasMat ?? this.fallbackMat;
+    // The texture was not fed while the layer showed the video, and a still picture sends no new frame.
+    if (this.hasStream) this.frameDirty = true;
   }
 
   /**
@@ -601,7 +647,7 @@ export class VirtualScreen {
 
   /**
    * Call once per render frame. Uploads new video frames into XRQuadLayer (when active)
-   * or updates the Three.js VideoTexture mipmaps strictly when rvfc marks a frame dirty.
+   * or updates the video texture and its mipmaps strictly when rvfc marks a frame dirty.
    */
   update(renderer: THREE.WebGLRenderer, xrFrame?: XRFrame | null, binding?: XRWebGLBinding | null): void {
     if (this.canvas) {
@@ -628,14 +674,12 @@ export class VirtualScreen {
           return;
         }
       } catch {
-        // Fall through to eye-buffer VideoTexture update
+        // Fall through to the eye-buffer texture update
       }
     }
 
-    if (this.videoTex && !hasRvfc) {
-      this.videoTex.needsUpdate = true;
-    }
-    this.frameDirty = false;
+    // Stays dirty until the video knows its size.
+    this.frameDirty = !this.flagVideoUpload();
   }
 
   private uploadVideoToGLTexture(

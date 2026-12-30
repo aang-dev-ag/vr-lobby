@@ -130,11 +130,13 @@ export class MinimalVoxelBustRenderer implements AvatarRenderer {
     const pupilGeo = new THREE.BoxGeometry(0.018, 0.018, 0.014);
     const lidGeo = new THREE.BoxGeometry(0.048, 0.034, 0.016);
 
+    const eyeWhites: THREE.Mesh[] = [];
     const makeEye = (xSign: number) => {
       const ex = xSign * 0.046;
       const white = new THREE.Mesh(eyeGeo, eyeWhiteMat);
       white.position.set(ex, 0.032, -0.098);
       this.headGroup.add(white);
+      eyeWhites.push(white);
 
       const pupil = new THREE.Mesh(pupilGeo, darkMat);
       pupil.position.set(ex, 0.032, -0.101);
@@ -199,6 +201,12 @@ export class MinimalVoxelBustRenderer implements AvatarRenderer {
 
     this.nameplate.mesh.position.set(0, 0.27, 0);
     this.object.add(this.nameplate.mesh);
+
+    // Parts that never move within the head or body; what moves them is the group they are in.
+    for (const fixed of [skull, cap, nose, ...eyeWhites, neck, shoulders, shoulderFade]) {
+      fixed.matrixAutoUpdate = false;
+      fixed.updateMatrix();
+    }
 
     this.hands = {
       left: new HandVisual(opts.accentColor),

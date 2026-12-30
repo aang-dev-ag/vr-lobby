@@ -113,6 +113,9 @@ export class WorldInstances {
     mesh.count = 0;
     // The instances are all over the room, and move.
     mesh.frustumCulled = false;
+    // The mesh itself stays put: each instance has its own matrix.
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
     this.parent.add(mesh);
     return mesh;
   }

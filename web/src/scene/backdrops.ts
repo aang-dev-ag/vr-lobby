@@ -350,6 +350,11 @@ export class Backdrop {
     );
     this.baker = profile.bakeSkies ? new SkyBaker(this.dome.geometry, profile.skyFacePx) : null;
     this.floor.rotation.x = -Math.PI / 2;
+    // Neither moves within the backdrop: only their materials change.
+    for (const fixed of [this.dome, this.floor]) {
+      fixed.matrixAutoUpdate = false;
+      fixed.updateMatrix();
+    }
     this.group.add(this.dome, this.floor);
     this.applyGround();
   }

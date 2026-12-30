@@ -40,8 +40,15 @@ describe('VirtualScreen crisp fallback material', () => {
     const mat = mesh.material as THREE.ShaderMaterial;
     expect(mat).toBeInstanceOf(THREE.ShaderMaterial);
     expect(mat.name).toBe('virtual-screen-crisp');
-    expect(mat.uniforms.uMap.value).toBeInstanceOf(THREE.VideoTexture);
-    expect((mat.uniforms.uMap.value as THREE.VideoTexture).anisotropy).toBe(16);
+    const tex = mat.uniforms.uMap.value as THREE.Texture;
+    expect(tex).toBeInstanceOf(THREE.Texture);
+    expect(tex).not.toBeInstanceOf(THREE.VideoTexture);
+    expect(tex.anisotropy).toBe(16);
+    expect(tex.colorSpace).toBe(THREE.NoColorSpace);
+    expect(tex.generateMipmaps).toBe(true);
+    expect(tex.minFilter).toBe(THREE.LinearMipmapLinearFilter);
+    expect(tex.flipY).toBe(true);
+    expect(tex.version).toBe(0);
     expect(mat.uniforms.uSharpness.value).toBeCloseTo(0.45);
 
     const restore = screen.drawInScene();
@@ -105,6 +112,110 @@ describe('VirtualScreen crisp fallback material', () => {
     expect(screen.intersectRay(backOrigin, backDir)).toBeNull();
     expect(screen.intersectRay(backOrigin, backDir, true)?.distance).toBeCloseTo(2);
     expect(screen.intersectRay(backOrigin, frontDir, true)).toBeNull();
+    screen.dispose();
+  });
+});
+
+/** A screen sharing a video whose frames and size the test hands out. */
+function sharing() {
+  let frame: (() => void) | null = null;
+  const video = {
+    play: async () => {},
+    readyState: 4,
+    videoWidth: 0,
+    videoHeight: 0,
+    width: 0,
+    height: 0,
+    requestVideoFrameCallback: (cb: () => void) => ((frame = cb), 1),
+    cancelVideoFrameCallback: () => {},
+  };
+  vi.stubGlobal('document', { createElement: (tag: string) => (tag === 'canvas' ? { width: 0, height: 0, getContext: () => null } : video) });
+  vi.stubGlobal('HTMLMediaElement', { HAVE_CURRENT_DATA: 2 });
+  const screen = new VirtualScreen({ label: 'Desktop', widthM: 2, heightM: 1.125, maxAnisotropy: 8 });
+  screen.setStream({ getVideoTracks: () => [{} as MediaStreamTrack] } as unknown as MediaStream);
+  const mesh = screen.group.children[1] as THREE.Mesh;
+  const mat = mesh.material as THREE.ShaderMaterial;
+  return {
+    screen,
+    video,
+    mesh,
+    tex: () => mat.uniforms.uMap!.value as THREE.Texture,
+    frame: (w: number, h: number) => {
+      Object.assign(video, { videoWidth: w, videoHeight: h });
+      frame!();
+    },
+    update: () => screen.update({ getContext: () => ({}) } as unknown as THREE.WebGLRenderer),
+  };
+}
+
+describe('VirtualScreen uploading video frames', () => {
+  it('waits for the size, sets it on the element and uploads only new frames into one texture', () => {
+    const { screen, video, tex, frame, update } = sharing();
+    const first = tex();
+    update();
+    expect(first.version).toBe(0);
+    // The size arrives without another frame: the one still owed goes up.
+    Object.assign(video, { videoWidth: 1920, videoHeight: 1080 });
+    update();
+    expect([video.width, video.height]).toEqual([1920, 1080]);
+    expect(first.version).toBe(1);
+    update();
+    expect(first.version).toBe(1);
+    frame(1920, 1080);
+    update();
+    expect(tex()).toBe(first);
+    expect(first.version).toBe(2);
+    screen.dispose();
+  });
+
+  it('takes another texture for another size, since its storage cannot be resized', () => {
+    const { screen, video, tex, frame, update } = sharing();
+    frame(1920, 1080);
+    update();
+    const first = tex();
+    const disposed = vi.fn();
+    first.addEventListener('dispose', disposed);
+    frame(1280, 720);
+    update();
+    expect(disposed).toHaveBeenCalledOnce();
+    expect(tex()).not.toBe(first);
+    expect(tex().version).toBe(1);
+    expect(tex().anisotropy).toBe(8);
+    expect([video.width, video.height]).toEqual([1280, 720]);
+    screen.dispose();
+  });
+
+  it('leaves the texture alone while the quad layer takes the frames, and feeds it when it is looked at', () => {
+    const { screen, mesh, tex, frame } = sharing();
+    const gl = { getParameter: () => null, pixelStorei: () => {}, bindTexture: () => {}, texSubImage2D: vi.fn() };
+    const binding = { createQuadLayer: () => ({ textureWidth: 1920, textureHeight: 1080 }), getSubImage: () => ({ colorTexture: {} }) };
+    vi.stubGlobal('XRRigidTransform', class {});
+    screen.tryCreateXRLayer(binding as unknown as XRWebGLBinding, {} as XRReferenceSpace);
+    const update = () =>
+      screen.update({ getContext: () => gl } as unknown as THREE.WebGLRenderer, {} as XRFrame, binding as unknown as XRWebGLBinding);
+    frame(1920, 1080);
+    update();
+    expect(gl.texSubImage2D).toHaveBeenCalledOnce();
+    expect(tex().version).toBe(0);
+
+    const restore = screen.drawInScene();
+    expect((mesh.material as THREE.ShaderMaterial).name).toBe('virtual-screen-crisp');
+    expect(tex().version).toBe(1);
+    restore();
+
+    // Leaving VR: a still picture sends no new frame, the last one must still show.
+    screen.clearXRLayer();
+    screen.update({} as THREE.WebGLRenderer);
+    expect(tex().version).toBe(2);
+    screen.dispose();
+  });
+
+  it('keeps the fixed meshes matrices in step with the screen size', () => {
+    const { screen, mesh } = sharing();
+    expect(mesh.matrixAutoUpdate).toBe(false);
+    screen.setWidth(3);
+    expect(new THREE.Vector3().setFromMatrixScale(mesh.matrix).x).toBeCloseTo(3);
+    expect(new THREE.Vector3().setFromMatrixScale((screen.group.children[0] as THREE.Mesh).matrix).x).toBeCloseTo(3.07);
     screen.dispose();
   });
 });

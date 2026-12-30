@@ -88,7 +88,7 @@ describe('SceneCapture', () => {
       expect(calls).toHaveLength(1);
       // The video itself, not the hole that shows the layer behind it.
       expect(calls[0].screens).toHaveLength(2);
-      for (const m of calls[0].screens) expect((m as THREE.ShaderMaterial).uniforms.uMap.value).toBeInstanceOf(THREE.VideoTexture);
+      for (const m of calls[0].screens) expect((m as THREE.ShaderMaterial).uniforms.uMap.value).toBeInstanceOf(THREE.Texture);
       // Everything is back before anything else is drawn.
       expect(materials()).toEqual(before);
       expect(hints()).toEqual([true, true]);

@@ -189,6 +189,9 @@ export class GameDesk {
   private box(w: number, h: number, d: number, material: THREE.Material, x: number, y: number, z: number): THREE.Mesh {
     const mesh = new THREE.Mesh(this.track(new THREE.BoxGeometry(w, h, d)), material);
     mesh.position.set(x, y, z);
+    // Furniture never moves on the table; the table as a whole is moved by its group.
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
     this.group.add(mesh);
     return mesh;
   }
@@ -242,7 +245,8 @@ export class GameDesk {
     // Console: a low box with a cartridge slot on top and a status light on the front.
     this.box(0.3, 0.07, 0.22, shell, CONSOLE_POS.x, CONSOLE_POS.y, CONSOLE_POS.z);
     this.box(CART_W + 0.02, 0.012, CART_D + 0.016, dark, CONSOLE_POS.x, DESK_TOP_Y + 0.07, CONSOLE_POS.z);
-    this.box(0.05, 0.008, 0.004, this.led, CONSOLE_POS.x - 0.1, CONSOLE_POS.y, CONSOLE_POS.z + 0.111);
+    const light = this.box(0.05, 0.008, 0.004, this.led, CONSOLE_POS.x - 0.1, CONSOLE_POS.y, CONSOLE_POS.z + 0.111);
+    light.matrixAutoUpdate = true;
 
     // TV behind the console, leaning back a little towards the players' eyes.
     const tv = new THREE.Group();
@@ -250,6 +254,10 @@ export class GameDesk {
     tv.rotation.x = -0.1;
     const bezel = new THREE.Mesh(this.track(new THREE.BoxGeometry(TV_W + 0.03, TV_H + 0.03, 0.03)), dark);
     bezel.position.z = -0.016;
+    for (const fixed of [tv, bezel]) {
+      fixed.matrixAutoUpdate = false;
+      fixed.updateMatrix();
+    }
     tv.add(bezel, this.tvScreen.mesh);
     this.group.add(tv);
     this.box(0.16, 0.03, 0.1, dark, 0, DESK_TOP_Y + 0.015, 0.97);
