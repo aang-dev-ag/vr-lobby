@@ -30,7 +30,7 @@ export function createPersonaStage({ acp, heard, lost, autoApproves }: PersonaSt
       const { offer } = persona.agent;
       let activeConvo: string | undefined;
       const convo = await acp.openPersona(
-        acp.providers.providers.find((p) => offerId(p.id) === offer)?.id ?? offer,
+        acp.agents.find((id) => offerId(id) === offer) ?? offer,
         {
           id: persona.id,
           version: digest,
@@ -46,7 +46,7 @@ export function createPersonaStage({ acp, heard, lost, autoApproves }: PersonaSt
         wish,
       );
       activeConvo = convo;
-      if (persona.id === ASSISTANT_ID) acp.prompt(ASSISTANT_GREETING, { convo });
+      if (persona.id === ASSISTANT_ID && wish.greet) acp.prompt(ASSISTANT_GREETING, { convo });
       return convo;
     },
     stop: (convo) => acp.closePersona(convo),
@@ -57,6 +57,8 @@ export function createPersonaStage({ acp, heard, lost, autoApproves }: PersonaSt
     },
     nameOf: (convo) => acp.agentOf(convo)?.name,
     putAway: () => acp.putAway(),
+    standing: () => acp.standing(),
+    front: (convo) => void acp.frontConvo(convo),
   };
 }
 

@@ -34,7 +34,8 @@ export function menuPanel(name: string, deps: PanelDeps) {
   if (!isView(name)) return null;
   const menu = new WristMenu(deps.backdrop(), deps.thumbnails, deps.press, false);
   return {
-    title: VIEW_TITLES[name],
+    // With only personas, the page of agents is theirs.
+    title: name === 'agent' && deps.state()?.personasOnly ? 'Personas' : VIEW_TITLES[name],
     canvas: menu.picture,
     area: viewRect(name),
     render: () => {

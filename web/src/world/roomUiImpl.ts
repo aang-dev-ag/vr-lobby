@@ -90,7 +90,7 @@ export function createRoomUiImpl(
     if (!open || now() - open.askedAt < ASK_EVERY_MS) return;
     open.askedAt = now();
     const sent = sendRequest(message, open.by);
-    note(sent ? `Sent: ${message}` : 'Not sent: your AI agent is off or not reachable');
+    note(sent ? `Sent: ${message}` : 'Not sent: your bridge is off or not reachable');
   };
 
   /** Where the window of a thing stands: above it, for as long as it is there. */

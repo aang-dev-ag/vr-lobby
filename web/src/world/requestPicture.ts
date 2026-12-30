@@ -66,7 +66,7 @@ export class RequestPicture {
     if (this.attached.length && !this.opts.several()) return this.opts.say('Your lobby bridge takes one picture at a time. Update it to send more.');
     if (this.attached.length >= MAX_ATTACHED) return this.opts.say(`At most ${MAX_ATTACHED} pictures at a time`);
     this.hold([...this.attached, id]);
-    this.opts.say('Attached. Now talk to your agent about it');
+    this.opts.say('Attached. Now say something about it');
   }
 
   /** Deletes a kept picture. */
@@ -119,7 +119,7 @@ export class RequestPicture {
     const n = this.attached.length;
     if (n === 1) return ['Drop picture', 'Picture goes with what you say next'];
     if (n > 1) return ['Drop pictures', `${n} pictures go with what you say next`];
-    return ['Show agent', 'Takes a picture of your view'];
+    return ['Take picture', 'Takes a picture of your view'];
   }
 
   private hold(ids: string[]): void {
@@ -150,7 +150,7 @@ export class RequestPicture {
         if (serial !== this.serial) return;
         this.taking = false;
         this.hold([id]);
-        this.opts.say('Picture taken. Now talk to your agent about it');
+        this.opts.say('Picture taken. Now say something about it');
       },
       (err: unknown) => {
         if (serial !== this.serial) return;
@@ -174,7 +174,7 @@ export function pictureActions(of: () => RequestPicture) {
 /** The button as the lobby has it. All of it is read late: the link and the room are made after the button. */
 export function createRequestPicture(lobby: {
   on(): boolean;
-  link(): Pick<AgentLink, 'state' | 'canSendPictures' | 'canSendSeveralPictures'>;
+  link(): Pick<AgentLink, 'state' | 'canSendPictures' | 'canSendSeveralPictures' | 'personasOnly'>;
   say(text: string): void;
   room(): {
     lobbyScene: Pick<LobbyScene, 'captureRoom'>;
@@ -189,7 +189,11 @@ export function createRequestPicture(lobby: {
     history: new PictureHistory(),
     several: () => lobby.link().canSendSeveralPictures,
     unavailable: () => {
-      if (!lobby.on()) return 'Your AI agent is off. Turn it on under "AI Agent" on the page to show it things.';
+      if (!lobby.on()) {
+        return lobby.link().personasOnly
+          ? 'Your bridge is off. Turn it on under "Personas" on the page to send pictures.'
+          : 'Your AI agent is off. Turn it on under "AI Agent" on the page to show it things.';
+      }
       if (lobby.link().state !== 'connected') return 'No picture: the lobby bridge is not connected.';
       if (!lobby.link().canSendPictures) return 'No picture: your lobby bridge is too old to send one. Update it.';
       return null;

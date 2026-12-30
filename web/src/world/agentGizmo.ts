@@ -42,8 +42,8 @@ export function agentOptions(a: AgentChoices): ThingOption[] {
     { kind: 'note', id: 'state', label: a.paused ? 'Paused.' : STATES[a.state] },
     { kind: 'button', id: 'talk', label: conversation.open ? 'Close conversation' : 'Open conversation', style: 'primary', closes: true, press: () => conversation.toggle() },
     { kind: 'button', id: 'come', label: 'Call here', closes: true, press: () => a.callHere() },
-    ...(a.stop ? [{ kind: 'button', id: 'stop', label: 'Stop agent', style: 'danger', closes: true, press: () => a.stop?.() } as const] : []),
-    ...(a.resume ? [{ kind: 'button', id: 'resume', label: 'Resume agent', style: 'primary', closes: true, press: () => a.resume?.() } as const] : []),
+    ...(a.stop ? [{ kind: 'button', id: 'stop', label: 'Stop', style: 'danger', closes: true, press: () => a.stop?.() } as const] : []),
+    ...(a.resume ? [{ kind: 'button', id: 'resume', label: 'Resume', style: 'primary', closes: true, press: () => a.resume?.() } as const] : []),
     ...(panel
       ? [{ kind: 'button', id: 'panel', label: panel.open ? 'Close panel' : panel.unread ? '● Open panel' : 'Open panel', closes: true, press: () => panel.toggle() } as const]
       : []),

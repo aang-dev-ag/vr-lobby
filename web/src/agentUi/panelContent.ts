@@ -244,7 +244,7 @@ function widgets(input: ContentInput, panel: PanelDoc, acts: PanelActs): UiEleme
 
 const PLACEHOLDER: UiElement = column(
   [
-    words('Title', 'Ask your agent to build a panel', 'plain', { align: 'center' }),
+    words('Title', 'Ask for a panel here', 'plain', { align: 'center' }),
     words('Text', 'Timers, counters, buttons: say what you want here.', 'muted', { font: 'small', align: 'center' }),
   ],
   SPACE.gap,
@@ -280,7 +280,7 @@ const host = (acts: PanelActs, target: HostTarget, label: string, style: 'normal
 function sessionList(agent: HostedAgent | null, sessions: NonNullable<ContentInput['sessions']>, acts: PanelActs, measure: Measure): Dialog {
   const mode = sessions.mode ?? 'pick';
   const away = sessions.archived ?? [];
-  const name = agent?.name ?? 'Your agent';
+  const name = agent?.name ?? 'It';
   const room = DIALOG_PX - 32;
   const rows: UiElement[] = [];
   if (mode !== 'pick') {
@@ -333,7 +333,7 @@ function asking(agent: HostedAgent | null, acts: PanelActs): Dialog | null {
   const head = confirm ? confirm.heading : permission?.kind ? `Permission needed · ${permission.kind}` : 'Permission needed';
   return {
     tone: 'warn',
-    children: [heading(head, 'warn'), question(ask.title || 'The agent asks for permission'), ...(detail.length > 0 ? [column(detail, 0)] : []), column(rows)],
+    children: [heading(head, 'warn'), question(ask.title || 'Permission is asked for'), ...(detail.length > 0 ? [column(detail, 0)] : []), column(rows)],
   };
 }
 
@@ -423,7 +423,7 @@ function footer(input: ContentInput, acts: PanelActs): UiElement[] {
     out.push({ type: 'Divider' }, line([{ ...what, sizing: { grow: 1 } }, button('undo', 'Undo', 'normal'), button('keep', 'Keep', 'primary')]));
   }
   // Also of an agent that is ready again: a turn that failed leaves it idle, with the reason.
-  const failed = agent?.error ? [words('Text', agent.error.message || agent.error.code || 'The agent failed', 'bad', { font: 'small', lines: 2 })] : [];
+  const failed = agent?.error ? [words('Text', agent.error.message || agent.error.code || 'It failed', 'bad', { font: 'small', lines: 2 })] : [];
   const more = errors.length > 1 ? ` (+${errors.length - 1} more)` : '';
   const files = errors.length > 0 ? [words('Text', errors[0] + more, 'warn', { font: 'small', lines: 2 })] : [];
   if (failed.length + files.length > 0) out.push({ type: 'Divider' }, column([...failed, ...files], 0));
@@ -450,6 +450,9 @@ function barButtons(hasDialog: boolean, agent: HostedAgent | null, restarting: b
   return [];
 }
 
+/** The title a panel has without one of its own is the bridge protocol's word (agent-ui vectors), not a word for players. */
+const shownTitle = (title: string): string => (title === 'agent panel' ? '' : title);
+
 /** The whole panel: frame and content. Deterministic; the same input gives the same content. */
 export function panelContent(input: ContentInput, measure: Measure, acts: PanelActs): UiContent {
   const { panel, agent, sessions } = input;
@@ -463,11 +466,11 @@ export function panelContent(input: ContentInput, measure: Measure, acts: PanelA
   const status = input.status && input.status.text !== '' ? input.status : null;
   const header = status
     ? words('Text', status.text, status.dim ? 'muted' : 'plain', { lines: 1, cut: status.tail ? 'start' : 'end' })
-    : words('Text', panel?.title ?? '', 'muted', { lines: 1, cut: 'end' });
+    : words('Text', shownTitle(panel?.title ?? ''), 'muted', { lines: 1, cut: 'end' });
   const under = footer(input, acts);
 
   return {
-    title: agent?.name ?? 'Your agent',
+    title: agent?.name ?? 'Panel',
     subtitle: 'only you see this',
     tag: word,
     bar,

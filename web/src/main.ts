@@ -125,7 +125,8 @@ import { createAssetOps } from './world/assets/assetOps.ts';
 import type { WorldSoundsSnapshot } from './world/assets/worldSounds.ts';
 import { createWorldMedia, type WorldMedia } from './world/worldMedia.ts';
 import type { CaptureView } from './scene/captureTypes.ts';
-import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatOf, sessionName, sessionStateWord, talkTargetName, panelSessions, withPersonas, type AgentRef, type SessionInfo } from './world/agentChat.ts';
+import { HOSTED_AGENT_ID, chatOf, sessionName, sessionStateWord, panelSessions, withPersonas, type AgentRef, type SessionInfo } from './world/agentChat.ts';
+import { chooseRow, createTalkCycle, labelDrawer, sentText, talkMenuLabels, talkName, talkOptions, talkRows } from './world/talkList.ts';
 import { ChatShareSender } from './world/chatShare.ts';
 import { FriendChatWindows } from './world/chatWindow.ts';
 import { Actors, HAND_REACH_M, shoulders, type PuppetSpec } from './world/actors.ts';
@@ -137,7 +138,7 @@ import { ActorView } from './world/actorView.ts';
 import { AgentWindows } from './world/agentWindows.ts';
 import { EyeContact } from './world/eyeContact.ts';
 import { AgentBodies, type BodyRecord, bodyOfCaller, callerOf, freeSpot, frontOf, gatedPuppets, targetOp, surroundingsOf, talkKeyOf, talkables, type Surroundings, type Talkable } from './world/agentBodies.ts';
-import { friendsListenerOf, heardOf, litBody, nextTalkPick, readTalkPick, talkChoiceOf, type TalkChoice, type TalkPick } from './world/talkAim.ts';
+import { friendsListenerOf, heardOf, litBody, readTalkPick, talkChoiceOf, type TalkChoice, type TalkPick } from './world/talkAim.ts';
 import { PanelStack } from './scene/panelStack.ts';
 import { hostedPanelSource } from './agentUi/hostedPanelSource.ts';
 import { AgentPanel, type PanelPlace } from './agentUi/agentPanel.ts';
@@ -601,7 +602,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       }
       agentStatus.textContent =
         state === 'off'
-          ? 'Helper: starts when you share a screen, open the game shelf or turn on your AI agent'
+          ? 'Helper: starts when you share a screen, open the game shelf or turn on your bridge'
           : state === 'ready'
             ? agent.shelfOutdated && gamesWanted
               ? 'Helper: connected, but too old for the game shelf — Download helper and run it once more'
@@ -1919,7 +1920,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       onSessions: (all) => {
         agentWindows.sessionsChanged();
         agentWindows.frontChanged(all?.front ?? null);
-        aiPanel.model.setSessions(panelSessions(all));
+        aiPanel.model.setSessions(aiLink.personasOnly ? null : panelSessions(all));
         renderAiSessions();
         renderAiChat();
       },
@@ -1947,7 +1948,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
           // Stays on for the next visit: that is what the player chose, here or in the other tab.
           aiOn = false;
           aiReplaced = true;
-          talk.abandon({ kind: 'problem', text: 'Another tab has your agent now, so what you said here was not sent.' });
+          talk.abandon({ kind: 'problem', text: 'Another tab has your bridge now, so what you said here was not sent.' });
         }
         renderAiAgent();
       },
@@ -1976,9 +1977,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     aiOn = on;
     aiReplaced = false;
     // What it said before may have asked for just this.
-    if (statusText.textContent?.startsWith('Paired with your lobby bridge')) setStatus(on ? 'Paired with your lobby bridge' : 'Your agent is off');
+    if (statusText.textContent?.startsWith('Paired with your lobby bridge')) setStatus(on ? 'Paired with your lobby bridge' : 'Your bridge is off');
     writeStored(AI_AGENT_ON_KEY, on ? '1' : '0');
-    if (!on) talk.abandon({ kind: 'problem', text: 'Your agent is off, so what you said was not sent.' });
+    if (!on) talk.abandon({ kind: 'problem', text: 'Your bridge is off, so what you said was not sent.' });
     syncAiLink();
   }
 
@@ -1990,7 +1991,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   function aiStatusText(state: AgentLinkState): string {
-    if (aiReplaced) return 'Off here: another lobby tab is using your agent. Turn it on to use it in this one.';
+    if (aiReplaced) return 'Off here: another lobby tab is using your bridge. Turn it on to use it in this one.';
     if (!aiPairing) return 'Not paired. Start the lobby bridge on this PC and open the pairing link it gives, or paste it here.';
     return agentLinkText(state, aiLink, window.location.origin);
   }
@@ -1998,7 +1999,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   function renderAiAgent(): void {
     if (handedOver) return;
     btnAiAgent.classList.toggle('active', aiOn);
-    btnAiToggle.textContent = aiOn ? 'Turn agent off' : 'Turn agent on';
+    labelDrawer(aiLink, aiOn, aiPairing?.url);
     btnAiToggle.classList.toggle('primary', !aiOn);
     aiStatus.textContent = aiStatusText(aiLink.state);
     renderAiAgents();
@@ -2009,8 +2010,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   /** In words, for the wrist menu and the panel in VR. */
   function aiTargetText(): string {
-    return talkTargetName(aiLink.agentList, aiTarget);
+    return talkName(aiLink, aiTarget);
   }
+  const talkCycle = createTalkCycle();
 
   const SESSION_NEW = ':new';
   /** The list to choose from: the running personas are in it too. */
@@ -2021,8 +2023,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (handedOver) return;
     const all = aiChoices();
     const agent = aiLink.hostedAgent;
-    const shown = agent !== null && all !== null && all.can;
+    const shown = !aiLink.personasOnly && agent !== null && all !== null && all.can;
     aiSessionRow.classList.toggle('hidden', !shown);
+    if (aiLink.personasOnly) renderAiAgents();
     if (!shown) return;
     const when = (ms: number): string => (ms > 0 ? ` · ${new Date(ms).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}` : '');
     const doing = (s: SessionInfo): string => (s.state && s.id !== all.current ? ` · ${sessionStateWord(s.state)}` : '');
@@ -2085,21 +2088,16 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       if (still) {
         aiTarget = { id: still.id, name: still.name };
       } else {
-        const text = `${aiTarget.name} has left. You are talking to ${talkTargetName(agents, null)} again`;
+        const text = `${aiTarget.name} has left. You are talking to ${talkName(aiLink, null)} again`;
         aiTarget = null;
         setStatus(text);
         showCaption(`${text}.`);
       }
     }
-    // The hosted agent takes whatever is not for another one, so the first choice is that agent, by name.
-    const hostedName = agents.find((a) => a.id === HOSTED_AGENT_ID)?.name;
-    const options = [new Option(hostedName ? `${hostedName} (unless you choose another)` : agents.length > 1 ? 'Any agent (whichever asks first)' : 'Any agent', '')];
-    for (const a of agents) options.push(new Option(`${agentLabel(a)} · ${agentActivity(a, aiLink.hostedAgent?.status)}`, a.id));
-    // Chosen before the bridge went away: kept, so that it holds when the bridge is back.
-    if (aiTarget && !agents.some((a) => a.id === aiTarget!.id)) options.push(new Option(aiTarget.name, aiTarget.id));
-    aiTargetSelect.replaceChildren(...options);
-    aiTargetSelect.value = aiTarget?.id ?? '';
-    aiTargetSelect.disabled = agents.length === 0 && !aiTarget;
+    const { options, value } = talkOptions(aiLink, aiTarget);
+    aiTargetSelect.replaceChildren(...options.map(([label, id]) => new Option(label, id)));
+    aiTargetSelect.value = value;
+    aiTargetSelect.disabled = talkRows(aiLink).length === 0 && !aiTarget;
     agentWindows.changed();
   }
 
@@ -2108,13 +2106,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
    * of before (any agent, then each one in turn), and after the last one back to facing.
    */
   function cycleAiTarget(): void {
-    const agents = aiLink.agentList;
-    const { pick, target } = nextTalkPick(talkPick, agents, aiTarget?.id ?? null);
+    const { pick, target } = talkCycle(aiLink, talkPick, aiTarget);
     writeStored(TALK_PICK_KEY, (talkPick = pick));
     // Back to facing: who was talked to last stays the one that hears when no puppet is faced.
     if (pick === 'puppet') return renderAiAgents();
-    const next = agents.find((a) => a.id === target);
-    setAiTarget(next ? { id: next.id, name: next.name } : null);
+    setAiTarget(target);
   }
 
   /** The conversation as a list on the page (world/chatList.ts). */
@@ -2127,10 +2123,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     renderChatList(aiChat, chatOf(aiLink.chat, front, front), { onLink: readers.openOwnLink, onReady: renderAiChat });
   }
 
-  aiTargetSelect.onchange = () => {
-    const chosen = aiLink.agentList.find((a) => a.id === aiTargetSelect.value);
-    setAiTarget(chosen ? { id: chosen.id, name: chosen.name } : null);
-  };
+  aiTargetSelect.onchange = () => setAiTarget(chooseRow(aiLink, aiTargetSelect.value));
 
   function renderAiWorld(): void {
     if (handedOver) return;
@@ -2226,7 +2219,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       const { pos, forward } = lobbyScene.getListenerPose();
       if (lobbyScene.inVR ? chatPanel.looksAt(chatPanel.isOpen(about.convo) ? about.convo : HOSTED_AGENT_ID, pos, forward) : about.convo === all?.front && !aiDrawer.classList.contains('hidden')) return;
       const title = all?.open.find((o) => o.key === about.convo)?.title;
-      text = `${agent?.name ?? 'Your agent'} replied${title ? ` in “${title}”` : all && all.open.length > 1 ? ' in a new conversation' : ''}`;
+      text = `${agent?.name ?? 'Assistant'} replied${title ? ` in “${title}”` : all && all.open.length > 1 ? ' in a new conversation' : ''}`;
       window.clearTimeout(captionTimer);
       aiCaption.textContent = text;
       aiCaption.classList.remove('hidden');
@@ -2281,20 +2274,14 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (!sent) {
       setStatus(
         aiLink.state === 'off' || aiLink.state === 'unauthorized'
-          ? 'Not sent: your AI agent is off. Turn it on first'
+          ? 'Not sent: your bridge is off. Turn it on first'
           : 'Not sent: too many requests are waiting for the bridge',
       );
       return;
     }
     aiRequestInput.value = '';
     const about = id ? ` (about "${id}")` : '';
-    setStatus(
-      aiLink.state !== 'connected'
-        ? `Your request${about} goes out once the bridge answers`
-        : aiLink.agents === 0
-          ? `Your request${about} is waiting at the bridge for an agent to join`
-          : `Sent to ${aiTarget ? aiTarget.name : 'your agent'}${about}`,
-    );
+    setStatus(sentText(aiLink, aiTarget, about));
   }
 
   // --- Talking to the agent (world/agentTalk.ts), and the pictures it takes of the room ---
@@ -2356,9 +2343,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       // Facing a puppet chooses; the list is one press away.
       agentTarget: talkPick === 'puppet' ? 'Whoever you face' : aiTargetText(),
       agent: { on: aiOn, paired: Boolean(aiPairing) || getHelperPlan().connect, link: aiLink.state, count: aiLink.agents },
-      // With a third button in its row there is only room for the short forms.
-      callLabel: 'Call agent',
-      newLabel: aiLink.hostedAgent !== null && aiLink.sessions?.can ? 'New agent' : null,
+      ...talkMenuLabels(aiLink),
       ...(agentConfig ? { agentConfig } : {}),
     };
   }
@@ -2410,7 +2395,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     } else if (aiPairing || getHelperPlan().connect) {
       setAiOn(true);
     } else {
-      setStatus('Pair your agent first: paste the link the lobby bridge prints');
+      setStatus('Pair your bridge first: paste the link the lobby bridge prints');
       aiPairingInput.focus();
     }
   };
@@ -2425,7 +2410,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     // Not left in the field: it is a password, and a live update carries field contents over.
     aiPairingInput.value = '';
     setAiPairing(pairing);
-    setStatus(aiOn ? 'Paired with your lobby bridge' : 'Paired with your lobby bridge. Now turn the agent on');
+    setStatus(aiOn ? 'Paired with your lobby bridge' : 'Paired with your lobby bridge. Now turn it on');
   };
   aiRequestInput.onfocus = () => {
     aiRequestFocusMs = performance.now();
@@ -2464,7 +2449,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     }
     setAiPairing(pairing);
     setAiDrawer(true);
-    if (!aiOn) setStatus('Paired with your lobby bridge. Turn the agent on under "AI Agent"');
+    if (!aiOn) setStatus(`Paired with your lobby bridge. Turn it on under "${btnAiAgent.textContent}"`);
   }
   // The link opened in a tab that already shows the lobby changes only the fragment.
   listen('hashchange', (ev) => takeAiPairingFromAddress(ev.oldURL));

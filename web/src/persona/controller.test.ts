@@ -595,4 +595,36 @@ describe('step 7 UI controls on minimal bridge', () => {
     t.personas.refreshFor('c1');
     expect((shown.get('personas')!.content as UiContent).title).toBe('GUPPI');
   });
+
+  it('keeps the Assistant first, with a page for what is the player’s to choose', async () => {
+    const t = await page();
+    t.personas.frame({
+      type: 'persona.offers',
+      offers: {
+        agents: [
+          { id: 'oc', name: 'OpenCode', models: [] },
+          { id: 'codex', name: 'Codex', models: [] },
+        ],
+        voices: [],
+        mcp: [],
+        room_tools: [],
+      },
+    } as never);
+    const assistant = { id: 'player-assistant', rev: 1, name: 'Assistant', instructions: '', agent: { owner: 'self', offer: 'oc' }, room_tools: [], mcp: [] };
+    t.personas.frame({ type: 'persona.state', running: [], put_away: [], approvals: [], assistant } as never);
+    t.personas.open();
+    press('personas', 'Call');
+    expect(t.sent.at(-1)).toMatchObject({ type: 'persona.start', greet: true, persona: { id: 'player-assistant' } });
+
+    t.personas.actions.open({ at: 'edit', id: 'player-assistant' });
+    expect((shown.get('personas')!.content as UiContent).title).toBe('Persona: Assistant');
+    item('Codex').press!();
+    expect(t.sent.at(-1)).toEqual({ type: 'persona.assistant', agent: { offer: 'codex' } });
+    // It is not one of the player's to keep or delete.
+    expect(t.personas.store.list()).toEqual([]);
+
+    t.personas.actions.open({ at: 'edit', id: 'player-assistant', tab: 'allowed' });
+    toggle('Commands and files without asking').set!(true);
+    expect(t.sent.at(-1)).toEqual({ type: 'persona.auto_approve', persona_id: 'player-assistant', digest: '', peer: 'self', on: true });
+  });
 });

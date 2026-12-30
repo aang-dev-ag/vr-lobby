@@ -25,8 +25,10 @@ export interface PanelModel {
   bridge: boolean;
   mine: OffersV2 | null;
   theirs: OffersV2 | null;
-  /** The default persona every player has; null where there is none. */
+  /** The Assistant every player has; null where there is none (a legacy bridge, or no agent at all). */
   assistant: PersonaV2 | null;
+  /** The owner lets the Assistant act without asking. */
+  assistantUnasked: boolean;
   personas: readonly PersonaV2[];
   /** The personas the own bridge runs, each with a body in the room; several where it knows of instances. */
   running: readonly RunningPersona[];
@@ -70,8 +72,10 @@ export interface PanelActions {
   setAutoApprove(grant: Grant, on: boolean): void;
   /** Deletes a note of an instance. */
   forget(instance: string, note: string): void;
-  /** Starts the default assistant. */
+  /** Starts the Assistant, which greets. */
   callAssistant(): void;
+  /** Lets the Assistant act without asking, or takes that back. */
+  setAssistantUnasked(on: boolean): void;
   /** Does one of the things that concern everything; `keepTemplates` spares the personas made from a template. */
   cleanUp(what: CleanUp, keepTemplates: boolean): void;
 }
@@ -81,6 +85,9 @@ interface Owned<T> {
   whose: string;
   offer: T;
 }
+
+/** Whether `owner` of an offer is this player: the Assistant, which nobody else has, names them `self`. */
+export const isMine = (m: PanelModel, owner: string): boolean => owner === m.me || owner === 'self';
 
 /** The offers of both players, each with whose it is. */
 export function offered<K extends 'agents' | 'voices' | 'mcp'>(m: PanelModel, kind: K): Array<Owned<OffersV2[K][number]>> {

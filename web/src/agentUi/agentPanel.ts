@@ -108,7 +108,7 @@ export class AgentPanel {
         this.group.add(this.window.group);
         this.moving = windowMovable(this.window, {
           key: 'agent-panel',
-          title: () => 'Your agent’s panel',
+          title: () => 'Your panel',
           sharing: { shared: () => this.window!.shared, set: (on) => this.window!.share(on) },
           options: () => this.menuOptions(),
         });

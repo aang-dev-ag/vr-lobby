@@ -9,7 +9,7 @@ export function hostedPanelSource(aiPanel: AgentPanel): PanelSource | null {
   let painted = -1;
   let aimed = false;
   return {
-    title: 'Agent panel',
+    title: 'Your panel',
     canvas,
     render: () => {
       aiPanel.update();

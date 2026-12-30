@@ -35,7 +35,7 @@ export function renderRulesPanel(container: HTMLElement, host: RulesHost): void 
     row(
       `own:${set.name}`, set.name, set.state, set.reason,
       set.kind === 'table' ? 'rules' : set.shared ? 'shared script' : 'script',
-      `Stops "${set.name}" at once. Your agent can start it again.`,
+      `Stops "${set.name}" at once. It can be started again.`,
       () => host.stop(set.name),
     ),
   );
@@ -43,15 +43,15 @@ export function renderRulesPanel(container: HTMLElement, host: RulesHost): void 
   if (friend.length > 0) {
     const line = document.createElement('span');
     line.className = 'status';
-    line.textContent = `Your friend's agent runs: ${friend.join(', ')}`;
+    line.textContent = `Running for your friend: ${friend.join(', ')}`;
     rows.push(line);
   }
   for (const copy of host.copies()) {
     rows.push(
       row(
         `copy:${copy.name}`, copy.name, copy.state, copy.reason,
-        'shared by your friend\'s agent, runs in your page too',
-        `Stops the copy of "${copy.name}" in your page at once. Your friend's page goes on running it, and their agent can start the copy again.`,
+        'shared by your friend, runs in your page too',
+        `Stops the copy of "${copy.name}" in your page at once. Your friend's page goes on running it, and can start the copy again.`,
         () => host.stopCopy(copy.name),
       ),
     );

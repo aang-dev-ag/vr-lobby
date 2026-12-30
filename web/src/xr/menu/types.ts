@@ -221,6 +221,8 @@ export interface MenuState {
   callLabel: string;
   /** Starts a new agent, a body in front of the player; null, and then without a button, where none can be started. */
   newLabel: string | null;
+  /** There are only personas to talk to, and the page of agents is theirs (world/talkList.ts). */
+  personasOnly?: boolean;
   /** Games the player's agent saved in this browser, in the order of their buttons; at most `GAME_SLOTS` are shown. */
   savedGames: ReadonlyArray<{ title: string; running: boolean }>;
   /** Configured ACP provider, model, and effort options. */

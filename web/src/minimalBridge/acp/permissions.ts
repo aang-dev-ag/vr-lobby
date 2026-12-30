@@ -410,7 +410,7 @@ const linesIn = (items: readonly Item[]): number => items.reduce((n, i) => n + i
 function detailLines(toolCall: Json, paths: readonly string[], cwd: string): string[] {
   const { main, files, rest } = partsOf(toolCall, paths, cwd);
   const total = linesIn(main) + linesIn(files) + linesIn(rest);
-  if (total === 0) return ['The agent gave no details of what it would do.'];
+  if (total === 0) return ['No details were given of what would be done.'];
   if (total <= MAX_DETAIL_LINES) return [...main, ...files, ...rest].flatMap((i) => i.lines);
   // Not everything fits, and the last line says what is missing.
   let room = MAX_DETAIL_LINES - 1;
@@ -508,7 +508,7 @@ function buildAsk(
     return { id, name: cleanText(o.name, 60) || o.kind.replace('_', ' '), kind: o.kind };
   });
   const shownKind = cleanText(kind, 40) || 'other';
-  const title = cleanText(toolCall.title, MAX_DETAIL_CHARS) || `The agent wants to use a tool (${shownKind})`;
+  const title = cleanText(toolCall.title, MAX_DETAIL_CHARS) || `Wants to use a tool (${shownKind})`;
   return {
     ask: {
       view: { title, kind: shownKind, detail: detailLines(toolCall, paths, cwd), options },

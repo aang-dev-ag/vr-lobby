@@ -26,6 +26,8 @@ export function createBridgeLink(opts: AgentLinkOptions, load: LoadMinimalBridge
   /** The link in use; null while the Minimal Bridge's client is being loaded or could not be. */
   let active: AgentLink | null = null;
   let minimal: AgentLink | null = null;
+  /** The address is a Minimal Bridge's, also before its client is loaded and while the link is off. */
+  let personasOnly = false;
   let loading: ReturnType<LoadMinimalBridge> | null = null;
   /** What `connect` asked for while loading. */
   let target: { url: string; token: string } | null = null;
@@ -59,6 +61,7 @@ export function createBridgeLink(opts: AgentLinkOptions, load: LoadMinimalBridge
 
   const useMinimal = (url: string, token: string): void => {
     target = { url, token };
+    personasOnly = true;
     if (minimal) return connectMinimal();
     const before = active;
     active = null;
@@ -84,6 +87,7 @@ export function createBridgeLink(opts: AgentLinkOptions, load: LoadMinimalBridge
 
   const useLegacy = (url: string, token: string): void => {
     target = null;
+    personasOnly = false;
     waiting = [];
     const before = active;
     active = legacy;
@@ -94,6 +98,9 @@ export function createBridgeLink(opts: AgentLinkOptions, load: LoadMinimalBridge
   const link: AgentLink = {
     get state() {
       return active?.state ?? own;
+    },
+    get personasOnly() {
+      return personasOnly;
     },
     get agents() {
       return active?.agents ?? 0;

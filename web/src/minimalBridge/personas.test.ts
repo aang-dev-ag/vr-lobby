@@ -239,6 +239,30 @@ describe('the frames of the page', () => {
 const theirs = persona({ agent: { owner: ANN.key, offer: 'x' }, voice: { owner: ME, offer: 'kokoro', voice: 'af_heart' } });
 const speak: LendCall = { kind: 'speak', offer: 'kokoro', voice: 'af_heart', text: 'Hello' };
 
+describe('what stood in the room when the page was left', () => {
+  it('has what is said meanwhile wait for the one that was in front, and calls nobody else', async () => {
+    const before = setup();
+    await before.send({ type: 'persona.people', self: ME });
+    await before.send({ type: 'persona.start', persona: persona() });
+    await before.allow();
+
+    // The next page: the same storage, the instance still to stand, and its agent slow to start.
+    let up = (): void => {};
+    const after = setup({ mem: before.mem });
+    Object.assign(after.stage, { standing: () => [{ key: 'c1', recipe: persona(), front: true }] });
+    after.stage.start.mockImplementationOnce((_r, _front, wish) => new Promise<string>((done) => (up = () => done(wish.instance!))));
+    // The page has not said yet who is here: the key it told the last one is still known.
+    let heard: string | null | undefined;
+    void after.host.summon().then((convo) => (heard = convo));
+    await after.settle();
+    expect(heard).toBeUndefined();
+    up();
+    await after.settle();
+    expect(heard).toBe('c1');
+    expect(after.stage.start).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('lending to the friend’s persona', () => {
   it('lends a voice only with approval', async () => {
     const t = setup();
@@ -347,7 +371,7 @@ describe('what a running persona borrows', () => {
     expect(t.host.callTool('convo-abcd1234', 'world_spawn', {})).toBeNull();
   });
 
-  it('stops everything when disposed', async () => {
+  it('lets go of everything when disposed, and leaves who stands in the room to stand again', async () => {
     const t = setup();
     await t.join();
     await t.send({ type: 'persona.start', persona: mixed });
@@ -355,7 +379,7 @@ describe('what a running persona borrows', () => {
     const pending = expect(t.host.speak('convo-abcd1234', 'Hi')).rejects.toThrow('gone');
     t.host.dispose();
     await pending;
-    expect(t.stage.stop).toHaveBeenCalledWith('convo-abcd1234');
+    expect(t.stage.stop).not.toHaveBeenCalled();
     expect(t.bridge).toHaveBeenLastCalledWith(false);
     expect(t.host.sendPersona({ type: 'persona.stop', persona_id: 'abcd1234' })).toBe(false);
   });

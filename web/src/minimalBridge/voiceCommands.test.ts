@@ -3,16 +3,6 @@ import { readVoiceCommand, type VoiceCommand } from './voiceCommands.ts';
 
 describe('spoken commands', () => {
   it.each<[string, VoiceCommand]>([
-    ['Auto-approve on.', { action: 'auto_approve.on' }],
-    ['turn on auto approval', { action: 'auto_approve.on' }],
-    ['Disable auto approve!', { action: 'auto_approve.off' }],
-    ['New conversation.', { action: 'conversation.new' }],
-    ['start a new chat', { action: 'conversation.new' }],
-    ['Show me my sessions', { action: 'conversation.list' }],
-    ['what chats do I have', { action: 'conversation.list' }],
-    ['conversation two', { action: 'conversation.open', number: 2 }],
-    ['Switch to conversation number 3.', { action: 'conversation.open', number: 3 }],
-    ['resume chat 9', { action: 'conversation.open', number: 9 }],
     ['Stop.', { action: 'agent.stop' }],
     ['pause the agent', { action: 'agent.pause' }],
     ['Resume', { action: 'agent.resume' }],
@@ -25,11 +15,10 @@ describe('spoken commands', () => {
 
   it('leaves a sentence that only mentions one to the agent', () => {
     for (const said of [
-      'should I turn on auto approve',
-      'auto approve',
-      'new conversation about boats',
-      'conversation ten',
-      'conversation 12',
+      // Who may act unasked, and who stands in the room, are pressed and never spoken.
+      'turn on auto approve',
+      'new conversation',
+      'list conversations',
       'stop the music in the room',
       'undo the last three walls',
       'keep the door open',

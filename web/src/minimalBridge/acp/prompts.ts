@@ -17,17 +17,23 @@ You change the room itself with the tools of the MCP server ${ROOM_SERVER} (worl
 ${REUSE}
 ${HOSTED_TURN}`;
 
-/** The introduction of the hosted agent. */
+/** The introduction of a session, without what a persona adds to it. */
 export function firstPrompt(): string {
   return `${OPENING} ${FIRST_PROMPT}\n${FIRST_PROMPT_END}`;
 }
 
-/** The introduction of an agent that is a persona: what it was made to be comes with it. */
-export function personaPrompt(name: string, instructions: string): string {
+/**
+ * The introduction of a persona: what it was made to be comes with it. `alone`: the Assistant, which the other
+ * player cannot talk to.
+ */
+export function personaPrompt(name: string, instructions: string, alone = false): string {
   const usual = firstPrompt().slice(0, -FIRST_PROMPT_END.length);
   // What would end the introduction early is taken out of it.
   const clean = (text: string): string => text.split(FIRST_PROMPT_END).join('');
-  return `${usual}The players made you a persona of their own, named "${clean(name)}". The other player may talk to you too; what they say says so. Your instructions:\n${clean(instructions)}\n${FIRST_PROMPT_END}`;
+  const who = alone
+    ? `You are your player's ${clean(name)}.`
+    : `The players made you a persona of their own, named "${clean(name)}". The other player may talk to you too; what they say says so.`;
+  return `${usual}${who} Your instructions:\n${clean(instructions)}\n${FIRST_PROMPT_END}`;
 }
 
 /** An introduction with one more thing said before it ends. */

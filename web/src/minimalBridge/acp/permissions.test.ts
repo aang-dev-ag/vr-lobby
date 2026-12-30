@@ -159,8 +159,8 @@ describe('a question', () => {
   it('says when there is nothing to show', () => {
     const decision = run({});
     if (!('ask' in decision)) throw new Error('asked');
-    expect(decision.ask.view.title).toBe('The agent wants to use a tool (other)');
-    expect(decision.ask.view.detail).toEqual(['The agent gave no details of what it would do.']);
+    expect(decision.ask.view.title).toBe('Wants to use a tool (other)');
+    expect(decision.ask.view.detail).toEqual(['No details were given of what would be done.']);
   });
 });
 

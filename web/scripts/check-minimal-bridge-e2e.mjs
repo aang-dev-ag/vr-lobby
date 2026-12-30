@@ -74,9 +74,12 @@ async function freePort() {
   return port;
 }
 
-/** A scripted ACP agent: it writes down the MCP server it was given, for this script to be its client. */
+/**
+ * A scripted ACP agent: it writes down the MCP server it was given, for this script to be its client, and every
+ * prompt it is sent.
+ */
 const AGENT = `
-import { writeFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 const out = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
 createInterface({ input: process.stdin }).on('line', (line) => {
@@ -86,7 +89,10 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   } else if (method === 'session/new') {
     writeFileSync(process.argv[2], JSON.stringify(params.mcpServers));
     out({ id, result: { sessionId: 'e2e-session' } });
-  } else if (method === 'session/prompt') out({ id, result: { stopReason: 'end_turn' } });
+  } else if (method === 'session/prompt') {
+    appendFileSync(process.argv[2] + '.prompts', JSON.stringify(params.prompt) + '\\n');
+    out({ id, result: { stopReason: 'end_turn' } });
+  }
   else if (id !== undefined && method) out({ id, result: {} });
 });
 `;
@@ -342,7 +348,18 @@ roots = [${JSON.stringify(root)}]
     assert.equal(await browser.run(() => window.e2e.link.answerScript({ id: 'x', allow: true })), false);
     passed('desktopConvo() and answerScript() are false');
 
-    // 2. /mcp: HTTP -> Rust -> WebSocket -> the page -> back.
+    // 2. No agent runs by itself: words with nobody in the room call the Assistant.
+    const inRoom = () => browser.run(() => (window.e2e.link.sessions?.open ?? []).map((o) => o.name ?? o.title));
+    const heard = () => (existsSync(`${mcpFile}.prompts`) ? readFileSync(`${mcpFile}.prompts`, 'utf8') : '');
+    await sleep(500);
+    assert.ok(!existsSync(mcpFile), 'an agent was started with nobody in the room');
+    assert.deepEqual(await inRoom(), []);
+    assert.equal(await browser.run(() => window.e2e.link.sendRequest('first words')), true);
+    await until(() => heard().includes('first words'), 'the Assistant to hear the first words');
+    assert.deepEqual(await inRoom(), ['Assistant']);
+    passed('nothing runs until something is said; then the Assistant stands and hears it');
+
+    // /mcp: HTTP -> Rust -> WebSocket -> the page -> back.
     await until(() => existsSync(mcpFile), 'the hosted agent to be given the room’s MCP server');
     const [server] = JSON.parse(readFileSync(mcpFile, 'utf8'));
     assert.match(server.url, new RegExp(`^http://127\\.0\\.0\\.1:${port}/mcp\\?tag=acp-`));
@@ -397,6 +414,23 @@ roots = [${JSON.stringify(root)}]
     const lend = await browser.run(() => window.e2e.link.bridgeConfig.settings.find((s) => s.key === 'lend').value);
     assert.equal(lend, 'on');
     passed('after a page reload the setting is still on');
+    await until(async () => (await inRoom()).length > 0, 'the Assistant to stand again');
+    assert.deepEqual(await inRoom(), ['Assistant']);
+    assert.ok(!existsSync(mcpFile), 'the reloaded page opened a new session instead of taking the old one up');
+    passed('after a page reload the Assistant stands again, in the same session');
+
+    // Words said at once, before anybody stands again, are for the one that was in front.
+    await open();
+    await browser.run(({ url, token: t }) => {
+      window.e2e.link.connect(url, t);
+      window.e2e.link.sendRequest('said right after the reload');
+    }, pairing);
+    await until(() => heard().includes('said right after the reload'), 'the words said at once to be heard');
+    assert.deepEqual(await inRoom(), ['Assistant']);
+    assert.ok(!existsSync(mcpFile), 'another session was opened for what was said');
+    const unheard = await browser.run(() => window.e2e.link.chat.filter((m) => m.undelivered).map((m) => m.text));
+    assert.deepEqual(unheard, []);
+    passed('what is said right after a reload reaches the one that stands again');
     await browser.run(() => window.e2e.link.disconnect());
 
     // 3. exec over the real transport: a process outlives the connection.

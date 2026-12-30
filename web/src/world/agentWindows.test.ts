@@ -4,7 +4,7 @@ import type { HostedAgent } from '../agentUi/types.ts';
 import type { AgentSessions } from './agentChat.ts';
 import type { AgentLink } from './agentLink.ts';
 import type { Talkable } from './agentBodies.ts';
-import { AgentWindows } from './agentWindows.ts';
+import { AgentWindows, type AgentWindowsOptions } from './agentWindows.ts';
 import { loadChatWindows } from './chatWindow.ts';
 
 function makeHarness(opts: {
@@ -13,11 +13,8 @@ function makeHarness(opts: {
   sessions?: AgentSessions | null;
   talkable?: Talkable[];
   connected?: boolean;
-  personas?: {
-    personaOf(convo: string | undefined): { id: string; name: string; outdated: boolean; canRefresh: boolean } | null;
-    editFor(convo: string): void;
-    refreshFor(convo: string): void;
-  };
+  personas?: Partial<NonNullable<AgentWindowsOptions['personas']>>;
+  personasOnly?: boolean;
 }) {
   let state: AgentLink['state'] = opts.connected === false ? 'off' : 'connected';
   let hostedAgent: HostedAgent | null = opts.hostedAgent ?? null;
@@ -29,6 +26,7 @@ function makeHarness(opts: {
     get state() {
       return state;
     },
+    personasOnly: opts.personasOnly === true,
     get canControlConvo() {
       return state === 'connected' && opts.canControlConvo;
     },
@@ -62,7 +60,19 @@ function makeHarness(opts: {
     talkTo: (key) => talkable.find((t) => t.key === key) ?? null,
     frontKey: () => sessions?.front ?? '',
     panel: { visible: () => false, unread: () => false, open: () => {}, close: () => {} },
-    ...(opts.personas ? { personas: opts.personas } : {}),
+    ...(opts.personas
+      ? {
+          personas: {
+            personaOf: () => null,
+            editFor: () => {},
+            refreshFor: () => {},
+            putAway: () => {},
+            assistant: () => null,
+            callAssistant: () => {},
+            ...opts.personas,
+          },
+        }
+      : {}),
     status: () => {},
   });
 
@@ -238,5 +248,31 @@ describe('AgentWindows Stop & Resume controls', () => {
     guppiPersona!.refresh?.();
     expect(editFor).toHaveBeenCalledExactlyOnceWith('c1');
     expect(refreshFor).toHaveBeenCalledExactlyOnceWith('c1');
+  });
+
+  it('where there are only personas, puts an instance away, starts no new agent, and calls the Assistant into an empty room', () => {
+    const putAway = vi.fn();
+    const callAssistant = vi.fn();
+    const talkable: Talkable[] = [{ key: 'c1', name: 'Scout', state: 'idle', convo: 'c1' }];
+    const h = makeHarness({
+      canControlConvo: true,
+      personasOnly: true,
+      hostedAgent: { name: 'Scout', status: 'idle' },
+      sessions: { sessions: [], current: null, can: true, front: 'c1', archived: [], canArchive: false, open: [] },
+      talkable,
+      personas: {
+        personaOf: () => ({ id: 's', name: 'Scout', outdated: false, canRefresh: false }),
+        putAway,
+        assistant: () => ({ running: false }),
+        callAssistant,
+      },
+    });
+    const choices = (h.aw as unknown as { choicesOf(key: string): { newAgent?: () => void; putAway: () => void } }).choicesOf('c1');
+    expect(choices.newAgent).toBeUndefined();
+    choices.putAway();
+    expect(putAway).toHaveBeenCalledExactlyOnceWith('c1');
+    talkable.length = 0;
+    h.aw.callAgent();
+    expect(callAssistant).toHaveBeenCalledOnce();
   });
 });

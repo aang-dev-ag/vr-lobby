@@ -75,7 +75,7 @@ describe('the assistant template', () => {
   it('is a persona within the limits, which never approves for itself', () => {
     expect(ASSISTANT_NAME.length).toBeLessThanOrEqual(MAX_NAME);
     expect(ASSISTANT_INSTRUCTIONS.length).toBeLessThanOrEqual(MAX_INSTRUCTIONS);
-    const persona = assistantPersona('claude', []);
+    const persona = assistantPersona({ offer: 'claude' }, []);
     expect(persona.auto_approve).toBe(false);
     expect(persona.voice).toBeUndefined();
   });

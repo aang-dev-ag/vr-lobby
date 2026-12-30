@@ -27,7 +27,7 @@ the plan's audit of `bridge/` and its research, not measured on this code.
 - `t3_thread_read` gives `thread.status`, `latestRunId`, `activeRunId` and `pendingRequestCount`; `t3_thread_list`
   has no `pendingRequestCount`.
 - `about()` for a conversation's first prompt runs before the persona host knows it: ask `acp.instanceOf(convo).id`
-  (persona id, or `plain:<agent>`), not `personas.of`.
+  (the persona id), not `personas.of`.
 
 ## Video sidecar (2026-12-29)
 
@@ -84,8 +84,11 @@ the plan's audit of `bridge/` and its research, not measured on this code.
 - The panel's guide is `ui_recipes` with `name: "guide"`. There is no `ui_get_guide` or `ui_put_widget`, and prompts
   must not name them.
 - A conversation's key (`c<n>`) is never given twice (`prefs.conversations`): chat lines, the panel, pictures and the
-  body's place are filed under it, and a reopened conversation keeps it. Records with `persona` are persona instances:
-  `Records.of` leaves them out, so they are not listed or opened as the agent's own.
+  body's place are filed under it, and a reopened conversation keeps it. Every record is a persona's instance; those
+  without one are from older pages and are taken over as the Assistant's when loaded.
+- Only what stood in the room when the page was loaded stands again (`standing()` in `acp/slots.ts`). Asking the
+  records at any time brought back an instance in the middle of being put away: closing its session emits events while
+  the record still says it stands (found by a test, 2026-12-30).
 - `persona.*` frames between the page and its own persona host carry instance fields the legacy protocol lacks
   (`web/src/persona/instances.ts`); the types in `world/bridgeV2.ts` are generated from Rust and stay as they are.
   `put_away` in `persona.state` is how the window knows of instances: send a legacy bridge none of those fields.
@@ -97,3 +100,20 @@ the plan's audit of `bridge/` and its research, not measured on this code.
 - `federation.dispose()` removes the remotes only: whoever made the primary transport disposes it.
 - After another tab upgrades the database (`versionchange`), the storage stays closed and every call rejects.
 - The hosted agent's MCP sessions are known by `?tag=`; one without a tag is an outside agent and gets no `ui_*`.
+
+## Only personas (2026-12-30)
+
+The player's decision ([AGENT-LAYERS.md §0](../../docs/AGENT-LAYERS.md)): agents are not things to talk to, only what a
+persona runs on. The Assistant is the default persona and always available. The legacy bridge's page is left as it is;
+UI that differs asks `link.personasOnly`.
+
+Reloading the page (checked 2026-12-30 in headless Chromium with the real bridge and a scripted agent):
+
+- The bridge answers requests out of order: two `exec.list` calls can come back swapped. Nothing may rest on the
+  order of answers; instances that stood are placed by the number in their key.
+- A page going away has no time for one write after another. Records are all handed to storage at once, and who is
+  in front is written when it changes, not after the 200 ms delay.
+- Something said right after a load arrives before the page has sent `persona.people`. The persona host keeps the
+  player's key in `prefs.own`, so that the one in front stands again and hears it instead of the Assistant.
+- `node scripts/check-minimal-bridge-e2e.mjs` in `web/` covers standing again. No CI runs it: run it after changes to
+  `minimalBridge/` (it needs `cargo build` in `minimal-bridge/` first).

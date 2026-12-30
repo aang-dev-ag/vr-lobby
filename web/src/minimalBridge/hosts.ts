@@ -28,7 +28,7 @@ import { moverOf, type Mover, type MoveTarget } from './moveGate.ts';
 import type { PageOpsRunner } from './pageOps.ts';
 import { createOfferCatalog } from './offerCatalog.ts';
 import { createPersonaLender, createPersonaStage, offerId, personaOffers } from './personaStage.ts';
-import { createPersonaHost, hasRoomTool, type MinimalPersonaHost } from './personas.ts';
+import { createPersonaHost, hasRoomTool, roomToolGroups, type MinimalPersonaHost } from './personas.ts';
 import { fromBase64 } from './speech/bytes.ts';
 import { createSpeechDsp, type SpeechDsp } from './speech/dsp.ts';
 import { spokenText } from './speech/spokenText.ts';
@@ -68,7 +68,7 @@ export interface Hosts {
   speech: SpeechHost;
   links: LinkReaderHost;
   ideas: IdeasSource;
-  /** Null for a page without personas. */
+  /** Null only while the hosts are being put together. */
   personas: MinimalPersonaHost | null;
   video: MinimalVideoAdapter;
   wakeHub: ProactiveWakeHub;
@@ -158,15 +158,21 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       .catch(warn('a persona could not be heard'));
   };
 
+  /** The agent the Assistant runs on: the one chosen for it, where it is there; else the first there is. */
+  const assistantAgent = (): string | null => {
+    const agents = acp?.agents ?? [];
+    const chosen = prefs().agent;
+    return chosen !== undefined && agents.includes(chosen) ? chosen : (agents[0] ?? null);
+  };
+
   const isAssistant = (convo: string | null | undefined): boolean => convo != null && personas?.of(convo)?.persona.id === ASSISTANT_ID;
 
   /**
-   * The player's own agent or their assistant, not a persona the friend may talk to: what a thread says is
-   * the player's. Asked of the agent host, which knows a conversation's persona before the persona host does.
+   * The player's Assistant, not a persona the friend may talk to: what a thread says is the player's. Asked of the agent host, which knows a conversation's persona before the persona host does.
    */
   const mayWatch = (convo: string | null): boolean => {
     const id = convo === null ? undefined : acp?.instanceOf(convo)?.id;
-    return id !== undefined && (id === ASSISTANT_ID || id.startsWith('plain:'));
+    return id === ASSISTANT_ID;
   };
 
   const mover = (caller: OpCaller): Mover | null => moverOf(caller, (convo) => acp?.instanceOf(convo) ?? null, mcp.hub.agents());
@@ -181,8 +187,9 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       const name = acp?.agentOf(convo)?.name;
       return { convo, ...(name !== undefined ? { name } : {}) };
     },
-    // With no agent of the page's own, requests wait for one that connects by itself.
-    control: () => (acp && acp.hostedAgent !== null ? { ask } : null),
+    // With nothing to run a persona on, requests wait for a guest that connects by itself.
+    // Also with its bridge away: what is said to one that stands in the room waits for it.
+    control: () => (acp && (acp.agents.length > 0 || acp.sessions !== null) ? { ask } : null),
     allows: (session, tool) => {
       const convo = convoOf(session);
       const persona = convo === null ? null : (personas?.of(convo)?.persona ?? null);
@@ -216,11 +223,20 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
   });
   const chat = mcp.hub.chat;
 
-  const hostedRef = (convo: string): AgentRef => acp?.agentOf(convo) ?? { id: HOSTED_AGENT_ID, name: 'Agent' };
+  const hostedRef = (convo: string): AgentRef => acp?.agentOf(convo) ?? { id: HOSTED_AGENT_ID, name: 'Assistant' };
 
-  /** A request, or a wake of a rule set, for the agent the page hosts. */
+  /** A request, or a wake of a rule set, for the one in front; with nobody there, the Assistant is called. */
   function ask(request: PlayerMessage, wake?: Wake): void {
     const key = wake?.convo ?? acp?.sessions?.front ?? undefined;
+    if (key !== undefined || !personas) return tell(key, request, wake);
+    // What it runs on has to be known first: something may be said while the link is still coming up.
+    void Promise.resolve(acp?.attach())
+      .then(() => personas?.summon())
+      .then((up) => tell(up ?? undefined, request, wake))
+      .catch(warn('the Assistant could not be called'));
+  }
+
+  function tell(key: string | undefined, request: PlayerMessage, wake?: Wake): void {
     const pictures = [request.picture, ...(request.more_pictures ?? [])].filter((p) => p !== undefined);
     const line = chat.add({
       from: 'player',
@@ -237,8 +253,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       const stored = key === undefined ? null : mcp.pictures.save(`convo:${key}`, { source: 'player', mime: picture.mime, data_b64: picture.data_b64 });
       if (stored) notes.push(`The player sent a picture of what they saw: it is "${stored.id}"; call lobby_get_picture to see it.`);
     }
-    // A rule set, which the other player may have written, gives the assistant no work.
-    const delivered = !(wake && isAssistant(key)) && acp?.prompt(request.text, { notes, ...(key !== undefined ? { convo: key } : {}), ...(wake ? { rules: wake.rules } : {}) });
+    const delivered = key !== undefined && acp?.prompt(request.text, { notes, convo: key, ...(wake ? { rules: wake.rules } : {}) });
     if (!delivered) chat.amend(line, (m: ChatMessage) => ({ ...m, undelivered: true }));
   }
 
@@ -260,6 +275,14 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       }
     },
     onCatalog: (source, discovered) => catalog.recordAgentOptions(source, discovered),
+    adopt: (source) => assistantPersona({ offer: offerId(source) }, roomToolGroups().map((g) => g.id)),
+    onAgentsAvailable: () => {
+      // Lines said to nobody in particular are filed by the agent the Assistant runs on.
+      const pick = assistantAgent();
+      if (pick !== null) chat.switchBucket(pick);
+      personas?.refresh();
+      options.onHostedChange();
+    },
     onManifest: (listener) => federated.onManifest(listener),
     retired: (source) => federated.retired(source),
     storage,
@@ -274,12 +297,6 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       onHostedAgent: (agent) => {
         mcp.hub.setHosted(agent ? { id: HOSTED_AGENT_ID, name: agent.name, listening: agent.status === 'idle' && !agent.paused } : null);
         page.onHostedAgent?.(agent);
-        options.onHostedChange();
-      },
-      onProviders: (providers) => {
-        if (providers.active !== null) chat.switchBucket(providers.active);
-        page.onProviders?.(providers);
-        personas?.refresh();
         options.onHostedChange();
       },
       onSessions: (sessions) => {
@@ -434,28 +451,50 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     },
   });
 
-  command = createLobbyCommands({ acp: hosted, agentUi, stopSpeaking: () => speech.stopSpeaking(), note: (text) => page.onSay(text) });
+  command = createLobbyCommands({ acp: hosted, agentUi, stopSpeaking: () => speech.stopSpeaking() });
 
-  if (page.onPersona) {
-    personas = createPersonaHost({
-      storage,
-      memory: mcp.memory,
-      // Whether the bridge is there is the adapter's to say.
-      callbacks: { onPersona: page.onPersona },
-      assistant: (roomTools) => {
-        const agent = hosted.providers.active;
-        return agent === null ? null : assistantPersona(offerId(agent), roomTools);
-      },
-      offers: () => personaOffers(hosted.providers.providers.map((p) => p.id), prefs(), catalog),
-      stage: createPersonaStage({
-        acp: hosted,
-        heard: (convo, text, from) => chat.add({ from: 'player', text: `${from}: ${text}`, agent: hostedRef(convo), convo }),
-        lost: (line) => chat.amend(line, (m) => ({ ...m, undelivered: true })),
-        autoApproves: (convo) => personas?.autoApproves(convo) ?? false,
-      }),
-      lender: createPersonaLender({ transport: federated, dsp, prefs, catalog }),
-    });
-  }
+  // Every instance in the room is a persona's, so there is always a host for them.
+  const offered = () => personaOffers(hosted.agents, prefs(), catalog);
+  personas = createPersonaHost({
+    storage,
+    memory: mcp.memory,
+    // Whether the bridge is there is the adapter's to say.
+    callbacks: page.onPersona ? { onPersona: page.onPersona } : {},
+    assistant: (roomTools) => {
+      const agent = assistantAgent();
+      if (agent === null) return null;
+      const { agent: chosen, model, effort } = prefs();
+      const offer = offered().agents.find((a) => a.id === offerId(agent));
+      // A model or effort chosen for one agent means nothing to another, and one no longer there is left out.
+      const its = chosen === agent ? { model, effort } : {};
+      return assistantPersona(
+        {
+          offer: offerId(agent),
+          ...(its.model !== undefined && offer?.models.includes(its.model) ? { model: its.model } : {}),
+          ...(its.effort !== undefined && offer?.efforts?.includes(its.effort) ? { effort: its.effort } : {}),
+        },
+        roomTools,
+      );
+    },
+    async setAssistant({ offer, model, effort }) {
+      const agent = hosted.agents.find((id) => offerId(id) === offer);
+      if (agent === undefined) return;
+      await updatePrefs(storage, ({ model: _model, effort: _effort, ...before }) => ({
+        ...before,
+        agent,
+        ...(model !== undefined ? { model } : {}),
+        ...(effort !== undefined ? { effort } : {}),
+      }));
+    },
+    offers: offered,
+    stage: createPersonaStage({
+      acp: hosted,
+      heard: (convo, text, from) => chat.add({ from: 'player', text: `${from}: ${text}`, agent: hostedRef(convo), convo }),
+      lost: (line) => chat.amend(line, (m) => ({ ...m, undelivered: true })),
+      autoApproves: (convo) => personas?.autoApproves(convo) ?? false,
+    }),
+    lender: createPersonaLender({ transport: federated, dsp, prefs, catalog }),
+  });
 
   const links = createLinkReaderHost({ transport: primary });
   // Of the federation: the clone may be on a computer this bridge forwards to.

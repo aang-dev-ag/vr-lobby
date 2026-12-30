@@ -11,7 +11,7 @@ import type { AcpSession } from './session.ts';
 /** The id of the hosted agent among the room's agents (`HOSTED_AGENT_ID` of world/agentChat.ts). */
 export const HOSTED_ID = 'acp';
 
-/** A conversation of a persona: it runs while the persona stands in the room, and is kept for the next time. */
+/** What a conversation is an instance of: it runs while it stands in the room, and is kept for the next time. */
 export interface PersonaTalk {
   id: string;
   /** The digest of the persona as it is: a changed one starts a new conversation. */
@@ -27,9 +27,15 @@ export interface PersonaTalk {
   recipe?: PersonaV2 | undefined;
 }
 
+/** It stood in the room when the page was left. */
+export interface Standing {
+  key: string;
+  recipe: PersonaV2;
+  front: boolean;
+}
+
 export interface Slot {
-  /** Without one, it is an instance of the plain persona of its agent. */
-  persona?: PersonaTalk;
+  persona: PersonaTalk;
   key: string;
   /** Which of its persona's instances in the room it is. */
   nth: number;
@@ -66,9 +72,10 @@ export interface Slot {
   updatedMs: number;
 }
 
-export function newSlot(key: string, source: string, acpId: string | null): Slot {
+export function newSlot(key: string, source: string, acpId: string | null, persona: PersonaTalk): Slot {
   const now = Date.now();
   return {
+    persona,
     key,
     nth: 1,
     source,
@@ -97,8 +104,6 @@ export function newSlot(key: string, source: string, acpId: string | null): Slot
 
 /** Not yet anything to come back to. */
 export const isUntouched = (s: Slot): boolean => s.fresh && !s.prompted && s.waiting.length === 0;
-/** A blank conversation of an agent goes again when the player turns elsewhere; a persona was stood up. */
-export const isBlank = (s: Slot): boolean => !s.persona && isUntouched(s);
 
 export function viewOf(slot: Slot): HostedAgent {
   const name = slot.session?.view().name ?? slot.source;
@@ -129,11 +134,8 @@ export function stateOf(slot: Slot): SessionState {
   return status === 'idle' ? 'ready' : 'error';
 }
 
-/** The persona it is an instance of. */
-export const personaOf = (s: Pick<Slot, 'persona' | 'source'>): string => s.persona?.id ?? `plain:${s.source}`;
-
 /** What it is called: by its persona, never by what its agent makes of the conversation. */
-export const nameOf = (s: Slot): string => instanceName(s.persona?.name ?? viewOf(s).name, s.nth);
+export const nameOf = (s: Slot): string => instanceName(s.persona.name, s.nth);
 
 export function openConvo(slot: Slot, title: string): OpenConvo {
   return {
@@ -145,8 +147,8 @@ export function openConvo(slot: Slot, title: string): OpenConvo {
     // Handing a conversation to a desktop app is gone for good.
     canDesktop: false,
     home: slot.place ?? `instance:${slot.key}`,
-    ...(slot.persona ? { persona: true } : {}),
-    ...(slot.persona?.color ? { color: slot.persona.color } : {}),
+    persona: true,
+    ...(slot.persona.color ? { color: slot.persona.color } : {}),
     ...(slot.paused ? { paused: true as const } : {}),
   };
 }

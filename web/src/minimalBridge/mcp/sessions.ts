@@ -189,7 +189,7 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
     let agent = agents.get(key);
     if (!agent) {
       serial++;
-      agent = { id: `a${serial}`, name: `Agent ${serial}`, ...(client ? { client: cut(client, 40) } : {}) };
+      agent = { id: `a${serial}`, name: `Guest ${serial}`, ...(client ? { client: cut(client, 40) } : {}) };
       agents.set(key, agent);
       if (!seen.has(key)) seen.set(key, { open: 0, at: now() });
       announce();
@@ -231,7 +231,7 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
     const line = chat.add({
       from: 'player',
       text: request.text,
-      ...(target !== undefined ? { agent: target ?? { id: request.to!, name: 'an agent that has left' } } : {}),
+      ...(target !== undefined ? { agent: target ?? { id: request.to!, name: 'someone who has left' } } : {}),
       ...(request.source === 'voice' ? { spoken: true as const } : {}),
       ...(undelivered ? { undelivered: true as const } : {}),
       ...(request.picture ? { picture: true as const } : {}),
@@ -250,7 +250,7 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
     caller(session) {
       const identity = options.hosted?.(session);
       if (identity) {
-        const name = identity.name ?? hosted?.name ?? 'Agent';
+        const name = identity.name ?? hosted?.name ?? 'Assistant';
         return { id: HOSTED_AGENT_ID, name, convo: identity.convo };
       }
       const { id, name } = admit(session);

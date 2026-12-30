@@ -74,7 +74,7 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
   function set(next: boolean): void {
     on = next;
     opts.stored.write(on ? '1' : '0');
-    opts.button.textContent = on ? 'Agent Voices: On' : 'Agent Voices: Muted';
+    opts.button.textContent = on ? 'Voices: On' : 'Voices: Muted';
     opts.button.classList.toggle('active', on);
     if (!on) agentVoice.stop();
     share.hearsChanged();

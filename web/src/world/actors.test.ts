@@ -66,7 +66,7 @@ describe('Actors', () => {
     // Its eyes are no higher than a puppet's can be.
     expect(first).toMatchObject({ id: 'p1', name: 'p1', pos: [0, 2.5, 0] });
     expect(forward(first.rot)[0]).toBeCloseTo(1, 5);
-    expect(a.spawn({ name: '  ', pos: [0, 1, 0] })).toMatchObject({ id: 'p2', name: 'Agent' });
+    expect(a.spawn({ name: '  ', pos: [0, 1, 0] })).toMatchObject({ id: 'p2', name: 'Puppet' });
     expect(sent[0]).not.toHaveProperty('agent');
     // An agent's body says so, for the other side to draw it as one.
     a.spawn({ id: 'me', pos: [0, 1, 0], agent: true });

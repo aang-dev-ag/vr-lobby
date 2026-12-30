@@ -78,7 +78,7 @@ export function createMoveGate({ always, remember, ask, now = () => Date.now() }
       kind: 'call',
       title: `Let "${who.name}" move "${target.name}"?`,
       lines: [
-        `"${target.name}" is the body of another agent.`,
+        `"${target.name}" is somebody else’s body.`,
         who.guest ? 'Always: while it stays connected.' : `Always: for every "${who.persona}", until you revoke it, or change the persona.`,
       ],
       detail: '',

@@ -24,7 +24,7 @@ describe('what a persona can name of this computer', () => {
 
   it('starts the agent the persona names', async () => {
     const openPersona = vi.fn(async () => 'c1');
-    const acp = { providers: { providers: SOURCES.map((id) => ({ id })) }, openPersona } as unknown as MinimalAcpHost;
+    const acp = { agents: SOURCES, openPersona } as unknown as MinimalAcpHost;
     const stage = createPersonaStage({ acp, heard: () => 0, lost: () => {} });
     for (const source of SOURCES) {
       const persona = { id: 'p', rev: 1, name: 'P', instructions: '', agent: { owner: 'self', offer: offerId(source) }, room_tools: [], mcp: [] };

@@ -97,7 +97,7 @@ export function createForwardedScreens(opts: ForwardedScreensOptions) {
       else if (shown.length > 1) status = `Showing ${shown.length} screens`;
       else if (problem) status = problem;
       else if (sources.length > 0) status = 'Choose a screen';
-      else status = opts.agentOn() ? 'No screens from your bridge' : 'Turn your agent on on the page';
+      else status = opts.agentOn() ? 'No screens from your bridge' : 'Turn your bridge on on the page';
       let mouseStatus: string;
       if (!mouse) mouseStatus = 'Pointing does not move that computer’s mouse';
       else if (pictures.length === 0) mouseStatus = 'Applies to the screens you show';

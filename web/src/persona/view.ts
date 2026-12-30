@@ -8,6 +8,7 @@ import { instance } from './view/instance.ts';
 import { list } from './view/list.ts';
 import type { PanelActions, PanelModel } from './view/model.ts';
 import { persona } from './view/persona.ts';
+import { ASSISTANT_ID } from './instances.ts';
 
 export { approvalWindow } from './view/approval.ts';
 export { wholeText, type CleanUp, type FieldId, type PanelActions, type PanelModel, type Screen, type Tab } from './view/model.ts';
@@ -17,8 +18,8 @@ export function personaPanel(m: PanelModel, a: PanelActions): UiContent {
   const at = m.screen;
   if (at.at === 'cleanup') return cleanUp(m, a, at);
   if (at.at === 'list') return list(m, a);
-  const of = m.personas.find((p) => p.id === at.id);
+  const of = at.id === ASSISTANT_ID ? m.assistant : m.personas.find((p) => p.id === at.id);
   if (!of) return list(m, a);
-  if (at.at === 'edit') return persona(m, a, of, at.tab ?? 'who', at.deleting === true);
+  if (at.at === 'edit') return persona(m, a, of, at.tab ?? (at.id === ASSISTANT_ID ? 'brain' : 'who'), at.deleting === true);
   return instance(m, a, of, at) ?? persona(m, a, of, 'room', false);
 }

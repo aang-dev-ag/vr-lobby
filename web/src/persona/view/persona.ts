@@ -3,8 +3,8 @@ import { Button, Card, Label, Text, Toggle, Window, ownerOnly, type BarButton, t
 import { CHARACTER_PRESETS, readInstructions } from '../character.ts';
 import { PERSONA_COLORS } from '../colors.ts';
 import { isGuppiPersona } from '../guppiTemplate.ts';
-import type { PersonaV2 } from '../instances.ts';
-import { chosen, field, grid, offered, side, unasked, type PanelActions, type PanelModel, type Tab } from './model.ts';
+import { ASSISTANT_ID, type PersonaV2 } from '../instances.ts';
+import { chosen, field, grid, isMine, offered, side, unasked, type PanelActions, type PanelModel, type Tab } from './model.ts';
 
 /** One choice of a few short words, the chosen one lit. */
 const pick = (on: boolean, label: string, press: () => void): UiElement => Button(label, press, on ? 'primary' : 'normal');
@@ -48,8 +48,10 @@ function who(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
 }
 
 function brain(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
-  const agents = offered(m, 'agents');
-  const agent = agents.find((o) => o.owner === p.agent.owner && o.offer.id === p.agent.offer);
+  const own = p.id === ASSISTANT_ID;
+  // The Assistant runs on this player's own alone.
+  const agents = offered(m, 'agents').filter((o) => !own || o.owner === m.me);
+  const agent = agents.find((o) => (o.owner === p.agent.owner || (own && o.owner === m.me)) && o.offer.id === p.agent.offer);
   const out: UiElement[] = [
     Card('Agent and machine', [
       ...agents.map((o) => chosen(o === agent, o.offer.name, o.whose, () => a.edit({ ...p, agent: { owner: o.owner, offer: o.offer.id } }))),
@@ -70,6 +72,8 @@ function brain(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
       ...agent.offer.efforts.map((effort) => pick(p.agent.effort === effort, effort, () => a.edit({ ...p, agent: { ...usual, effort } }))),
     ])));
   }
+  // What it is there to do and what it has is the page's own: only what it runs on is chosen.
+  if (own) return out;
   const groups = (p.agent.owner === m.me ? m.mine : m.theirs)?.room_tools ?? m.mine?.room_tools ?? [];
   if (groups.length > 0) {
     out.push(Card('Room tools', groups.map((g) =>
@@ -93,8 +97,19 @@ function brain(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
   return out;
 }
 
+/** The Assistant needs no approval and is nobody else's: there is one thing to allow it. */
+function allowedAssistant(m: PanelModel, a: PanelActions): UiElement[] {
+  return [
+    Text('It asks before it runs commands or changes files.', 'muted'),
+    ownerOnly(Toggle('Commands and files without asking', m.assistantUnasked, (on) => a.setAssistantUnasked(on))),
+    ...m.approvals.filter((g) => g.persona_id === ASSISTANT_ID && (g as typeof g & { moves?: true }).moves).map((g) =>
+      Card('It may move the bodies of others', [ownerOnly(Button('Take it back', () => a.revoke(g), 'danger'))])),
+  ];
+}
+
 /** What it may do without asking, and what the other player may do with it. */
 function allowed(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
+  if (p.id === ASSISTANT_ID) return allowedAssistant(m, a);
   const out: UiElement[] = [];
   const mineRuns = p.agent.owner === m.me;
   const theirsRuns = m.friend !== null && p.agent.owner === m.friend.key;
@@ -107,7 +122,7 @@ function allowed(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
     const { moves, auto_approve: auto } = g as typeof g & { moves?: true; auto_approve?: true };
     const whom = g.peer === 'self' ? 'you' : g.peer_name;
     out.push(Card(`For ${whom}`, [
-      Text(`${moves ? 'May move the bodies of other agents. ' : `May be run${auto ? ', and runs commands and changes files without asking' : ''}. `}${g.session ? 'For this session.' : 'Until you take it back.'}`, 'muted'),
+      Text(`${moves ? 'May move other bodies in the room. ' : `May be run${auto ? ', and runs commands and changes files without asking' : ''}. `}${g.session ? 'For this session.' : 'Until you take it back.'}`, 'muted'),
       ...(!moves && m.putAway !== null ? [ownerOnly(Toggle('Commands and files without asking', auto === true, (on) => a.setAutoApprove(g, on)))] : []),
       ownerOnly(Button('Take it back', () => a.revoke(g), 'danger')),
     ]));
@@ -125,7 +140,7 @@ function allowed(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
 
 /** Its instances: those in the room, those put away, and for the other player's, talking to it. */
 function room(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
-  const mineRuns = p.agent.owner === m.me;
+  const mineRuns = isMine(m, p.agent.owner);
   const theirsRuns = m.friend !== null && p.agent.owner === m.friend.key;
   const out: UiElement[] = [];
   if (theirsRuns) {
@@ -175,7 +190,8 @@ export function persona(m: PanelModel, a: PanelActions, p: PersonaV2, tab: Tab, 
     id, label, on: tab === id, ...(tab === id ? { style: 'primary' as const } : {}), press: () => a.open({ at: 'edit', id: p.id, tab: id }),
   });
   const notice = m.notice === '' ? [] : [Text(m.notice, 'warn')];
-  const mineRuns = p.agent.owner === m.me;
+  const mineRuns = isMine(m, p.agent.owner);
+  const own = p.id === ASSISTANT_ID;
   const add = !mineRuns || (m.putAway === null && m.running.some((r) => r.id === p.id && r.rev === p.rev))
     ? []
     : [Button(here > 0 && m.putAway !== null ? `+ Add another ${p.name} to the room` : `+ Add ${p.name} to the room`, () => a.start(p, m.putAway === null ? {} : { fresh: true }), 'primary')];
@@ -185,7 +201,7 @@ export function persona(m: PanelModel, a: PanelActions, p: PersonaV2, tab: Tab, 
   return {
     ...Window(`Persona: ${p.name}`, [...notice, ...TABS[tab](m, a, p), ...(tab === 'who' ? [remove] : [])]),
     bar: [{ id: 'back', label: '‹ All', press: () => a.open({ at: 'list' }) }],
-    chips: [chip('who', 'Who it is'), chip('brain', 'Runs on'), chip('allowed', 'Allowed'), chip('room', here > 0 ? `In the room · ${here}` : 'In the room')],
+    chips: [...(own ? [] : [chip('who', 'Who it is')]), chip('brain', 'Runs on'), chip('allowed', 'Allowed'), chip('room', here > 0 ? `In the room · ${here}` : 'In the room')],
     ...(add.length > 0 ? { footer: add } : {}),
     ...(unasked(m, p) ? { guestReadOnly: true } : {}),
   };

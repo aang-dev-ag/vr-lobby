@@ -72,7 +72,7 @@ export function windowLines(chat: readonly ChatMessage[], trace: readonly TraceE
   const none = (kind: 'thought' | 'log', text: string): void => {
     if (!lines.some((l) => l.kind === kind)) lines.push({ kind, text });
   };
-  if (show.thoughts) none('thought', noThoughts ? 'This agent does not say what it thinks.' : 'No thoughts heard from this agent yet.');
+  if (show.thoughts) none('thought', noThoughts ? 'It does not say what it thinks.' : 'No thoughts heard yet.');
   if (show.log) none('log', 'Nothing in the log yet.');
   return lines;
 }
@@ -108,13 +108,13 @@ function chipsOf(view: ChatWindowView, show: { thoughts: boolean; log: boolean }
 function barOf(view: ChatWindowView, onBar: { stop(): void; resume(): void }): BarButton[] {
   switch (view.control) {
     case 'stop':
-      return [{ id: 'stop', label: 'Stop', style: 'danger', hint: 'stop the agent and hold queued turns', press: () => onBar.stop() }];
+      return [{ id: 'stop', label: 'Stop', style: 'danger', hint: 'stop what it is doing and hold queued turns', press: () => onBar.stop() }];
     case 'stopping':
       return [{ id: 'stopping', label: 'Stopping…', style: 'danger', hint: 'stopping the current turn' }];
     case 'resume':
-      return [{ id: 'resume', label: 'Resume', style: 'primary', hint: 'continue where the agent left off', press: () => onBar.resume() }];
+      return [{ id: 'resume', label: 'Resume', style: 'primary', hint: 'continue where it left off', press: () => onBar.resume() }];
     case 'resuming':
-      return [{ id: 'resuming', label: 'Resuming…', style: 'primary', hint: 'resuming the agent' }];
+      return [{ id: 'resuming', label: 'Resuming…', style: 'primary', hint: 'starting again where it left off' }];
     default:
       return [];
   }

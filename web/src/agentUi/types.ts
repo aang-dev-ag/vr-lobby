@@ -228,6 +228,8 @@ export interface HostedAgent {
   effort?: AgentConfigSelector;
   /** The player has switched auto-approve on: what the agent asks is allowed without asking them. */
   auto_approve?: true;
+  /** Whether it may act unasked is set on its persona, so there is no switch for it here (Minimal Bridge). */
+  per_persona?: true;
   /** The player is to confirm that auto-approve goes on. */
   confirm?: { id: string; kind: 'auto_approve' };
   /** The player stopped this conversation; queued prompts and wakes wait until it is resumed. */
@@ -658,7 +660,7 @@ export function readChange(raw: unknown): Change | null {
         changes.push(typeof c.id === 'string' ? { kind, what, id: cleanText(c.id, 64) } : { kind, what });
       }
     }
-    return { label: cleanText(raw.label, MAX_DETAIL_CHARS) || 'The agent changed the panel', changes };
+    return { label: cleanText(raw.label, MAX_DETAIL_CHARS) || 'The panel was changed', changes };
   } catch {
     return null;
   }

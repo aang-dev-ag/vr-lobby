@@ -1,40 +1,35 @@
 /**
- * The hosted agent of the page: which agent is in use, its open conversations (each with a process of
- * its own), the requests that wait for them, and what the page is told. What the legacy bridge did in
- * `hosted/`, without a bridge: the bridge only runs the processes.
+ * The instances in the room, each a conversation of a persona with a process of its own, the requests that
+ * wait for them, and what the page is told. An agent is only what such a process runs: it has no conversation,
+ * name or settings of its own here (docs/AGENT-LAYERS.md). The bridge only runs the processes.
  */
-import type { HostedAgent, ProvidersState } from '../../agentUi/types.ts';
-import type { Bring, PutAway, StartWish } from '../../persona/instances.ts';
+import type { HostedAgent } from '../../agentUi/types.ts';
+import { ASSISTANT_ID, type Bring, type PersonaV2, type PutAway, type StartWish } from '../../persona/instances.ts';
 import type { AgentRef } from '../../world/agentChat.ts';
-import { MAX_SESSIONS, type AgentSessions, type SessionInfo } from '../../world/agentChat.ts';
-import type { AutoApproveWish } from '../../agentUi/hostedView.ts';
+import type { AgentSessions } from '../../world/agentChat.ts';
 import type { Mover } from '../moveGate.ts';
 import type { McpIngressManifest } from '../wire.ts';
 import type { AcpCallbacks, AcpHost, MinimalBridgePrefs, MinimalStorage, MinimalTransport } from '../contracts.ts';
 import { ExecChannel, ExecRouter, openHttpChannel, openSocketChannel, type LineChannel } from './client.ts';
-import { agentSources, providersState, type AgentSource, type ConfigKind } from './options.ts';
-import { AutoApprove } from './permissions.ts';
-import { alsoTold, firstPrompt, lobbyContext, personaPrompt, withContext } from './prompts.ts';
+import { agentSources, type AgentSource } from './options.ts';
+import { alsoTold, lobbyContext, personaPrompt, withContext } from './prompts.ts';
 import { openSetup, playerInstructions, record, type ActivityKind } from './setup.ts';
 import { defaultPrefs, updatePrefs } from '../storage.ts';
 import { Records } from './records.ts';
 import { AcpSession, DEFAULT_TIMEOUTS, type LiveState, type PastLine, type SessionEvent, type Timeouts } from './session.ts';
-import { agentRef, isBlank, isBusy, isDown, isUntouched, nameOf, newSlot, openConvo, personaOf, stateOf, viewOf, type PersonaTalk, type Slot } from './slot.ts';
+import { agentRef, isBusy, isDown, isUntouched, nameOf, newSlot, openConvo, viewOf, type PersonaTalk, type Slot, type Standing } from './slot.ts';
 import {
   applySuccession,
   buildRecord,
-  canReplaceActive,
   findReplaceable,
   isSafeToPark,
   keptRecord,
   listPutAway,
-  recoverCandidates,
+  made,
+  standingRecords,
 } from './slotLifecycle.ts';
 
-/**
- * So many instances are in the room at once, each with an agent process. One more takes the place of an
- * idle conversation of an agent; a persona that was stood up stays until it is put away.
- */
+/** So many instances are in the room at once, each with an agent process. One stays until it is put away. */
 export const MAX_INSTANCES = 8;
 /** So many requests wait for a busy agent; one more is not delivered. */
 export const MAX_WAITING = 20;
@@ -62,6 +57,10 @@ export interface AcpHostOptions {
   idleParkMs?: number;
   /** For agents on several bridges (federatedTransport.ts); without it, the transport's own ingress. */
   mcpIngressFor?: (source: string) => McpIngressManifest | undefined;
+  /** The persona an agent's own conversation of an earlier page is taken over as: the Assistant on it. */
+  adopt?: (source: string) => PersonaV2;
+  /** The agents there are to run a persona on have changed. */
+  onAgentsAvailable?: () => void;
   /** The agents there are may have changed while the connection stayed. */
   onManifest?: (listener: () => void) => () => void;
   /** An agent of a bridge that was taken away. */
@@ -75,6 +74,8 @@ export interface AcpHostOptions {
 }
 
 export interface MinimalAcpHost extends AcpHost {
+  /** The agents a persona can run on here. */
+  readonly agents: readonly string[];
   /** The conversation whose agent has the MCP sessions of this `?tag=`. */
   convoOfMcpTag(tag: string): string | null;
   prompt(text: string, about?: { rules?: string; convo?: string; notes?: readonly string[] }): boolean;
@@ -89,8 +90,10 @@ export interface MinimalAcpHost extends AcpHost {
   openPersona(source: string, talk: PersonaTalk, front: boolean, wish?: StartWish): Promise<string>;
   /** Puts it away: it is kept, to be brought back. */
   closePersona(convo: string): void;
-  /** The instances of personas that are put away, the last one first. */
+  /** The instances that are put away, the last one first. */
   putAway(): PutAway[];
+  /** Those that stood in the room when the page was left; null until what is kept was read. */
+  standing(): Standing[] | null;
 }
 
 const random = (): string => Math.random().toString(36).slice(2, 10);
@@ -103,44 +106,39 @@ class Host implements MinimalAcpHost {
   private readonly router: ExecRouter;
   private readonly records: Records;
   private readonly timeouts: Timeouts;
-  private readonly auto: AutoApprove;
   private readonly off: () => void;
   private readonly parker: ReturnType<typeof setInterval> | undefined;
   private readonly idleParkMs: number;
   private prefs: MinimalBridgePrefs = defaultPrefs();
   private sources: AgentSource[] = [];
-  private active: string | null = null;
   private slots: Slot[] = [];
   private front: string | null = null;
+  /** Those that stood in the room when the page was loaded, until they stand or are put away. */
+  private stood = new Set<string>();
   private serial = 0;
   private counter = Date.now() % 1_000_000_000;
-  /** The agent's own list of its conversations, as it last gave it. */
-  private listed: SessionInfo[] = [];
   private loaded = false;
   private wanted = false;
   private attaching: Promise<void> | null = null;
   private readonly offManifest: (() => void) | undefined;
   /** Changes of the manifest, taken in one after the other. */
   private updating: Promise<void> = Promise.resolve();
-  /** The player chose or asked something: from then, no other agent takes its place by itself. */
-  private used = false;
   private disposed = false;
-  private told = { agent: 'null', providers: '', sessions: 'null' };
+  private told = { agent: 'null', agents: '', sessions: 'null' };
 
   constructor(private readonly opts: AcpHostOptions) {
     this.router = new ExecRouter(opts.transport);
     this.records = new Records(opts.storage);
     this.timeouts = { ...DEFAULT_TIMEOUTS, ...opts.timeouts };
-    this.auto = new AutoApprove(this.timeouts.confirm, () => this.publish());
     this.off = opts.transport.onState((state) => {
-      if (state === 'connected' && this.wanted) this.attach().catch((e: unknown) => console.warn('the agent could not be taken up again', e));
+      if (state === 'connected' && this.wanted) this.attach().catch((e: unknown) => console.warn('the conversation could not be taken up again', e));
       this.publish();
     });
     this.offManifest = opts.onManifest?.(() => {
       this.updating = this.updating
         .then(() => this.attaching)
         .then(() => this.takeSources())
-        .catch((e: unknown) => console.warn('the agents of another bridge could not be taken up', e));
+        .catch((e: unknown) => console.warn('what another bridge holds could not be taken up', e));
     });
     this.idleParkMs = opts.idleParkMs ?? DEFAULT_IDLE_PARK_MS;
     if (this.idleParkMs > 0) this.parker = setInterval(() => this.parkIdle(), Math.min(60_000, Math.max(10, this.idleParkMs / 4)));
@@ -160,74 +158,38 @@ class Host implements MinimalAcpHost {
     return this.slot(this.front);
   }
 
+  /** How the instance in front is: what the page shows of it, and answers. */
   get hostedAgent(): HostedAgent | null {
     const slot = this.connected ? this.frontSlot : undefined;
     if (!slot) return null;
-    const agent = viewOf(slot);
-    if (this.auto.on) agent.auto_approve = true;
-    else if (this.auto.confirm !== null) agent.confirm = { id: this.auto.confirm, kind: 'auto_approve' };
-    return agent;
+    // What it runs on, and whether it may act unasked, are its persona's and not chosen here.
+    const { model: _model, effort: _effort, ...view } = viewOf(slot);
+    return { ...view, name: nameOf(slot), per_persona: true };
   }
 
-  get providers(): ProvidersState {
-    return this.connected ? providersState(this.sources, this.active) : { active: null, providers: [] };
+  get agents(): readonly string[] {
+    return this.connected ? this.sources.map((s) => s.id) : [];
   }
 
   get canControlConvo(): boolean {
-    return this.connected && this.active !== null;
+    return this.connected && this.slots.length > 0;
   }
 
   private titleOf(slot: Slot): string {
-    return slot.title || this.records.get(slot.acpId ?? '')?.title || this.listed.find((s) => s.id === slot.acpId)?.title || '';
+    return slot.title || this.records.get(slot.acpId ?? '')?.title || '';
   }
 
-  /** Every conversation known of the agent in use, the last changed first. */
-  private allSessions(): Array<SessionInfo & { archived: boolean }> {
-    if (this.active === null) return [];
-    const rows = new Map<string, SessionInfo & { archived: boolean }>();
-    for (const s of this.listed) {
-      const record = this.records.get(s.id);
-      // The agent knows nothing of personas, and lists theirs with its own.
-      if (!record?.persona) rows.set(s.id, { ...s, archived: record?.archived === true });
-    }
-    for (const r of this.records.of(this.active)) {
-      if (!r.prompted) continue;
-      const known = rows.get(r.id);
-      rows.set(r.id, {
-        id: r.id,
-        title: r.title || known?.title || '',
-        changedMs: Math.max(r.updated_ms, known?.changedMs ?? 0),
-        archived: r.archived,
-      });
-    }
-    return [...rows.values()].sort((a, b) => b.changedMs - a.changedMs);
-  }
-
+  /** Those in the room. There is no list of conversations besides: what is put away is its persona's. */
   get sessions(): AgentSessions | null {
-    if (!this.connected || this.active === null || this.slots.length === 0) return null;
-    const all = this.allSessions();
-    const row = (s: SessionInfo): SessionInfo => {
-      const open = this.slots.find((x) => x.acpId === s.id);
-      return { id: s.id, title: s.title, changedMs: s.changedMs, ...(open ? { state: stateOf(open) } : {}) };
-    };
-    const rows = all.filter((s) => !s.archived).map(row);
-    // A new one is not among them before it was asked something. In front it is "a new conversation";
-    // behind, it needs a row to come back by.
-    for (const slot of this.slots) {
-      // A persona's is listed by the page, from `open`; another agent's is not among this one's.
-      if (slot.persona || slot.source !== this.active || slot.key === this.front || slot.acpId === null || all.some((s) => s.id === slot.acpId)) continue;
-      rows.unshift({ id: slot.acpId, title: 'New conversation', changedMs: slot.updatedMs, state: stateOf(slot) });
-    }
-    const sessions = rows.slice(0, MAX_SESSIONS);
-    const front = this.frontSlot;
+    if (!this.connected || this.slots.length === 0) return null;
     return {
-      sessions,
-      current: sessions.find((s) => s.id === front?.acpId)?.id ?? null,
-      can: this.slots.some((s) => s.session?.canLoad === true) || this.slots.length > 1,
+      sessions: [],
+      current: null,
+      can: true,
       open: this.slots.map((s) => openConvo(s, this.titleOf(s))),
       front: this.front,
-      archived: all.filter((s) => s.archived).slice(0, MAX_SESSIONS).map(row),
-      canArchive: true,
+      archived: [],
+      canArchive: false,
     };
   }
 
@@ -235,13 +197,12 @@ class Host implements MinimalAcpHost {
   private publish(): void {
     if (this.disposed) return;
     const { callbacks } = this.opts;
-    const providers = this.providers;
     const agent = this.hostedAgent;
     const sessions = this.sessions;
-    const now = { agent: JSON.stringify(agent), providers: JSON.stringify(providers), sessions: JSON.stringify(sessions) };
+    const now = { agent: JSON.stringify(agent), agents: this.agents.join(), sessions: JSON.stringify(sessions) };
     const before = this.told;
     this.told = now;
-    if (now.providers !== before.providers) callbacks.onProviders?.(providers);
+    if (now.agents !== before.agents) this.opts.onAgentsAvailable?.();
     if (now.agent !== before.agent) callbacks.onHostedAgent?.(agent);
     if (now.sessions !== before.sessions) callbacks.onSessions?.(sessions);
   }
@@ -277,13 +238,12 @@ class Host implements MinimalAcpHost {
     return `c${conversations}`;
   }
 
-  private makeSlot(acpId: string | null, source = this.active ?? '', persona?: PersonaTalk): Slot {
+  private makeSlot(acpId: string | null, source: string, persona: PersonaTalk): Slot {
     const record = acpId === null ? undefined : this.records.get(acpId);
     const kept = record?.key !== undefined && !this.slot(record.key) ? record.key : null;
-    const slot = newSlot(kept ?? this.newKey(), source, acpId);
-    if (persona) slot.persona = persona;
+    const slot = newSlot(kept ?? this.newKey(), source, acpId, persona);
     // It keeps its number where no other in the room has it.
-    const taken = new Set(this.slots.filter((s) => personaOf(s) === personaOf(slot)).map((s) => s.nth));
+    const taken = new Set(this.slots.filter((s) => s.persona.id === persona.id).map((s) => s.nth));
     for (slot.nth = record?.nth ?? 1; taken.has(slot.nth); ) slot.nth += 1;
     if (record) {
       slot.title = record.title ?? '';
@@ -294,29 +254,23 @@ class Host implements MinimalAcpHost {
       slot.updatedMs = record.updated_ms;
       if (record.place !== undefined) slot.place = record.place;
     }
-    this.slots.push(slot);
+    // Those that stood before are listed as they were, however the answers to their starts come in.
+    const later = this.stood.has(slot.key) ? this.slots.findIndex((s) => this.stood.has(s.key) && made(s.key) > made(slot.key)) : -1;
+    this.slots.splice(later < 0 ? this.slots.length : later, 0, slot);
     return slot;
   }
 
-  /** What its persona sets. The plain persona of an agent goes by what the player chose for that agent. */
-  private settingsOf(slot: Slot): { introduction?: string; model?: string | undefined; effort?: string | undefined; autoApprove: () => boolean } {
-    const { persona } = slot;
-    const told = [playerInstructions(slot.source), this.opts.about?.(slot.key) ?? ''].filter(Boolean).join('\n');
-    const about = told === '' ? undefined : told;
-    // A persona approves by itself only where its owner allowed that; the player's switch is for their own.
-    if (persona) {
-      const introduction = personaPrompt(persona.name, persona.instructions);
-      const rawApprove = persona.autoApprove;
-      const approve = typeof rawApprove === 'function' ? rawApprove : () => rawApprove;
-      return {
-        introduction: about ? alsoTold(introduction, about) : introduction,
-        model: persona.model,
-        effort: persona.effort,
-        autoApprove: approve,
-      };
-    }
-    const chosen = this.prefs.agent === slot.source ? this.prefs : undefined;
-    return { ...(about ? { introduction: alsoTold(firstPrompt(), about) } : {}), model: chosen?.model, effort: chosen?.effort, autoApprove: () => this.auto.on };
+  private settingsOf({ persona, source, key }: Slot): { introduction: string; model?: string | undefined; effort?: string | undefined; autoApprove: () => boolean } {
+    const told = [playerInstructions(source), this.opts.about?.(key) ?? ''].filter(Boolean).join('\n');
+    const introduction = personaPrompt(persona.name, persona.instructions, persona.id === ASSISTANT_ID);
+    const rawApprove = persona.autoApprove;
+    return {
+      introduction: told === '' ? introduction : alsoTold(introduction, told),
+      model: persona.model,
+      effort: persona.effort,
+      // It approves by itself only where its owner allowed that.
+      autoApprove: typeof rawApprove === 'function' ? rawApprove : () => rawApprove,
+    };
   }
 
   private session(slot: Slot, channel: LineChannel, tag: string): AcpSession {
@@ -371,8 +325,8 @@ class Host implements MinimalAcpHost {
         const ready = await session.start(resume);
         if (ready) {
           slot.acpId = session.sessionId;
-          // A persona's instance goes on in the new session: the old one is not another instance.
-          if (slot.persona && before !== null && before !== slot.acpId) this.records.delete(before);
+          // An instance goes on in the new session: the old one is not another instance.
+          if (before !== null && before !== slot.acpId) this.records.delete(before);
           return true;
         }
         if (!session.diedLoading || resume === null) return false;
@@ -419,6 +373,7 @@ class Host implements MinimalAcpHost {
     slot.waiting = [];
     this.save(slot);
     this.slots.splice(at, 1);
+    this.stood.delete(slot.key);
     slot.session?.close();
     slot.session = null;
     if (slot.acpId === null) return;
@@ -429,7 +384,7 @@ class Host implements MinimalAcpHost {
     }
     const record = this.records.get(slot.acpId);
     if (!record) return;
-    const { live: _live, front: _front, ...kept } = record;
+    const { live: _live, front: _front, standing: _standing, ...kept } = record;
     this.records.put(kept, true);
   }
 
@@ -533,18 +488,6 @@ class Host implements MinimalAcpHost {
     this.opts.onTurn?.(slot.key, 'end');
     // At once: a page loaded now must not say this again.
     this.changed(slot, true);
-    this.refresh(slot);
-  }
-
-  private refresh(slot: Slot): void {
-    slot.session
-      ?.list()
-      .then((rows) => {
-        if (!rows || slot.source !== this.active) return;
-        this.listed = rows.map((r) => ({ id: r.id, title: r.title, changedMs: r.updated_ms }));
-        this.publish();
-      })
-      .catch((e: unknown) => console.warn('the conversations could not be listed', e));
   }
 
   // --- Requests.
@@ -588,7 +531,6 @@ class Host implements MinimalAcpHost {
     const said = text.trim().slice(0, MAX_REQUEST_CHARS);
     const slot = this.slot(about.convo ?? this.front);
     if (!said || !slot || this.disposed) return false;
-    this.used ||= about.rules === undefined;
     this.log(slot, 'asked', about.rules === undefined ? said : `(rule set ${about.rules}) ${said}`);
     const context = lobbyContext({ rules: about.rules, notes: about.notes });
     // What the player says themselves ends a pause; a rule set's wake does not.
@@ -610,78 +552,37 @@ class Host implements MinimalAcpHost {
 
   // --- What the player presses.
 
-  private bring(slot: Slot): void {
-    if (slot.key === this.front) return;
+  private turnTo(slot: Slot): void {
     const before = this.frontSlot;
     this.front = slot.key;
-    // A new one in which nothing was asked is not kept.
-    if (before && isBlank(before)) this.closeSlot(before);
-    else if (before) this.save(before);
+    // Who is in front is written at once: a page that is reloaded right after may not get to write it.
+    if (before && before !== slot) this.save(before, true);
     slot.usedAt = Date.now();
-    // The list and the agent shown are those of the one the player turned to.
-    if (!slot.persona && slot.source !== this.active) {
-      this.active = slot.source;
-      this.listed = [];
-      this.refresh(slot);
-    }
-    if (slot.parked) void this.launch(slot);
+  }
+
+  /** What the one turned to last said, and how it is. */
+  private show(slot: Slot): void {
     this.opts.callbacks.onAgentReply?.(slot.lastReply ?? { turn: 0, text: '', done: true });
-    this.changed(slot);
+    this.changed(slot, true);
   }
 
-  /** Makes room for one more instance: the conversation left alone longest that has nothing to do goes. */
-  private makeRoom(): boolean {
+  private bring(slot: Slot): void {
+    if (slot.key === this.front) return;
+    this.turnTo(slot);
+    if (slot.parked) void this.launch(slot);
+    this.show(slot);
+  }
+
+  private hasRoom(): boolean {
     if (this.slots.length < MAX_INSTANCES) return true;
-    const idle = this.slots
-      .filter((s) => !s.persona && !s.paused && s.key !== this.front && s.waiting.length === 0 && !isBusy(viewOf(s).status))
-      .sort((a, b) => a.usedAt - b.usedAt)[0];
-    if (!idle) {
-      this.note(`${MAX_INSTANCES} agents stand in the room already. Stop one, or wait for one to finish, before you add another.`);
-      return false;
-    }
-    this.closeSlot(idle);
-    return true;
-  }
-
-  openSession(id: string | null): boolean {
-    if (!this.connected || this.active === null) return false;
-    this.used = true;
-    const open = this.slots.find((s) => (id === null ? isBlank(s) && s.source === this.active : s.acpId === id));
-    if (open) {
-      this.bring(open);
-      return true;
-    }
-    if (id !== null && !this.allSessions().some((s) => s.id === id)) return false;
-    if (!this.makeRoom()) return false;
-    const slot = this.makeSlot(id);
-    void this.launch(slot);
-    this.bring(slot);
-    return true;
+    this.note(`${MAX_INSTANCES} stand in the room already. Put one away before you add another.`);
+    return false;
   }
 
   frontConvo(key: string): boolean {
     const slot = this.connected ? this.slot(key) : undefined;
     if (!slot) return false;
     this.bring(slot);
-    return true;
-  }
-
-  archiveSession(id: string, archived: boolean): boolean {
-    const known = this.allSessions().find((s) => s.id === id);
-    if (!this.connected || this.active === null || !known || known.archived === archived) return false;
-    const open = archived ? this.slots.find((s) => s.acpId === id) : undefined;
-    if (open && (open.waiting.length > 0 || isBusy(viewOf(open).status))) {
-      this.note(`${this.titleOf(open) || 'That conversation'} is still at work. Stop it, or wait for it, before you archive it.`);
-      return false;
-    }
-    if (open) this.save(open);
-    const record = this.records.get(id) ?? { id, source: this.active, archived, updated_ms: known.changedMs, prompted: true, title: known.title };
-    this.records.put({ ...record, archived }, true);
-    if (open) {
-      if (open.key === this.front) this.openSession(null);
-      this.closeSlot(open);
-    }
-    this.publish();
     return true;
   }
 
@@ -736,66 +637,8 @@ class Host implements MinimalAcpHost {
     return true;
   }
 
-  selectProvider(id: string): boolean {
-    if (!this.connected || !this.sources.some((s) => s.id === id)) return false;
-    this.used = true;
-    const front = this.frontSlot;
-    if (id === this.active && front && !isDown(front)) {
-      this.publish();
-      return true;
-    }
-    const there = this.slots.filter((s) => !s.persona && s.source === id && !isDown(s)).sort((a, b) => b.usedAt - a.usedAt)[0];
-    if (!there && !this.makeRoom()) return false;
-    // Those in the room stay. One of this agent that is down is opened anew.
-    for (const slot of [...this.slots]) if (!slot.persona && slot.source === id && isDown(slot)) this.closeSlot(slot);
-    const before = this.frontSlot;
-    if (before && before !== there && isBlank(before)) this.closeSlot(before);
-    else if (before) this.save(before);
-    this.listed = [];
-    this.active = id;
-    this.prefer(id);
-    if (there) this.bring(there);
-    else this.openFront();
-    return true;
-  }
-
-  /** The agent the next page starts with. A model or effort chosen for one agent means nothing to another. */
-  private prefer(agent: string): void {
-    if (this.prefs.agent !== agent) this.savePrefs(({ model: _model, effort: _effort, ...rest }) => ({ ...rest, agent }));
-  }
-
-  setAgentConfig(kind: ConfigKind, value: string): boolean {
-    const slot = this.connected ? this.frontSlot : undefined;
-    const session = slot?.session;
-    if (!slot || !session || session.status !== 'idle') return false;
-    session
-      .setConfig(kind, value)
-      .then((done) => {
-        // A persona's own are not changed from its conversation.
-        if (!done || slot.persona) return;
-        this.prefer(slot.source);
-        this.savePrefs((prefs) => ({ ...prefs, [kind]: value }));
-      })
-      .catch((e: unknown) => console.warn('the agent could not be configured', e));
-    return true;
-  }
-
   answerPermission(id: string, optionId?: string): boolean {
     return this.connected && (this.frontSlot?.session?.answerPermission(id, optionId) ?? false);
-  }
-
-  setAutoApprove({ on, id, permissionId }: AutoApproveWish): boolean {
-    if (!this.connected) return false;
-    const status = this.frontSlot ? viewOf(this.frontSlot).status : 'stopped';
-    // Asked only of an agent that could ask something.
-    if (on && id === undefined && status !== 'idle' && status !== 'working' && status !== 'waiting-permission') return false;
-    const confirmed = this.auto.wish({ on, ...(id !== undefined ? { id } : {}) });
-    if (this.prefs.auto_approve !== this.auto.on) {
-      const on = this.auto.on;
-      this.savePrefs((prefs) => ({ ...prefs, auto_approve: on }));
-    }
-    if (confirmed && permissionId !== undefined) this.frontSlot?.session?.allowWaiting(permissionId);
-    return true;
   }
 
   convoOfMcpTag(tag: string): string | null {
@@ -813,7 +656,7 @@ class Host implements MinimalAcpHost {
     const slot = this.slot(convo);
     if (!slot) return null;
     const { persona } = slot;
-    return { id: personaOf(slot), version: persona?.version ?? '', rev: persona?.recipe?.rev ?? 0, persona: persona?.name ?? viewOf(slot).name, name: nameOf(slot) };
+    return { id: persona.id, version: persona.version, rev: persona.recipe?.rev ?? 0, persona: persona.name, name: nameOf(slot) };
   }
 
   busy(convo: string): boolean {
@@ -839,7 +682,7 @@ class Host implements MinimalAcpHost {
     const kept = replaced ? undefined : keptRecord(this.records, this.slots, source, talk, wish);
     if (wish.instance !== undefined && !kept) throw new Error('that one cannot be brought back');
     // One that is in the room leaves it for its successor, so there is room.
-    if (!replaced?.slot && !this.makeRoom()) throw new Error('there is no room for one more');
+    if (!replaced?.slot && !this.hasRoom()) throw new Error('there is no room for one more');
     const live = kept?.live && running.includes(kept.live.handle_id) ? kept.live : null;
     const slot = this.makeSlot(kept?.id ?? null, source, talk);
     if (replaced) {
@@ -860,14 +703,14 @@ class Host implements MinimalAcpHost {
     slot.fresh = !slot.prompted;
     // Standing one up again starts it afresh: what was stopped, or waited, when it left is not taken up.
     if (!live) Object.assign(slot, { paused: false, interrupted: false, waiting: [] });
-    const resume = async (id: string, process: LiveState): Promise<boolean> => {
-      await this.takeLive(slot, id, process);
-      this.drain(slot);
-      return true;
-    };
-    const launched = kept && live ? resume(kept.id, live) : this.launch(slot);
-    if (front) this.bring(slot);
-    const ready = await launched;
+    // In front before anything of it is told: a question it has is asked of the player who looks at it.
+    if (front) this.turnTo(slot);
+    const goOn = kept && live ? this.takeLive(slot, kept.id, live) : null;
+    const launching = goOn ? null : this.launch(slot);
+    // There in the room, whether or not it is turned to.
+    if (front) this.show(slot);
+    else this.publish();
+    const ready = await (goOn ? goOn() : launching);
     if (!this.slots.includes(slot)) throw new Error('it was stopped');
     if (!ready) {
       const why = viewOf(slot).error?.message;
@@ -881,13 +724,20 @@ class Host implements MinimalAcpHost {
     return listPutAway(this.records, this.slots);
   }
 
+  standing(): Standing[] | null {
+    if (!this.connected || !this.loaded) return null;
+    return standingRecords(this.records, this.slots, (source) => this.reachable(source)).filter((s) => this.stood.has(s.key));
+  }
+
   closePersona(convo: string): void {
     const slot = this.slot(convo);
-    if (!slot?.persona) return;
+    if (!slot) return;
     const inFront = slot.key === this.front;
     if (inFront) this.front = null;
     this.closeSlot(slot);
-    if (inFront) this.openFront();
+    // The one the player turned to last takes its place in front.
+    const next = inFront ? [...this.slots].sort((a, b) => b.usedAt - a.usedAt)[0] : undefined;
+    if (next) this.bring(next);
     else this.publish();
   }
 
@@ -906,20 +756,40 @@ class Host implements MinimalAcpHost {
     if (!this.loaded) {
       const prefs = await this.opts.storage.get('prefs', PREFS_KEY);
       if (prefs) this.prefs = prefs;
-      this.auto.on = this.prefs.auto_approve;
       await this.records.load();
       this.serial = Math.max(this.serial, this.prefs.conversations ?? 0, this.records.claimKeys());
+      this.adoptPlain();
+      this.stood = new Set(standingRecords(this.records, [], () => true).map((s) => s.key));
       this.loaded = true;
     }
     this.sources = agentSources(this.opts.transport.manifest, this.prefs.agent);
-    const wanted = this.prefs.agent;
-    this.active ??= this.sources.find((s) => s.id === wanted)?.id ?? this.sources[0]?.id ?? null;
-    const running = await this.running();
-    if (this.slots.length) await this.reconnect(running);
-    else if (this.active !== null && this.reachable(this.active)) await this.recover(running);
+    if (this.slots.length) await this.reconnect(await this.running());
     this.publish();
-    const front = this.frontSlot;
-    if (front) this.refresh(front);
+  }
+
+  /**
+   * Conversations an earlier page kept of an agent alone become the Assistant's, so that nothing is lost. One
+   * that was running or in the room stands there again (`standing`).
+   */
+  private adoptPlain(): void {
+    const { adopt } = this.opts;
+    if (!adopt) return;
+    for (const record of this.records.plain()) {
+      // Nothing was asked in it: there is nothing to keep.
+      if (record.prompted === false) {
+        this.records.delete(record.id);
+        continue;
+      }
+      const recipe = adopt(record.source);
+      this.records.put({
+        ...record,
+        key: record.key ?? this.newKey(),
+        // Archived, in the words of before: put away.
+        archived: false,
+        persona: { id: recipe.id, version: '', recipe },
+        ...(record.live ? { standing: true } : {}),
+      });
+    }
   }
 
   private async running(): Promise<string[]> {
@@ -937,21 +807,8 @@ class Host implements MinimalAcpHost {
     this.sources = agentSources(this.opts.transport.manifest, this.prefs.agent);
     const arrived = new Set(this.sources.filter((s) => !before.some((b) => b.id === s.id)).map((s) => s.id));
     this.dropRetired();
-    const running = await this.running();
-    if (arrived.size) await this.reconnect(running, arrived);
-    const wanted = this.prefs.agent;
-    // The one the player chose last takes the place of what stood in for it while its bridge was away.
-    if (wanted !== undefined && arrived.has(wanted) && this.active !== wanted && canReplaceActive(this.used, this.slots)) {
-      for (const slot of [...this.slots]) if (isBlank(slot)) this.closeSlot(slot);
-      if (!this.frontSlot?.persona) this.front = null;
-      this.listed = [];
-      this.active = wanted;
-    }
-    this.active ??= this.sources.find((s) => s.id === wanted)?.id ?? this.sources[0]?.id ?? null;
-    if (this.active !== null && this.reachable(this.active) && !this.slots.some((s) => !s.persona && s.source === this.active)) await this.recover(running);
+    if (arrived.size) await this.reconnect(await this.running(), arrived);
     this.publish();
-    const front = this.frontSlot;
-    if (front) this.refresh(front);
   }
 
   /** What was open of a bridge that was taken away is closed; what is kept of it stays. */
@@ -961,10 +818,6 @@ class Host implements MinimalAcpHost {
     for (const slot of this.slots.filter((s) => retired(s.source))) {
       if (slot.key === this.front) this.front = null;
       this.closeSlot(slot);
-    }
-    if (this.active !== null && retired(this.active)) {
-      this.active = null;
-      this.listed = [];
     }
   }
 
@@ -988,52 +841,26 @@ class Host implements MinimalAcpHost {
   private async replay(channel: ExecChannel, session: AcpSession): Promise<void> {
     try {
       const { truncated } = await channel.attach();
-      if (truncated) console.warn('some of what the agent said while the page was away is lost');
+      if (truncated) console.warn('some of what was said while the page was away is lost');
     } catch (e) {
       session.lost(e instanceof Error ? e.message : String(e));
     }
   }
 
-  /** A page that was just loaded, or an agent that is within reach again: goes on with what was left. */
-  private async recover(running: readonly string[]): Promise<void> {
-    const open = recoverCandidates(this.records, this.slots, running, (source) => this.reachable(source), MAX_INSTANCES);
-    for (const record of open) {
-      const live = record.live;
-      if (!live) continue;
-      const slot = this.makeSlot(record.id, record.source);
-      slot.fresh = !slot.prompted;
-      if (record.front) {
-        this.front = slot.key;
-        this.active = record.source;
-      }
-      await this.takeLive(slot, record.id, live);
-    }
-    if (this.front === null) this.openFront();
-    for (const slot of this.slots) this.drain(slot);
-  }
-
-  /** Goes on with the process that ran a conversation before the page was loaded again. */
-  private async takeLive(slot: Slot, id: string, live: LiveState): Promise<void> {
+  /**
+   * Goes on with the process that ran a conversation before the page was loaded again. What it is takes
+   * place at once; what was missed comes with the returned step.
+   */
+  private takeLive(slot: Slot, id: string, live: LiveState): () => Promise<boolean> {
     const channel = ExecChannel.of(this.router, live.handle_id, live.seq);
     const session = this.session(slot, channel, live.tag);
     session.restore(id, live);
-    await this.replay(channel, session);
-  }
-
-  /** Puts a conversation in front: the one the player was in last, or a new one. */
-  private openFront(): void {
-    if (this.active === null) {
-      this.publish();
-      return;
-    }
-    const kept = this.records.of(this.active).filter((r) => !r.archived);
-    const last = kept.find((r) => r.front && r.prompted) ?? kept.find((r) => r.prompted);
-    const open = this.slots.find((s) => s.acpId === last?.id);
-    if (!open && !this.makeRoom()) return;
-    const slot = open ?? this.makeSlot(last?.id ?? null);
-    this.front = slot.key;
-    if (!open) void this.launch(slot);
-    this.publish();
+    return async () => {
+      await this.replay(channel, session);
+      this.changed(slot);
+      this.drain(slot);
+      return true;
+    };
   }
 
   dispose(): void {
@@ -1042,7 +869,6 @@ class Host implements MinimalAcpHost {
     this.records.flush();
     this.disposed = true;
     clearInterval(this.parker);
-    this.auto.drop();
     this.off();
     this.offManifest?.();
     // The processes stay for the next page, within their grace time.

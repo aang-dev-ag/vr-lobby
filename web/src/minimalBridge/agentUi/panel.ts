@@ -365,7 +365,7 @@ export class Panel {
   private carryOut(effect: Effect, origin: Origin): void {
     const about = { convo: this.convo };
     if (effect.kind === 'prompt') {
-      this.settle(origin, this.env.prompt?.(effect.text, about) ? null : 'the agent is busy or not running');
+      this.settle(origin, this.env.prompt?.(effect.text, about) ? null : 'busy or not running');
     } else if (effect.kind === 'agent.cancel') {
       this.env.cancel?.(this.convo);
       this.settle(origin, null);

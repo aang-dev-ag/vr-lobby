@@ -1,4 +1,4 @@
-/** What the agent has looked at, counted and told to the player on the page. */
+/** What has been looked at for an answer, counted and told to the player on the page. */
 import type { CaptureView } from '../scene/captureTypes.ts';
 
 export function createShotTally(element: HTMLElement, gone: () => boolean) {
@@ -9,9 +9,9 @@ export function createShotTally(element: HTMLElement, gone: () => boolean) {
     const times = (n: number): string => (n === 1 ? 'once' : `${n} times`);
     const parts: string[] = [];
     if (count) {
-      parts.push(`Your agent took ${count} picture${count === 1 ? '' : 's'} of the room, last at ${new Date(lastAt!).toLocaleTimeString()}`);
+      parts.push(`${count} picture${count === 1 ? '' : 's'} of the room taken, last at ${new Date(lastAt!).toLocaleTimeString()}`);
     }
-    if (panelCount) parts.push(`${count ? 'it' : 'Your agent'} looked at its panel ${times(panelCount)}`);
+    if (panelCount) parts.push(`the panel was looked at ${times(panelCount)}`);
     element.textContent = parts.join(' · ');
     element.classList.toggle('hidden', parts.length === 0);
   };

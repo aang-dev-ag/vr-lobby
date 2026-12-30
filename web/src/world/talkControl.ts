@@ -122,9 +122,10 @@ export function createTalkControl(opts: TalkControlOptions) {
       const friends = opts.friends();
       // Their persona needs nothing of this player's: no agent and no bridge.
       if (friends && 'listen' in friends) return null;
-      if (!opts.on()) return 'Your AI agent is off. Turn it on under "AI Agent" on the page to talk to it.';
-      if (opts.link().state !== 'connected') return 'Your agent cannot hear you: the lobby bridge is not connected.';
-      if (!opts.link().canListen) return 'Your agent cannot hear you: speech is not set up in the lobby bridge ([stt] in its configuration).';
+      const only = opts.link().personasOnly === true;
+      if (!opts.on()) return only ? 'Your bridge is off. Turn it on under "Personas" on the page to talk.' : 'Your AI agent is off. Turn it on under "AI Agent" on the page to talk to it.';
+      if (opts.link().state !== 'connected') return only ? 'Nobody can hear you: the lobby bridge is not connected.' : 'Your agent cannot hear you: the lobby bridge is not connected.';
+      if (!opts.link().canListen) return only ? 'Nobody can hear you: speech is not set up in the lobby bridge.' : 'Your agent cannot hear you: speech is not set up in the lobby bridge ([stt] in its configuration).';
       // The friend's agent is faced: it is theirs to talk to, and nobody else is meant, so nothing is recorded.
       return friends?.refuse ?? null;
     },
@@ -164,7 +165,7 @@ export function createTalkControl(opts: TalkControlOptions) {
       // The hosted agent's conversation it was said to, though another may have been talked to since.
       if (convo !== undefined) opts.selectConvo(convo);
       const sent = opts.send(text, context);
-      dictation.record(text, sent === true ? heardName || 'Agent' : 'not sent');
+      dictation.record(text, sent === true ? heardName || 'Assistant' : 'not sent');
       return sent;
     },
     // Words for the friend's persona are not sent later either.
@@ -269,10 +270,11 @@ export function createTalkControl(opts: TalkControlOptions) {
     /** What the wrist menu says about talking. */
     menu(): Pick<MenuState, 'talkLabel' | 'talkStatus' | 'talking' | 'dictation'> {
       const rest = { talking: talk.holding, dictation: dictation.menu() };
-      if (!opts.on() && !talk.holding && talk.state !== 'waiting' && !opts.friends()) return { ...rest, talkLabel: 'Talk to agent', talkStatus: 'Your agent is off: see the Agent tab' };
+      const talkLabel = opts.link().personasOnly ? 'Talk' : 'Talk to agent';
+      if (!opts.on() && !talk.holding && talk.state !== 'waiting' && !opts.friends()) return { ...rest, talkLabel, talkStatus: opts.link().personasOnly ? 'Bridge off: see the Personas tab' : 'Your agent is off: see the Agent tab' };
       if (talk.holding) return { ...rest, talkLabel: 'Stop and send', talkStatus: 'Listening… press again to send' };
-      if (talk.state === 'waiting') return { ...rest, talkLabel: 'Talk to agent', talkStatus: statusText('waiting') };
-      return { ...rest, talkLabel: 'Talk to agent', talkStatus: 'Press, speak, then press again' };
+      if (talk.state === 'waiting') return { ...rest, talkLabel, talkStatus: statusText('waiting') };
+      return { ...rest, talkLabel, talkStatus: 'Press, speak, then press again' };
     },
     /** What the debug state says of talking. */
     snapshot: () => ({ state: talk.state, heldBy: talk.heldBy, indicator: indicator.group.visible, heard, heardBody, text: statusText(talk.state) }),

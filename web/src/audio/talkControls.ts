@@ -6,7 +6,7 @@ import { isDictationField } from './dictation.ts';
 export function talkStatusText(state: TalkState, to: { agent: string; heldByMenu: boolean; typingInto: string | null }): string {
   switch (state) {
     case 'idle':
-      return 'Your friend hears what you say to your agent too.';
+      return 'Your friend hears what you say here too.';
     case 'starting':
       return 'Starting the microphone…';
     case 'listening':

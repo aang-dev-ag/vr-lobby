@@ -78,15 +78,15 @@ function playPage(state: MenuState): Widget[] {
   const out: Widget[] = [
     { kind: 'toggle', rect: row(y, 88), target: 'game_table', label: 'Game table', status: state.gameTable ? 'In the room for both of you' : 'Put away for both of you', on: state.gameTable },
     button(row(y + 100, 96), 'load_games', state.gamesLabel, { status: state.gamesStatus, tone: 'main' }),
-    heading(y + 208, 'Games your agent saved'),
+    heading(y + 208, 'Saved games'),
   ];
   const saved = state.savedGames.slice(0, GAME_SLOTS);
-  if (saved.length === 0) out.push(note(y + 316, 'None yet: ask your agent to save one'));
+  if (saved.length === 0) out.push(note(y + 316, 'None yet: ask for a game to be saved'));
   saved.forEach((game, i) => {
     const r = cell(i % 3, 3, y + 246 + Math.floor(i / 3) * 90, 80);
     out.push(button(r, `saved_game:${i}`, game.title, { status: game.running ? 'Running: press to stop' : 'Press to start', tone: game.running ? 'on' : 'plain', center: true }));
   });
-  out.push(heading(y + 432, 'Try without an agent'));
+  out.push(heading(y + 432, 'Examples to try'));
   const tries = [['table', 'Table, ball & tower'], ['bowling', 'Bowling'], ['window', 'Example window'], ['clear', 'Remove the examples']] as const;
   tries.forEach(([id, label], i) => out.push(button(cell(i % 2, 2, y + 470 + Math.floor(i / 2) * 94, 84), `try:${id}`, label, { center: true })));
   return out;
@@ -132,14 +132,19 @@ function roomPage(state: MenuState, selectedBackdrop: string): Widget[] {
 }
 
 /** In words, for the switch on the Agent page. */
-export function agentStatusText({ on, paired, link, count }: MenuState['agent']): string {
+export function agentStatusText({ on, paired, link, count }: MenuState['agent'], personasOnly = false): string {
   if (!paired) return 'Not paired yet: pair it on the web page';
-  if (!on) return 'Off. Press to let your agent in';
+  if (!on) return personasOnly ? 'Off. Press to connect' : 'Off. Press to let your agent in';
   if (link === 'unauthorized') return 'Wrong pairing token: pair again on the web page';
   if (link === 'unreachable') return 'Bridge not reachable on this PC';
   if (link !== 'connected') return 'Connecting to your bridge…';
+  if (personasOnly) return 'Connected';
   return count === 0 ? 'Connected. No agent has joined yet' : `Connected, ${count} agent${count === 1 ? '' : 's'}`;
 }
+
+/** A page's name: with personas, the page of agents is theirs. */
+const pageTitle = (state: MenuState, page: MenuView | (typeof TAB_PAGES)[number]): string =>
+  page === 'agent' && state.personasOnly ? 'Personas' : VIEW_TITLES[page as keyof typeof VIEW_TITLES];
 
 interface Picks {
   title: string;
@@ -183,24 +188,34 @@ function agentPage(state: MenuState, ui: MenuUi): Widget[] {
   const picks = ui.pick ? picksOf(state, ui.pick) : null;
   if (ui.pick && picks) return agentPicks(state, ui, ui.pick, picks);
   const y = BODY_Y;
-  const hasNew = state.newLabel !== null;
+  const only = state.personasOnly === true;
+  /** Between the other two: the Assistant where there are personas, else a new agent. */
+  const third: { target: MenuTarget; label: string } | null = only
+    ? state.bridge?.assistant
+      ? { target: 'assistant_call', label: 'Assistant' }
+      : null
+    : state.newLabel !== null
+      ? { target: 'agent_new', label: state.newLabel }
+      : null;
+  const across = third ? 3 : 2;
   const out: Widget[] = [
-    { kind: 'toggle', rect: row(y, 96), target: 'agent_power', label: 'Your agent', status: agentStatusText(state.agent), on: state.agent.on },
-    button(cell(0, hasNew ? 3 : 2, y + 108, 88), 'agent_call', state.callLabel, { center: true }),
-    button(cell(hasNew ? 2 : 1, hasNew ? 3 : 2, y + 108, 88), 'agent_personas', 'Personas', { center: true }),
+    { kind: 'toggle', rect: row(y, 96), target: 'agent_power', label: only ? 'Your bridge' : 'Your agent', status: agentStatusText(state.agent, only), on: state.agent.on },
+    button(cell(0, across, y + 108, 88), 'agent_call', state.callLabel, { center: true }),
+    button(cell(across - 1, across, y + 108, 88), 'agent_personas', 'Personas', { center: true }),
   ];
-  if (state.newLabel !== null) out.push(button(cell(1, 3, y + 108, 88), 'agent_new', state.newLabel, { center: true }));
+  if (third) out.push(button(cell(1, 3, y + 108, 88), third.target, third.label, { center: true }));
   out.push(
     button(row(y + 208, 96), 'agent_picture', state.pictureLabel, { status: state.pictureStatus, tone: 'main' }),
     button(cell(0, 2, y + 316, 96), 'agent_target', 'Talks to', { status: state.agentTarget }),
-    { kind: 'toggle', rect: cell(1, 2, y + 316, 96), target: 'agent_voices', label: 'Voices', status: state.voices ? 'You hear agents' : 'Muted', on: state.voices },
+    { kind: 'toggle', rect: cell(1, 2, y + 316, 96), target: 'agent_voices', label: 'Voices', status: state.voices ? (only ? 'You hear them' : 'You hear agents') : 'Muted', on: state.voices },
   );
   const kinds = (['provider', 'model', 'effort'] as const).flatMap((kind) => {
     const found = picksOf(state, kind);
     return found ? [{ kind, found }] : [];
   });
   // The window in which a voice is chosen for an agent and heard from its puppet (world/voices/voicePicker.ts).
-  out.push(button(row(y + 424, 80), 'agent_voice', 'Choose a voice', { status: 'What your agent speaks in: accents, female or male, with a sample' }));
+  // A persona's voice is chosen where it is set up.
+  if (!only) out.push(button(row(y + 424, 80), 'agent_voice', 'Choose a voice', { status: 'What your agent speaks in: accents, female or male, with a sample' }));
   if (kinds.length > 0) out.push(heading(y + 514, 'Which mind it runs on'));
   kinds.forEach(({ kind, found }, i) => out.push(button(row(y + 548 + i * 70, 62), `agent_pick:${kind}`, `${found.title}: ${found.current}`, { arrow: true })));
   return out;
@@ -268,7 +283,7 @@ function settingsPage(state: MenuState, ui: MenuUi): Widget[] {
     if (setting.label) out.push({ kind: 'text', style: 'label', text: setting.label, rect: row(top, labelH) });
     setting.choices.forEach((c, j) => out.push({ kind: 'choice', rect: cell(j, setting.choices.length, top + choiceOffset, choiceH), ...c }));
   });
-  if (ui.settingsTab === 'sound') out.push(note(y + 340, 'Your friend’s voice is under Room, agents’ voices under Agent.'));
+  if (ui.settingsTab === 'sound') out.push(note(y + 340, `Your friend’s voice is under Room, ${state.personasOnly ? 'the others’ under Personas' : 'agents’ voices under Agent'}.`));
   return out;
 }
 
@@ -331,7 +346,7 @@ function header(state: MenuState, ui: MenuUi, worn: boolean): Widget[] {
       kind: 'tab',
       rect: cell(i, TAB_PAGES.length, TABS_Y, TABS_H),
       target: `tab:${page}`,
-      label: VIEW_TITLES[page],
+      label: pageTitle(state, page),
       icon: TAB_ICONS[page],
       active: ui.page === page,
     }),
@@ -373,7 +388,7 @@ export function layoutMenu(view: MenuView, ui: MenuUi, state: MenuState, backdro
   const title: Widget = {
     kind: 'grip',
     rect: row(PAGE_Y, TITLE_H),
-    label: VIEW_TITLES[page],
+    label: pageTitle(state, page),
     hint: pageHint(page, state, ui),
     ...(options.worn ? { target: `pull:${page}` as const } : {}),
   };

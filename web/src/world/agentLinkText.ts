@@ -1,9 +1,16 @@
 import { canRestart } from '../agentUi/hostedView.ts';
-import { agentActivity } from './agentChat.ts';
+import { HOSTED_AGENT_ID, agentActivity } from './agentChat.ts';
 import type { AgentLink, AgentLinkState } from './agentLink.ts';
 
 /** What the page says of the connection to the player's lobby bridge. */
-export function agentLinkText(state: AgentLinkState, link: Pick<AgentLink, 'agents' | 'agentList' | 'hostedAgent'>, origin: string): string {
+export function agentLinkText(state: AgentLinkState, link: Pick<AgentLink, 'agents' | 'agentList' | 'hostedAgent' | 'personasOnly'>, origin: string): string {
+    if (link.personasOnly) {
+      if (state === 'off') return 'Off. Paired and ready: turn the bridge on to bring your personas into the room.';
+      if (state === 'connected') {
+        const guests = link.agentList.filter((a) => a.id !== HOSTED_AGENT_ID);
+        return guests.length === 0 ? 'Connected to your bridge.' : `Connected to your bridge. Guests: ${guests.map((a) => `${a.name} (${agentActivity(a)})`).join(', ')}.`;
+      }
+    }
     switch (state) {
       case 'off':
         return 'Off. Paired and ready: turn the agent on to let it into the room.';

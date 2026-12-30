@@ -38,6 +38,7 @@ describe('hosts proactive wake wiring', () => {
     });
     created.push(hosts);
     await hosts.acp.attach();
+    await hosts.personas!.summon();
     await vi.waitFor(() => expect(hosts.acp.hostedAgent?.status).toBe('idle'));
     const convo = hosts.acp.sessions!.front!;
 

@@ -16,6 +16,7 @@ import { ASSISTANT_ID } from './instances.ts';
 import type {
   AnswerFrame,
   ApprovalPromptExt,
+  AssistantFrame,
   ForgetFrame,
   InstanceState,
   PersonaV2,
@@ -101,6 +102,7 @@ export function createPersonas(opts: PersonaOptions) {
     mine: null,
     theirs: null,
     assistant: null,
+    assistantUnasked: false,
     personas: store.list(),
     running: [],
     putAway: null,
@@ -124,6 +126,8 @@ export function createPersonas(opts: PersonaOptions) {
     if (windows.has(PANEL)) windows.show(PANEL, personaPanel(model, actions), { ...headNow(), onSelect: () => commitField() });
   };
 
+  /** A persona by its id: one that is kept, or the Assistant, which is told by the own host and never kept. */
+  const known = (id: string): PersonaV2 | null => (id === ASSISTANT_ID ? model.assistant : (store.get(id) as PersonaV2 | null));
   const forBridge = (p: PersonaV2): Persona => (model.putAway === null ? downgradePersonaV1(p) : p);
   const forPeer = (p: PersonaV2): PersonaV2 => (peer?.version === 1 ? downgradePersonaV1(p) : p);
   const forPeerOffers = () => (model.mine && peer?.version === 1 ? downgradeOffersV1(model.mine) : model.mine);
@@ -283,7 +287,8 @@ export function createPersonas(opts: PersonaOptions) {
     create() {
       commitField();
       if (store.full()) return note('There are as many personas as there can be. Delete one first.');
-      const own = model.mine?.agents[0];
+      // What the Assistant runs on, where that is known.
+      const own = model.mine?.agents.find((a) => a.id === model.assistant?.agent.offer) ?? model.mine?.agents[0];
       const other = model.theirs?.agents[0];
       const agent =
         own && model.me ? { owner: model.me, offer: own.id } : other && model.friend ? { owner: model.friend.key, offer: other.id } : null;
@@ -345,6 +350,13 @@ export function createPersonas(opts: PersonaOptions) {
       );
     },
     edit(persona) {
+      // Only what the Assistant runs on is chosen, and its own host keeps that.
+      if (persona.id === ASSISTANT_ID) {
+        const { owner: _, ...agent } = persona.agent;
+        const frame: AssistantFrame = { type: 'persona.assistant', agent };
+        opts.sendBridge(frame as unknown as PageMessage);
+        return;
+      }
       const before = store.get(persona.id);
       commitField();
       const now = store.get(persona.id);
@@ -436,7 +448,11 @@ export function createPersonas(opts: PersonaOptions) {
     },
     callAssistant() {
       const helper = model.assistant;
-      if (helper && !model.running.some((r) => r.id === helper.id)) actions.start(helper);
+      if (helper && !model.running.some((r) => r.id === helper.id)) actions.start(helper, { greet: true });
+    },
+    setAssistantUnasked(on) {
+      const frame: SetAutoApproveFrame = { type: 'persona.auto_approve', persona_id: ASSISTANT_ID, digest: '', peer: 'self', on };
+      opts.sendBridge(frame as unknown as PageMessage);
     },
     allowFriend(persona) {
       commitField();
@@ -616,21 +632,21 @@ export function createPersonas(opts: PersonaOptions) {
     /** Whether the instance of `convo` was made from an earlier version of its persona. Asked every frame. */
     outdated(convo: string | undefined): boolean {
       if (convo === undefined) return false;
-      for (const r of model.running) if (r.convo === convo) return (store.get(r.id)?.rev ?? r.rev) !== r.rev;
+      for (const r of model.running) if (r.convo === convo) return (known(r.id)?.rev ?? r.rev) !== r.rev;
       return false;
     },
     personaOf(convo: string | undefined): { id: string; name: string; outdated: boolean; canRefresh: boolean } | null {
       if (convo === undefined) return null;
       const run = model.running.find((r) => r.convo === convo);
       if (!run) return null;
-      const def = store.get(run.id);
+      const def = known(run.id);
       if (!def) return null;
       const outdated = def.rev !== run.rev;
       return { id: run.id, name: run.name, outdated, canRefresh: model.putAway !== null && outdated };
     },
     editFor(convo: string): void {
       const run = model.running.find((r) => r.convo === convo);
-      if (!run || !store.get(run.id)) return;
+      if (!run || !known(run.id)) return;
       commitField();
       model.screen = { at: 'edit', id: run.id };
       model.notice = '';
@@ -638,7 +654,7 @@ export function createPersonas(opts: PersonaOptions) {
     },
     refreshFor(convo: string): void {
       const run = model.running.find((r) => r.convo === convo);
-      const def = run ? store.get(run.id) : null;
+      const def = run ? known(run.id) : null;
       if (!run || !def || def.rev === run.rev || model.putAway === null) return;
       commitField();
       model.screen = { at: 'instance', id: run.id, convo, bring: { memory: true, history: false } };
@@ -653,6 +669,11 @@ export function createPersonas(opts: PersonaOptions) {
     /** The default assistant, for the wrist menu; null where there is none. */
     assistant: (): { running: boolean } | null =>
       model.assistant ? { running: model.running.some((r) => r.id === ASSISTANT_ID) } : null,
+    /** Puts the instance of this conversation away. */
+    putAway(convo: string): void {
+      const run = model.running.find((r) => r.convo === convo);
+      if (run) actions.stop(run.id, convo);
+    },
     /** Starts it, or takes the player to the one that stands. */
     callAssistant(front: (convo: string) => void): void {
       const there = model.running.find((r) => r.id === ASSISTANT_ID)?.convo;
@@ -721,6 +742,7 @@ export function createPersonas(opts: PersonaOptions) {
       else {
         model.mine = null;
         model.assistant = null;
+        model.assistantUnasked = false;
         model.running = [];
         model.putAway = null;
         model.memories = null;
@@ -745,6 +767,7 @@ export function createPersonas(opts: PersonaOptions) {
           model.memories = (message as InstanceState).memories ?? null;
           model.approvals = message.approvals;
           model.assistant = (message as InstanceState).assistant ?? null;
+          model.assistantUnasked = (message as InstanceState).assistant_unasked === true;
           tellFriendState();
           break;
         case 'persona.prompt': {

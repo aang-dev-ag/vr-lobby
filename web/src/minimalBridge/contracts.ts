@@ -230,6 +230,8 @@ export interface MinimalBridgePrefs {
   /** The number of the last conversation: none is given twice. */
   conversations?: number;
   auto_approve: boolean;
+  /** The player's key, as the page last told it: what stood in the room is stood again before it is told anew. */
+  own?: string;
   /** Whether personas of the friend may be offered what this bridge has. */
   lend: boolean;
   remotes: RemoteBridge[];
@@ -278,26 +280,20 @@ export interface McpIngressHost {
 
 // --- W3: the ACP client and its conversations.
 
-export type AcpCallbacks = Pick<AgentLinkOptions, 'onSay' | 'onHostedAgent' | 'onProviders' | 'onTrace' | 'onAgentReply' | 'onSessions'>;
+export type AcpCallbacks = Pick<AgentLinkOptions, 'onSay' | 'onHostedAgent' | 'onTrace' | 'onAgentReply' | 'onSessions'>;
 
 export interface AcpHost
   extends Pick<
     AgentLink,
     | 'hostedAgent'
-    | 'providers'
     | 'sessions'
     | 'canControlConvo'
-    | 'openSession'
     | 'frontConvo'
-    | 'archiveSession'
     | 'cancelAgent'
     | 'restartAgent'
     | 'stopConvo'
     | 'resumeConvo'
-    | 'selectProvider'
-    | 'setAgentConfig'
     | 'answerPermission'
-    | 'setAutoApprove'
   > {
   /** A request or a wake for the hosted agent. False when there is none. */
   prompt(text: string, about?: { rules?: string; convo?: string }): boolean;

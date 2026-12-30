@@ -14,7 +14,7 @@ const dmm = Math.round((TYPE.body.size * (WINDOW_M / WINDOW_PX) * 1000) / 1.15);
 
 export function exampleWindow(volume: number, sound: boolean, change: (volume: number, sound: boolean) => void, press: () => void): UiContent {
   return ui.Window('Example window', [
-    ui.Status('done', 'made with the same parts an agent uses'),
+    ui.Status('done', 'made with the same parts every window here uses'),
     ui.Card('Controls', [
       ui.Toggle('Sound', sound, (on) => change(volume, on)),
       ui.Slider('Volume', volume, 0, 100, (value) => change(Math.round(value), sound)),

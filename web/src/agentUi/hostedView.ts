@@ -39,7 +39,7 @@ export function canRestart(agent: HostedAgent): boolean {
 
 /** Whether auto-approve can be switched: there is an agent that could ask something. */
 export function canAutoApprove(agent: HostedAgent): boolean {
-  return agent.status === 'idle' || canStop(agent);
+  return agent.per_persona !== true && (agent.status === 'idle' || canStop(agent));
 }
 
 /** The player's switch, or their answer to the confirmation `id`. `permissionId`: the waiting question they want allowed with it. */
@@ -70,7 +70,7 @@ export function autoApproveAsk(agent: HostedAgent): AutoApproveAsk | null {
   buttons.push({ key: 'cancel', label: 'Cancel', wish: { on: false } });
   return {
     heading: 'Auto-approve',
-    title: 'The agent will run commands and change files without asking you. Turn on?',
+    title: 'Commands will run and files will change without asking you. Turn on?',
     detail: waiting ? [`A question is waiting: ${waiting.title}`, ...waiting.detail] : [],
     buttons,
   };

@@ -99,6 +99,15 @@ function fakeStore(): { store: WorldStore; listeners: Set<(change: WorldChange) 
 
 const links: AgentLink[] = [];
 
+const agentOptions = (link: AgentLink): string[] => link.bridgeConfig?.settings.find((s) => s.key === 'agent')?.options.map((o) => o.value) ?? [];
+
+/** The frame of the Assistant's button: what it is, the page knows itself. */
+async function callAssistant(link: AgentLink): Promise<void> {
+  await vi.waitFor(() => expect(agentOptions(link).length).toBeGreaterThan(0));
+  const persona = { id: ASSISTANT_ID, rev: 1, name: 'Assistant', instructions: '', agent: { owner: 'self' as const, offer: agentOptions(link)[0]! }, room_tools: [], mcp: [] };
+  link.sendPersona({ type: 'persona.start', persona });
+}
+
 afterEach(() => {
   for (const link of links.splice(0)) link.dispose();
 });
@@ -120,7 +129,9 @@ async function setup(more: Partial<AgentLinkOptions> = {}, manifest: Manifest = 
   link.connect('ws://127.0.0.1:47815/minimal/v1', 'token');
   await vi.waitFor(() => expect(link.state).toBe('connected'));
   const prefs = async (): Promise<MinimalBridgePrefs | undefined> => storage.get('prefs', 'prefs');
+  /** Calls the Assistant, as its button does, and waits until it is ready. */
   const agent = async () => {
+    await callAssistant(link);
     await vi.waitFor(() => expect(link.hostedAgent?.status).toBe('idle'));
     return bridge.agent;
   };
@@ -157,7 +168,6 @@ describe('the Minimal Bridge link', () => {
       'voice.oneshot-file:say',
       'mcp.whisper',
       'lend',
-      'auto_approve',
     ]);
     expect(link.video.sources.map((s) => s.id)).toEqual(['mac']);
     expect(link.desktopConvo('c1')).toBe(false);
@@ -226,15 +236,17 @@ describe('the Minimal Bridge link', () => {
     fake.chunk('Done.');
     fake.finish();
     await vi.waitFor(() => expect(link.chat.map((m) => m.text)).toEqual(['make a cube', 'Done.']));
-    expect(onSay).toHaveBeenCalledWith('Done.', { id: 'acp', name: 'Fake' }, { convo: 'c1', reply: true });
+    expect(onSay).toHaveBeenCalledWith('Done.', { id: 'acp', name: 'Assistant' }, { convo: 'c1', reply: true });
   });
 
   it('carries out a spoken command, and passes on one that does not apply', async () => {
     const { link, agent } = await setup();
     const fake = await agent();
-    link.sendRequest('new conversation', { source: 'voice' });
-    expect(link.chat.at(-1)).toMatchObject({ text: 'new conversation', host: 'new conversation' });
-    expect(fake.prompt).toBeNull();
+    link.sendRequest('long work');
+    await vi.waitFor(() => expect(fake.prompt).not.toBeNull());
+    link.sendRequest('pause', { source: 'voice' });
+    expect(link.chat.at(-1)).toMatchObject({ text: 'pause', host: 'paused' });
+    await vi.waitFor(() => expect(link.hostedAgent).toMatchObject({ status: 'idle', paused: true }));
     link.sendRequest('keep', { source: 'voice' });
     await vi.waitFor(() => expect(fake.prompt?.text).toContain('keep'));
     expect(link.chat.at(-1)?.host).toBeUndefined();
@@ -266,11 +278,13 @@ describe('the Minimal Bridge link', () => {
     const persona = { id: 'pirate', rev: 1, name: 'Pirate', instructions: 'Say arr.', agent: { owner: 'self', offer: 'claude' }, room_tools: [], mcp: [] };
     expect(link.sendPersona({ type: 'persona.people', self: 'me' })).toBe(true);
     link.sendPersona({ type: 'persona.ask', persona, for_friend: false });
-    const frame = <T extends string>(type: T) => onPersona.mock.calls.map(([f]) => f as { type: string; prompt?: { id: number } | null; running?: Array<{ convo?: string }> }).filter((f) => f.type === type);
+    const frame = <T extends string>(type: T) => onPersona.mock.calls.map(([f]) => f as { type: string; prompt?: { id: number } | null; running?: Array<{ id: string; convo?: string }> }).filter((f) => f.type === type);
     await vi.waitFor(() => expect(frame('persona.prompt').at(-1)?.prompt).toBeTruthy());
     link.sendPersona({ type: 'persona.answer', id: frame('persona.prompt').at(-1)!.prompt!.id, allow: true, session: true });
-    await vi.waitFor(() => expect(frame('persona.state').at(-1)?.running?.[0]?.convo).toBeDefined());
-    const convo = frame('persona.state').at(-1)!.running![0].convo!;
+    /** The pirate's instance; the Assistant stands beside it. */
+    const up = () => frame('persona.state').at(-1)?.running?.find((r) => r.id === 'pirate')?.convo;
+    await vi.waitFor(() => expect(up()).toBeDefined());
+    const convo = up()!;
     expect(link.sessions?.front).toBe(convo);
     link.sendRequest('ahoy');
     await vi.waitFor(() => expect(bridge.agent.prompt?.text).toContain('Say arr.'));
@@ -293,8 +307,10 @@ describe('the Minimal Bridge link', () => {
     link.sendPersona({ type: 'persona.people', self: 'me' });
     link.sendPersona({ type: 'persona.ask', persona, for_friend: false });
     await approve();
-    await vi.waitFor(() => expect(last('persona.state')?.['running']?.[0]?.convo).toBeDefined());
-    const first: string = last('persona.state')!['running'][0].convo;
+    /** The pirate's instances; the Assistant stands beside them. */
+    const pirates = (): Array<Record<string, any>> => (last('persona.state')?.['running'] ?? []).filter((r: { id: string }) => r.id === 'pirate');
+    await vi.waitFor(() => expect(pirates()[0]?.convo).toBeDefined());
+    const first: string = pirates()[0]!.convo;
     const home = link.sessions!.open.find((o) => o.key === first)!.home;
 
     /** The MCP session of the agent in front, which has the page's tools under its tag. */
@@ -326,13 +342,13 @@ describe('the Minimal Bridge link', () => {
     link.sendPersona({ type: 'persona.start', persona: edited, fresh: true, refresh: first, bring: { memory: true, history: true } } as never);
     // The new version is asked about first, and the old one goes on meanwhile.
     await vi.waitFor(() => expect(last('persona.prompt')?.['prompt']).toBeTruthy());
-    expect(last('persona.state')!['running']).toMatchObject([{ convo: first, rev: 1 }]);
+    expect(pirates()).toMatchObject([{ convo: first, rev: 1 }]);
     await approve();
     const next = await vi.waitFor(() => {
-      const running = last('persona.state')!['running'];
+      const running = pirates();
       expect(running).toMatchObject([{ rev: 2, name: 'Pirate' }]);
       expect(running[0].convo).not.toBe(first);
-      return running[0].convo as string;
+      return running[0]!.convo as string;
     });
     // The same name and spot; the old one is put away.
     expect(link.sessions!.open.find((o) => o.key === next)!.home).toBe(home);
@@ -483,8 +499,11 @@ async function twoBridges(
   await vi.waitFor(() => expect(link.state).toBe('connected'));
   const setting = (key: string) => link.bridgeConfig?.settings.find((s) => s.key === key);
   const values = (key: string): string[] => setting(key)?.options.map((o) => o.value) ?? [];
-  const idle = (provider: string) =>
-    vi.waitFor(() => expect(link.hostedAgent).toMatchObject({ status: 'idle', provider_id: provider }));
+  const idle = async (provider: string) => {
+    await vi.waitFor(() => expect(values('agent')).toContain(provider));
+    await callAssistant(link);
+    await vi.waitFor(() => expect(link.hostedAgent).toMatchObject({ status: 'idle', provider_id: provider }));
+  };
   return { primary, remotes, link, storage, setting, values, idle };
 }
 
@@ -498,13 +517,13 @@ function mcpServerOf(bridge: Bridge): { url: string; tag: string } {
 describe('the agents and voices of a second bridge', () => {
   it('come with its switch, speak with the room through it, and go with it', async () => {
     const { primary, remotes, link, storage, setting, values, idle } = await twoBridges();
-    expect(link.providers.providers).toEqual([]);
+    expect(values('agent')).toEqual([]);
     expect(setting('remote.mac-bridge')).toMatchObject({ label: 'Bridge: mac-bridge', value: 'off' });
     expect(values('stt')).toEqual(['off', 'deepgram:mac-bridge', 'openai-realtime:mac-bridge']);
 
     expect(link.setBridgeSetting('remote.mac-bridge', 'on')).toBe(true);
     await idle('mac-bridge/opencode');
-    expect(link.providers.providers.map((p) => p.id)).toEqual(['mac-bridge/opencode', 'mac-bridge/antigravity', 'mac-bridge/pi']);
+    expect(values('agent')).toEqual(['mac-bridge/opencode', 'mac-bridge/antigravity', 'mac-bridge/pi']);
     expect(setting('remote.mac-bridge')?.value).toBe('on');
     expect(values('stt')).toEqual(['off', 'openai-batch:mac-bridge/fluidvoice-stt', 'openai-batch:mac-bridge/kokoro-tts']);
     expect(values('tts')).toContain('openai-http:mac-bridge/kokoro-tts');
@@ -534,7 +553,7 @@ describe('the agents and voices of a second bridge', () => {
     expect(primary.sent.some((f) => f.type === 'mcp.response')).toBe(false);
 
     expect(link.setBridgeSetting('remote.mac-bridge', 'off')).toBe(true);
-    await vi.waitFor(() => expect(link.providers.providers).toEqual([]));
+    await vi.waitFor(() => expect(values('agent')).toEqual([]));
     expect(link.hostedAgent).toBeNull();
     expect(link.canListen).toBe(false);
     await vi.waitFor(async () => expect((await storage.get('prefs', 'prefs'))?.remotes).toEqual([]));
@@ -549,26 +568,26 @@ describe('the agents and voices of a second bridge', () => {
     remotes: [{ id: 'mac-bridge', kind: 'tunneled', endpoint_id: 'mac-bridge', token: '' }],
   };
 
-  it('takes the chosen agent once its bridge is there, in place of a local one', async () => {
+  it('runs the Assistant on the chosen agent once its bridge is there', async () => {
     const local: Manifest = { ...MSI, executables: [{ id: 'claude', kind: 'stdio-lines' }] };
     const { primary, storage, idle } = await twoBridges(local, chosen);
     await idle('mac-bridge/pi');
-    await vi.waitFor(() => expect(primary.agents).toHaveLength(0));
+    expect(primary.agents).toHaveLength(0);
     expect((await storage.get('prefs', 'prefs'))?.agent).toBe('mac-bridge/pi');
   });
 
   it('goes on with the same process after the second bridge was away', async () => {
-    const { remotes, link, idle } = await twoBridges(MSI, chosen);
+    const { remotes, link, values, idle } = await twoBridges(MSI, chosen);
     await idle('mac-bridge/pi');
     const mac = remotes[0];
     const agent = mac.agent;
     expect(link.sendRequest('first')).toBe(true);
     await vi.waitFor(() => expect(agent.prompt?.text).toContain('first'));
     mac.disconnect();
-    await vi.waitFor(() => expect(link.providers.providers).toEqual([]));
+    await vi.waitFor(() => expect(values('agent')).toEqual([]));
     link.sendRequest('second');
     mac.connect();
-    await vi.waitFor(() => expect(link.providers.active).toBe('mac-bridge/pi'));
+    await vi.waitFor(() => expect(values('agent')).toContain('mac-bridge/pi'));
     agent.finish();
     await vi.waitFor(() => expect(agent.prompt?.text).toContain('second'));
     expect(mac.agents).toEqual([agent]);
@@ -670,15 +689,18 @@ describe('T3 Code threads', () => {
   ])('offers watching to the assistant and to no other persona ($id)', async ({ id, offered }) => {
     const onPersona = vi.fn();
     const manifest: Manifest = { ...FULL, endpoints: [{ id: 't3', protocol: 'http' }] };
-    const { bridge, link, agent, mcp } = await setup({ onPersona }, manifest);
-    await agent();
+    const { bridge, link, mcp } = await setup({ onPersona }, manifest);
+    await vi.waitFor(() => expect(agentOptions(link).length).toBeGreaterThan(0));
     const persona = { id, rev: 1, name: 'Pirate', instructions: 'Say arr.', agent: { owner: 'self' as const, offer: 'claude' }, room_tools: [], mcp: [] };
     link.sendPersona({ type: 'persona.people', self: 'me' });
     link.sendPersona({ type: 'persona.ask', persona, for_friend: false });
     type Frame = { type: string; prompt?: { id: number } | null; running?: Array<{ convo?: string }> };
     const last = (type: string) => onPersona.mock.calls.map(([f]) => f as Frame).filter((f) => f.type === type).at(-1);
-    await vi.waitFor(() => expect(last('persona.prompt')?.prompt).toBeTruthy());
-    link.sendPersona({ type: 'persona.answer', id: last('persona.prompt')!.prompt!.id, allow: true, session: true });
+    // Any other persona is allowed first; the Assistant starts at once.
+    if (id !== ASSISTANT_ID) {
+      await vi.waitFor(() => expect(last('persona.prompt')?.prompt).toBeTruthy());
+      link.sendPersona({ type: 'persona.answer', id: last('persona.prompt')!.prompt!.id, allow: true, session: true });
+    }
     await vi.waitFor(() => expect(last('persona.state')?.running?.[0]?.convo).toBeDefined());
     link.sendRequest('ahoy');
     await vi.waitFor(() => expect(bridge.agent.prompt).not.toBeNull());

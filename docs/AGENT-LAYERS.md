@@ -3,6 +3,25 @@
 *2026-12-29. Design agreed with the player; steps 1 to 7 of §8 are built. It describes the
 [Minimal Bridge](MINIMAL-BRIDGE-PLAN.md) page code; legacy `bridge/` is left as it is.*
 
+## 0. Only personas are talked to
+
+*2026-12-30, the player's decision, on top of the layers below. Built.*
+
+The layers below still left two things in view: agents with conversations, and personas. Now **an agent is only a
+backend that a persona's instance runs on**. It has no name in the room, no body, no conversations and no switches.
+
+- **The Assistant is the default persona and always there.** Nothing has to be set up or allowed. It hears what is said
+  when nobody stands in front ([PERSONAS.md](PERSONAS.md#the-assistant)).
+- **There are no plain personas** and no separate list of an agent's conversations. What an instance can do is what a
+  conversation could: stop, resume, restart, answer its permission questions, put away, bring back.
+- **Guests keep a body** and the name they give, and are marked as guests in the **To** list. They have no settings.
+- **What runs it is chosen in one place:** a persona's **Runs on** tab. The pickers of provider, model and effort on the
+  wrist and the page are gone, and so is the one auto-approve switch for everything.
+- **Not listed any more:** conversations started in the agent's own program, outside the lobby.
+- **The legacy bridge is as it was.** The page tells the two apart by `AgentLink.personasOnly`.
+- **Records from before** (of an agent alone) become put-away instances of the Assistant; one that was running stands
+  again as it.
+
 ## 1. Short answer
 
 Agents, personas and puppets are the right layers, and they should only depend downwards.
@@ -81,9 +100,9 @@ What follows from it (Minimal Bridge code):
 
 ### Rules
 
-1. **Every conversation is an instance of exactly one persona.** There is no separate "hosted agent". Each agent you
-   set up comes with a plain persona (no character), which is what you talk to today. An agent that connects by itself
-   is a **guest**: a persona with only the name it gave and one instance, for as long as it is connected.
+1. **Every conversation is an instance of exactly one persona.** There is no separate "hosted agent", and what you
+   talk to without choosing is the Assistant (§0). An agent that connects by itself
+   is a **guest**: only the name it gave and one body, for as long as it is connected.
 2. **A persona has any number of instances.** Each is **in the room** (one body) or **put away** (in the persona's
    history, to be brought back). "New agent" spawns an instance. One limit counts all instances in the room.
 3. **Instances are told apart by name and place:** "Scout", "Scout 2", or a name you give. The title the agent makes up

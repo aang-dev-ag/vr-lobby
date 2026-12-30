@@ -149,7 +149,7 @@ export class HostedSection {
     const confirm = agent ? autoApproveAsk(agent) : null;
     const ask = agent?.permission ?? null;
     this.part('ask').classList.toggle('hidden', key === null);
-    this.part('ask-title').textContent = confirm ? confirm.title : ask ? ask.title || 'The agent asks for permission' : '';
+    this.part('ask-title').textContent = confirm ? confirm.title : ask ? ask.title || 'Permission is asked for' : '';
     const lines = (confirm ?? ask)?.detail.map((text) => {
       const line = document.createElement('div');
       line.textContent = text;

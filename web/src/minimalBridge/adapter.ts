@@ -308,14 +308,14 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     const current = live();
     const manifest = current?.federated.manifest;
     if (!current || !manifest || !primary.manifest) return null;
+    const { agents } = current.acp;
     config ??= buildBridgeConfig({
       manifest,
       primary: primary.manifest,
       remotes: current.federated.remoteStatuses(),
       prefs,
-      agents: current.acp.providers.providers.map((p) => p.id),
-      agent: current.acp.providers.active,
-      autoApprove: current.acp.hostedAgent?.auto_approve === true,
+      agents,
+      agent: prefs.agent !== undefined && agents.includes(prefs.agent) ? prefs.agent : (agents[0] ?? null),
       problem: storageProblem,
     });
     return config;
@@ -336,8 +336,6 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     const manifest = current?.federated.manifest;
     const setting = bridgeConfig()?.settings.find((s) => s.key === key);
     if (!current || !manifest || !storage || !setting?.options.some((o) => o.value === value)) return false;
-    if (key === 'agent') return current.acp.selectProvider(value);
-    if (key === 'auto_approve') return current.acp.setAutoApprove({ on: value === 'on' });
     const change = prefsChange(key, value, manifest);
     if (!change) return false;
     savePrefs(change);
@@ -357,6 +355,7 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
   let token = '';
 
   return {
+    personasOnly: true,
     get state() {
       return state;
     },
@@ -461,8 +460,9 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     get hostedAgent() {
       return live()?.acp.hostedAgent ?? null;
     },
+    // An agent is what a persona runs on, chosen with the persona: there is none to pick by itself here.
     get providers() {
-      return live()?.acp.providers ?? { active: null, providers: [] };
+      return { active: null, providers: [] };
     },
     get sessions() {
       return live()?.acp.sessions ?? null;
@@ -470,10 +470,9 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     get agentChange() {
       return live()?.agentUi.agentChange ?? null;
     },
-    openSession: (id) =>
-      sendUnlessGone((acp) => (id?.startsWith(PERSONA_CHOICE) ? acp.frontConvo(id.slice(PERSONA_CHOICE.length)) : acp.openSession(id))),
+    openSession: (id) => sendUnlessGone((acp) => id?.startsWith(PERSONA_CHOICE) === true && acp.frontConvo(id.slice(PERSONA_CHOICE.length))),
     frontConvo: (key) => sendUnlessGone((acp) => acp.frontConvo(key)),
-    archiveSession: (id, archived) => sendUnlessGone((acp) => acp.archiveSession(id, archived)),
+    archiveSession: () => false,
     // The handoff to a desktop app is gone for good.
     desktopConvo: () => false,
     get canControlConvo() {
@@ -489,10 +488,10 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
       return sendUnlessGone((acp) => acp.stopConvo(key));
     },
     resumeConvo: (key, fallbackRestart) => sendUnlessGone((acp) => acp.resumeConvo(key, fallbackRestart)),
-    selectProvider: (id) => sendUnlessGone((acp) => acp.selectProvider(id)),
-    setAgentConfig: (kind, value) => sendUnlessGone((acp) => acp.setAgentConfig(kind, value)),
+    selectProvider: () => false,
+    setAgentConfig: () => false,
     answerPermission: (id, optionId) => sendUnlessGone((acp) => acp.answerPermission(id, optionId)),
-    setAutoApprove: (wish) => sendUnlessGone((acp) => acp.setAutoApprove(wish)),
+    setAutoApprove: () => false,
 
     sendUiInput: (input) => live()?.agentUi.sendUiInput(input) ?? false,
     resolveChange: (action) => live()?.agentUi.resolveChange(action) ?? false,

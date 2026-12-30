@@ -38,10 +38,42 @@ const ready = async (p: Page): Promise<void> => {
 };
 const prompted = (agent: FakeAgent): Promise<void> => wait(() => expect(agent.prompt).not.toBeNull());
 
+const recipeOf = (id: string, name: string, offer = 'claude') => ({
+  id,
+  rev: 1,
+  name,
+  instructions: 'Be brief.',
+  agent: { owner: 'me', offer },
+  room_tools: [],
+  mcp: [],
+});
+
+const scout = (version = 'v1') => ({ id: 'scout', version, name: 'Scout', instructions: 'Be brief.', autoApprove: false, recipe: recipeOf('scout', 'Scout') });
+const pip = () => ({ id: 'pip', version: 'v1', name: 'Pip', instructions: '', autoApprove: false, recipe: recipeOf('pip', 'Pip', 'codex') });
+
+/** Another instance of Scout, turned to. */
+async function another(p: Page): Promise<string> {
+  const key = await p.host.openPersona('claude', scout(), true, { fresh: true });
+  await ready(p);
+  return key;
+}
+
+/** A page with one instance of Scout in front, ready. */
 async function opened(bridge?: FakeBridge, storage?: MinimalStorage, extra?: Partial<AcpHostOptions>): Promise<Page> {
   const p = page(bridge, storage, extra);
-  await p.host.attach();
+  await p.host.openPersona('claude', scout(), true);
   await ready(p);
+  return p;
+}
+
+/** As a page does after it was loaded again: whoever stood in the room stands there again. */
+async function loaded(bridge: FakeBridge, storage: MinimalStorage): Promise<Page> {
+  const p = page(bridge, storage);
+  await p.host.attach();
+  for (const one of p.host.standing() ?? []) {
+    const talk = one.recipe.id === 'pip' ? pip() : scout();
+    await p.host.openPersona(one.recipe.agent.offer, talk, one.front, { instance: one.key });
+  }
   return p;
 }
 
@@ -71,13 +103,10 @@ describe('a turn', () => {
     expect(opening.mcpServers[0]?.url).toMatch(/\/mcp\?tag=acp-/);
     const tag = new URL(opening.mcpServers[0]?.url ?? '').searchParams.get('tag') ?? '';
     expect(p.host.convoOfMcpTag(tag)).toBe('c1');
-    expect(p.host.providers).toEqual({
-      active: 'claude',
-      providers: [
-        { id: 'claude', name: 'claude', transport: 'stdio' },
-        { id: 'codex', name: 'codex', transport: 'stdio' },
-      ],
-    });
+    expect(p.host.agents).toEqual(['claude', 'codex']);
+    // It is the persona that is there: what it runs on is not chosen here.
+    expect(p.host.hostedAgent).toMatchObject({ name: 'Scout', per_persona: true });
+    expect(p.host.sessions).toMatchObject({ sessions: [], current: null, archived: [], canArchive: false });
 
     await ask(p, 'turn the lamp on');
     expect(agent.prompt?.text).toContain('You are hosted in a VR lobby');
@@ -88,7 +117,7 @@ describe('a turn', () => {
     agent.chunk('on.');
     agent.finish();
     await wait(() => expect(p.said).toEqual(['It is on.']));
-    expect(p.replies.map((r) => [r.text, r.done])).toEqual([
+    expect(p.replies.filter((r) => r.text).map((r) => [r.text, r.done])).toEqual([
       ['It is ', false],
       ['on.', false],
       ['It is on.', true],
@@ -108,27 +137,27 @@ describe('a turn', () => {
     await wait(() => expect(p.host.hostedAgent?.mode).toBe('default'));
   });
 
-  it('asks the player, and answers for them only when auto-approve was confirmed', async () => {
-    const p = await opened();
+  it('asks the player, and answers for them only when its owner allowed that', async () => {
+    let allowed = false;
+    const p = page();
+    await p.host.openPersona('claude', { ...scout(), autoApprove: () => allowed }, true);
+    await ready(p);
     const agent = await ask(p, 'edit it');
     const edit = { kind: 'edit', title: 'Edit notes', locations: [{ path: '/work/notes.txt' }], rawInput: { file_path: '/work/notes.txt', new_string: 'hi' } };
     const first = agent.ask(edit);
     await wait(() => expect(p.seen.agent?.status).toBe('waiting-permission'));
-    const question = p.seen.agent?.permission;
-    expect(question?.detail).toContain('file: notes.txt');
-    p.host.setAutoApprove({ on: true });
-    const confirm = p.host.hostedAgent?.confirm?.id ?? '';
-    expect(agent.answerTo(first)).toBeUndefined();
-    p.host.setAutoApprove({ on: true, id: confirm, permissionId: question?.id ?? '' });
+    expect(p.seen.agent?.permission?.detail).toContain('file: notes.txt');
+    p.host.answerPermission(p.seen.agent?.permission?.id ?? '', 'o1');
     await wait(() => expect(agent.answerTo(first)).toEqual({ outcome: { outcome: 'selected', optionId: 'yes' } }));
+    allowed = true;
     const second = agent.ask(edit);
     await wait(() => expect(agent.answerTo(second)).toEqual({ outcome: { outcome: 'selected', optionId: 'yes' } }));
-    // Sandbox denials still reject immediately even with auto-approve confirmed on.
+    // Sandbox denials still reject immediately even then.
     const blockedCmd = agent.ask({ kind: 'execute', title: 'Run', rawInput: { command: 'rm -rf /' } });
     const blockedRead = agent.ask({ kind: 'read', locations: [{ path: '/etc/passwd' }] });
     await wait(() => expect(agent.answerTo(blockedCmd)).toEqual({ outcome: { outcome: 'selected', optionId: 'no' } }));
     await wait(() => expect(agent.answerTo(blockedRead)).toEqual({ outcome: { outcome: 'selected', optionId: 'no' } }));
-    p.host.setAutoApprove({ on: false });
+    allowed = false;
     const third = agent.ask(edit);
     await wait(() => expect(p.host.hostedAgent?.permission).toBeDefined());
     p.host.answerPermission(p.host.hostedAgent?.permission?.id ?? '', 'o2');
@@ -139,22 +168,19 @@ describe('a turn', () => {
 describe('conversations', () => {
   it('runs several at once, and keeps no more than the room takes', async () => {
     const p = await opened();
-    const busy: FakeAgent[] = [await ask(p, 'job 0')];
+    await ask(p, 'job 0');
     for (let i = 1; i < MAX_INSTANCES; i++) {
-      expect(p.host.openSession(null)).toBe(true);
-      await ready(p);
-      busy.push(await ask(p, `job ${i}`));
+      await another(p);
+      await ask(p, `job ${i}`);
     }
-    expect(p.seen.sessions?.open).toHaveLength(MAX_INSTANCES);
     expect(p.seen.sessions?.open.map((o) => o.state)).toEqual(Array(MAX_INSTANCES).fill('working'));
-    expect(p.host.openSession(null)).toBe(false);
+    await expect(p.host.openPersona('claude', scout(), true, { fresh: true })).rejects.toThrow('no room');
     expect(p.said.at(-1)).toContain('stand in the room already');
-    // One that finishes makes room, and is still listed.
-    await answer(p, busy[0] as FakeAgent);
-    expect(p.host.openSession(null)).toBe(true);
-    await ready(p);
+    // One that is put away makes room.
+    p.host.closePersona('c1');
+    await another(p);
     expect(p.seen.sessions?.open).toHaveLength(MAX_INSTANCES);
-    expect(p.seen.sessions?.sessions.map((s) => s.title)).toContain('job 0');
+    expect(p.host.putAway().map((one) => one.title)).toEqual(['job 0']);
   });
 
   it('queues twenty requests behind a turn, and gives them one by one', async () => {
@@ -186,24 +212,28 @@ describe('conversations', () => {
     await wait(() => expect(agent.prompt?.text).toContain('Continue where you left off.'));
   });
 
-  it('puts one away and brings it back', async () => {
+  it('puts one away and brings it back, and turns to the one before', async () => {
     const p = await opened();
     await answer(p, await ask(p, 'keep me'));
-    const id = p.seen.sessions?.current ?? '';
-    expect(p.host.archiveSession(id, true)).toBe(true);
-    await ready(p);
-    expect(p.seen.sessions?.archived.map((s) => s.title)).toEqual(['keep me']);
-    expect(p.seen.sessions?.sessions.map((s) => s.id)).not.toContain(id);
-    expect(p.host.archiveSession(id, false)).toBe(true);
-    expect(p.seen.sessions?.sessions.map((s) => s.id)).toContain(id);
+    const second = await another(p);
+    p.host.frontConvo('c1');
+    p.host.closePersona('c1');
+    expect(p.seen.sessions?.front).toBe(second);
+    expect(p.host.putAway().map((one) => [one.instance, one.name, one.title])).toEqual([['c1', 'Scout', 'keep me']]);
+    expect(await p.host.openPersona('claude', scout(), true, { instance: 'c1' })).toBe('c1');
+    expect(p.host.putAway()).toEqual([]);
+    p.host.closePersona('c1');
+    p.host.closePersona(second);
+    expect(p.host.hostedAgent).toBeNull();
+    expect(p.host.sessions).toBeNull();
+    expect(p.host.prompt('anyone?')).toBe(false);
   });
 
   it('parks an idle one and opens its session again when it is chosen', async () => {
     const past: string[] = [];
     const p = await opened(undefined, undefined, { idleParkMs: 20, onPast: (_c, lines) => past.push(...lines.map((l) => l.text)) });
     await answer(p, await ask(p, 'one'));
-    p.host.openSession(null);
-    await ready(p);
+    await another(p);
     await ask(p, 'two');
     await wait(() => expect(p.bridge.agents).toHaveLength(1));
     expect(p.seen.sessions?.open[0]?.state).toBe('ready');
@@ -248,11 +278,7 @@ describe('a page that is loaded again', () => {
     await new Promise((resolve) => setTimeout(resolve, 5));
     bridge.connect();
 
-    const second = await (async () => {
-      const p = page(bridge, storage);
-      await p.host.attach();
-      return p;
-    })();
+    const second = await loaded(bridge, storage);
     await wait(() => expect(second.seen.agent?.status).toBe('waiting-permission'));
     expect(bridge.agents).toHaveLength(1);
     expect(second.said).toEqual([]);
@@ -285,50 +311,113 @@ describe('a page that is loaded again', () => {
     await answer(first, await ask(first, 'remember'));
     first.host.dispose();
     bridge.exit('h1');
-    const second = await opened(bridge, storage);
-    expect(second.seen.sessions?.sessions.map((s) => s.title)).toEqual(['remember']);
+    const second = await loaded(bridge, storage);
+    await ready(second);
+    expect(second.seen.sessions?.open.map((o) => o.title)).toEqual(['remember']);
     expect(bridge.agent.received.some((m) => m.method === 'session/load')).toBe(true);
   });
 
-  it('switches to another agent', async () => {
-    const p = await opened();
-    await answer(p, await ask(p, 'with claude'));
-    const claude = p.seen.sessions?.front ?? '';
-    expect(p.host.selectProvider('codex')).toBe(true);
-    await ready(p);
-    expect(p.host.providers.active).toBe('codex');
-    expect(p.seen.sessions?.sessions).toEqual([]);
-    expect(p.host.selectProvider('nobody')).toBe(false);
-    await prompted(await ask(p, 'hello'));
-    // The other one stays in the room, and whom the player turns to says which agent is in use.
-    expect(p.bridge.agents).toHaveLength(2);
-    expect(p.seen.sessions?.open).toHaveLength(2);
-    expect(p.host.frontConvo(claude)).toBe(true);
-    expect(p.host.providers.active).toBe('claude');
-    expect(p.seen.sessions?.sessions.map((s) => s.title)).toEqual(['with claude']);
-    expect(p.host.selectProvider('codex')).toBe(true);
-    expect(p.bridge.agents).toHaveLength(2);
-    expect(p.seen.sessions?.front).not.toBe(claude);
-  });
-
-  it('takes up the conversations of every agent that stood in the room', async () => {
+  it('has nobody in front until somebody stands there again', async () => {
     const bridge = new FakeBridge();
     const storage = memoryStorage();
     const first = await opened(bridge, storage);
-    await answer(first, await ask(first, 'with claude'));
-    first.host.selectProvider('codex');
-    await ready(first);
-    await prompted(await ask(first, 'with codex'));
+    await ask(first, 'long work');
     first.host.dispose();
     const second = page(bridge, storage);
     await second.host.attach();
-    await wait(() => expect(second.seen.sessions?.open).toHaveLength(2));
-    expect(second.host.providers.active).toBe('codex');
+    expect(second.host.hostedAgent).toBeNull();
+    expect(second.host.standing()).toEqual([{ key: 'c1', recipe: scout().recipe, front: true }]);
+  });
+
+  it('turns to another persona on another agent, and both stand again', async () => {
+    const bridge = new FakeBridge();
+    const storage = memoryStorage();
+    const first = await opened(bridge, storage);
+    await answer(first, await ask(first, 'with scout'));
+    const second = await first.host.openPersona('codex', pip(), true);
+    await prompted(await ask(first, 'with pip'));
+    expect(first.host.hostedAgent).toMatchObject({ name: 'Pip', provider_id: 'codex' });
+    expect(first.host.frontConvo('c1')).toBe(true);
+    expect(first.host.hostedAgent).toMatchObject({ name: 'Scout', provider_id: 'claude' });
+    first.host.frontConvo(second);
+    first.host.dispose();
+    const again = await loaded(bridge, storage);
+    await wait(() => expect(again.seen.sessions?.open).toHaveLength(2));
+    expect(again.seen.sessions?.front).toBe(second);
     expect(bridge.agents).toHaveLength(2);
   });
 });
 
-const scout = (version = 'v1') => ({ id: 'scout', version, name: 'Scout', instructions: 'Be brief.', autoApprove: false });
+/** As a page before every conversation was a persona's kept it. */
+const plain = (id: string, key: string, more: object = {}) => ({ id, key, source: 'claude', archived: false, updated_ms: 1, prompted: true, title: id, ...more });
+
+describe('a page that is reloaded at once', () => {
+  it('has asked for every write by the time it is gone', async () => {
+    const storage = memoryStorage();
+    const written: string[] = [];
+    const put = storage.put.bind(storage);
+    storage.put = (store, key, value) => {
+      if (store === 'sessions') written.push((value as { key?: string }).key ?? '');
+      return put(store, key, value);
+    };
+    const p = await opened(undefined, storage);
+    await another(p);
+    written.length = 0;
+    // Nothing is waited for: a page that goes away has no time for one write after the other.
+    p.host.dispose();
+    expect(written).toEqual(expect.arrayContaining(['c1', 'c2']));
+  });
+
+  it('lists those that stood as they were listed, however their starts come in', async () => {
+    const storage = memoryStorage();
+    const bridge = new FakeBridge();
+    const first = await opened(bridge, storage);
+    await another(first);
+    // The older one is changed last.
+    expect(first.host.frontConvo('c1')).toBe(true);
+    await ask(first, 'first one again');
+    first.host.dispose();
+    const second = page(bridge, storage);
+    await second.host.attach();
+    const stood = second.host.standing() ?? [];
+    expect(stood.map((s) => s.key)).toEqual(['c1', 'c2']);
+    for (const one of [...stood].reverse()) {
+      await second.host.openPersona(one.recipe.agent.offer, scout(), one.front, { instance: one.key });
+    }
+    expect(second.host.sessions?.open.map((o) => o.key)).toEqual(['c1', 'c2']);
+    expect(second.host.sessions?.front).toBe('c1');
+  });
+});
+
+describe('conversations of an agent alone, from an earlier page', () => {
+  const assistant = () => recipeOf('player-assistant', 'Assistant');
+
+  it('become the Assistant’s, put away, and none is lost', async () => {
+    const storage = memoryStorage();
+    await storage.put('sessions', 'kept', plain('kept', 'c1'));
+    await storage.put('sessions', 'archived', plain('archived', 'c2', { archived: true, updated_ms: 2 }));
+    await storage.put('sessions', 'empty', plain('empty', 'c3', { prompted: false }));
+    const p = page(new FakeBridge(), storage, { adopt: assistant });
+    await p.host.attach();
+    expect(p.host.standing()).toEqual([]);
+    expect(p.host.putAway().map((one) => [one.instance, one.name, one.title])).toEqual([
+      ['c2', 'Assistant', 'archived'],
+      ['c1', 'Assistant', 'kept'],
+    ]);
+    // However the Assistant is told now, it goes on with what was said.
+    const talk = { id: 'player-assistant', version: 'v9', name: 'Assistant', instructions: '', autoApprove: false, recipe: assistant() };
+    expect(await p.host.openPersona('claude', talk, true, { instance: 'c1' })).toBe('c1');
+    expect(p.bridge.agent.received.some((m) => m.method === 'session/load')).toBe(true);
+  });
+
+  it('stands there again as the Assistant where it was running', async () => {
+    const storage = memoryStorage();
+    await storage.put('sessions', 'running', plain('running', 'c1', { front: true, live: { handle_id: 'gone', seq: 0, tag: 't' } }));
+    const p = page(new FakeBridge(), storage, { adopt: assistant });
+    await p.host.attach();
+    expect(p.host.standing()).toEqual([{ key: 'c1', recipe: assistant(), front: true }]);
+  });
+});
 
 describe('the id of a conversation', () => {
   const front = (p: Page): string => p.seen.sessions?.front ?? '';
@@ -338,98 +427,59 @@ describe('the id of a conversation', () => {
     const storage = memoryStorage();
     const first = await opened(bridge, storage);
     await answer(first, await ask(first, 'keep me'));
-    first.host.openSession(null);
-    await ready(first);
+    await another(first);
     expect(front(first)).toBe('c2');
     first.host.dispose();
     // Loaded again much later: the processes are gone.
     bridge.exit('h1');
     bridge.exit('h2');
-    const second = await opened(bridge, storage);
-    expect(front(second)).toBe('c1');
-    second.host.openSession(null);
-    await ready(second);
+    const second = page(bridge, storage);
+    expect(await second.host.openPersona('claude', scout(), true, { instance: 'c1' })).toBe('c1');
+    await another(second);
     // What was filed under `c2` (a panel, lines, a place) is not the new one's.
     expect(front(second)).toBe('c3');
-  });
-
-  it('stays its own when it is opened again', async () => {
-    const p = await opened();
-    await answer(p, await ask(p, 'keep me'));
-    const id = p.seen.sessions?.current ?? '';
-    p.host.archiveSession(id, true);
-    await ready(p);
-    p.host.archiveSession(id, false);
-    expect(p.host.openSession(id)).toBe(true);
-    await ready(p);
-    expect(front(p)).toBe('c1');
   });
 });
 
 describe('names', () => {
-  const names = (p: Page): Array<string | undefined> | undefined => p.seen.sessions?.open.map((o) => o.name);
-
   it('numbers the instances in the room, whatever their conversations are called', async () => {
     const p = await opened();
     const agent = await ask(p, 'fix the lamp');
     agent.update({ sessionUpdate: 'session_info_update', title: 'Fixing the lamp' });
     await wait(() => expect(p.seen.sessions?.open[0]?.title).toBe('Fixing the lamp'));
-    p.host.openSession(null);
-    await ready(p);
-    expect(names(p)).toEqual(['Fake', 'Fake 2']);
-    expect(p.host.agentOf('c2')?.name).toBe('Fake 2');
+    await another(p);
+    expect(p.seen.sessions?.open.map((o) => o.name)).toEqual(['Scout', 'Scout 2']);
+    expect(p.host.agentOf('c2')?.name).toBe('Scout 2');
   });
 });
 
 describe('a persona', () => {
   const sessionsOpened = (agent: FakeAgent): unknown[] => agent.received.filter((m) => m.method === 'session/load' || m.method === 'session/new').map((m) => m.method);
 
-  it('comes back to its conversation, which is not among the agent\'s own', async () => {
+  it('comes back to its conversation', async () => {
     const p = await opened();
-    const convo = await p.host.openPersona('claude', scout(), true);
     await answer(p, await ask(p, 'remember this'));
-    const row = p.seen.sessions?.open.find((o) => o.key === convo);
-    expect(row).toMatchObject({ persona: true, name: 'Scout', home: `instance:${convo}` });
-    expect(p.seen.sessions?.sessions.map((s) => s.id)).not.toContain(row?.id);
-    p.host.closePersona(convo);
-    expect(await p.host.openPersona('claude', scout(), true)).toBe(convo);
+    const row = p.seen.sessions?.open[0];
+    expect(row).toMatchObject({ key: 'c1', persona: true, name: 'Scout', home: 'instance:c1' });
+    p.host.closePersona('c1');
+    expect(await p.host.openPersona('claude', scout(), true)).toBe('c1');
     expect(sessionsOpened(p.bridge.agent)).toEqual(['session/load']);
-    expect(p.seen.sessions?.open.find((o) => o.key === convo)?.id).toBe(row?.id);
+    expect(p.seen.sessions?.open[0]?.id).toBe(row?.id);
     // It was introduced before.
     expect((await ask(p, 'and now')).prompt?.text).toBe('and now');
   });
 
   it('starts another once it was changed', async () => {
     const p = await opened();
-    const before = await p.host.openPersona('claude', scout(), true);
     await answer(p, await ask(p, 'old ways'));
-    p.host.closePersona(before);
-    const after = await p.host.openPersona('claude', scout('v2'), true);
-    expect(after).not.toBe(before);
+    p.host.closePersona('c1');
+    expect(await p.host.openPersona('claude', scout('v2'), true)).not.toBe('c1');
     expect(sessionsOpened(p.bridge.agent)).toEqual(['session/new']);
-  });
-
-  it('is not the conversation a loaded page starts with, and goes on with its running turn when it stands again', async () => {
-    const bridge = new FakeBridge();
-    const storage = memoryStorage();
-    const first = await opened(bridge, storage);
-    const convo = await first.host.openPersona('claude', scout(), true);
-    const agent = await ask(first, 'long work');
-    first.host.dispose();
-    const second = await opened(bridge, storage);
-    expect(second.seen.sessions?.front).not.toBe(convo);
-    expect(second.seen.sessions?.sessions).toEqual([]);
-    const running = bridge.agents.length;
-    expect(await second.host.openPersona('claude', scout(), false)).toBe(convo);
-    expect(bridge.agents).toHaveLength(running);
-    agent.chunk('Finished.');
-    agent.finish();
-    await wait(() => expect(second.said).toContain('Finished.'));
   });
 
   it('has as many instances as are asked for, each with a name and a conversation of its own', async () => {
     const p = await opened();
-    const first = await p.host.openPersona('claude', scout(), true);
+    const first = 'c1';
     await answer(p, await ask(p, 'the north door'));
     const second = await p.host.openPersona('claude', scout(), true, { fresh: true });
     await answer(p, await ask(p, 'the south door'), 'Also done.');
@@ -439,7 +489,7 @@ describe('a persona', () => {
     p.host.closePersona(second);
     p.host.closePersona(third);
     // The third was never asked anything: nothing to bring back.
-    expect(p.host.putAway()).toEqual([]);
+    expect(p.host.putAway().map((one) => one.name)).toEqual(['Scout 2', 'Scout']);
     expect(await p.host.openPersona('claude', scout(), true, { instance: first })).toBe(first);
     expect(await p.host.openPersona('claude', scout(), true, { instance: first })).toBe(first);
     await expect(p.host.openPersona('claude', scout('v2'), true, { instance: second })).rejects.toThrow('cannot be brought back');
@@ -449,27 +499,24 @@ describe('a persona', () => {
 
   it('offers what is put away with what it was made of', async () => {
     const p = await opened();
-    const recipe = { id: 'scout', rev: 3, name: 'Scout', instructions: 'Be brief.', agent: { owner: 'me', offer: 'claude' }, room_tools: [], mcp: [] };
-    const convo = await p.host.openPersona('claude', { ...scout(), recipe }, true);
     await answer(p, await ask(p, 'the north door'));
     expect(p.host.putAway()).toEqual([]);
-    p.host.closePersona(convo);
-    expect(p.host.putAway()).toEqual([{ instance: convo, persona: recipe, name: 'Scout', title: 'the north door' }]);
+    p.host.closePersona('c1');
+    expect(p.host.putAway()).toEqual([{ instance: 'c1', persona: scout().recipe, name: 'Scout', title: 'the north door' }]);
   });
 
   it('is parked like any idle one, and is not put away to make room', async () => {
     const p = await opened(undefined, undefined, { idleParkMs: 20 });
-    const convo = await p.host.openPersona('claude', scout(), false);
+    await another(p);
     await wait(() => expect(p.bridge.agents).toHaveLength(1));
-    // The room has the agent's own conversation and this one already.
     for (let i = 2; i < MAX_INSTANCES; i++) await p.host.openPersona('claude', scout(), false, { fresh: true });
     await expect(p.host.openPersona('claude', scout(), false, { fresh: true })).rejects.toThrow('no room');
-    expect(p.seen.sessions?.open.map((o) => o.key)).toContain(convo);
+    expect(p.seen.sessions?.open.map((o) => o.key)).toContain('c1');
   });
 
   it('keeps its name, whatever title its agent gives the conversation', async () => {
     const p = await opened();
-    const convo = await p.host.openPersona('claude', scout(), true);
+    const convo = 'c1';
     const name = (): string | undefined => p.seen.sessions?.open.find((o) => o.key === convo)?.name;
     await wait(() => expect(name()).toBe('Scout'));
     const agent = await ask(p, 'the lamp is broken');

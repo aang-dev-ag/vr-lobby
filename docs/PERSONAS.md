@@ -180,30 +180,40 @@ friend asked leaves you with whom you were.
   with its memory and, if picked, what was said ([AGENT-LAYERS.md §6](AGENT-LAYERS.md#6-refreshing-and-memory)). Each
   instance keeps notes of its own, which you read and delete on its page. **Clean up** in the Personas window puts all
   away, deletes personas (those made from a template can be kept) or takes back everything allowed.
-- At most 8 agents stand in the room, personas and conversations of your agents together. A blank or idle conversation
-  of an agent makes way by itself; a persona stays until you put it away.
+- At most 8 instances stand in the room. One stays until you put it away, and stands there again after the page was
+  loaded again.
+- **On the Minimal Bridge there is nothing to talk to but personas** ([AGENT-LAYERS.md §0](AGENT-LAYERS.md)). An agent
+  is what a persona **Runs on**, picked on that tab of its window. The wrist menu's page is called **Personas**, and the
+  page's **To** list holds the instances in the room and the guests.
 
 **Character** is how a persona talks and behaves: ready-made traits and words of one's own, above its instructions in
 the window. It has no field of its own: it is the first paragraph of `instructions`
 ([character.ts](../web/src/persona/character.ts)), so bridges, the other player and the approval question need not know
 of it. Both bridges take it.
 
-## The default assistant
+## The Assistant
 
-Every player on the Minimal Bridge has one persona they did not make: **Assistant**, which changes settings for them so
-that nothing is typed in the headset. **Bridge ▸ Configure ▸ Change by talking** on the wrist menu calls it (the
-Personas window lists it too); it stands in the room and asks what to change.
+Every player on the Minimal Bridge has one persona they did not make and cannot delete: **Assistant**. It is the default
+one, always there: what you say when nobody stands in front goes to it, and it comes. It helps with whatever is asked and
+changes settings, so that nothing is typed in the headset. **Assistant** on the wrist menu calls it, as does its entry at
+the top of the Personas window; called by its button it stands in the room and asks what you need.
 
-- It runs on the agent in use, speaks in the usual voice and never approves by itself. The owner allows it once, as any
-  persona, and again when the agent in use or its instructions change.
-- The page's own settings it changes with `settings_get` and `settings_set`, which no other conversation has
-  ([settingsTools.ts](../web/src/minimalBridge/assistant/settingsTools.ts)). Which agent is used, auto-approve, lending
+- There is nothing to allow: it is your own, and only the page words what it does. It asks before it runs commands or
+  changes files until you turn that off on its **Allowed** tab, which is remembered for the agent it runs on.
+- Its page has **Runs on** (agent, model, effort: of your own bridges only), **Allowed** and **In the room**. It has
+  nothing else to edit, and speaks in the usual voice.
+- The page's own settings it changes with `settings_get` and `settings_set`, which no other instance has
+  ([settingsTools.ts](../web/src/minimalBridge/assistant/settingsTools.ts)). What it runs on, auto-approve, lending
   and other bridges stay the player's own presses, and speech to text is not turned off by talking.
 - Everything else, `config.toml` too, it hands to a coding agent through the T3 Code MCP server, which the agent it
   runs on has to be signed in to ([setup](../minimal-bridge/README.md)). The thread outlives a restart of the bridge.
 - It is the owner's alone. It is not stored with the shared personas, the other player cannot be lent it or talk to it,
-  a copy of it from their page is ignored, and a rule set cannot wake it. What it says aloud is heard in the room like
-  any agent's answer.
+  and a copy of it from their page is ignored. What it says aloud is heard in the room like any agent's answer.
+- Conversations that pages kept of an agent alone, before this, are its put-away instances.
+- Its instructions are [template.ts](../web/src/minimalBridge/assistant/template.ts), and only the page words them.
+
+## Protocol 2 and auto-approve
+
 - On the Minimal Bridge, persona protocol 2 adds discovered models and efforts across all agents, multiple voice
   sources (including Wyoming `describe` and HTTP `/voices` discovery), opted-in HTTP MCP tool offers (toggled under
   **Bridge ▸ Configure**), per-persona **Effort**, and per-persona body **Colour** (the collar keeps the owner's hue).
@@ -211,7 +221,6 @@ Personas window lists it too); it stands in the room and asks what to change.
 - On the Minimal Bridge, **Auto-approve** belongs to the owner's approval rather than the shared recipe: it is toggled
   in the armed approval window or on the persona's **Allowed** tab (turning it off applies immediately; turning it on asks for
   confirmation). A friend-triggered turn uses auto-approve only when both the owner's and friend's grants allow it.
-- Its instructions are [template.ts](../web/src/minimalBridge/assistant/template.ts), and only the page words them.
 
 ## 8. Built in three stages
 

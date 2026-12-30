@@ -351,7 +351,7 @@ export interface ChatLine {
 /** A message in words. */
 export function chatLine(message: ChatMessage): ChatLine {
   if (message.from === 'agent') {
-    return { who: message.agent?.name ?? 'Agent', text: message.text, status: '', failed: false };
+    return { who: message.agent?.name ?? 'Reply', text: message.text, status: '', failed: false };
   }
   const { agent, taken_by: taker } = message;
   // What a game told an agent is not what the player said.

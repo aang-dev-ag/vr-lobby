@@ -414,7 +414,7 @@ export const WORLD_TOOLS: readonly RoomTool[] = [
   {
     name: 'lobby_set_name',
     title: 'Name this session',
-    description: 'Sets the name the player sees for you: in the list they choose from when they talk to one agent, and in front of what you say. You are "Agent 1", "Agent 2", … until you choose one. Pick something that says what you are doing, such as "Builder" or "Chess referee". Returns {"id", "name"}.',
+    description: 'Sets the name the player sees for you: in the list they choose from when they talk to one agent, and in front of what you say. You are "Guest 1", "Guest 2", … until you choose one. Pick something that says what you are doing, such as "Builder" or "Chess referee". Returns {"id", "name"}.',
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: 'object',

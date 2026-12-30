@@ -319,6 +319,8 @@ export interface IdeasSource {
 
 export interface AgentLink {
   readonly state: AgentLinkState;
+  /** Only personas' instances are talked to, and no agent by itself: so with a Minimal Bridge. */
+  readonly personasOnly?: boolean;
   /** Agent sessions connected to the bridge; 0 unless `connected`. */
   readonly agents: number;
   /** Who they are; empty unless `connected`, and with a bridge that does not name them. */

@@ -12,8 +12,9 @@ export interface Bring {
 }
 
 /**
- * The default persona every player has, which changes settings for them (minimalBridge/assistant/). It is
- * the owner's alone: never stored with the shared personas, lent or talked to by the other player.
+ * The Assistant, the persona every player has without setting anything up (minimalBridge/assistant/). It is
+ * the owner's alone: never stored with the shared personas, lent or talked to by the other player, and it
+ * needs no approval, as its words are the page's own.
  */
 export const ASSISTANT_ID = 'player-assistant';
 
@@ -29,6 +30,8 @@ export interface StartWish {
    */
   refresh?: string;
   bring?: Bring;
+  /** The player called the Assistant by name: it speaks first. */
+  greet?: boolean;
 }
 
 /**
@@ -82,8 +85,10 @@ export interface InstanceMemory {
 /** What a `persona.state` says besides: its presence is how the page knows of instances. */
 export interface InstanceState {
   put_away?: PutAway[];
-  /** The default assistant as it would be started now; absent while there is no agent for it. */
+  /** The Assistant as it would be started now; absent while there is no agent for it. */
   assistant?: PersonaV2;
+  /** The owner lets the Assistant run commands and change files without asking. */
+  assistant_unasked?: boolean;
   memories?: InstanceMemory[];
 }
 
@@ -108,13 +113,19 @@ export interface ForgetFrame {
   instance: string;
   note: string;
 }
-/** The owner switches auto-approve on or off on an existing persona grant. */
+/** The owner switches auto-approve on or off: on a grant, or for the Assistant, which needs none. */
 export interface SetAutoApproveFrame {
   type: 'persona.auto_approve';
   persona_id: string;
   digest: string;
   peer: string;
   on: boolean;
+}
+
+/** The owner chooses what the Assistant runs on; its words are not theirs to send. */
+export interface AssistantFrame {
+  type: 'persona.assistant';
+  agent: Omit<AgentPickV2, 'owner'>;
 }
 
 /** "Scout", "Scout 2": instances of one persona are told apart by their number. */

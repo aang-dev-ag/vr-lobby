@@ -32,7 +32,7 @@ export function renderChatList(list: HTMLElement, messages: readonly ChatMessage
   if (rows.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'ai-chat-empty';
-    empty.textContent = 'Nothing said yet. What you ask your agents and what they answer is kept here.';
+    empty.textContent = 'Nothing said yet. What you say and the answers are kept here.';
     rows.push(empty);
   }
   list.replaceChildren(...rows);

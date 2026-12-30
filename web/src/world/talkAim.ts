@@ -136,8 +136,8 @@ export type FriendListener = { refuse: string } | { name: string; body: string; 
 /** Why nothing is heard when the friend's agent is faced, said to the player in place of listening; null for any other choice. */
 export function friendsAgentText(choice: TalkChoice, shown: readonly Shown[], friend: string): string | null {
   if (choice.kind !== 'friends') return null;
-  const name = shown.find(({ actor, own }) => !own && actor.id === choice.puppet)?.actor.name ?? 'That agent';
-  return `${name} is ${friend || 'your friend'}'s agent and cannot hear you. Face one of your own.`;
+  const name = shown.find(({ actor, own }) => !own && actor.id === choice.puppet)?.actor.name ?? 'That one';
+  return `${name} is ${friend || 'your friend'}'s and cannot hear you. Face one of your own.`;
 }
 
 /** `persona`: what the friend's puppet is to this player, as their page told it; null when it is no persona that could hear. */

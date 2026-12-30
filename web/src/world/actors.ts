@@ -996,5 +996,5 @@ function handName(hand: unknown): HandName | undefined {
 }
 
 function nameOf(name: string): string {
-  return [...name.trim()].slice(0, WORLD_MAX_ACTOR_NAME_CHARS).join('') || 'Agent';
+  return [...name.trim()].slice(0, WORLD_MAX_ACTOR_NAME_CHARS).join('') || 'Puppet';
 }

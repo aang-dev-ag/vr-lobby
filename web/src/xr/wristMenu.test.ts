@@ -114,10 +114,37 @@ describe('wrist menu layout', () => {
     expect(seen.get('diag_tab:fix')).toBe('status');
   });
 
-  it('shows the games the agent saved, and says so when there are none', () => {
+  it('shows the saved games, and says so when there are none', () => {
     expect(targets(layout('play')).filter((t) => t.startsWith('saved_game:'))).toEqual([]);
-    expect(layout('play').some((w) => w.kind === 'text' && w.text.includes('ask your agent'))).toBe(true);
+    expect(layout('play').some((w) => w.kind === 'text' && w.text.includes('ask for a game'))).toBe(true);
     expect(targets(layout('play', fullMenuState())).filter((t) => t.startsWith('saved_game:'))).toHaveLength(6);
+  });
+
+  it('says nothing of agents where there are personas', () => {
+    const state: MenuState = {
+      ...fullMenuState(),
+      personasOnly: true,
+      newLabel: null,
+      // Who was spoken to is written by name in the dictation history; the made-up entries say "Agent".
+      clipboard: { target: null, note: '', items: [] },
+      callLabel: 'Call over',
+      talkLabel: 'Talk',
+      talkStatus: 'Press, speak, then press again',
+      pictureLabel: 'Take picture',
+      agentTarget: 'Whoever you face',
+      bridge: { note: '', config: null },
+    };
+    // A persona's model is chosen where it is set up.
+    delete state.agentConfig;
+    const inside: Array<Partial<MenuUi>> = [{}, { settingsTab: 'sound' }, { clipboardTab: 'pictures' }, { clipboardTab: 'pictures', pictureView: 's0' }];
+    for (const ui of inside) {
+      for (const page of [...TAB_PAGES, 'status'] as const) {
+        for (const each of [state, { ...state, savedGames: [], pictures: [] }]) {
+          const words = layout('menu', each, { ...ui, page }).flatMap((w) => Object.entries(w).filter(([k]) => ['label', 'status', 'text', 'title'].includes(k)).map(([, v]) => String(v)));
+          expect(words.filter((word) => /agent/i.test(word)), `${page} ${JSON.stringify(ui)}`).toEqual([]);
+        }
+      }
+    }
   });
 
   it('pages through the screens of the bridge', () => {

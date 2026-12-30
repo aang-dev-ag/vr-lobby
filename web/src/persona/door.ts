@@ -108,6 +108,8 @@ export function createPersonaDoor(page: PersonaPage) {
     personaOf: (convo: string | undefined) => impl?.personaOf(convo) ?? null,
     editFor: (convo: string): void => use((p) => p.editFor(convo)),
     refreshFor: (convo: string): void => use((p) => p.refreshFor(convo)),
+    /** Puts the instance of `convo` away. */
+    putAway: (convo: string): void => use((p) => p.putAway(convo)),
     /** What the page's link to its bridge is made with. */
     link: {
       onPersona: (frame: BridgeMessage): void => use((p) => p.frame(frame)),
@@ -122,7 +124,7 @@ export function createPersonaDoor(page: PersonaPage) {
     /** What an agent's picture of the room leaves out. */
     groups: (): readonly THREE.Object3D[] => impl?.groups ?? [],
     toggle: (): void => use((p) => p.toggle()),
-    /** The default assistant, for the wrist menu; null where there is none. */
+    /** The Assistant, for the wrist menu; null where there is none. */
     assistant: () => impl?.assistant() ?? null,
     callAssistant: (front: (convo: string) => void): void => use((p) => p.callAssistant(front)),
     peerArrived: (): void => use((p) => p.peerArrived()),

@@ -1,7 +1,8 @@
 /**
  * What the page keeps of each conversation (the `sessions` store): enough to list it, to open it again,
- * and, while its process lives, to go on with it after the page was loaded again. Each is an instance
- * (docs/AGENT-LAYERS.md): of the persona it names, or else of the plain persona of its agent.
+ * and, while its process lives, to go on with it after the page was loaded again. Each is an instance of a
+ * persona (docs/AGENT-LAYERS.md). Pages before that was so also kept conversations of an agent alone: they are
+ * taken over as the Assistant's (slots.ts).
  */
 import type { Persona } from '../../world/bridgeV2.ts';
 import type { MinimalStorage, StoredSession } from '../contracts.ts';
@@ -21,7 +22,9 @@ export interface AcpRecord extends StoredSession {
   front?: boolean;
   /** Its own for good: its lines, panel, pictures and place are filed under it. */
   key?: string;
-  /** The persona it is an instance of, and as which version; without one, the plain persona of `source`. */
+  /** It stood in the room when the page was left, so it stands there again. */
+  standing?: boolean;
+  /** The persona it is an instance of, and as which version; none in a record from before every one was. */
   persona?: { id: string; version: string; recipe?: Persona };
   /** Its number among its persona's instances: "Scout 2". */
   nth?: number;
@@ -39,7 +42,7 @@ export class Records {
   private readonly all = new Map<string, AcpRecord>();
   private readonly dirty = new Set<string>();
   private timer: ReturnType<typeof setTimeout> | undefined;
-  /** One write after the other, in the order asked for. */
+  /** Settles once every write asked for so far has. */
   private chain: Promise<void> = Promise.resolve();
 
   constructor(private readonly storage: MinimalStorage) {}
@@ -54,24 +57,14 @@ export class Records {
     return this.all.get(id);
   }
 
-  /** The conversations of one agent's plain persona, the last changed first. */
-  of(source: string): AcpRecord[] {
-    return this.plain().filter((r) => r.source === source);
-  }
-
-  /** The conversations of the plain persona of every agent. */
+  /** Conversations of an agent alone, as pages kept them before every one was a persona's. */
   plain(): AcpRecord[] {
     return this.newestFirst((r) => !r.persona);
   }
 
-  /** The instances of every persona that was set up. */
+  /** The instances of every persona, the last changed first. */
   personas(): AcpRecord[] {
     return this.newestFirst((r) => r.persona !== undefined);
-  }
-
-  /** The instances of a persona that was set up, the last changed first. */
-  ofPersona(id: string): AcpRecord[] {
-    return this.newestFirst((r) => r.persona?.id === id);
   }
 
   /**
@@ -125,8 +118,13 @@ export class Records {
     return this.chain;
   }
 
+  /**
+   * The write is asked of the storage at once, not after those before it: a page that is being reloaded has no time
+   * for one after the other, and the database keeps the order they were asked in.
+   */
   private queue(write: () => Promise<void>): void {
     // A full or closed database loses the memory of a conversation, not the conversation.
-    this.chain = this.chain.then(write).catch((e: unknown) => console.warn('a conversation could not be saved', e));
+    const written = new Promise<void>((done) => done(write())).catch((e: unknown) => console.warn('a conversation could not be saved', e));
+    this.chain = Promise.all([this.chain, written]).then(() => undefined);
   }
 }

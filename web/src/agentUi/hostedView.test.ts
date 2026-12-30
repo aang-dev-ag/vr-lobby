@@ -17,7 +17,7 @@ describe('the question before auto-approve goes on', () => {
 
   it('says what it means, and takes a waiting question along only by a button of its own', () => {
     const alone = autoApproveAsk(readAgent({ name: 'A', status: 'idle', confirm })!)!;
-    expect(alone.title).toBe('The agent will run commands and change files without asking you. Turn on?');
+    expect(alone.title).toBe('Commands will run and files will change without asking you. Turn on?');
     expect(alone.buttons.map((b) => b.wish)).toEqual([{ on: true, id: 'c1' }, { on: false }]);
     const waiting = autoApproveAsk(readAgent({ ...PERMISSION_AGENT, confirm })!)!;
     expect(waiting.detail.join(' ')).toContain('npm install left-pad');

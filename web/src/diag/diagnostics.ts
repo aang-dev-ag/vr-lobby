@@ -143,7 +143,7 @@ export function findProblems(input: DiagInput): Problem[] {
     add(
       frames.fps < target * 0.7 ? 'bad' : 'warn',
       `Low frame rate: ${Math.round(frames.fps)} of ${Math.round(target)}`,
-      'Hide a shared screen, clear objects your agent built, or close other apps.',
+      'Hide a shared screen, clear objects built in the room, or close other apps.',
     );
   } else if (frames && target !== null && frames.lateShare > 0.05) {
     add('warn', 'Frames arrive unevenly', 'Something else may be using the headset. Close other apps.');
@@ -164,7 +164,7 @@ export function findProblems(input: DiagInput): Problem[] {
   }
 
   if (input.bridge !== null && input.bridge !== 'connected') {
-    add('warn', `Lobby bridge: ${input.bridge}`, 'Your agent cannot hear you. Check that the bridge runs.');
+    add('warn', `Lobby bridge: ${input.bridge}`, 'You cannot be heard. Check that the bridge runs.');
   }
   return out;
 }
@@ -223,7 +223,7 @@ function voiceRows(input: DiagInput, delay: number | null): DiagRow[] {
     { label: 'Gaps filled in', value: pct(net?.audioConcealedPct ?? null), level: above(net?.audioConcealedPct ?? null, 5, 15) },
     { label: 'Your microphone', value: input.mic, level: input.mic === 'muted' ? 'warn' : undefined },
     { label: 'Page sound', value: audio.state ?? 'not started', level: audio.state === null ? undefined : audio.state === 'running' ? 'ok' : 'bad' },
-    { label: 'Lobby bridge', value: input.bridge ?? 'agent off' },
+    { label: 'Lobby bridge', value: input.bridge ?? 'off' },
     { label: 'Your speech to text, last', value: ms(input.speechToTextMs) },
   ];
 }

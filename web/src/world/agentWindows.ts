@@ -83,6 +83,11 @@ export interface AgentWindowsOptions {
     personaOf(convo: string | undefined): { id: string; name: string; outdated: boolean; canRefresh: boolean } | null;
     editFor(convo: string): void;
     refreshFor(convo: string): void;
+    /** Puts the instance away, to be brought back. */
+    putAway(convo: string): void;
+    /** Calls the Assistant, or takes the player to the one that stands; `assistant` is null where there is none. */
+    assistant(): unknown;
+    callAssistant(front: (convo: string) => void): void;
   };
   status(text: string): void;
   onLink?(href: string, label: string): void;
@@ -342,7 +347,7 @@ export class AgentWindows {
     const key = agentKey || this.o.talkKey() || '';
     const puppet = this.o.bodies().bodyOf(key);
     // One that was taken out of the room is made again when it is called.
-    if (puppet === undefined) return this.o.status(this.o.bodies().recall(key) ? 'That agent’s puppet is back' : 'That agent has no puppet in the room yet');
+    if (puppet === undefined) return this.o.status(this.o.bodies().recall(key) ? 'The puppet is back' : 'There is no puppet for it in the room yet');
     const { actors } = this.o;
     const { place, face } = calledTo(this.o.scene.getListenerPose());
     // At 1.5 m/s, and turned to where the player was once it is there, unless it was sent elsewhere meanwhile or is gone.
@@ -357,12 +362,24 @@ export class AgentWindows {
 
   /** The wrist menu's button for the agent that is talked to: here, with its conversation. */
   callAgent(): void {
+    const link = this.o.link();
     const key = this.o.talkKey() ?? this.o.talkable()[0]?.key;
-    if (key === undefined) return this.o.status('No agent is connected');
+    if (key === undefined) {
+      // With nobody in the room, the one that is always there.
+      if (link.personasOnly && this.o.personas?.assistant()) return this.callAssistant();
+      return this.o.status(link.personasOnly ? 'Nobody is here to call' : 'No agent is connected');
+    }
     // One without a body still has its window.
     if (this.o.bodies().bodyOf(key) !== undefined) return this.callBody(key, true);
     this.o.bodies().recall(key);
     this.open(key);
+  }
+
+  private callAssistant(): void {
+    const known = new Set(this.o.talkable().map((t) => t.key));
+    this.o.personas?.callAssistant((convo) => void this.o.link().frontConvo(convo));
+    // One that has to be started comes to the player once it is there.
+    this.awaited = { known, untilMs: performance.now() + 30_000 };
   }
 
   /** A new agent to talk to: a new conversation of the hosted one, which comes with a body. */
@@ -447,7 +464,7 @@ export class AgentWindows {
     const convo = t?.convo;
     const persona = convo !== undefined ? (this.o.personas?.personaOf(convo) ?? null) : null;
     return {
-      name: t?.name || 'Agent',
+      name: t?.name || 'Assistant',
       state: t?.state ?? 'idle',
       ...(paused ? { paused: true } : {}),
       ...(control === 'stop' ? { stop: () => this.stopAgent(key) } : {}),
@@ -469,8 +486,10 @@ export class AgentWindows {
       log: { on: show.log, set: set('log') },
       ...(shows ? { shared: { on: this.windows.isShared(key), set: (on: boolean) => this.windows.setShared(key, on) } } : {}),
       ...(open?.canDesktop ? { desktop: { has: open.state === 'desktop', open: () => void link.desktopConvo(key) } } : {}),
-      ...(hosted && all?.can ? { newAgent: () => this.newAgent() } : {}),
+      ...(hosted && all?.can && !link.personasOnly ? { newAgent: () => this.newAgent() } : {}),
       putAway: () => {
+        // A persona's instance leaves the room for good, and its persona keeps it; a guest only loses its puppet.
+        if (link.personasOnly && persona !== null && convo !== undefined) return this.o.personas?.putAway(convo);
         const body = this.o.bodies().bodyOf(key);
         if (body === undefined) return;
         this.o.bodies().dismiss(body);

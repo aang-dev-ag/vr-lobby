@@ -35,7 +35,7 @@ function linesBefore(list: readonly ChatMessage[], end: number, you: string): Ch
     const text = m.text.length > CHAT_WINDOW_MAX_TEXT ? `${m.text.slice(0, CHAT_WINDOW_MAX_TEXT - 1)}…` : m.text;
     if (chars + text.length > CHAT_WINDOW_MAX_CHARS) break;
     chars += text.length;
-    const who = (m.from === 'agent' ? m.agent?.name ?? 'Agent' : you || 'Player').slice(0, CHAT_WINDOW_MAX_NAME);
+    const who = (m.from === 'agent' ? m.agent?.name ?? 'Reply' : you || 'Player').slice(0, CHAT_WINDOW_MAX_NAME);
     out.unshift({ agent: m.from === 'agent', who, text, id: m.id });
   }
   return out;

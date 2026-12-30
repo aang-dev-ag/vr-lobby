@@ -375,7 +375,7 @@ export class DesktopAgentClient {
         } else if (msg.t === 'updated') {
           this.onUpdated({ ok: msg.ok === true, message: String(msg.message ?? '') });
         } else if (msg.t === 'error') {
-          this.detail = String(msg.message ?? 'agent error');
+          this.detail = String(msg.message ?? 'helper error');
           this.onState(this._state, this.detail);
         }
       } catch {

@@ -21,7 +21,7 @@ describe('JSON-RPC', () => {
     expect(names).toContain('lobby_set_name');
     expect(names).not.toContain('puppet_voice');
     expect((await room.rpc('tools/list')).result.tools[0]).not.toHaveProperty('run');
-    expect(room.hub.agents()).toMatchObject([{ id: 'a1', name: 'Agent 1', client: 'claude-code' }]);
+    expect(room.hub.agents()).toMatchObject([{ id: 'a1', name: 'Guest 1', client: 'claude-code' }]);
     room.dispose();
   });
 

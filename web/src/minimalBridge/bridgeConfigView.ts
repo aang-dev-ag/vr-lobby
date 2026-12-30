@@ -91,17 +91,16 @@ export interface ConfigViewInput {
   primary: Manifest;
   remotes: readonly RemoteStatus[];
   prefs: MinimalBridgePrefs;
-  /** The agents there are to choose from, and the one in use. */
+  /** The agents there are to choose from, and the one the Assistant runs on. */
   agents: readonly string[];
   agent: string | null;
-  autoApprove: boolean;
   problem: string;
 }
 
-export function buildBridgeConfig({ manifest, primary, remotes, prefs, agents, agent, autoApprove, problem }: ConfigViewInput): BridgeConfig {
+export function buildBridgeConfig({ manifest, primary, remotes, prefs, agents, agent, problem }: ConfigViewInput): BridgeConfig {
   const settings: BridgeSetting[] = [];
   if (agents.length > 0) {
-    settings.push({ key: 'agent', label: 'Agent', value: agent ?? '', options: agents.map((id) => ({ value: id, name: id })) });
+    settings.push({ key: 'agent', label: 'Assistant runs on', value: agent ?? '', options: agents.map((id) => ({ value: id, name: id })) });
   }
   const screens = manifest.video.map((v) => v.id);
   if (screens.length > 0) {
@@ -115,7 +114,7 @@ export function buildBridgeConfig({ manifest, primary, remotes, prefs, agents, a
   const stt = sttChoices(manifest, prefs.remotes);
   if (stt.length > 0) settings.push({ key: 'stt', label: 'Speech to text', value: choiceValue(prefs.stt), options: speechOptions(stt) });
   const tts = ttsChoices(manifest);
-  if (tts.length > 0) settings.push({ key: 'tts', label: 'Agent voice', value: choiceValue(prefs.tts), options: speechOptions(tts) });
+  if (tts.length > 0) settings.push({ key: 'tts', label: 'Text to speech', value: choiceValue(prefs.tts), options: speechOptions(tts) });
   if (tts.length > 1) {
     const extraVoices = new Set((prefs.voice_offers ?? []).map((v) => `${v.protocol}:${v.source}`));
     for (const choice of tts) {
@@ -136,14 +135,10 @@ export function buildBridgeConfig({ manifest, primary, remotes, prefs, agents, a
     settings.push({ key: `${REMOTE_KEY}${id}`, label: `Bridge: ${id}`, value: bridges.has(id) ? ON : OFF, options: SWITCH });
   }
   settings.push({ key: 'lend', label: 'Lend to their personas', value: prefs.lend ? ON : OFF, options: SWITCH });
-  settings.push({ key: 'auto_approve', label: 'Auto-approve', value: autoApprove ? ON : OFF, options: SWITCH });
   return { facts: facts(manifest, remotes), settings, problem };
 }
 
-/**
- * What a chosen value does to the preferences, for the settings that are only preferences; null for the
- * others (`agent`, `auto_approve`), which the agent host carries out.
- */
+/** What a chosen value does to the preferences; null for one that cannot be. */
 export function prefsChange(key: string, value: string, manifest: Manifest): ((prefs: MinimalBridgePrefs) => MinimalBridgePrefs) | null {
   if (key.startsWith(REMOTE_KEY)) {
     const id = key.slice(REMOTE_KEY.length);
@@ -169,6 +164,8 @@ export function prefsChange(key: string, value: string, manifest: Manifest): ((p
       return { ...prefs, voice_offers: value === ON ? [...others, found] : others };
     };
   }
+  // A model or effort chosen for one agent means nothing to another.
+  if (key === 'agent') return ({ model: _model, effort: _effort, ...prefs }) => ({ ...prefs, agent: value });
   if (key === 'lend') return (prefs) => ({ ...prefs, lend: value === ON });
   if (key === 'video.quality') {
     const preset = VIDEO_PRESETS.find((p) => p.id === value);
