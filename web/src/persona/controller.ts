@@ -8,6 +8,8 @@ import * as THREE from 'three';
 import { guestActing } from '../ui/guest.ts';
 import { UiWindows } from '../ui/windows.ts';
 import type { BridgeMessage, Grant, PageMessage, Persona, Prompt } from '../world/bridgeV2.ts';
+import { agentSetup } from './agentSetup.ts';
+import { ACTIVITY_PAGE } from './view/activity.ts';
 import { MAX_OWN_CHARACTER, readInstructions, writeInstructions, type Instructions } from './character.ts';
 import type { FieldInput } from './field.ts';
 import { applyGuppiTemplate, createGuppiPersona, GUPPI_DEFAULT_ROOM_TOOLS, isGuppiPersona, pickGuppiVoice } from './guppiTemplate.ts';
@@ -41,6 +43,19 @@ import { approvalWindow, personaPanel, type FieldId, type PanelActions, type Pan
 /** The prompt's buttons work only after this long, so that a press that was on its way does nothing. */
 export const ARM_MS = 1200;
 const MAX_LINES = 6;
+/** As long as a variable's value may be typed, and how far back a filtered log looks. */
+const MAX_VARIABLE = 16_000;
+const MAX_ACTIVITY_READ = 1000;
+const FIELD_LABELS: Record<FieldId, string> = {
+  name: "the persona's name",
+  character: "the persona's character",
+  instructions: "the persona's instructions",
+  say: 'your words to the persona',
+  told_all: 'your instructions for all agents',
+  told_program: 'your instructions for this program',
+  var_name: "the variable's name",
+  var_value: "the variable's value",
+};
 /** More than a bridge runs at once, for the list the other player's page sends. */
 const MAX_THEIR_RUNNING = 8;
 const PANEL = 'personas';
@@ -118,6 +133,11 @@ export function createPersonas(opts: PersonaOptions) {
     say: '',
     lines: [],
     notice: '',
+    inspection: null,
+    activity: [],
+    activityMore: false,
+    wire: [],
+    draft: { name: '', value: '' },
   };
 
   const headNow = () => {
@@ -127,8 +147,54 @@ export function createPersonas(opts: PersonaOptions) {
 
   const render = (): void => {
     model.personas = store.list();
+    model.inspection = inspected();
     if (windows.has(PANEL)) windows.show(PANEL, personaPanel(model, actions), { ...headNow(), onSelect: () => commitField() });
   };
+
+  /** How the persona on screen is set up, where the page hosts its agent itself. */
+  const inspected = (): PanelModel['inspection'] => {
+    const at = model.screen;
+    if (at.at !== 'inspect') return null;
+    const persona = store.get(at.id);
+    return persona ? (agentSetup()?.inspect(persona, at.convo) ?? null) : null;
+  };
+  /** Reads what the screen shows that is not in memory, and then draws it again. */
+  let readings = 0;
+  let unheard: (() => void) | null = null;
+  const read = (): void => {
+    const setup = agentSetup();
+    const at = model.screen;
+    unheard?.();
+    unheard = null;
+    if (!setup || (at.at !== 'inspect' && at.at !== 'activity')) return;
+    const reading = ++readings;
+    const current = (): boolean => reading === readings && model.screen === at;
+    if (at.at === 'inspect') {
+      void setup.load().then(() => {
+        if (current()) render();
+      });
+      return;
+    }
+    const fetch = (): void => {
+      // One more than shown, to know whether there are older ones; of every kind, as a chip picks of them.
+      const limit = at.show === 'all' ? at.limit + 1 : MAX_ACTIVITY_READ;
+      void setup.activity(limit).then((lines) => {
+        if (!current()) return;
+        model.activity = lines;
+        model.activityMore = at.show === 'all' && lines.length > at.limit;
+        model.wire = [...setup.wire()];
+        render();
+      });
+    };
+    unheard = setup.onActivity(() => {
+      activityDue = true;
+    });
+    refetch = fetch;
+    fetch();
+  };
+  let refetch: () => void = () => {};
+  let activityDue = false;
+  let fetchedAt = 0;
 
   const forBridge = (p: PersonaV2): Persona => (model.putAway === null ? downgradePersonaV1(p) : p);
   const forPeer = (p: PersonaV2): PersonaV2 => (peer?.version === 1 ? downgradePersonaV1(p) : p);
@@ -217,7 +283,12 @@ export function createPersonas(opts: PersonaOptions) {
     opts.field.close();
     const screen = model.screen;
     const persona = screen.at === 'edit' ? store.get(screen.id) : null;
-    if (field.id === 'say') model.say = line(block(field.value, MAX_SAY).replace(/\n/g, ' '), MAX_SAY);
+    if (field.id === 'told_all' || field.id === 'told_program') {
+      const program = model.inspection?.program ?? '';
+      agentSetup()?.setInstruction(field.id === 'told_all' ? 'all' : 'program', program, block(field.value, MAX_INSTRUCTIONS));
+    } else if (field.id === 'var_name') model.draft = { ...model.draft, name: field.value.replace(/[^A-Za-z0-9_]/g, '').slice(0, 128) };
+    else if (field.id === 'var_value') model.draft = { ...model.draft, value: field.value };
+    else if (field.id === 'say') model.say = line(block(field.value, MAX_SAY).replace(/\n/g, ' '), MAX_SAY);
     else if (persona && field.id === 'name') {
       const name = line(field.value, MAX_NAME) || persona.name;
       if (name !== persona.name) save({ ...persona, name });
@@ -285,6 +356,7 @@ export function createPersonas(opts: PersonaOptions) {
       model.screen = screen;
       model.notice = '';
       render();
+      read();
     },
     create() {
       commitField();
@@ -397,11 +469,13 @@ export function createPersonas(opts: PersonaOptions) {
           ? [0, value.length]
           : [value.length, value.length];
       model.field = { id, value, selection: initSel };
-      const max = id === 'name' ? MAX_NAME : id === 'say' ? MAX_SAY : roomFor(id);
+      const max =
+        id === 'name' ? MAX_NAME : id === 'say' ? MAX_SAY : id === 'var_name' ? 128 : id === 'var_value' ? MAX_VARIABLE
+        : id === 'character' || id === 'instructions' ? roomFor(id) : MAX_INSTRUCTIONS;
       opts.field.open({
         value,
         max,
-        label: id === 'say' ? 'your words to the persona' : `the persona's ${id}`,
+        label: FIELD_LABELS[id],
         selection: initSel,
         onChange: (next, sel) => {
           if (model.field?.id !== id) return;
@@ -479,6 +553,25 @@ export function createPersonas(opts: PersonaOptions) {
       const frame: DeleteFrame = { type: 'persona.delete', instance };
       // As `forget`: offered only where the page's own persona host told of instances.
       opts.sendBridge(frame as unknown as PageMessage);
+    },
+    draft(name, value) {
+      commitField(true);
+      model.draft = { name, value };
+      render();
+    },
+    saveVariable(id) {
+      commitField(true);
+      const program = store.get(id) && model.inspection?.program;
+      if (!program || model.draft.name === '') return render();
+      agentSetup()?.setVariable(program, model.draft.name, model.draft.value);
+      model.draft = { name: '', value: '' };
+      render();
+    },
+    removeVariable(id, name) {
+      commitField(true);
+      const program = store.get(id) && model.inspection?.program;
+      if (program) agentSetup()?.removeVariable(program, name);
+      render();
     },
     forget(instance, note) {
       const frame: ForgetFrame = { type: 'persona.forget', instance, note };
@@ -648,9 +741,14 @@ export function createPersonas(opts: PersonaOptions) {
       const run = model.running.find((r) => r.convo === convo);
       if (!run || !store.get(run.id)) return;
       commitField();
-      model.screen = { at: 'edit', id: run.id };
+      // Where there are instances, this one; a bridge that runs each persona once has the persona alone.
+      model.screen = model.putAway === null ? { at: 'edit', id: run.id } : { at: 'instance', id: run.id, convo, bring: { memory: true, history: false } };
       model.notice = '';
       openPanel();
+    },
+    show(screen: 'activity' | 'cleanup'): void {
+      openPanel();
+      actions.open(screen === 'activity' ? { at: 'activity', show: 'all', limit: ACTIVITY_PAGE } : { at: 'cleanup', keepTemplates: true });
     },
     refreshFor(convo: string): void {
       const run = model.running.find((r) => r.convo === convo);
@@ -811,6 +909,12 @@ export function createPersonas(opts: PersonaOptions) {
 
     update(): void {
       if (opts.field.guestIdle()) commitField();
+      // What is done shows in the log as it happens, a few times a second at most.
+      if (activityDue && model.screen.at === 'activity' && now() - fetchedAt > 500) {
+        activityDue = false;
+        fetchedAt = now();
+        refetch();
+      }
       // A body comes a moment after its persona, and the friend is told which it is.
       if (model.friend && now() >= bodiesAt) {
         bodiesAt = now() + 500;
@@ -827,6 +931,7 @@ export function createPersonas(opts: PersonaOptions) {
     },
     dispose(): void {
       // A recording still going out is given up with it.
+      unheard?.();
       voiceOut.drop();
       opts.field.close();
       windows.dispose();

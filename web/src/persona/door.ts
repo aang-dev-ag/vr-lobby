@@ -121,6 +121,8 @@ export function createPersonaDoor(page: PersonaPage) {
     outdated: (convo: string | undefined): boolean => impl?.outdated(convo) ?? false,
     personaOf: (convo: string | undefined) => impl?.personaOf(convo) ?? null,
     editFor: (convo: string): void => use((p) => p.editFor(convo)),
+    /** Opens the window on the activity log or on the clean-up. */
+    show: (screen: 'activity' | 'cleanup'): void => use((p) => p.show(screen)),
     refreshFor: (convo: string): void => use((p) => p.refreshFor(convo)),
     /** What the page's link to its bridge is made with. */
     link: {

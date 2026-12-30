@@ -610,7 +610,8 @@ describe('step 7 UI controls on minimal bridge', () => {
     expect(shown.has('personas')).toBe(false);
 
     t.personas.editFor('c1');
-    expect((shown.get('personas')!.content as UiContent).title).toBe('Persona: GUPPI');
+    // The window of this instance, not of the persona.
+    expect((shown.get('personas')!.content as UiContent).title).toBe('GUPPI');
 
     t.personas.store.put({ ...stored, name: 'GUPPI', instructions: 'Updated.' });
     expect(t.personas.personaOf('c1')).toEqual({ id: 'guppi-1', name: 'GUPPI', outdated: true, canRefresh: true });

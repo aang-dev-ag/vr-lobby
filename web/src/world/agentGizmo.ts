@@ -51,7 +51,7 @@ export function agentOptions(a: AgentChoices): ThingOption[] {
       ? [{ kind: 'button', id: 'refresh-persona', label: 'Refresh persona', style: 'primary', closes: true, press: () => a.persona?.refresh?.() } as const]
       : []),
     ...(a.persona
-      ? [{ kind: 'button', id: 'edit-persona', label: 'Edit persona', closes: true, press: () => a.persona?.edit() } as const]
+      ? [{ kind: 'button', id: 'edit-persona', label: 'Details', closes: true, press: () => a.persona?.edit() } as const]
       : []),
     {
       kind: 'menu',

@@ -2,6 +2,7 @@
 import { Button, Item, Label, Text, Window, ownerOnly, type UiContent, type UiElement } from '../../ui/elements.ts';
 import { readInstructions, CHARACTER_PRESETS } from '../character.ts';
 import type { PersonaV2 } from '../instances.ts';
+import { ACTIVITY_PAGE } from './activity.ts';
 import { offered, side, unasked, type PanelActions, type PanelModel } from './model.ts';
 
 export function runsOn(m: PanelModel, p: PersonaV2): string {
@@ -46,7 +47,7 @@ export function list(m: PanelModel, a: PanelActions): UiContent {
     ...Window('Personas', out),
     footer: [
       side(Button('+ New persona', () => a.create(), 'primary'), [Button('From GUPPI', () => a.createGuppi()), 340]),
-      Button('Clean up…', () => a.open({ at: 'cleanup', keepTemplates: true })),
+      side(Button('Activity log', () => a.open({ at: 'activity', show: 'all', limit: ACTIVITY_PAGE })), [Button('Clean up…', () => a.open({ at: 'cleanup', keepTemplates: true })), 340]),
     ],
   };
 }

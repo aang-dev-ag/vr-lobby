@@ -10,6 +10,8 @@ import type { OpCaller } from '../world/agentBodies.ts';
 import { createSettingsTools, isSettingsTool, type SettingsAccess } from './assistant/settingsTools.ts';
 import { assistantPersona } from './assistant/template.ts';
 import { createAcpHost, type MinimalAcpHost } from './acp/slots.ts';
+import { createAgentSetup } from './acp/inspect.ts';
+import { provideAgentSetup } from '../persona/agentSetup.ts';
 import { handedOverNote, wakeContextNote } from './acp/prompts.ts';
 import { ASSISTANT_ID } from '../persona/instances.ts';
 import { createAgentUiHost, type AgentUiPanels } from './agentUi/runtime.ts';
@@ -248,11 +250,12 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     else if (handed && key !== undefined) chat.amend(line, (m: ChatMessage) => ({ ...m, taken_by: hostedRef(key) }));
   }
 
+  const about = (convo: string): string =>
+    [aboutMemory(mcp.memory, convo), aboutWakes(mcp.wakes, convo), mayWatch(convo) ? aboutThreads(threads, convo) : ''].filter(Boolean).join('\n');
   acp = createAcpHost({
     transport: federated,
     mcpIngressFor: (source) => federated.mcpIngressFor(source),
-    about: (convo) =>
-      [aboutMemory(mcp.memory, convo), aboutWakes(mcp.wakes, convo), mayWatch(convo) ? aboutThreads(threads, convo) : ''].filter(Boolean).join('\n'),
+    about,
     onSuccessor(from, to, name, bring) {
       // Only what was said: the successor is told it, and does not take the old conversation up.
       const lines = bring.history ? chat.carry(from, to, hostedRef(to)) : [];
@@ -326,6 +329,12 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     },
   });
   const hosted = acp;
+  // What the persona windows show of it (persona/view/inspect.ts).
+  provideAgentSetup(createAgentSetup({
+    manifest: () => federated.manifest,
+    sourceOf: (offer) => hosted.providers.providers.find((p) => offerId(p.id) === offer)?.id ?? null,
+    about,
+  }));
 
   const activeWakeHub = createProactiveWakeHub({
     canDeliver: (convo) => {
@@ -516,6 +525,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       mcp.wakes.stop();
       threads.stop();
       // Personas first: their conversations end with them, while the agent host still can end them.
+      provideAgentSetup(null);
       personas?.dispose();
       agentUi.dispose();
       hosted.dispose();

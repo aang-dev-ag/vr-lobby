@@ -196,7 +196,10 @@ export function persona(m: PanelModel, a: PanelActions, p: PersonaV2, tab: Tab, 
     : ownerOnly(Button('Delete persona', () => a.open({ at: 'edit', id: p.id, tab, deleting: true }), 'danger'));
   return {
     ...Window(`Persona: ${p.name}`, [...notice, ...(tab === 'room' ? room(m, a, p, removing) : TABS[tab](m, a, p))]),
-    bar: [{ id: 'back', label: '‹ All', press: () => a.open({ at: 'list' }) }],
+    bar: [
+      ...(mineRuns ? [{ id: 'inspect', label: 'Inspect', press: () => a.open({ at: 'inspect', id: p.id, tab: 'told' }) }] : []),
+      { id: 'back', label: '‹ All', press: () => a.open({ at: 'list' }) },
+    ],
     chips: [chip('who', 'Who it is'), chip('brain', 'Runs on'), chip('allowed', 'Allowed'), chip('room', here > 0 ? `In the room · ${here}` : 'In the room')],
     // On every tab: at the end of one, nobody found it.
     footer: [...add, remove],

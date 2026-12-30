@@ -37,7 +37,7 @@ const HOSTED_DESCRIPTIONS: Record<string, string> = {
 };
 
 /** The hosted agent is shown under the name it was started by, and its state is its turn's; it leads without saying so. */
-const NOT_HOSTED: readonly string[] = ['lobby_set_name', 'lobby_task', 'lobby_lead'];
+export const NOT_HOSTED: readonly string[] = ['lobby_set_name', 'lobby_task', 'lobby_lead'];
 
 /** Added to what a tool answers a task whose player has spoken to it. */
 export const SPOKEN_TO =

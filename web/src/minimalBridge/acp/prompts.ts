@@ -37,6 +37,15 @@ export function alsoTold(introduction: string, more: string): string {
   return end < 0 ? `${introduction}\n${said}` : `${introduction.slice(0, end)}${said}\n${introduction.slice(end)}`;
 }
 
+/**
+ * The introduction of an instance, with what else it is told before its first request. None where an agent's
+ * plain persona has nothing besides: its session then says the usual one itself.
+ */
+export function introductionOf(persona: { name: string; instructions: string } | undefined, told: string): string | undefined {
+  const own = persona ? personaPrompt(persona.name, persona.instructions) : undefined;
+  return told === '' ? own : alsoTold(own ?? firstPrompt(), told);
+}
+
 export interface WakeContext {
   kind: 'schedule' | 'timer' | 'external';
   name: string;

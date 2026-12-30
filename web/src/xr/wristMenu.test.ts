@@ -140,14 +140,24 @@ describe('wrist menu layout', () => {
 
   it('calls an agent, and starts a new one only where that can be done', () => {
     expect(targets(layout('agent'))).toContain('agent_call');
-    expect(targets(layout('agent'))).not.toContain('agent_new');
-    expect(targets(layout('agent', menuState({ newLabel: 'New agent' })))).toContain('agent_new');
+    expect(targets(layout('agent'))).toContain('agent_more');
+    expect(targets(layout('agent', menuState(), { more: true }))).not.toContain('agent_new');
+    expect(targets(layout('agent', menuState({ newLabel: 'New agent' }), { more: true }))).toContain('agent_new');
+  });
+
+  it('lists who is in the room, three to a page, to talk to and to open', () => {
+    const here = [1, 2, 3, 4].map((n) => ({ key: `c${n}`, name: `Scout ${n}`, status: 'Waiting for you', talking: n === 1, ...(n < 3 ? { about: `c${n}` } : {}) }));
+    const first = targets(layout('agent', menuState({ here })));
+    expect(first).toEqual(expect.arrayContaining(['talk_with:c1', 'talk_with:c3', 'about:c2', 'here_page:next', 'agent_activity', 'agent_cleanup']));
+    expect(first).not.toContain('talk_with:c4');
+    expect(first).not.toContain('about:c3');
+    expect(targets(layout('agent', menuState({ here }), { herePage: 1 }))).toContain('talk_with:c4');
   });
 
   it('opens a list to change the model, which waits while the agent is busy', () => {
     const state = fullMenuState();
-    expect(targets(layout('agent', state))).toContain('agent_pick:model');
-    expect(targets(layout('agent', menuState()))).not.toContain('agent_pick:model');
+    expect(targets(layout('agent', state, { more: true }))).toContain('agent_pick:model');
+    expect(targets(layout('agent', menuState(), { more: true }))).not.toContain('agent_pick:model');
     expect(targets(layout('agent', state, { pick: 'model' }))).toContain('model:m0');
     expect(targets(layout('agent', state, { pick: 'model', pickPage: 1 }))).toContain('model:m7');
     const busy = { ...state, agentConfig: { ...state.agentConfig!, busy: true } };
@@ -325,9 +335,12 @@ describe('wrist menu in use', () => {
     press('screen_page:next');
     press('screen_source:s6');
     press('tab:agent');
+    press('agent_more');
     press('agent_pick:model');
     // Opens on the page of the list the model in use is on.
     press('model:m7');
+    press('agent_back');
+    // Back to what concerns the plain agent, and from there to the page.
     press('agent_back');
     expect(menu.targetPosition('agent_power')).not.toBeNull();
     press('mic');

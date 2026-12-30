@@ -22,7 +22,7 @@ export const VIEW_TITLES: Readonly<Record<MenuView, string>> = {
   play: 'Play',
   screens: 'Screens',
   room: 'Room',
-  agent: 'Agent',
+  agent: 'Personas',
   clipboard: 'Clipboard',
   bridge: 'Bridge',
   settings: 'Settings',
@@ -91,6 +91,14 @@ export type MenuTarget =
   | 'agent_call'
   | 'agent_new'
   | 'agent_personas'
+  | 'agent_activity'
+  | 'agent_cleanup'
+  | 'agent_more'
+  | `here_page:${'prev' | 'next'}`
+  /** Talk to this one and stay with it, by its `Talkable` key. */
+  | `talk_with:${string}`
+  /** The window of the persona instance with this conversation key. */
+  | `about:${string}`
   | `provider:${string}`
   | `model:${string}`
   | `effort:${string}`
@@ -223,6 +231,8 @@ export interface MenuState {
   newLabel: string | null;
   /** Games the player's agent saved in this browser, in the order of their buttons; at most `GAME_SLOTS` are shown. */
   savedGames: ReadonlyArray<{ title: string; running: boolean }>;
+  /** Who is in the room, to be talked to; `about`: the conversation whose persona window can be opened. */
+  here?: ReadonlyArray<{ key: string; name: string; status: string; talking: boolean; about?: string }>;
   /** Configured ACP provider, model, and effort options. */
   agentConfig?: AgentMenuConfig;
   clipboard: ClipboardMenu;

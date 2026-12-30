@@ -4,6 +4,9 @@
  */
 import { defineKind, type Collection, type Log, type Store } from '../../store/store.ts';
 import { keptStore } from '../../store/kept.ts';
+import type { ActivityKind, WireLine } from '../../persona/agentSetup.ts';
+
+export type { ActivityKind };
 
 export interface Instruction {
   text: string;
@@ -12,7 +15,6 @@ export interface Instruction {
 export interface LaunchSetup {
   env: Record<string, string>;
 }
-export type ActivityKind = 'asked' | 'said' | 'did' | 'permission';
 export interface Activity {
   at_ms: number;
   who: string;
@@ -56,6 +58,26 @@ interface Open {
 let open: Open | null = null;
 let opening: Promise<void> | null = null;
 
+const listeners = new Set<() => void>();
+const changed = (): void => {
+  for (const listener of listeners) listener();
+};
+export function onActivity(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
+/** As much of the wire as is held, and of one message. */
+const MAX_WIRE = 300;
+const MAX_WIRE_TEXT = 1500;
+const wired: WireLine[] = [];
+/** The messages of this page's run, the newest last. Kept in memory only: they are large and many. */
+export const wireLines = (): readonly WireLine[] => wired;
+export function wire(who: string, to: boolean, line: string): void {
+  wired.push({ at_ms: Date.now(), who, to, text: line.length > MAX_WIRE_TEXT ? `${line.slice(0, MAX_WIRE_TEXT)}…` : line });
+  if (wired.length > MAX_WIRE) wired.splice(0, wired.length - MAX_WIRE);
+}
+
 /** Reads it into memory, once. Without a database there is nothing of it, and agents run as the page is built. */
 export function openSetup(store: Store | null = keptStore()): Promise<void> {
   if (!store) return Promise.resolve();
@@ -74,6 +96,7 @@ export function openSetup(store: Store | null = keptStore()): Promise<void> {
 export function closeSetup(): void {
   open = null;
   opening = null;
+  wired.length = 0;
 }
 
 /** The name a program goes by here: that of another bridge is `<bridge>/<name>`. */
@@ -89,6 +112,43 @@ export function playerInstructions(program: string): string {
   return [...said('all', "Your player's instructions for all their agents:"), ...said(`program:${programName(program)}`, 'Notes for the program you run on:')].join('\n');
 }
 
+const instructionId = (of: 'all' | 'program', program: string): string => (of === 'all' ? 'all' : `program:${programName(program)}`);
+
+export const instruction = (of: 'all' | 'program', program: string): string => open?.instructions.get(instructionId(of, program))?.text ?? '';
+
+/** Empty text removes it. */
+export function setInstruction(of: 'all' | 'program', program: string, text: string): void {
+  const id = instructionId(of, program);
+  if (text.trim()) open?.instructions.put(id, { text: text.slice(0, MAX_INSTRUCTION) });
+  else open?.instructions.remove(id);
+}
+
+/** A variable that reads like one that authenticates is kept with the secrets. */
+const SECRET = /TOKEN|SECRET|PASSWORD|CREDENTIAL|API_?KEY|AUTHORIZATION|BEARER/i;
+export const isSecret = (name: string, value: string): boolean => SECRET.test(name) || SECRET.test(value);
+
+/** The player's own variables of a program, and which of them are secrets. */
+export function playerVariables(program: string): Array<{ name: string; value: string; secret: boolean }> {
+  const name = programName(program);
+  const of = (from: Collection<LaunchSetup> | undefined, secret: boolean) =>
+    Object.entries(from?.get(name)?.env ?? {}).map(([variable, value]) => ({ name: variable, value, secret }));
+  return [...of(open?.launches, false), ...of(open?.secrets, true)];
+}
+
+/** `value` null takes the variable away. */
+export function setVariable(program: string, variable: string, value: string | null): void {
+  if (!open) return;
+  const id = programName(program);
+  const secret = value !== null && isSecret(variable, value);
+  for (const [collection, takes] of [[open.launches, !secret], [open.secrets, secret]] as const) {
+    const env = { ...collection.get(id)?.env };
+    if (value !== null && takes) env[variable] = value;
+    else delete env[variable];
+    if (Object.keys(env).length > 0) collection.put(id, { env });
+    else collection.remove(id);
+  }
+}
+
 export function launchSetup(program: string): Record<string, string> {
   const name = programName(program);
   return { ...open?.launches.get(name)?.env, ...open?.secrets.get(name)?.env };
@@ -98,6 +158,7 @@ export function record(entry: Omit<Activity, 'at_ms' | 'text'> & { text: string 
   if (!open || !entry.text.trim()) return;
   void open.activity
     .append({ ...entry, at_ms: Date.now(), text: entry.text.trim().slice(0, MAX_ACTIVITY_TEXT) })
+    .then(changed)
     .catch((error: unknown) => console.warn('[vr-lobby] the activity log cannot be written:', error));
 }
 
@@ -105,6 +166,9 @@ export function record(entry: Omit<Activity, 'at_ms' | 'text'> & { text: string 
 export async function forgetActivity(convo?: string): Promise<void> {
   await openSetup();
   await open?.activity.clear(convo === undefined ? undefined : (entry) => entry.convo === convo);
+  // The wire's messages do not say whose conversation they are of, and they are of this run only: all go.
+  wired.length = 0;
+  changed();
 }
 
 /** Newest first. */

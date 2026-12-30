@@ -88,6 +88,8 @@ function optionalNumber(args: Record<string, unknown>, key: string): number | un
   return value;
 }
 
+export const wakeToolNames = (): string[] => WAKE_TOOLS.map((t) => t.name);
+
 export function createWakeTools(wakes: WakeStore, instanceOf: (session: McpSession) => { convo: string; name: string } | null): McpToolProvider {
   const json = (value: unknown): McpToolResult => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
 

@@ -165,7 +165,7 @@ a page that understands them says so in `sys.hello`; neither sends them to an en
 
 ## 7. In the room
 
-The **Personas** window (wrist menu → Agent, or the AI Agent section of the page) is built from the
+The **Personas** window (wrist menu → Personas → **+ Add**, or the AI Agent section of the page) is built from the
 [reusable components](UI-COMPONENTS.md). Text is typed with a keyboard or dictated: press a field, then type, or hold
 push-to-talk. Talking to a persona on the other player's bridge is a field with Send in the same window.
 
@@ -194,6 +194,14 @@ friend asked leaves you with whom you were.
 the window. It has no field of its own: it is the first paragraph of `instructions`
 ([character.ts](../web/src/persona/character.ts)), so bridges, the other player and the approval question need not know
 of it. Both bridges take it.
+
+**Inspect**, on a persona of yours and on each of its instances, shows everything it is given: what it is told part
+by part, its tools and which run unasked, and every setting. There you also write your own instructions for all
+your agents or for one program, and set the variables a program is started with. These are kept in your browser
+alone ([STORAGE.md](STORAGE.md)); the value of a variable that authenticates is never shown again. **Activity log**
+lists what every agent was asked, said, did and asked leave for, and the raw ACP messages since the page was
+loaded. The **Personas** tab of the wrist menu lists who is in the room: press a name to talk to it, its arrow for
+its window.
 
 ## The default assistant
 

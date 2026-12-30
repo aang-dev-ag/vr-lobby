@@ -9,7 +9,7 @@ import type { HandPose, Handedness } from './hands.ts';
 import { navigateBridge } from './menu/bridgePage.ts';
 import { MENU_H, MENU_W, pageCount } from './menu/cells.ts';
 import { navigateClipboard } from './menu/clipboardPage.ts';
-import { INITIAL_UI, PICKS_PER_PAGE, SCREENS_PER_PAGE, layoutMenu, picksOf, viewRect, widgetAt, type MenuUi } from './menu/pages.ts';
+import { INITIAL_UI, PICKS_PER_PAGE, HERE_PER_PAGE, SCREENS_PER_PAGE, layoutMenu, picksOf, viewRect, widgetAt, type MenuUi } from './menu/pages.ts';
 import type { AgentConfigKind, MenuPage, MenuState, MenuTarget, MenuView, SettingsTab } from './menu/types.ts';
 import { paintWidgets, radiusOf, widgetKey, type Painters, type Widget } from './menu/widgets.ts';
 
@@ -309,6 +309,7 @@ export class WristMenu {
     this.face.clearAim();
     // It opens again on the same page, but not in the middle of a list.
     this.ui.pick = null;
+    this.ui.more = false;
     this.ui.bridgePick = null;
     this.ui.clipboardView = null;
     this.laid = null;
@@ -382,6 +383,8 @@ export class WristMenu {
     if (kind === 'tab') {
       ui.page = value as MenuPage;
       ui.pick = null;
+      ui.more = false;
+      ui.herePage = 0;
       ui.bridgePick = null;
       ui.bridgePage = 0;
       ui.clipboardView = null;
@@ -398,8 +401,14 @@ export class WristMenu {
       // Opens where the one in use is.
       const at = picksOf(this.state, ui.pick)?.options.findIndex((o) => o.selected) ?? -1;
       ui.pickPage = at < 0 ? 0 : Math.floor(at / PICKS_PER_PAGE);
+    } else if (target === 'agent_more') {
+      ui.more = true;
     } else if (target === 'agent_back') {
+      if (ui.pick === null) ui.more = false;
       ui.pick = null;
+    } else if (kind === 'here_page') {
+      const last = pageCount(this.state.here?.length ?? 0, HERE_PER_PAGE) - 1;
+      ui.herePage = Math.min(last, Math.max(0, ui.herePage + (value === 'next' ? 1 : -1)));
     } else if (kind === 'pick_page') {
       const count = ui.pick ? (picksOf(this.state, ui.pick)?.options.length ?? 0) : 0;
       ui.pickPage = Math.min(pageCount(count, PICKS_PER_PAGE) - 1, Math.max(0, ui.pickPage + (value === 'next' ? 1 : -1)));

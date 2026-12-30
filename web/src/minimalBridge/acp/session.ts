@@ -88,6 +88,8 @@ export interface SessionConfig {
   defaultModel?: string | undefined;
   defaultEffort?: string | undefined;
   /** The player's switch, read at each question. */
+  /** Sees every message, `to` the agent or from it. */
+  tap?: (to: boolean, line: string) => void;
   autoApprove: () => boolean;
   /** Numbers of turns and questions, which a page must not meet twice. */
   next: () => number;
@@ -211,6 +213,7 @@ export class AcpSession {
           this.stderrTail = (this.stderrTail + text).slice(-1000);
         },
         closed: (why) => this.lost(why),
+        ...(this.config.tap ? { tap: this.config.tap } : {}),
       },
       nextId,
     );

@@ -287,6 +287,8 @@ export interface Incoming {
   request(id: RpcId, method: string, params: Json): void;
   stderr(text: string): void;
   closed(why: string): void;
+  /** Sees every message, `to` the agent or from it. */
+  tap?: (to: boolean, line: string) => void;
 }
 
 export interface RequestOptions {
@@ -315,7 +317,10 @@ export class AcpConnection {
     public nextId = 1,
   ) {
     channel.listen({
-      line: (line) => this.read(line),
+      line: (line) => {
+        incoming.tap?.(false, line);
+        this.read(line);
+      },
       stderr: (text) => incoming.stderr(text),
       exited: (why) => {
         this.fail();
@@ -373,7 +378,10 @@ export class AcpConnection {
   }
 
   private send(message: Json): boolean {
-    return !this.over && this.channel.write(JSON.stringify(message));
+    if (this.over) return false;
+    const line = JSON.stringify(message);
+    this.incoming.tap?.(true, line);
+    return this.channel.write(line);
   }
 
   private fail(): void {

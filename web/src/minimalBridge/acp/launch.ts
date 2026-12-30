@@ -46,6 +46,8 @@ const PROGRAMS: ReadonlyArray<{ named: string; launch: () => Launch }> = [
   {
     named: 'claude',
     launch: () => ({
+      // Its instructions come from the page alone: no CLAUDE.md of the folder it runs in.
+      env: { CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1' },
       env_dirs: isolated('claude-isolated', { CLAUDE_CONFIG_DIR: 'config', APPDATA: 'appdata', LOCALAPPDATA: 'local-appdata' }),
     }),
   },

@@ -1,10 +1,15 @@
 /** What the persona windows are made from and what pressing in them asks for, with the parts they share. */
 import { Button, Field, Item, Label, ownerOnly, type UiElement } from '../../ui/elements.ts';
 import type { Grant, RunningPersona } from '../../world/bridgeV2.ts';
+import type { ActivityLine, Inspection, WireLine } from '../agentSetup.ts';
 import type { AutoApproveGrant, Bring, InstanceMemory, OffersV2, PersonaV2, PutAway, StartWish } from '../instances.ts';
 
 /** The tabs of one persona: who it is, what it runs on, what it may do, and its instances. */
 export type Tab = 'who' | 'brain' | 'allowed' | 'room';
+
+/** Which lines of the activity log are shown, and which part of what a persona is given. */
+export type ActivityShow = 'all' | 'talk' | 'did' | 'wire';
+export type InspectTab = 'told' | 'tools' | 'settings';
 
 export type Screen =
   | { at: 'list' }
@@ -12,10 +17,14 @@ export type Screen =
   | { at: 'edit'; id: string; tab?: Tab; deleting?: boolean; removing?: string }
   /** One instance, by the key of its conversation, and what an update of it would bring along. */
   | { at: 'instance'; id: string; convo: string; bring: Bring; removing?: boolean }
-  | { at: 'cleanup'; keepTemplates: boolean; confirm?: CleanUp };
+  | { at: 'cleanup'; keepTemplates: boolean; confirm?: CleanUp }
+  /** `limit`: how many lines are shown, the newest first. */
+  | { at: 'activity'; show: ActivityShow; limit: number }
+  /** What a persona, or with `convo` one instance of it, is given. `open`: the part that shows whole. */
+  | { at: 'inspect'; id: string; tab: InspectTab; convo?: string; open?: number };
 /** What can be done to everything at once. */
 export type CleanUp = 'scratch' | 'room' | 'personas' | 'approvals';
-export type FieldId = 'name' | 'character' | 'instructions' | 'say';
+export type FieldId = 'name' | 'character' | 'instructions' | 'say' | 'told_all' | 'told_program' | 'var_name' | 'var_value';
 
 export interface PanelModel {
   screen: Screen;
@@ -44,6 +53,14 @@ export interface PanelModel {
   /** What was said to and by each persona, the other player's included. */
   lines: ReadonlyArray<{ id: string; text: string }>;
   notice: string;
+  /** For the screen `inspect`; null where the page's own persona host is not there. */
+  inspection: Inspection | null;
+  /** For the screen `activity`, the newest first; `activityMore`: there are older ones. */
+  activity: readonly ActivityLine[];
+  activityMore: boolean;
+  wire: readonly WireLine[];
+  /** The variable being written on the screen `inspect`. */
+  draft: { name: string; value: string };
 }
 
 export interface PanelActions {
@@ -77,6 +94,11 @@ export interface PanelActions {
   callAssistant(): void;
   /** Does one of the things that concern everything; `keepTemplates` spares the personas made from a template. */
   cleanUp(what: CleanUp, keepTemplates: boolean): void;
+  /** Puts a variable into the two fields, to be changed. */
+  draft(name: string, value: string): void;
+  /** Saves the variable in the fields for the program of the persona `id`, or takes one away. */
+  saveVariable(id: string): void;
+  removeVariable(id: string, name: string): void;
 }
 
 interface Owned<T> {

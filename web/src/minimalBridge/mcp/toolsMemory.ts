@@ -38,6 +38,9 @@ const HISTORY: McpToolDefinition = {
   inputSchema: schema({}),
 };
 
+/** The names of what every instance has of notes. */
+export const memoryToolNames = (): string[] => [...MEMORY, HISTORY].map((t) => t.name);
+
 /** Whether a tool is one of these, which no persona's pick of room tools leaves out. */
 export const isMemoryTool = (name: string): boolean => name === HISTORY.name || MEMORY.some((t) => t.name === name);
 

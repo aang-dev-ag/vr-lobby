@@ -3,7 +3,9 @@
  * pressing them asks for. Every string from a persona, an offer or the other player is drawn as text.
  */
 import type { UiContent } from '../ui/elements.ts';
+import { activityView } from './view/activity.ts';
 import { cleanUp } from './view/cleanUp.ts';
+import { inspectView } from './view/inspect.ts';
 import { instance } from './view/instance.ts';
 import { list } from './view/list.ts';
 import type { PanelActions, PanelModel } from './view/model.ts';
@@ -16,9 +18,11 @@ export { wholeText, type CleanUp, type FieldId, type PanelActions, type PanelMod
 export function personaPanel(m: PanelModel, a: PanelActions): UiContent {
   const at = m.screen;
   if (at.at === 'cleanup') return cleanUp(m, a, at);
+  if (at.at === 'activity') return activityView(m, a, at);
   if (at.at === 'list') return list(m, a);
   const of = m.personas.find((p) => p.id === at.id);
   if (!of) return list(m, a);
+  if (at.at === 'inspect') return inspectView(m, a, of, at);
   if (at.at === 'edit') return persona(m, a, of, at.tab ?? 'who', at.deleting === true, at.removing);
   return instance(m, a, of, at) ?? persona(m, a, of, 'room', false);
 }

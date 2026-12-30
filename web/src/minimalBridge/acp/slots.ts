@@ -14,8 +14,8 @@ import type { AcpCallbacks, AcpHost, MinimalBridgePrefs, MinimalStorage, Minimal
 import { ExecChannel, ExecRouter, openHttpChannel, openSocketChannel, type LineChannel } from './client.ts';
 import { agentSources, providersState, type AgentSource, type ConfigKind } from './options.ts';
 import { AutoApprove } from './permissions.ts';
-import { alsoTold, firstPrompt, lobbyContext, personaPrompt, withContext } from './prompts.ts';
-import { openSetup, playerInstructions, record, type ActivityKind } from './setup.ts';
+import { introductionOf, lobbyContext, withContext } from './prompts.ts';
+import { openSetup, playerInstructions, record, wire, type ActivityKind } from './setup.ts';
 import { defaultPrefs, updatePrefs } from '../storage.ts';
 import { Records } from './records.ts';
 import { AcpSession, DEFAULT_TIMEOUTS, type LiveState, type PastLine, type SessionEvent, type Timeouts } from './session.ts';
@@ -303,24 +303,17 @@ class Host implements MinimalAcpHost {
   }
 
   /** What its persona sets. The plain persona of an agent goes by what the player chose for that agent. */
-  private settingsOf(slot: Slot): { introduction?: string; model?: string | undefined; effort?: string | undefined; autoApprove: () => boolean } {
+  private settingsOf(slot: Slot): { introduction?: string | undefined; model?: string | undefined; effort?: string | undefined; autoApprove: () => boolean } {
     const { persona } = slot;
-    const told = [playerInstructions(slot.source), this.opts.about?.(slot.key) ?? ''].filter(Boolean).join('\n');
-    const about = told === '' ? undefined : told;
+    const introduction = introductionOf(persona, [playerInstructions(slot.source), this.opts.about?.(slot.key) ?? ''].filter(Boolean).join('\n'));
     // A persona approves by itself only where its owner allowed that; the player's switch is for their own.
     if (persona) {
-      const introduction = personaPrompt(persona.name, persona.instructions);
       const rawApprove = persona.autoApprove;
       const approve = typeof rawApprove === 'function' ? rawApprove : () => rawApprove;
-      return {
-        introduction: about ? alsoTold(introduction, about) : introduction,
-        model: persona.model,
-        effort: persona.effort,
-        autoApprove: approve,
-      };
+      return { introduction, model: persona.model, effort: persona.effort, autoApprove: approve };
     }
     const chosen = this.prefs.agent === slot.source ? this.prefs : undefined;
-    return { ...(about ? { introduction: alsoTold(firstPrompt(), about) } : {}), model: chosen?.model, effort: chosen?.effort, autoApprove: () => this.auto.on };
+    return { introduction, model: chosen?.model, effort: chosen?.effort, autoApprove: () => this.auto.on };
   }
 
   private session(slot: Slot, channel: LineChannel, tag: string): AcpSession {
@@ -336,6 +329,7 @@ class Host implements MinimalAcpHost {
       defaultModel: model,
       defaultEffort: effort,
       autoApprove,
+      tap: (to, line) => wire(nameOf(slot), to, line),
       next: () => ++this.counter,
       emit: (event) => {
         // What an earlier process still says does not count.

@@ -95,7 +95,7 @@ import { createRoomPlacements } from './place/room.ts';
 import { renderChatList } from './world/chatList.ts';
 import { createScreenLink } from './screen/screenLink.ts';
 import { createTalkControl } from './world/talkControl.ts';
-import { agentMenuConfig } from './world/agentMenuConfig.ts';
+import { createPersonasPage } from './world/personasPage.ts';
 import { createReaderWindows } from './world/readerWindows.ts';
 import { PERSONAL_SPACE_M, comfortStore } from './xr/comfort.ts';
 import type { MenuState, MenuTarget } from './xr/wristMenu.ts';
@@ -137,7 +137,7 @@ import { ActorView } from './world/actorView.ts';
 import { AgentWindows } from './world/agentWindows.ts';
 import { EyeContact } from './world/eyeContact.ts';
 import { AgentBodies, type BodyRecord, bodyOfCaller, callerOf, freeSpot, frontOf, gatedPuppets, targetOp, surroundingsOf, talkKeyOf, talkables, type Surroundings, type Talkable } from './world/agentBodies.ts';
-import { friendsListenerOf, heardOf, litBody, nextTalkPick, readTalkPick, talkChoiceOf, type TalkChoice, type TalkPick } from './world/talkAim.ts';
+import { friendsListenerOf, heardOf, litBody, readTalkPick, talkChoiceOf, type TalkChoice, type TalkPick } from './world/talkAim.ts';
 import { PanelStack } from './scene/panelStack.ts';
 import { hostedPanelSource } from './agentUi/hostedPanelSource.ts';
 import { AgentPanel, type PanelPlace } from './agentUi/agentPanel.ts';
@@ -970,6 +970,25 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     },
   });
 
+  // What is declared further down is asked for only when the page is shown or pressed.
+  const personasPage = createPersonasPage({
+    link: () => aiLink,
+    on: () => aiOn,
+    paired: () => Boolean(aiPairing) || getHelperPlan().connect,
+    power: () => btnAiToggle.click(),
+    talkable: () => talkableNow(),
+    talkKey: () => talkKey(),
+    talkTo: (key) => void talkTo(key),
+    pick: () => talkPick,
+    setPick: (pick) => writeStored(TALK_PICK_KEY, (talkPick = pick)),
+    target: () => aiTarget,
+    setTarget: (target) => setAiTarget(target),
+    windows: () => agentWindows,
+    voices: () => roomVoices,
+    voicePicker: () => voicePicker,
+    personas: () => personas,
+  });
+
   /** What each press on the wrist menu, or on a panel pulled off it, does. */
   const menuActions: MenuActions = {
     pull: (view) => void pullPanel(view, lobbyScene.wristMenuPoint()),
@@ -998,14 +1017,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     ideas: () => readers.openIdeas(),
     comfort_reset: () => comfort.choose('comfort_reset'),
     setting: (target) => comfort.choose(target),
-    agent_power: () => btnAiToggle.click(),
-    agent_target: () => cycleAiTarget(),
-    agent_voices: () => roomVoices.set(!roomVoices.on),
-    agent_voice: () => voicePicker.toggle(),
+    ...personasPage.actions,
     ...pictureActions(() => requestPicture),
-    agent_call: () => agentWindows.callAgent(),
-    agent_new: () => agentWindows.newAgent(),
-    agent_personas: () => personas.toggle(),
     clipboard_paste: (id) => talk.dictation.pasteEntry(id),
     clipboard_delete: (id) => talk.dictation.deleteEntry(id),
     clipboard_clear: () => talk.dictation.clearHistory(),
@@ -2008,10 +2021,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   // --- Which agent the player talks to, and the conversation so far (world/agentChat.ts) ---
 
   /** In words, for the wrist menu and the panel in VR. */
-  function aiTargetText(): string {
-    return talkTargetName(aiLink.agentList, aiTarget);
-  }
-
   const SESSION_NEW = ':new';
   /** The list to choose from: the running personas are in it too. */
   const aiChoices = () => aiLink.sessions && withPersonas(aiLink.sessions);
@@ -2101,20 +2110,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     aiTargetSelect.value = aiTarget?.id ?? '';
     aiTargetSelect.disabled = agents.length === 0 && !aiTarget;
     agentWindows.changed();
-  }
-
-  /**
-   * The wrist menu's button. The talk control is for the puppet the player faces; a press here goes over to the list
-   * of before (any agent, then each one in turn), and after the last one back to facing.
-   */
-  function cycleAiTarget(): void {
-    const agents = aiLink.agentList;
-    const { pick, target } = nextTalkPick(talkPick, agents, aiTarget?.id ?? null);
-    writeStored(TALK_PICK_KEY, (talkPick = pick));
-    // Back to facing: who was talked to last stays the one that hears when no puppet is faced.
-    if (pick === 'puppet') return renderAiAgents();
-    const next = agents.find((a) => a.id === target);
-    setAiTarget(next ? { id: next.id, name: next.name } : null);
   }
 
   /** The conversation as a list on the page (world/chatList.ts). */
@@ -2313,7 +2308,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       const id = pointedAt(performance.now());
       const head = localHeadInRoom();
       return {
-        heard: heardOf(choice, chosen, heard?.name ?? aiTargetText()),
+        heard: heardOf(choice, chosen, heard?.name ?? personasPage.targetText()),
         body: key === null ? null : (agentBodies.bodyOf(key) ?? null),
         context: {
           ...(aiTarget ? { to: aiTarget.id } : {}),
@@ -2325,7 +2320,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     },
     selectConvo,
     send: (text, context) => requestPicture.send((pictures) => aiLink.sendRequest(text, { ...context, source: 'voice', pictures })),
-    targetName: aiTargetText,
+    targetName: () => personasPage.targetText(),
     facing: () => talkPick === 'puppet',
     timed: (stream) => monitor.timed(stream),
     voice: voiceEngine,
@@ -2348,19 +2343,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   });
 
   /** What the wrist menu says about the agent. */
-  function talkMenuText(): Pick<MenuState, 'talkLabel' | 'talkStatus' | 'talking' | 'pictureLabel' | 'pictureStatus' | 'pictures' | 'dictation' | 'agent' | 'agentTarget' | 'callLabel' | 'newLabel' | 'agentConfig'> {
-    const agentConfig = agentMenuConfig(aiLink.providers, aiLink.hostedAgent);
-    return {
-      ...talk.menu(),
-      ...requestPicture.menu(),
-      // Facing a puppet chooses; the list is one press away.
-      agentTarget: talkPick === 'puppet' ? 'Whoever you face' : aiTargetText(),
-      agent: { on: aiOn, paired: Boolean(aiPairing) || getHelperPlan().connect, link: aiLink.state, count: aiLink.agents },
-      // With a third button in its row there is only room for the short forms.
-      callLabel: 'Call agent',
-      newLabel: aiLink.hostedAgent !== null && aiLink.sessions?.can ? 'New agent' : null,
-      ...(agentConfig ? { agentConfig } : {}),
-    };
+  function talkMenuText(): Pick<MenuState, 'talkLabel' | 'talkStatus' | 'talking' | 'pictureLabel' | 'pictureStatus' | 'pictures' | 'dictation' | 'here' | 'agent' | 'agentTarget' | 'callLabel' | 'newLabel' | 'agentConfig'> {
+    return { ...talk.menu(), ...requestPicture.menu(), ...personasPage.menu() };
   }
 
   const shotTally = createShotTally(aiShots, () => handedOver);
@@ -3832,7 +3816,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       engine: world.runtime.engine,
       engineState: engineStatus.state,
       /** `pick`: how the talk control finds whom it is for; `nextPick` is the wrist menu's button, for automated tests. */
-      link: { state: aiLink.state, agents: aiLink.agents, list: aiLink.agentList, target: aiTarget, pick: talkPick, nextPick: cycleAiTarget },
+      link: { state: aiLink.state, agents: aiLink.agents, list: aiLink.agentList, target: aiTarget, pick: talkPick, nextPick: personasPage.cycle },
       chat: { messages: aiLink.chat, panel: chatPanel.visible },
       /** Agents with a body, and the means to give the conversation that is talked to one, for automated tests. */
       actors: { shown: actors.shown(), spawn: (spec: PuppetSpec) => actors.spawn(spec).id, bodies: Object.fromEntries(agentBodies.entries()), without: agentBodies.without, eyeContact: eyeContact.with, windows: agentWindows.diag(), menu: room.arranger.menuFor, call: () => agentWindows.callBody(frontKey()) },

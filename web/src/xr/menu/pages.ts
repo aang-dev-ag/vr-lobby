@@ -29,6 +29,7 @@ const DOCK_H = 112;
 export const GAME_SLOTS = 6;
 export const SCREENS_PER_PAGE = 5;
 export const PICKS_PER_PAGE = 6;
+export const HERE_PER_PAGE = 3;
 
 export { MENU_H, MENU_W, pageCount };
 
@@ -57,9 +58,12 @@ export interface MenuUi extends BridgeUi, ClipboardUi {
   pick: AgentConfigKind | null;
   pickPage: number;
   screenPage: number;
+  herePage: number;
+  /** The Personas page shows what concerns the plain agent. */
+  more: boolean;
 }
 
-export const INITIAL_UI: Readonly<MenuUi> = { page: 'play', settingsTab: 'moving', diagTab: 'overview', pick: null, pickPage: 0, screenPage: 0, clipboardTab: 'text', clipboardPage: 0, clipboardView: null, picturePage: 0, pictureView: null, bridgeTab: 'status', bridgePick: null, bridgePage: 0 };
+export const INITIAL_UI: Readonly<MenuUi> = { page: 'play', settingsTab: 'moving', diagTab: 'overview', pick: null, pickPage: 0, screenPage: 0, herePage: 0, more: false, clipboardTab: 'text', clipboardPage: 0, clipboardView: null, picturePage: 0, pictureView: null, bridgeTab: 'status', bridgePick: null, bridgePage: 0 };
 
 export interface LayoutOptions {
   /** Worn on the wrist: what can be pulled off has a grip. */
@@ -179,30 +183,54 @@ function agentPicks(state: MenuState, ui: MenuUi, kind: AgentConfigKind, picks: 
   });
 }
 
-function agentPage(state: MenuState, ui: MenuUi): Widget[] {
-  const picks = ui.pick ? picksOf(state, ui.pick) : null;
-  if (ui.pick && picks) return agentPicks(state, ui, ui.pick, picks);
+/** Who is in the room: press a name to talk to it, its arrow for everything about it. */
+function hereList(out: Widget[], state: MenuState, ui: MenuUi, y: number): void {
+  const here = state.here ?? [];
+  if (here.length === 0) out.push(note(y + 100, 'Nobody is in the room. Add one.'));
+  const page = clampPage(ui.herePage, here.length, HERE_PER_PAGE);
+  const openW = 96;
+  here.slice(page * HERE_PER_PAGE, (page + 1) * HERE_PER_PAGE).forEach((one, i) => {
+    const top = y + i * 90;
+    const talk: Rect = { x: PAD, y: top, w: one.about === undefined ? INNER_W : INNER_W - openW - GAP, h: 82 };
+    out.push(button(talk, `talk_with:${one.key}`, one.talking ? `● ${one.name}` : one.name, { status: one.status, tone: one.talking ? 'on' : 'plain' }));
+    if (one.about !== undefined) out.push(button({ x: MENU_W - PAD - openW, y: top, w: openW, h: 82 }, `about:${one.about}`, '›', { center: true }));
+  });
+  pager(out, y + 3 * 90, page, pageCount(here.length, HERE_PER_PAGE), 'here_page:prev', 'here_page:next');
+}
+
+/** What concerns the agent you set up, rather than a persona. */
+function morePage(state: MenuState): Widget[] {
   const y = BODY_Y;
-  const hasNew = state.newLabel !== null;
-  const out: Widget[] = [
-    { kind: 'toggle', rect: row(y, 96), target: 'agent_power', label: 'Your agent', status: agentStatusText(state.agent), on: state.agent.on },
-    button(cell(0, hasNew ? 3 : 2, y + 108, 88), 'agent_call', state.callLabel, { center: true }),
-    button(cell(hasNew ? 2 : 1, hasNew ? 3 : 2, y + 108, 88), 'agent_personas', 'Personas', { center: true }),
-  ];
-  if (state.newLabel !== null) out.push(button(cell(1, 3, y + 108, 88), 'agent_new', state.newLabel, { center: true }));
-  out.push(
-    button(row(y + 208, 96), 'agent_picture', state.pictureLabel, { status: state.pictureStatus, tone: 'main' }),
-    button(cell(0, 2, y + 316, 96), 'agent_target', 'Talks to', { status: state.agentTarget }),
-    { kind: 'toggle', rect: cell(1, 2, y + 316, 96), target: 'agent_voices', label: 'Voices', status: state.voices ? 'You hear agents' : 'Muted', on: state.voices },
-  );
+  const out: Widget[] = [button(row(y, 72), 'agent_back', '‹ Back to Personas')];
+  if (state.newLabel !== null) out.push(button(row(y + 88, 88), 'agent_new', state.newLabel, { center: true }));
+  // The window in which a voice is chosen for an agent and heard from its puppet (world/voices/voicePicker.ts).
+  out.push(button(row(y + 188, 80), 'agent_voice', 'Choose a voice', { status: 'What your agent speaks in: accents, female or male, with a sample' }));
   const kinds = (['provider', 'model', 'effort'] as const).flatMap((kind) => {
     const found = picksOf(state, kind);
     return found ? [{ kind, found }] : [];
   });
-  // The window in which a voice is chosen for an agent and heard from its puppet (world/voices/voicePicker.ts).
-  out.push(button(row(y + 424, 80), 'agent_voice', 'Choose a voice', { status: 'What your agent speaks in: accents, female or male, with a sample' }));
-  if (kinds.length > 0) out.push(heading(y + 514, 'Which mind it runs on'));
-  kinds.forEach(({ kind, found }, i) => out.push(button(row(y + 548 + i * 70, 62), `agent_pick:${kind}`, `${found.title}: ${found.current}`, { arrow: true })));
+  if (kinds.length > 0) out.push(heading(y + 290, 'What a plain agent runs on'));
+  kinds.forEach(({ kind, found }, i) => out.push(button(row(y + 326 + i * 74, 64), `agent_pick:${kind}`, `${found.title}: ${found.current}`, { arrow: true })));
+  return out;
+}
+
+function agentPage(state: MenuState, ui: MenuUi): Widget[] {
+  const picks = ui.pick ? picksOf(state, ui.pick) : null;
+  if (ui.pick && picks) return agentPicks(state, ui, ui.pick, picks);
+  if (ui.more) return morePage(state);
+  const y = BODY_Y;
+  const out: Widget[] = [{ kind: 'toggle', rect: row(y, 96), target: 'agent_power', label: 'Your agents', status: agentStatusText(state.agent), on: state.agent.on }];
+  hereList(out, state, ui, y + 108);
+  out.push(
+    button(cell(0, 4, y + 450, 88), 'agent_personas', '+ Add', { center: true, tone: 'main' }),
+    button(cell(1, 4, y + 450, 88), 'agent_call', state.callLabel, { center: true }),
+    button(cell(2, 4, y + 450, 88), 'agent_activity', 'Activity', { center: true }),
+    button(cell(3, 4, y + 450, 88), 'agent_cleanup', 'Clean up', { center: true }),
+    button(row(y + 548, 88), 'agent_picture', state.pictureLabel, { status: state.pictureStatus, tone: 'main' }),
+    button(cell(0, 3, y + 646, 96), 'agent_target', 'Talks to', { status: state.agentTarget }),
+    { kind: 'toggle', rect: cell(1, 3, y + 646, 96), target: 'agent_voices', label: 'Voices', status: state.voices ? 'You hear agents' : 'Muted', on: state.voices },
+    button(cell(2, 3, y + 646, 96), 'agent_more', 'More', { status: 'Voice and model', arrow: true }),
+  );
   return out;
 }
 

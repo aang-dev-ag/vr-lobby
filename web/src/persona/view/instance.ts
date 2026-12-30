@@ -30,7 +30,10 @@ export function instance(m: PanelModel, a: PanelActions, p: PersonaV2, at: Extra
     ...Window(run.name, out),
     ...(unasked(m, p) ? { guestReadOnly: true } : {}),
     subtitle: `One of ${p.name} · in the room`,
-    bar: [{ id: 'back', label: `‹ ${p.name}`, press: back }],
+    bar: [
+      { id: 'inspect', label: 'Inspect', press: () => a.open({ at: 'inspect', id: p.id, convo: at.convo, tab: 'told' }) },
+      { id: 'back', label: `‹ ${p.name}`, press: back },
+    ],
     footer: at.removing
       ? deleteConfirm(run.name, () => {
         a.deleteInstance(at.convo);
