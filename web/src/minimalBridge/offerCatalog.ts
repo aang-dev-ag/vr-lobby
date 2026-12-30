@@ -73,7 +73,7 @@ export interface OfferCatalogOptions {
   storage: MinimalStorage;
   prefs: () => MinimalBridgePrefs;
   onChange: () => void;
-  mcp?: HttpMcpClient;
+  mcp?: Pick<HttpMcpClient, 'listTools' | 'callTool'>;
   probeTimeoutMs?: number;
 }
 

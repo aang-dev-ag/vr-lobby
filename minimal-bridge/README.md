@@ -72,6 +72,33 @@ it ([launch.ts](../web/src/minimalBridge/acp/launch.ts)): isolation and permissi
 An entry then needs only `id`, `kind`, `command`, `cwd` and `clean_env`. Whatever `env` or `env_paths` the entry still
 sets wins over the page. Anyone who controls the page then decides what that agent may do on this computer.
 
+## Being told about T3 Code threads
+
+The page can watch T3 Code threads for the hosted agent: it wakes the agent when a thread it named (`thread_watch`)
+ends its turn, fails or waits for an answer, and the agent acts on it with its own T3 tools (below). The page reads the
+threads itself, through an endpoint the bridge must name `t3`, so no model turn is spent on looking. On the computer
+T3 Code runs on:
+
+```toml
+[[features.endpoints]]
+id = "t3"
+protocol = "http"
+url = "http://127.0.0.1:3773/mcp"   # `t3 mcp url` prints it
+auth = "bearer"
+secret_ref = "keyring:t3-watch"
+```
+
+```sh
+t3 auth session issue --subject mcp-client --scope orchestration:read --ttl 30d --label vr-lobby --token-only \
+  | vr-lobby-minimal-bridge secret set keyring:t3-watch
+```
+
+The token reads and cannot change anything in T3 Code, but it reads every thread, and whoever controls the paired page
+can use it: leave `t3` off under **Bridge, Configure** as a tool for personas. It lasts 30 days, after which the agent
+is told and the command is run again. `--subject mcp-client` is what T3 Code's `/mcp` takes (tried 2026-12-30 with T3 Code
+0.1.19-nightly.20261229); it is not a documented interface. Where the bridge only forwards to the computer T3
+Code runs on, the endpoint and the token go on that computer's bridge.
+
 ## Sandboxed Claude Code on Windows
 
 The Minimal Bridge runs Claude Code isolated from your normal Claude Code and Claude Desktop data:

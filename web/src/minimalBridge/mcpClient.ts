@@ -48,6 +48,8 @@ function parseJsonRpc(bodyText: string, contentType: string): Record<string, unk
 export interface HttpMcpClient {
   listTools(endpointId: string): Promise<ToolOffer[]>;
   callTool(endpointId: string, tool: string, args: Record<string, unknown>): Promise<string>;
+  /** One session for several calls. */
+  connect(endpointId: string): Promise<(tool: string, args: Record<string, unknown>) => Promise<string>>;
 }
 
 export function createHttpMcpClient(transport: Pick<MinimalTransport, 'request'>, timeoutMs = REQUEST_TIMEOUT_MS): HttpMcpClient {
@@ -107,7 +109,25 @@ export function createHttpMcpClient(transport: Pick<MinimalTransport, 'request'>
     return sessionId;
   };
 
+  const connect: HttpMcpClient['connect'] = async (endpointId) => {
+    const sessionId = await openSession(endpointId);
+    return async (tool, args) => {
+      if (!TOOL_NAME_RE.test(tool)) throw new Error('invalid tool name');
+      const { result } = await rpc(endpointId, 'tools/call', { name: tool, arguments: args }, sessionId);
+      if (!isObject(result)) return '';
+      const content = Array.isArray(result['content']) ? result['content'] : [];
+      const parts = content
+        .filter((c): c is Record<string, unknown> => isObject(c) && c['type'] === 'text' && typeof c['text'] === 'string')
+        .map((c) => String(c['text']));
+      const text = parts.join('\n').slice(0, MAX_RESULT_CHARS);
+      if (result['isError'] === true) throw new Error(line(text || 'tool call failed', 400));
+      return text;
+    };
+  };
+
   return {
+    connect,
+
     async listTools(endpointId) {
       const sessionId = await openSession(endpointId);
       const { result } = await rpc(endpointId, 'tools/list', {}, sessionId);
@@ -127,16 +147,8 @@ export function createHttpMcpClient(transport: Pick<MinimalTransport, 'request'>
 
     async callTool(endpointId, tool, args) {
       if (!TOOL_NAME_RE.test(tool)) throw new Error('invalid tool name');
-      const sessionId = await openSession(endpointId);
-      const { result } = await rpc(endpointId, 'tools/call', { name: tool, arguments: args }, sessionId);
-      if (!isObject(result)) return '';
-      const content = Array.isArray(result['content']) ? result['content'] : [];
-      const parts = content
-        .filter((c): c is Record<string, unknown> => isObject(c) && c['type'] === 'text' && typeof c['text'] === 'string')
-        .map((c) => String(c['text']));
-      const text = parts.join('\n').slice(0, MAX_RESULT_CHARS);
-      if (result['isError'] === true) throw new Error(line(text || 'tool call failed', 400));
-      return text;
+      const call = await connect(endpointId);
+      return call(tool, args);
     },
   };
 }

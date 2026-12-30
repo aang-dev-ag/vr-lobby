@@ -13,12 +13,21 @@ the plan's audit of `bridge/` and its research, not measured on this code.
   `adapter.ts`, `hosts.ts`, `pageOps.ts`, `bridgeConfigView.ts`, `personaStage.ts`, `lobbyCommands.ts`).
   `web/src/world/bridgeRouter.ts` loads them only for a URL with `/minimal/v1` or `?bridge=minimal`.
 - Not yet run end to end against `minimal-bridge/`.
-- The page's pairing parser (`parseBridgeAddress` in `world/agentLink.ts`) accepts only the legacy `/v2/page` path on
-  loopback and drops the query, so a Minimal Bridge's pairing link is not taken yet.
 - Not carried over from the legacy bridge: answers are spoken when the turn ends, not sentence by sentence as they are
   written; there is no `puppet_voice`, on purpose ([AGENT-LAYERS.md](../../docs/AGENT-LAYERS.md): a voice is a persona's or
   the player's); personas are offered no MCP tools (the manifest does not say which endpoint
   speaks MCP).
+
+## T3 Code (2026-12-30, T3 Code 0.1.19-nightly.20261229)
+
+- `/mcp` takes only a token whose subject is `mcp-client`: a plain `t3 auth session issue` token gets 401 (tried).
+  Its OAuth has `authorization_code` only, no refresh, 30 days (read in its server code). `--subject mcp-client` on the
+  CLI works, and such a token with `orchestration:read` is refused a write with `capability_denied` (tried, through a
+  Minimal Bridge and the page's watcher). The bridge drops an `authorization` header of the page's, so the token is the endpoint's `secret_ref`.
+- `t3_thread_read` gives `thread.status`, `latestRunId`, `activeRunId` and `pendingRequestCount`; `t3_thread_list`
+  has no `pendingRequestCount`.
+- `about()` for a conversation's first prompt runs before the persona host knows it: ask `acp.instanceOf(convo).id`
+  (persona id, or `plain:<agent>`), not `personas.of`.
 
 ## Video sidecar (2026-12-29)
 

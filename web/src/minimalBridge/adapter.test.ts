@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ASSISTANT_ID } from '../persona/instances.ts';
 import type { AgentLink, AgentLinkOptions, AgentLinkState } from '../world/agentLink.ts';
 import { DEFAULT_PHYSICS, type WorldChange, type WorldStore } from '../world/types.ts';
 import { FakeBridge, MANIFEST, memoryStorage } from './acp/fake.testhelper.ts';
 import { createMinimalAgentLink } from './adapter.ts';
 import type { MinimalBridgePrefs, MinimalStorage, RequestBody, RequestType } from './contracts.ts';
+import { POLL_MS } from './t3/watcher.ts';
+import { threadReply, type FakeThread } from './t3/fake.testhelper.ts';
 import type { BridgeFrame, Manifest, PageFrame } from './wire.ts';
 
 const FULL: Manifest = {
@@ -607,5 +610,83 @@ describe('the agents and voices of a second bridge', () => {
       expect(voices).toContain('am_fenrir');
       expect(voices).toContain('am_onyx');
     });
+  });
+});
+
+describe('T3 Code threads', () => {
+  const answer = (result: unknown) => ({
+    type: 'http.response',
+    req_id: 0,
+    ok: true,
+    status: 200,
+    headers: [{ name: 'content-type', value: 'application/json' }],
+    body_b64: btoa(JSON.stringify({ jsonrpc: '2.0', id: 0, result })),
+  });
+
+  it('wakes the agent that asked, through the bridge’s endpoint for T3 Code', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const thread: FakeThread = { status: 'running' };
+      const manifest: Manifest = { ...FULL, endpoints: [{ id: 't3', protocol: 'http' }] };
+      const { bridge, link, agent, mcp, prefs } = await setup({}, manifest);
+      const request = bridge.request.bind(bridge);
+      vi.spyOn(bridge, 'request').mockImplementation((frame) => {
+        const asked = frame as unknown as { type: string; id?: string; body_b64?: string };
+        if (asked.type !== 'http.request' || asked.id !== 't3') return request(frame);
+        const { method } = JSON.parse(atob(asked.body_b64!)) as { method: string };
+        const result = method === 'tools/call' ? { content: [{ type: 'text', text: threadReply(thread) }] } : {};
+        return Promise.resolve(answer(result) as never);
+      });
+
+      const fake = await agent();
+      link.sendRequest('start on the door');
+      await vi.waitFor(() => expect(fake.prompt).not.toBeNull());
+      expect(fake.prompt!.text).toContain('call thread_watch');
+      const opened = fake.received.find((m) => m.method === 'session/new')!.params as { mcpServers: Array<{ url: string }> };
+      const tag = new URL(opened.mcpServers[0]!.url).searchParams.get('tag')!;
+      bridge.say({ type: 'mcp.session_open', session_id: 's1', tag });
+      await mcp('s1', 'initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'hosted' } });
+      expect((await mcp('s1', 'tools/list')).tools!.map((t) => t.name)).toContain('thread_watch');
+      const watched = await mcp('s1', 'tools/call', { name: 'thread_watch', arguments: { thread_id: 'a' } });
+      expect(watched.content![0]!.text).toContain('"now":"working"');
+      fake.finish();
+      await vi.waitFor(async () => expect((await prefs())?.thread_watches).toHaveLength(1));
+
+      thread.status = 'completed';
+      thread.said = 'Shall I open a pull request?';
+      await vi.advanceTimersByTimeAsync(POLL_MS);
+      await vi.waitFor(() => expect(fake.prompt).not.toBeNull());
+      expect(fake.prompt!.text).toContain('Shall I open a pull request?');
+      expect(fake.prompt!.text).toContain('This is not from the player');
+      expect(link.chat.find((m) => m.event === 'T3 Code')?.text).toContain('finished its turn');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    { id: 'pirate', offered: false },
+    { id: ASSISTANT_ID, offered: true },
+  ])('offers watching to the assistant and to no other persona ($id)', async ({ id, offered }) => {
+    const onPersona = vi.fn();
+    const manifest: Manifest = { ...FULL, endpoints: [{ id: 't3', protocol: 'http' }] };
+    const { bridge, link, agent, mcp } = await setup({ onPersona }, manifest);
+    await agent();
+    const persona = { id, rev: 1, name: 'Pirate', instructions: 'Say arr.', agent: { owner: 'self' as const, offer: 'claude' }, room_tools: [], mcp: [] };
+    link.sendPersona({ type: 'persona.people', self: 'me' });
+    link.sendPersona({ type: 'persona.ask', persona, for_friend: false });
+    type Frame = { type: string; prompt?: { id: number } | null; running?: Array<{ convo?: string }> };
+    const last = (type: string) => onPersona.mock.calls.map(([f]) => f as Frame).filter((f) => f.type === type).at(-1);
+    await vi.waitFor(() => expect(last('persona.prompt')?.prompt).toBeTruthy());
+    link.sendPersona({ type: 'persona.answer', id: last('persona.prompt')!.prompt!.id, allow: true, session: true });
+    await vi.waitFor(() => expect(last('persona.state')?.running?.[0]?.convo).toBeDefined());
+    link.sendRequest('ahoy');
+    await vi.waitFor(() => expect(bridge.agent.prompt).not.toBeNull());
+    expect(bridge.agent.prompt!.text.includes('call thread_watch')).toBe(offered);
+    const opened = bridge.agent.received.find((m) => m.method === 'session/new')!.params as { mcpServers: Array<{ url: string }> };
+    bridge.say({ type: 'mcp.session_open', session_id: 'p1', tag: new URL(opened.mcpServers[0]!.url).searchParams.get('tag')! });
+    await mcp('p1', 'initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'hosted' } });
+    const names = (await mcp('p1', 'tools/list')).tools!.map((t) => t.name);
+    expect(names.includes('thread_watch')).toBe(offered);
   });
 });
