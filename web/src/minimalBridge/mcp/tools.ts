@@ -85,7 +85,7 @@ export interface RoomToolsOptions {
   /** Says it in a voice, where there is one. */
   aloud?: (text: string, caller: Caller) => void;
   /** The hosted agent used `lobby_say` in that conversation: its answer needs no notice of its own. */
-  spoke?: (convo: string) => void;
+  spoke?: (convo: string, text: string) => void;
   /** Whether the caller may move `target`, another agent's body: its player is asked. Without it nothing is held back. */
   mayMove?: (caller: Caller, target: { id: string; name: string }) => Promise<boolean>;
 }
@@ -228,7 +228,7 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
     hub.maySay(id);
     hub.spoke(id);
     const agent = { id, name };
-    if (convo !== undefined) options.spoke?.(convo);
+    if (convo !== undefined) options.spoke?.(convo, text);
     const result = await op(call, 'room_caption', { text, agent, ...(convo !== undefined ? { convo } : {}) });
     hub.chat.add({ from: 'agent', text, agent, ...(convo !== undefined ? { convo } : {}) });
     options.aloud?.(text, call.caller);

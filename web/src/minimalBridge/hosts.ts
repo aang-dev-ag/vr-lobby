@@ -99,14 +99,19 @@ export interface Hosts {
 
 const CONVO_KEY = /^c\d{1,9}$/;
 
+/** The words alone: "Ready!" says what "ready." said. */
+const wordsOf = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
 const warn = (what: string) => (error: unknown): void => console.warn(`[vr-lobby] ${what}`, error);
 
 export async function createHosts(options: HostsOptions): Promise<Hosts> {
   const { page, ops, primary, storage, prefs } = options;
   const dsp = options.onLinkDsp ?? createSpeechDsp();
   const federated = createFederatedTransport(options.federation);
-  /** How often the agent of a conversation spoke for itself in its turn. */
-  const said = new Map<string, number>();
+  /** What the agent of a conversation said for itself in its turn, as `wordsOf` has it. */
+  const said = new Map<string, string[]>();
+  /** Conversations whose turn is the greeting: it says once that it is there. */
+  const greeting = new Set<string>();
   let personas: MinimalPersonaHost | null = null;
   let acp: MinimalAcpHost | null = null;
   let wakeHub: ProactiveWakeHub | null = null;
@@ -220,11 +225,11 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       const who = mover({ by: caller.id, ...(caller.convo !== undefined ? { convo: caller.convo } : {}) });
       return who !== null && personas !== null && (await personas.moves.wait(who, target));
     },
-    spoke: (convo) => {
-      const times = (said.get(convo) ?? 0) + 1;
-      said.set(convo, times);
+    spoke: (convo, text) => {
+      const lines = [...(said.get(convo) ?? []), wordsOf(text)];
+      said.set(convo, lines);
       // The first is the quick reaction it is asked for; after a second, its answer is not said again.
-      if (times > 1) speech.stopSpeaking();
+      if (lines.length > 1) speech.stopSpeaking();
     },
     onAgents: (agents) => {
       recorder.agents(agents);
@@ -295,7 +300,9 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       onSay: (text, agent, about) => {
         if (!about?.reply) return page.onSay(text, agent, about);
         // It spoke for itself: its answer needs no notice of its own.
-        if ((said.get(about.convo) ?? 0) > 1) return;
+        const lines = said.get(about.convo) ?? [];
+        // Nor where it only repeats itself, or has already greeted.
+        if (lines.length > (greeting.has(about.convo) ? 0 : 1) || lines.includes(wordsOf(text))) return;
         page.onSay(text, agent, about);
         if (agent) aloud(text, agent, about.convo);
       },
@@ -339,6 +346,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
         said.delete(convo);
         agentUi.beginTurn(convo);
       } else {
+        greeting.delete(convo);
         personas?.setTurnBy(convo);
         agentUi.endTurn(convo);
       }
@@ -490,6 +498,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       offers: () => personaOffers(hosted.providers.providers.map((p) => p.id), prefs(), catalog),
       stage: createPersonaStage({
         acp: hosted,
+        greeting: (convo) => greeting.add(convo),
         heard: (convo, text, from) => chat.add({ from: 'player', text: from === undefined ? text : `${from}: ${text}`, agent: hostedRef(convo), convo }),
         lost: (line) => chat.amend(line, (m) => ({ ...m, undelivered: true })),
         autoApproves: (convo) => personas?.autoApproves(convo) ?? false,

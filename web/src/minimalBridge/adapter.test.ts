@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ASSISTANT_ID } from '../persona/instances.ts';
+import { ASSISTANT_GREETING, assistantPersona } from './assistant/template.ts';
 import type { AgentLink, AgentLinkOptions, AgentLinkState } from '../world/agentLink.ts';
 import { DEFAULT_PHYSICS, type WorldChange, type WorldStore } from '../world/types.ts';
 import { FakeBridge, MANIFEST, memoryStorage } from './acp/fake.testhelper.ts';
@@ -359,6 +360,26 @@ describe('the Minimal Bridge link', () => {
     link.sendPersona({ type: 'persona.forget', instance: next, note: 'treasure' } as never);
     await vi.waitFor(() => expect(last('persona.state')!['memories']).toMatchObject([{ instance: first }]));
     expect((await successor('memory_read', { name: 'treasure' })).isError).toBe(true);
+  });
+
+  it('says a greeting once, though the assistant also writes it', async () => {
+    const onPersona = vi.fn();
+    const onSay = vi.fn();
+    const { bridge, link, agent, mcp } = await setup({ onPersona, onSay });
+    await agent();
+    link.sendPersona({ type: 'persona.people', self: 'me' });
+    link.sendPersona({ type: 'persona.ask', persona: assistantPersona('claude', []), for_friend: false });
+    const last = () => onPersona.mock.calls.map(([f]) => f as { type: string; prompt?: { id: number } | null }).filter((f) => f.type === 'persona.prompt').at(-1)?.prompt;
+    await vi.waitFor(() => expect(last()).toBeTruthy());
+    link.sendPersona({ type: 'persona.answer', id: last()!.id, allow: true, session: true });
+    await vi.waitFor(() => expect(bridge.agent.prompt?.text).toContain(ASSISTANT_GREETING));
+    bridge.say({ type: 'mcp.session_open', session_id: 's1', tag: mcpServerOf(bridge).tag });
+    await mcp('s1', 'initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'claude' } });
+    await mcp('s1', 'tools/call', { name: 'lobby_say', arguments: { text: 'Ready.' } });
+    bridge.agent.chunk('I’m ready.');
+    bridge.agent.finish();
+    await vi.waitFor(() => expect(link.chat.map((m) => m.text)).toContain('I’m ready.'));
+    expect(onSay).not.toHaveBeenCalledWith('I’m ready.', expect.anything(), expect.anything());
   });
 
   it('moves another agent’s body only once the player says yes', async () => {
