@@ -48,6 +48,10 @@ pub mod capability {
     /// and not from this computer. A bridge asks only a page that said this, and a page answers
     /// only a bridge that said it.
     pub const SCRIPT_APPROVAL: &str = "script_approval";
+    /// `acp.agents` lists only the sessions that have named themselves or used a tool, and says
+    /// what `lobby_task` told of each ([`super::AgentInfo::task`]). A bridge without this lists
+    /// every session that connected.
+    pub const AGENT_TASKS: &str = "agent_tasks";
     /// The `voice.*` frames: the player chooses a puppet's voice on the page and hears a sample
     /// of one. A page sends them only to a bridge that said this, and a bridge sends
     /// `voice.state` by itself only to a page that said it.
@@ -445,6 +449,29 @@ pub struct AgentInfo {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub silent: bool,
+    /// What it said of its task with `lobby_task`. Then `status` is how it is, whatever
+    /// `listening` says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub task: Option<AgentTask>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskStatus {
+    Working,
+    Finished,
+}
+
+/// The task an agent session is there for, as it or the agent that started it said.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct AgentTask {
+    pub status: TaskStatus,
+    /// Where the task's own conversation is kept outside the lobby, as the agent named it: a
+    /// thread's id or title. Shown, never followed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub thread: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]

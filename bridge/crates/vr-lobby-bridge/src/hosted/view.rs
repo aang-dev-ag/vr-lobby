@@ -81,6 +81,7 @@ impl Hosted {
             client: None,
             listening,
             silent: false,
+            task: None,
         }));
     }
 

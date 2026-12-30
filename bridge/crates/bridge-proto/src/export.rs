@@ -120,6 +120,8 @@ pub fn typescript() -> String {
         PageMessage,
         AgentRef,
         AgentInfo,
+        TaskStatus,
+        AgentTask,
         ChatFrom,
         ChatMessage,
         AgentStatus,

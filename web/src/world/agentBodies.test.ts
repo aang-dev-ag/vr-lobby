@@ -40,6 +40,20 @@ describe('talkables', () => {
     ]);
   });
 
+  it('goes by what an agent said of its task, and marks the one that is done', () => {
+    const list = talkables(
+      [
+        agent('a1', 'Voice picker', { listening: false, silent: true, task: { status: 'working', thread: 't1' } }),
+        agent('a2', 'Golf', { listening: false, task: { status: 'finished' } }),
+      ],
+      null,
+    );
+    expect(list.map((t) => [t.key, t.state, t.finished])).toEqual([
+      ['a1', 'working', undefined],
+      ['a2', 'idle', true],
+    ]);
+  });
+
   it('shows an agent that went silent as idle, and leaves out a caller of the HTTP API', () => {
     expect(talkables([agent('a1', 'Builder', { listening: false, silent: true }), agent('api', 'Script')], null).map((t) => [t.key, t.state])).toEqual([['a1', 'idle']]);
   });

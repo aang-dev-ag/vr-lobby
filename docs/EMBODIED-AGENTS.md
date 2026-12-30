@@ -196,7 +196,9 @@ speaking to, I want each entity that I can talk to to be represented as a puppet
 exists as a separate thing, that should be its own puppet. And I go and I talk to the puppet that I want."*
 
 **Who gets one** ([`talkables`](../web/src/world/agentBodies.ts)). Each agent session that connected to the bridge by
-itself (`a1`, `a2`, …), named as it named itself. The hosted agent gets one for each of its **open** conversations,
+itself (`a1`, `a2`, …) and has named itself or used a tool, named as it named itself. One that only connected gets
+none (since 2026-12-29, [§3c](#3c-one-puppet-for-each-task)): a program that has the lobby among its MCP servers
+connects whether it has anything to do in the room or not. The hosted agent gets one for each of its **open** conversations,
 because each of those is an agent process of its own with its own session (`hosted/` in the bridge, up to four),
 named by the conversation's title; a conversation that is only listed, not open, is nobody to talk to and has none.
 Where the hosted agent has no conversations to tell apart it gets one in all. A caller of the bridge's HTTP API
@@ -218,8 +220,54 @@ below prevents. Things in the room are not looked at: a puppet passes through th
 back within that time finds its body where it left it. So does one that comes back under a new id with the same name,
 which is what a reconnecting MCP client looks like. While the bridge itself is away for a moment nothing is known of
 the sessions, so every body stays, and the 8 s start when it is back. An agent that ended without closing its session
-is listed by the bridge for five more minutes, and keeps its body for as long. Turning the agents off takes all
-bodies away at once.
+is listed by the bridge until the stream it listened on has been closed for 20 s (`AGENT_LEFT`), or, if it never had
+such a stream, for five more minutes, and keeps its body for as long. Turning the agents off takes all bodies away at
+once.
+
+## 3c. One puppet for each task
+
+Asked for by the player on 2026-12-29: *"when I say a new task, you're to give me a puppet that is the thing that's
+working on that task. And I should be able to see its conversation and its thread whenever I open it up."* What they
+had instead: the agent they talk to starts each task in a session of its own, which connected to the bridge by
+starting up and so stood there as "Agent 4", "working", doing nothing, while the agent they talk to renamed its own
+puppet after the task.
+
+- **No body for a session that only connected** (`Hub::appear`, `hub/tasks.rs`). It is listed from its first tool
+  call on. It keeps its id and can still be named by another agent before that.
+- **The task's session is its puppet.** It calls `lobby_set_name` once with the task's name, and nothing else in the
+  room but `lobby_task`. The agent the player talks to keeps its own name.
+- **`lobby_task`** says how the task stands without speaking: `status` (`working`, `finished`), a `note` that
+  becomes a line of that agent's conversation, and `thread`, where the task's own conversation is kept outside the
+  lobby. The agent that started the task can say all of it for the task's session with `agent` (its id or its name),
+  so the report arrives also when the task's session ends without a word. A line written by another starts with
+  that agent's name.
+- **What the player sees.** The puppet wears the task's name, and its eyes and the mark of its window follow
+  `status`, whatever the session is waiting for: `working`, then `finished`, which it stays until the session ends.
+  Opening it shows its lines: the thread it named, its notes, its report.
+- **What is not there.** The bridge does not read the thread itself: it knows only what is said through
+  `lobby_task`. Showing what the task's agent wrote in its own program needs a way to read that program's threads,
+  which is outside this repository.
+- **Only the agent that leads speaks unasked; a task speaks when spoken to.** The player, 2026-12-29: *"I would
+  like it if an agent or a puppet would speak to me, but only if I speak to it. Aside from that, the orchestrator
+  puppet should be the only one to talk to me. But if I single out one and talk to it, then that gives it
+  permission to talk back to me."* The bridge holds to it (`hub/tasks.rs`), not the briefs:
+  - **Who leads** is said by that agent itself, once, with `lobby_lead`. A tool call and not a file, as a session
+    has no id before it connects and a name in a file would be taken by whichever session wears it. While no
+    agent leads, which is every setup with one agent or with the lobby's own, nothing below applies and all is as
+    it was. The lead ends with that session, or with `{"on": false}`.
+  - **`lobby_say` of any other session is refused** (`not_allowed`, before the page is asked for anything) unless
+    the player faced its puppet and spoke to it: that opens five minutes (`REPLY_FOR`), which start anew when the
+    session takes what was said.
+  - **What is said to nobody** goes to the agent that leads alone, also when a task asks first.
+  - **A task is told that it was spoken to with whatever it calls next**: a line is added to that tool's answer,
+    upon which it calls `lobby_next_request` once with `timeout_s: 0`. Nothing else reaches a session that does not
+    wait: what an MCP server sends by itself is not shown to the model by the programs tried against.
+  - **Never lost.** What a task has not taken after a minute (`HAND_OVER_AFTER`), and at once what is said to a
+    task that is finished or whose session ends, goes to the agent that leads: `lobby_next_request` returns it
+    with `"for_task": {"id", "name"}`. The task may then no longer answer it.
+  - What a rule set wakes a task with is not the player's: it opens nothing and stays that task's.
+
+Tested in the bridge (`hub/tasks.rs`, `tests/node.rs`) and in the page's unit tests. **Not seen in a headset.**
 
 **Whose body a tool call means.** The bridge now says who calls: `by`, the agent's id, beside `convo` for the hosted
 agent ([bridge-v2.md](../protocol/bridge-v2.md)). The puppet tools without an `id`, the picture from a puppet's eyes
@@ -451,6 +499,7 @@ queue of intents) can come at any time.
 | Two controllers at once? | The last command counts. If that proves confusing: a puppet a script steers refuses tool calls until the script lets go |
 | One body for all agents that connect by themselves? | No longer: each session has its own (§3a). Each body has its own window (§3b) |
 | Does every agent get a body, or only one the player gave one? | Every one, made by the page when the session appears: the player asked for that on 2026-12-28 |
+| What happens to what is said while facing a task's puppet? | Decided by the player on 2026-12-29: the task itself answers, and only then may it speak; what it does not take goes to the agent that leads ([§3c](#3c-one-puppet-for-each-task)) |
 | Are the hosted agent's conversations separate puppets? | The open ones are, since each is an agent process with its own session. One that is only listed is not |
 | How is the agent chosen that the talk button addresses? | By the puppet the player faces at the press: 25° and 4 m, the one most in the middle (§3a). The pointer on a body still chooses first |
 | And with no puppet faced? | The agent talked to last, named on the strip with `No puppet faced:` |

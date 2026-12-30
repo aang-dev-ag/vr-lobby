@@ -67,8 +67,19 @@ Capabilities of the bridge: `mcp_ui_tools`, `streaming_stt` (speech is set up), 
 `links` (the bridge fetches web/local links for reader panels and opens `http(s)` links in the desktop browser);
 `convo_control` (`acp.cancel` accepts `key` and `pause`, `acp.restart` accepts `key`, and `acp.resume` is supported);
 `script_approval` (the bridge asks its player about a script with `script.prompt`, [§3.2](#32-the-question-about-a-script));
+`agent_tasks` (`acp.agents` lists only the sessions that have named themselves or used a tool, and an agent may have
+`task { status: "working" | "finished", thread? }`, which it or the agent that started it said with `lobby_task`);
 `puppet_voices` (the `voice.*` frames, with which the player chooses a puppet's voice on the page, [§3.3](#33-a-puppets-voice)).
 Unknown names are ignored.
+
+`agent_tasks` was added on 2026-12-29 without a new number: it changes which agents are listed and adds an optional
+field, and no frame. A page from before reads the list as it always did and ignores `task`; a page that knows it
+reads `task` where it is there, so with a bridge from before it shows every session that connected, as that bridge
+lists them.
+
+Who may speak (`lobby_lead`, 2026-12-29) is between the bridge and its agents only: no frame and no field of this
+protocol changed for it. A request said to a task's puppet is the same `acp.request` with `to` as before, and a
+`lobby_say` that is refused sends the page nothing.
 
 A frame the bridge cannot use is answered with `sys.error { code, message }`; the connection stays.
 
@@ -79,7 +90,7 @@ A frame the bridge cannot use is answered with `sys.error { code, message }`; th
 | `sys.welcome`, `sys.error` | above |
 | `sys.op { id, op, args }` | do something and answer with `sys.result` of the same `id` |
 | `sys.settings { facts, settings, problem? }` | the configuration, [§3.1](#31-settings) |
-| `acp.agents { count, agents }` | the agent sessions, and whenever one changes |
+| `acp.agents { count, agents }` | the agent sessions that have shown themselves, and whenever one changes |
 | `acp.chat_history { messages }` | the conversation so far |
 | `acp.convo_message { message }` | a new line, or one that changed (same `id`) |
 | `acp.convo_reply { convo, agent, text }` | a turn of the hosted agent ended with an answer, which is in the chat |

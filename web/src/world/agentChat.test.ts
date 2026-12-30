@@ -149,6 +149,22 @@ describe('agent chat', () => {
     expect([agentActivity(hosted, 'working'), agentActivity(hosted, 'error'), agentActivity(agents[1], 'error')]).toEqual(['busy', 'not running', 'busy']);
   });
 
+  it('reads what an agent said of its task, and nothing that is not one', () => {
+    const read = readAgents([
+      { id: 'a1', name: 'Voice picker', listening: false, task: { status: 'finished', thread: `thread\n12 ${'x'.repeat(100)}` } },
+      { id: 'a2', name: 'Golf', listening: false, task: { status: 'working' } },
+      { id: 'a3', name: 'Odd', listening: false, task: { status: 'resting' } },
+      { id: 'a4', name: 'Older bridge', listening: false },
+    ]);
+    expect(read[0].task?.status).toBe('finished');
+    expect(read[0].task?.thread).toHaveLength(80);
+    expect(read[0].task?.thread).toMatch(/^thread 12 x+$/);
+    expect(read[1].task).toEqual({ status: 'working' });
+    expect(read[2].task).toBeUndefined();
+    expect(read[3].task).toBeUndefined();
+    expect(read.map((a) => agentActivity(a))).toEqual(['finished', 'working', 'busy', 'busy']);
+  });
+
   it('names an agent with its program unless the name already says it', () => {
     expect(agentLabel(agents[0])).toBe('Agent 1 (claude-code)');
     expect(agentLabel(agents[1])).toBe('Builder');

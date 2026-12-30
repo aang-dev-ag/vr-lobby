@@ -2609,12 +2609,49 @@
         "silent": {
           "type": "boolean",
           "description": "Not heard from for a minute. After five it leaves the list."
+        },
+        "task": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentTask"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What it said of its task with `lobby_task`. Then `status` is how it is, whatever\n`listening` says."
         }
       },
       "required": [
         "id",
         "name",
         "listening"
+      ]
+    },
+    "AgentTask": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/TaskStatus"
+        },
+        "thread": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where the task's own conversation is kept outside the lobby, as the agent named it: a\nthread's id or title. Shown, never followed."
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "description": "The task an agent session is there for, as it or the agent that started it said."
+    },
+    "TaskStatus": {
+      "type": "string",
+      "enum": [
+        "working",
+        "finished"
       ]
     },
     "ChatMessage": {

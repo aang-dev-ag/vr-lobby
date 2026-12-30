@@ -38,6 +38,9 @@ pub struct RemoteCaller;
 
 pub const SESSION_HEADER: &str = "mcp-session-id";
 
+/// Added to what a tool answers a task whose player has spoken to it.
+pub const SPOKEN_TO: &str = "Your player faced your puppet and spoke to you. Call lobby_next_request with timeout_s 0 now to hear what they said, and answer with lobby_say: you may speak for 5 minutes from then. What you do not take within a minute of their saying it goes to the agent that started you instead.";
+
 enum Identity {
     /// An agent the player can talk to, by its id.
     Agent(String),
@@ -233,6 +236,8 @@ impl ServerHandler for McpSession {
                 ));
             }
         };
+        // Until its first call it is a connection, and nobody to the player.
+        self.hub.appear(agent);
         let name = request.name.as_ref();
         let args = request.arguments.unwrap_or_default();
         if let Some(running) = panel.and_then(|panel| panel.persona()) {
@@ -283,8 +288,12 @@ impl ServerHandler for McpSession {
             }
             _ => room::call(name, run, &call).await,
         };
-        Ok(outcome
-            .unwrap_or_else(|e| CallToolResult::error(vec![ContentBlock::text(e.to_string())]))
-            .into())
+        let mut result = outcome
+            .unwrap_or_else(|e| CallToolResult::error(vec![ContentBlock::text(e.to_string())]));
+        // A task does not wait for its player: it is told with whatever it called.
+        if panel.is_none() && name != "lobby_next_request" && self.hub.spoken_to(agent) {
+            result.content.push(ContentBlock::text(SPOKEN_TO));
+        }
+        Ok(result.into())
     }
 }

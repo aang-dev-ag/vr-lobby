@@ -288,6 +288,8 @@ struct Tracked {
     done: bool,
     gone: CancellationToken,
     session: Option<String>,
+    /// The request is the stream the session listens on.
+    stream: bool,
     hub: Arc<Hub>,
 }
 
@@ -322,6 +324,9 @@ impl Drop for Tracked {
             self.gone.cancel();
         }
         if let Some(session) = &self.session {
+            if self.stream {
+                self.hub.session_stream(session, -1);
+            }
             self.hub.session_activity(session, -1);
         }
     }
@@ -335,8 +340,12 @@ async fn track(State(app): State<Arc<App>>, mut request: Request, next: Next) ->
         .map(str::to_owned);
     let gone = CancellationToken::new();
     request.extensions_mut().insert(CallerGone(gone.clone()));
+    let stream = request.method() == axum::http::Method::GET;
     if let Some(session) = &session {
         app.hub.session_activity(session, 1);
+        if stream {
+            app.hub.session_stream(session, 1);
+        }
         app.hub.announce(false);
     }
     // Made before the call, so that a client that hangs up during it is seen too.
@@ -345,6 +354,7 @@ async fn track(State(app): State<Arc<App>>, mut request: Request, next: Next) ->
         done: false,
         gone,
         session,
+        stream,
         hub: app.hub.clone(),
     };
     let unanswered = tracked.gone.clone().drop_guard();
@@ -788,6 +798,7 @@ async fn serve_page(app: Arc<App>, mut socket: WebSocket) {
             Some(capability::LINKS),
             Some(capability::CONVO_CONTROL),
             Some(capability::SCRIPT_APPROVAL),
+            Some(capability::AGENT_TASKS),
             Some(capability::PUPPET_VOICES),
             app.stt.is_some().then_some(capability::STREAMING_STT),
             hub.control().is_some().then_some(capability::HOSTED_AGENT),
