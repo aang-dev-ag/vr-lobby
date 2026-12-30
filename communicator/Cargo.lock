@@ -721,6 +721,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "comm-panel"
+version = "0.1.0"
+dependencies = [
+ "comm-core",
+ "libc",
+ "log",
+ "serde_json",
+]
+
+[[package]]
 name = "comm-render"
 version = "0.1.0"
 dependencies = [
