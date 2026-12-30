@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SharedElements } from '../ui/share.ts';
 import type { UiWindow } from '../ui/window.ts';
+import { peerOfSide } from '../ui/guest.ts';
 import { createRoomUiImpl } from './roomUiImpl.ts';
 import type { RoomUiImpl } from './roomUiTypes.ts';
 import { createInlineSandbox } from './rules/fakeSandbox.testhelper.ts';
@@ -18,7 +19,7 @@ afterEach(() => {
 });
 
 /** One player's room with its rule sets, and what the friend is shown of it. */
-async function room() {
+async function room(woken: string[] = []) {
   const store = createWorldStore({ localPeerId: 0, engines: () => ['none'], send: () => undefined });
   const said: string[] = [];
   const stage = {
@@ -27,14 +28,15 @@ async function room() {
     inVR: true,
     screens: { videoNames: () => ['my-screen', 'friend-screen'], videoNamed: () => null },
   };
-  const made = createRoomUiImpl(stage, new THREE.Group(), () => store, (text) => (said.push(text), true), undefined, undefined, (name, data) => {
-    store.emit(checkEmit({ name, ...(data == null ? {} : { data }) }), true);
+  const made = createRoomUiImpl(stage, new THREE.Group(), () => store, (text) => (said.push(text), true), undefined, undefined, (name, data, player) => {
+    store.emit(checkEmit({ name, peer_id: peerOfSide(player, store.localPeerId), ...(data == null ? {} : { data }) }), true);
   });
   ui = made;
   let clock = 0;
   const host = createRulesHost({
     store, drive: () => true, players: () => null, say: () => undefined, createSandbox: createInlineSandbox, peerReady: () => false, now: () => clock,
     window: (op, args) => made.ops[op](args),
+    wake: (_rules, _puppet, text, player) => (woken.push(`${player} ${text}`), { woken: true }),
   });
   rules = host;
   const shared = new SharedElements(
@@ -63,7 +65,7 @@ async function room() {
     shared.guest(screen.id, { kind: 'down', ...at });
     shared.guest(screen.id, { kind: 'up', ...at });
   };
-  return { host, made, shared, said, live, friendPresses };
+  return { store, host, made, shared, said, live, friendPresses };
 }
 
 describe('the friend at a window of this player’s side', () => {
@@ -81,6 +83,26 @@ describe('the friend at a window of this player’s side', () => {
     friendPresses(0);
     await live();
     expect(host.list()[0]!.log.join()).toContain('raised');
+  });
+
+  it('signs their press, and what the rule set then wakes an agent for, as theirs', async () => {
+    const woken: string[] = [];
+    const { store, host, live, friendPresses } = await room(woken);
+    const pressed: Array<number | undefined> = [];
+    store.subscribe((change) => {
+      if (change.kind === 'event' && change.event.name === 'raise') pressed.push(change.event.peer_id);
+    });
+    await host.load({
+      name: 'arch',
+      script: `
+        world.window.show('desk', 'root = Window("Desk", [a])\\na = EventButton("Raise", "raise")');
+        world.on('raise', () => world.wake('p1', 'your turn'));`,
+    });
+    await live();
+    friendPresses(0);
+    await live();
+    expect(pressed).toEqual([1]);
+    expect(woken).toEqual(['friend your turn']);
   });
 
   it('speaks to the agent whose window it is', async () => {

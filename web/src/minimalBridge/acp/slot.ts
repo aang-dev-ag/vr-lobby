@@ -7,6 +7,7 @@ import type { AgentReply } from '../../world/agentLink.ts';
 import type { ExecChannel } from './client.ts';
 import type { Waiting } from './records.ts';
 import type { AcpSession } from './session.ts';
+import type { PlayerSide } from '../../ui/guest.ts';
 
 /** The id of the hosted agent among the room's agents (`HOSTED_AGENT_ID` of world/agentChat.ts). */
 export const HOSTED_ID = 'acp';
@@ -54,6 +55,8 @@ export interface Slot {
   /** Its process was given up while it sat in the background; it comes back when it is chosen. */
   parked: boolean;
   waiting: Waiting[];
+  /** Who of the two the running turn is from, or the last one. */
+  player?: PlayerSide | undefined;
   usedAt: number;
   activeAt: number;
   launching: Promise<boolean> | null;

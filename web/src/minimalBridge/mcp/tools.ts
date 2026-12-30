@@ -27,6 +27,7 @@ import { PUPPET_TOOLS } from './toolsPuppets.ts';
 import { RULES_TOOLS } from './toolsRules.ts';
 import { WORLD_TOOLS } from './toolsWorld.ts';
 import { validate } from './validate.ts';
+import { playerName } from '../../ui/guest.ts';
 
 export const ROOM_TOOLS: readonly RoomTool[] = [...WORLD_TOOLS, ...PUPPET_TOOLS, ...RULES_TOOLS];
 
@@ -172,6 +173,8 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
     const out = {
       text: request.text,
       peer_id: request.peer_id,
+      // Who it is from: `mine` is the player this agent belongs to.
+      ...(request.player ? { from: { player: request.player, name: playerName(request.player) } } : {}),
       at_ms: request.at_ms,
       ...(request.pointing_at !== undefined ? { pointing_at: request.pointing_at } : {}),
       ...(request.head ? { head: request.head } : {}),

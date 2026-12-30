@@ -159,6 +159,14 @@ describe('prompts', () => {
     expect(ownWords('a\n\n(From the lobby: x)\nand more')).toBe('a\n\n(From the lobby: x)\nand more');
   });
 
+  it('tells the agent whom it belongs to, and who a request is from', () => {
+    expect(firstPrompt()).toContain('your owner');
+    expect(lobbyContext({ player: 'mine' })).toBe('(From the lobby: From your owner.)');
+    expect(lobbyContext({ player: 'friend' })).toContain('From the other player, not your owner. A question your tools raise is still put to your owner.');
+    expect(lobbyContext({ rules: 'chess', player: 'friend' })).toContain('It followed what the other player, not your owner, did.');
+    expect(ownWords(withContext('hi', lobbyContext({ player: 'friend' })))).toBe('hi');
+  });
+
   it('tells the agent to build from the reusable components', () => {
     for (const part of ['docs/UI-COMPONENTS.md', 'web/src/ui/', 'web/src/world/prototypes/']) expect(firstPrompt()).toContain(part);
     expect(firstPrompt()).not.toMatch(/desktop/i);

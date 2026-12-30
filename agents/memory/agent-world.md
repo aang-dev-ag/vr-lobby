@@ -152,6 +152,11 @@ it says otherwise, a point was read from the code.
 
 - **Archive and the provider merge, 2026-12-27**: a slot keeps the provider it was made with, and selecting a provider closes every slot. Archiving is the bridge's own (`.archived.json` in the workspace, `acp.session_archive`), since ACP has no such call. Since 2026-12-28 the bridge does not start in an archived conversation (archiving also forgets `.session.json`): it starts a new one.
 
+- **Who a request is from, 2026-12-30** (the owner's ask): every way into an agent is stamped with the player
+  (`web/src/ui/guest.ts`). `guestActing()` is only true synchronously, so the stamp is stored where the answer comes
+  later: on a queued prompt (`Waiting.player`; before, a friend's queued words ran as the owner's and got their
+  auto-approve), on a rule set (`actor`, its wake) and on a panel timer. The legacy bridge only gets `peer_id`.
+
 - **Shared conversation windows, 2026-12-27**: a window is shown to the other player until its owner makes it private (`ChatWindows.privateKeys`; before 2026-12-30 only once they shared it); `ChatShareSender` sends `chat_window` control messages (protocol/README.md) and `FriendChatWindows` draws them read-only at the same scene coordinates, on the assumption that both pages use one room frame, as avatars and world objects do. Seen in `chatWindowPreview.html?friend` with a mouse; not tried between two pages or in a headset. The flat page has no share button, and the agent's widget panel is not shared.
 
 - **Window grip and shared scrolling, 2026-12-27**: a window's size is its text width in letters' heights and its rows (`ChatWindow.resize`, limits in `packets.ts`), not a scale, so text stays the same size and wraps anew. `chat_window` carries `size` and `up`; a reader's scroll goes back as `chat_scroll` and the owner's window is the one that counts. The other player gets the latest 40 lines, and the 40 before the oldest they have whenever the owner's window shows a message within 20 of it (`older: true`, merged by line `id` in `mergeLines`). Seen in the preview page with a mouse, not in a headset.

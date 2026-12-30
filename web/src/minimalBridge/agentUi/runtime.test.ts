@@ -1,3 +1,4 @@
+import { asGuest } from '../../ui/guest.ts';
 import { describe, expect, it, vi } from 'vitest';
 import { button, fakeStorage, harness, widget } from './fakes.testhelper.ts';
 import { MAX_INPUTS_PER_SECOND, MAX_INVOKES_IN_FLIGHT } from './state.ts';
@@ -82,7 +83,7 @@ describe('timers', () => {
     expect(onTimerWake).not.toHaveBeenCalled();
     first.press('wake');
     first.clock.advance(3000);
-    expect(onTimerWake).toHaveBeenCalledExactlyOnceWith('c1', { key: 't', text: 'Tea is ready' });
+    expect(onTimerWake).toHaveBeenCalledExactlyOnceWith('c1', { key: 't', text: 'Tea is ready', player: 'mine' });
 
     // Starting with wake then resetting clears wake.
     first.press('wake');
@@ -118,7 +119,7 @@ describe('timers', () => {
     expired.timers.t = { deadline: 0, wake: 'Steeped!' };
     const afterExpiry = await harness({ storage, onTimerWake });
     await afterExpiry.host.flushed();
-    expect(onTimerWake).toHaveBeenLastCalledWith('c1', { key: 't', text: 'Steeped!' });
+    expect(onTimerWake).toHaveBeenLastCalledWith('c1', { key: 't', text: 'Steeped!', player: 'mine' });
     expect(onTimerWake).toHaveBeenCalledTimes(3);
     expect((storage.panels.get('c1')!.panel as { timers: Record<string, unknown> }).timers.t).toBeNull();
     afterExpiry.host.dispose();
@@ -126,6 +127,16 @@ describe('timers', () => {
     const again = await harness({ storage, onTimerWake });
     expect(onTimerWake).toHaveBeenCalledTimes(3);
     again.host.dispose();
+
+    // What the friend started is still theirs after a reload.
+    const friends = await harness({ storage, onTimerWake });
+    asGuest(() => friends.press('wake'));
+    await friends.host.flushed();
+    friends.host.dispose();
+    const later = await harness({ storage, onTimerWake });
+    later.clock.advance(60_000);
+    expect(onTimerWake).toHaveBeenLastCalledWith('c1', { key: 't', text: 'Tea is ready', player: 'friend' });
+    later.host.dispose();
   });
 });
 

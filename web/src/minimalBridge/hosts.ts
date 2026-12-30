@@ -44,6 +44,9 @@ import { createThreadLink } from './mcp/guests.ts';
 import { aboutThreads, createThreadTools, isThreadTool } from './t3/tools.ts';
 import { createThreadWatcher, t3Endpoint } from './t3/watcher.ts';
 import { createProactiveWakeHub, type ProactiveWakeHub } from './wakeHub.ts';
+import { actingPlayer } from '../ui/guest.ts';
+import { aboutOwner } from './acp/prompts.ts';
+import { lineOf } from './mcp/sessions.ts';
 
 export interface HostsOptions {
   page: AgentLinkOptions;
@@ -244,7 +247,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     const pictures = [request.picture, ...(request.more_pictures ?? [])].filter((p) => p !== undefined);
     const line = handed?.line ?? chat.add({
       from: 'player',
-      text: request.text,
+      text: lineOf(request),
       ...(key !== undefined ? { agent: hostedRef(key), convo: key } : {}),
       ...(request.source === 'voice' ? { spoken: true as const } : {}),
       ...(pictures.length ? { picture: true as const } : {}),
@@ -258,7 +261,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       if (stored) notes.push(`The player sent a picture of what they saw: it is "${stored.id}"; call lobby_get_picture to see it.`);
     }
     if (handed) notes.push(handedOverNote(handed.from));
-    const delivered = acp?.prompt(request.text, { notes, ...(key !== undefined ? { convo: key } : {}), ...(wake ? { rules: wake.rules } : {}) });
+    const delivered = acp?.prompt(request.text, { notes, ...(request.player ? { player: request.player } : {}), ...(key !== undefined ? { convo: key } : {}), ...(wake ? { rules: wake.rules } : {}) });
     if (!delivered) {
       chat.amend(line, (m: ChatMessage) => ({ ...m, undelivered: true }));
       if (key === undefined && !wake && !options.plainConversation) page.onSay('Nobody is in the room to hear you. Add a persona from the wrist menu.');
@@ -266,7 +269,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
   }
 
   const about = (convo: string): string =>
-    [aboutMemory(mcp.memory, convo), aboutWakes(mcp.wakes, convo), mayWatch(convo) ? aboutThreads(threads, convo) : ''].filter(Boolean).join('\n');
+    [aboutOwner(), aboutMemory(mcp.memory, convo), aboutWakes(mcp.wakes, convo), mayWatch(convo) ? aboutThreads(threads, convo) : ''].filter(Boolean).join('\n');
   acp = createAcpHost({
     transport: federated,
     mcpIngressFor: (source) => federated.mcpIngressFor(source),
@@ -330,8 +333,9 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       onAgentReply: (reply) => page.onAgentReply?.(reply),
     },
     onAnswer: (convo, { text, agent }) => chat.add({ from: 'agent', text, agent, convo }),
-    onTurn: (convo, phase) => {
+    onTurn: (convo, phase, player) => {
       if (phase === 'begin') {
+        personas?.setTurnBy(convo, player);
         said.delete(convo);
         agentUi.beginTurn(convo);
       } else {
@@ -364,6 +368,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
         name: wake.name,
         ...(wake.overdueMs !== undefined ? { overdueMs: wake.overdueMs } : {}),
       });
+      const { player } = wake;
       const line = chat.add({
         from: 'player',
         text: wake.text,
@@ -372,7 +377,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
         agent: hostedRef(convo),
         convo,
       });
-      const delivered = hosted.prompt(wake.text, { convo, notes: [wakeNote] });
+      const delivered = hosted.prompt(wake.text, { convo, notes: [wakeNote], ...(player ? { player } : {}) });
       if (!delivered) chat.amend(line, (m) => ({ ...m, undelivered: true }));
       return delivered;
     },
@@ -413,15 +418,17 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     prompt: (text, { convo }) => {
       // A press does not wait behind a turn: the panel says so.
       if (hosted.busy(convo)) return false;
-      const line = chat.add({ from: 'player', text, panel: true, agent: hostedRef(convo), convo });
-      const delivered = hosted.prompt(text, { convo });
+      // A press on the panel is run at once, so who is acting now is who pressed.
+      const player = actingPlayer();
+      const line = chat.add({ from: 'player', text: lineOf({ text, player, peer_id: 0, at_ms: 0 }), panel: true, agent: hostedRef(convo), convo });
+      const delivered = hosted.prompt(text, { convo, player });
       if (!delivered) chat.amend(line, (m) => ({ ...m, undelivered: true }));
       return delivered;
     },
     cancel: (convo) => hosted.cancelConvo(convo),
     invoke,
-    onTimerWake: (convo, { key, text }) => {
-      activeWakeHub.fire(convo, { source: 'timer', name: key, text });
+    onTimerWake: (convo, { key, text, player }) => {
+      activeWakeHub.fire(convo, { source: 'timer', name: key, text, ...(player ? { player } : {}) });
     },
   });
 

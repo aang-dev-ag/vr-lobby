@@ -26,6 +26,7 @@ import { PUPPET_OPS, ScriptSet, WAKE_MAX_CHARS, WAKE_OP, WATCH_INTERVAL_MS, type
 import { createSetWindows } from './setWindows.ts';
 import { packScript, unpackScript } from './sharedScript.ts';
 import { SAY_MAX_CHARS, checkEmit, checkSetName, matchEvent, parseRules, parseVars, runRule, type Rule, type RuleEvent, type RuleOp } from './tableRules.ts';
+import { sideOfPeer, type PlayerSide } from '../../ui/guest.ts';
 import {
   RULES_CALLS_PER_SEC,
   RULES_COPY_EVENT,
@@ -72,6 +73,8 @@ interface RuleSet {
   timers: Map<number, number>;
   startDue: boolean;
   script: ScriptSet | null;
+  /** The player who last pressed, took or let go of something while it ran (`noteActor`). */
+  actor?: PlayerSide;
   /** Where `reset` puts things: as they were when the set was loaded, or spawned by it. A set moved since takes them along. */
   poses: Map<string, SetPose>;
   /** What it has spawned. */
@@ -265,6 +268,12 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
   const tagsOf = (id: string | undefined): readonly string[] =>
     id === undefined ? NO_TAGS : (store.get(id)?.tags ?? goneTags.get(id) ?? NO_TAGS);
 
+  /** A button pressed or a thing taken or let go: what a set does next is signed by that player. A puppet is none. */
+  function noteActor({ peer_id, data }: WorldEvent): void {
+    if (peer_id === undefined || data?.puppet !== undefined) return;
+    for (const set of all()) set.actor = sideOfPeer(peer_id, store.localPeerId);
+  }
+
   function onChange(change: WorldChange): void {
     if (change.kind === 'event' && change.event.name === RULES_EVENT) {
       if (change.remote) noteFriend(change.event);
@@ -277,6 +286,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
     if (none()) return;
     switch (change.kind) {
       case 'event':
+        noteActor(change.event);
         enqueue(change.event);
         return;
       case 'spawn':
@@ -544,7 +554,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
             const text = typeof args.text === 'string' ? args.text.trim() : '';
             if (!text || text.length > WAKE_MAX_CHARS) throw new WorldError('invalid', `wake: the text must be 1 to ${WAKE_MAX_CHARS} characters`);
             if (typeof args.puppet !== 'string') throw new WorldError('invalid', 'wake: name the puppet that is the agent\'s body');
-            return options.wake(set.name, args.puppet, text);
+            return options.wake(set.name, args.puppet, text, set.actor);
           }
           if ((PUPPET_OPS as readonly string[]).includes(op)) {
             if (!options.puppet) throw new WorldError('unavailable', 'this page has no puppets');

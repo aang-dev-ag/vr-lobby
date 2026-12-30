@@ -6,11 +6,14 @@
 import type { Persona } from '../../world/bridgeV2.ts';
 import type { MinimalStorage, StoredSession } from '../contracts.ts';
 import type { LiveState } from './session.ts';
+import type { PlayerSide } from '../../ui/guest.ts';
 
 /** A request that waits for a busy agent. */
 export interface Waiting {
   text: string;
   context: string;
+  /** Who of the two it is from, for when its turn comes (`Slot.player`). */
+  player?: PlayerSide;
 }
 
 export interface AcpRecord extends StoredSession {

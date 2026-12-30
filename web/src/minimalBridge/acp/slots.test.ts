@@ -3,6 +3,7 @@ import type { HostedAgent } from '../../agentUi/types.ts';
 import { HOSTED_AGENT_ID, type AgentSessions } from '../../world/agentChat.ts';
 import { talkables } from '../../world/agentBodies.ts';
 import type { AgentReply } from '../../world/agentLink.ts';
+import { knowPlayers } from '../../ui/guest.ts';
 import type { MinimalStorage } from '../contracts.ts';
 import { FakeBridge, memoryStorage, type FakeAgent } from './fake.testhelper.ts';
 import { createAcpHost, MAX_INSTANCES, MAX_WAITING, type AcpHostOptions, type MinimalAcpHost } from './slots.ts';
@@ -134,6 +135,38 @@ describe('a turn', () => {
     await wait(() => expect(p.host.hostedAgent?.permission).toBeDefined());
     p.host.answerPermission(p.host.hostedAgent?.permission?.id ?? '', 'o2');
     await wait(() => expect(agent.answerTo(third)).toEqual({ outcome: { outcome: 'selected', optionId: 'no' } }));
+  });
+});
+
+describe('whom a request is from', () => {
+  afterEach(() => knowPlayers(() => ({ mine: '', friend: '' })));
+
+  it('says so by name, also for one that waited, and the friend’s does not get the owner’s auto-approve', async () => {
+    knowPlayers(() => ({ mine: 'Kim', friend: 'Sam' }));
+    const turns: Array<string | undefined> = [];
+    const p = await opened(undefined, undefined, { onTurn: (_convo, phase, player) => {
+      if (phase === 'begin') turns.push(player);
+    } });
+    expect(p.host.prompt('mine first', { player: 'mine' })).toBe(true);
+    const agent = await wait(() => {
+      const found = p.bridge.agents.find((a) => a.prompt?.text.includes('mine first'));
+      expect(found).toBeDefined();
+      return found as FakeAgent;
+    });
+    expect(agent.prompt?.text).toContain('From Kim, your owner.');
+    p.host.setAutoApprove({ on: true });
+    p.host.setAutoApprove({ on: true, id: p.host.hostedAgent?.confirm?.id ?? '' });
+    const edit = { kind: 'edit', title: 'Edit notes', locations: [{ path: '/work/notes.txt' }], rawInput: { file_path: '/work/notes.txt', new_string: 'hi' } };
+    const own = agent.ask(edit);
+    await wait(() => expect(agent.answerTo(own)).toBeDefined());
+    // It waits behind the owner's turn, and is still the friend's when its own turn comes.
+    expect(p.host.prompt('then theirs', { player: 'friend' })).toBe(true);
+    agent.finish();
+    await wait(() => expect(agent.prompt?.text).toContain('From Sam, the other player, not your owner.'));
+    expect(turns).toEqual(['mine', 'friend']);
+    const theirs = agent.ask(edit);
+    await wait(() => expect(p.host.hostedAgent?.permission).toBeDefined());
+    expect(agent.answerTo(theirs)).toBeUndefined();
   });
 });
 

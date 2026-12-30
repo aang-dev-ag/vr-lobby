@@ -3,6 +3,7 @@
  * limit as `world.wake` (6 wakes per minute per conversation), checks whether the target conversation
  * is open and unpaused before calling `deliver`, and records delivery/drop counters.
  */
+import type { PlayerSide } from '../ui/guest.ts';
 
 export const MAX_PROACTIVE_WAKES_PER_MIN = 6;
 export const WAKE_WINDOW_MS = 60_000;
@@ -15,6 +16,8 @@ export interface ProactiveWake {
   name: string;
   text: string;
   overdueMs?: number;
+  /** Who started the timer that fired; none for what neither player did (ui/guest.ts). */
+  player?: PlayerSide;
 }
 
 export type WakeDropReason = 'unavailable' | 'rate_limited' | 'empty' | 'rejected';
@@ -93,6 +96,7 @@ export function createProactiveWakeHub(options: ProactiveWakeHubOptions): Proact
         name: wake.name,
         text,
         ...(wake.overdueMs !== undefined ? { overdueMs: wake.overdueMs } : {}),
+        ...(wake.player !== undefined ? { player: wake.player } : {}),
       };
       if (!deliver(convo, payload)) return recordDrop(at, convo, wake, 'rejected');
 

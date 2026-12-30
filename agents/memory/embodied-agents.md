@@ -69,7 +69,7 @@ the code unless it says otherwise.
   panels hidden by a style, and for the camera a line in `lobbyScene.ts` before `renderer.render`, not committed.
 - **`world.wake` puts a script's words to an agent**, so it is fenced against runaway scripts and mistaken
   authorship (not against the friend, whose shared script's copy wakes too): only a puppet that is a body, six a minute for a
-  conversation (`wakeAgent` in `main.ts`), and marked as not the player's all the way (`rules` on the request, on the
+  conversation (`wakeAgent` in `main.ts`), signed with who last acted in the set, and marked as not the player's all the way (`rules` on the request, on the
   chat line, and in the hosted agent's context line). Keep all four when touching it. On 2026-12-28 a language model
   (`claude -p` with `--mcp-config` pointing at the bridge and `--strict-mcp-config`) played example 9 from the wakes
   alone: that is how to test an agent here without the hosted (ACP) path.

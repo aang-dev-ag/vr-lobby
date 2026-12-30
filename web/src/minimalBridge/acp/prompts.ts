@@ -4,15 +4,16 @@
  * tells what was said before.
  */
 import type { McpIngressManifest } from '../wire.ts';
-import { HOSTED_TURN, PANEL, REUSE } from '../mcp/instructions.ts';
+import { HOSTED_TURN, OWNER, PANEL, REUSE } from '../mcp/instructions.ts';
 import { ROOM_SERVER } from './permissions.ts';
+import { playerName, playerTitle, type PlayerSide } from '../../ui/guest.ts';
 
 /** How the introduction begins, whatever the rest says: [`ownWords`] knows it by this. */
 const OPENING = 'You are hosted in a VR lobby: a small room two people share.';
 
 export const FIRST_PROMPT_END = "The player's first request:";
 
-const FIRST_PROMPT = `You help one of them, your player. This directory is your workspace.
+const FIRST_PROMPT = `${OWNER} This directory is your workspace.
 You change the room itself with the tools of the MCP server ${ROOM_SERVER} (world_*, rules_*, lobby_*). ${PANEL}
 ${REUSE}
 ${HOSTED_TURN}`;
@@ -27,7 +28,7 @@ export function personaPrompt(name: string, instructions: string): string {
   const usual = firstPrompt().slice(0, -FIRST_PROMPT_END.length);
   // What would end the introduction early is taken out of it.
   const clean = (text: string): string => text.split(FIRST_PROMPT_END).join('');
-  return `${usual}The players made you a persona of their own, named "${clean(name)}". The other player may talk to you too; what they say says so. Your instructions:\n${clean(instructions)}\n${FIRST_PROMPT_END}`;
+  return `${usual}The players made you a persona of their own, named "${clean(name)}". Your instructions:\n${clean(instructions)}\n${FIRST_PROMPT_END}`;
 }
 
 /** An introduction with one more thing said before it ends. */
@@ -69,16 +70,34 @@ export function wakeContextNote(wake: WakeContext): string {
   }
 }
 
+/**
+ * Whom a turn is from, stated by the page and not by the words of the request. `woke`: it is a rule set or
+ * a timer that speaks, after what that player did.
+ */
+export function signature(player: PlayerSide, woke = false): string {
+  const who = playerTitle(player);
+  const said = woke ? `It followed what ${who}, did.` : `From ${who}.`;
+  return player === 'mine' ? said : `${said} A question your tools raise is still put to your owner.`;
+}
+
+/** Whom an instance belongs to, for its introduction; nothing while the player has given no name. */
+export function aboutOwner(): string {
+  const name = playerName('mine');
+  return name ? `Your owner calls themselves "${name}".` : '';
+}
+
 /** What the lobby adds behind a request, or nothing. */
 export function lobbyContext(about: {
   rules?: string | undefined;
+  /** Who of the two said or did what brought this; none where neither did. */
+  player?: PlayerSide | undefined;
   resumed?: boolean;
   notes?: readonly string[] | undefined;
   wake?: WakeContext | undefined;
 }): string {
   // One paragraph, which [`ownWords`] takes off again.
   const notes: string[] = (about.notes ?? []).map((note) => note.replace(/\s+/g, ' '));
-  if (about.resumed) notes.push('The player pressed Resume. Continue from where you left off.');
+  if (about.resumed) notes.push('Your owner pressed Resume. Continue from where you left off.');
   if (about.rules !== undefined) {
     const rules = about.rules.replace(/[^a-z0-9_-]/g, '').slice(0, 48);
     notes.push(
@@ -86,6 +105,7 @@ export function lobbyContext(about: {
     );
   }
   if (about.wake !== undefined) notes.push(wakeContextNote(about.wake));
+  if (about.player !== undefined) notes.push(signature(about.player, about.rules !== undefined || about.wake !== undefined));
   return notes.length ? `(From the lobby: ${notes.join(' ')})` : '';
 }
 
@@ -95,7 +115,7 @@ export function withContext(text: string, context: string): string {
 
 /** For what the player said to the puppet of another agent, which is handed to the hosted one as one that leads (`lobby_lead`). */
 export function handedOverNote(from: { id: string; name: string }): string {
-  return `Your player said this facing the puppet of the agent "${from.name}" (id ${from.id}), and it is handed to you instead: that agent does not listen for what the player says, has finished or has ended. Deal with it as the one that leads: answer the player, or pass it on to that agent or to whoever runs it.`;
+  return `This was said facing the puppet of the agent "${from.name}" (id ${from.id}), and it is handed to you instead: that agent does not listen for what the players say, has finished or has ended. Deal with it as the one that leads: answer whoever said it, or pass it on to that agent or to whoever runs it.`;
 }
 
 /** What the player said, without what the lobby put around it. */

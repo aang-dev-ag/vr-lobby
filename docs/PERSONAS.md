@@ -60,6 +60,12 @@ MCP servers of the owner's own OpenCode setup, so they are declared here. The ro
   bridge. Stopping one takes only that one away; starting a changed version replaces the one that runs.
 - The other player's words go to the owner's **page**, from there to the owner's **bridge**, never to the agent. On the
   Minimal Bridge every persona in the room hears both players, with nothing to allow first.
+- **A persona knows who it belongs to and who speaks to it** (Minimal Bridge). Its owner is named in its
+  introduction, and every request ends with a line from the lobby: `From <name>, your owner.` or `From <name>, the
+  other player, not your owner.`, by the names the players gave themselves. The same holds for a press on a button,
+  for a rule set's wake (who last acted in the game) and for a timer (who started it). The page states it, so it
+  does not rest on what the words say. What to do about a request of the other player is the persona's to decide: it
+  may do it, or say that it would rather its owner asked.
 - A voice or MCP server offered by the *other* player stays on their computer. The agent owner's bridge asks for each
   sentence or tool call through both pages; the lender's bridge checks its own approval every time.
 
@@ -224,16 +230,18 @@ Personas window lists it too); it stands in the room and asks what to change.
   and other bridges stay the player's own presses, and speech to text is not turned off by talking.
 - Everything else, `config.toml` too, it hands to a coding agent through the T3 Code MCP server, which the agent it
   runs on has to be signed in to ([setup](../minimal-bridge/README.md)). The thread outlives a restart of the bridge.
-- It is the owner's alone. It is not stored with the shared personas, the other player cannot be lent it or talk to it,
-  a copy of it from their page is ignored, and a rule set cannot wake it. What it says aloud is heard in the room like
-  any agent's answer.
+- It is its owner's: it is not stored with the shared personas, the other player is not lent it, and a copy of it from
+  their page is ignored. They can speak to it where it stands, as to any persona, and a rule set can wake it; it is
+  told who did. What it says aloud is heard in the room like any agent's answer.
 - On the Minimal Bridge, persona protocol 2 adds discovered models and efforts across all agents, multiple voice
   sources (including Wyoming `describe` and HTTP `/voices` discovery), opted-in HTTP MCP tool offers (toggled under
   **Bridge ▸ Configure**), per-persona **Effort**, and per-persona body **Colour** (the collar keeps the owner's hue).
   Peers still on v1 and legacy bridges receive downgraded v1 payloads.
 - On the Minimal Bridge, **Auto-approve** belongs to the owner's approval rather than the shared recipe: it is toggled
   in the armed approval window or on the persona's **Allowed** tab (turning it off applies immediately; turning it on asks for
-  confirmation). A friend-triggered turn uses auto-approve only when both the owner's and friend's grants allow it.
+  confirmation). A friend-triggered turn uses auto-approve only when both the owner's and friend's grants allow it. That
+  covers what the friend says, what they press and the wakes that follow from it, also one that waited behind a turn
+  of the owner's.
 - Its instructions are [template.ts](../web/src/minimalBridge/assistant/template.ts), and only the page words them.
 
 ## 8. Built in three stages

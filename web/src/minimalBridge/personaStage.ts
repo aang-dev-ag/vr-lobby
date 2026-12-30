@@ -55,8 +55,8 @@ export function createPersonaStage({ acp, heard, lost, autoApproves, forget }: P
     stop: (convo) => acp.closePersona(convo),
     say(convo, text, from) {
       const line = heard(convo, text, from);
-      const note = `This was said by ${from}, the other player, not by your player. A question your tools raise is still put to your player.`;
-      if (!acp.prompt(text, { convo, notes: [note] })) lost(line);
+      // The prompt says who it is from, as every other one does (acp/prompts.ts).
+      if (!acp.prompt(text, { convo, player: 'friend' })) lost(line);
     },
     nameOf: (convo) => acp.agentOf(convo)?.name,
     putAway: () => acp.putAway(),

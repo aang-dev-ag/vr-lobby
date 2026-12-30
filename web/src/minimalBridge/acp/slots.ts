@@ -20,6 +20,7 @@ import { defaultPrefs, updatePrefs } from '../storage.ts';
 import { Records, type AcpRecord } from './records.ts';
 import { AcpSession, DEFAULT_TIMEOUTS, type LiveState, type PastLine, type SessionEvent, type Timeouts } from './session.ts';
 import { agentRef, isBlank, isBusy, isDown, isUntouched, nameOf, newSlot, openConvo, personaOf, stateOf, viewOf, type PersonaTalk, type Slot } from './slot.ts';
+import type { PlayerSide } from '../../ui/guest.ts';
 import {
   applySuccession,
   buildRecord,
@@ -57,7 +58,7 @@ export interface AcpHostOptions {
   /** The whole answer of a turn, however it ended: `onSay` has only the start of one worth saying. */
   onAnswer?: (convo: string, answer: { text: string; stop: string; agent: AgentRef }) => void;
   /** A turn of a conversation began or ended. */
-  onTurn?: (convo: string, phase: 'begin' | 'end') => void;
+  onTurn?: (convo: string, phase: 'begin' | 'end', player?: PlayerSide) => void;
   timeouts?: Partial<Timeouts>;
   /** A conversation in the background gives up its process after so long without a turn; 0: never. */
   idleParkMs?: number;
@@ -80,7 +81,7 @@ export interface AcpHostOptions {
 export interface MinimalAcpHost extends AcpHost {
   /** The conversation whose agent has the MCP sessions of this `?tag=`. */
   convoOfMcpTag(tag: string): string | null;
-  prompt(text: string, about?: { rules?: string; convo?: string; notes?: readonly string[] }): boolean;
+  prompt(text: string, about?: { rules?: string; convo?: string; notes?: readonly string[]; player?: PlayerSide }): boolean;
   /** Who a conversation is heard as; null when it is not open. */
   agentOf(convo: string): AgentRef | null;
   /** Which instance a conversation is, as the gate for moving others' bodies asks about it (moveGate.ts). */
@@ -317,11 +318,13 @@ class Host implements MinimalAcpHost {
     // A persona approves by itself only where its owner allowed that; the player's switch is for their own.
     if (persona) {
       const rawApprove = persona.autoApprove;
-      const approve = typeof rawApprove === 'function' ? rawApprove : () => rawApprove;
+      // A function asks the grants itself; a plain yes is the owner's own, so it does not reach a friend's turn.
+      const approve = typeof rawApprove === 'function' ? rawApprove : () => rawApprove === true && this.slot(slot.key)?.player !== 'friend';
       return { introduction, model: persona.model, effort: persona.effort, autoApprove: approve };
     }
     const chosen = this.prefs.agent === slot.source ? this.prefs : undefined;
-    return { introduction, model: chosen?.model, effort: chosen?.effort, autoApprove: () => this.auto.on };
+    // The friend's turns ask: running commands unasked is its owner's to give, per persona.
+    return { introduction, model: chosen?.model, effort: chosen?.effort, autoApprove: () => this.auto.on && this.slot(slot.key)?.player !== 'friend' };
   }
 
   private session(slot: Slot, channel: LineChannel, tag: string): AcpSession {
@@ -571,44 +574,47 @@ class Host implements MinimalAcpHost {
     const next = slot.waiting[0];
     if (!slot.session || slot.session.status !== 'idle' || slot.session.busy) return;
     slot.waiting.shift();
-    if (this.send(slot, next.text, next.context)) this.changed(slot);
+    if (this.send(slot, next.text, next.context, next.player)) this.changed(slot);
     else slot.waiting.unshift(next);
   }
 
-  private send(slot: Slot, text: string, context: string): boolean {
+  private send(slot: Slot, text: string, context: string, player?: PlayerSide): boolean {
     const before = slot.prompted;
+    // Set first as well: what the turn asks at once is decided by whom it is from.
+    slot.player = player;
     // Set first: what the turn says at once is saved with it.
     slot.prompted = true;
     slot.title ||= text === CONTINUE_TEXT ? '' : text.replace(/\s+/g, ' ').slice(0, 80);
     slot.activeAt = Date.now();
     slot.updatedMs = Date.now();
     if (slot.session?.prompt(withContext(text, context))) {
-      this.opts.onTurn?.(slot.key, 'begin');
+      this.opts.onTurn?.(slot.key, 'begin', player);
       return true;
     }
     slot.prompted = before;
     return false;
   }
 
-  prompt(text: string, about: { rules?: string; convo?: string; notes?: readonly string[] } = {}): boolean {
+  prompt(text: string, about: { rules?: string; convo?: string; notes?: readonly string[]; player?: PlayerSide } = {}): boolean {
     const said = text.trim().slice(0, MAX_REQUEST_CHARS);
     const slot = this.slot(about.convo ?? this.front);
     if (!said || !slot || this.disposed) return false;
     this.used ||= about.rules === undefined;
     this.log(slot, 'asked', about.rules === undefined ? said : `(rule set ${about.rules}) ${said}`);
-    const context = lobbyContext({ rules: about.rules, notes: about.notes });
+    const { player } = about;
+    const context = lobbyContext({ rules: about.rules, notes: about.notes, player });
     // What the player says themselves ends a pause; a rule set's wake does not.
     if (slot.paused && about.rules === undefined && slot.waiting.length === 0 && !isBusy(viewOf(slot).status) && !isDown(slot)) {
       slot.paused = false;
       slot.interrupted = false;
     }
     const now = !slot.paused && slot.waiting.length === 0 && this.connected && this.reachable(slot.source) && !slot.parked;
-    if (now && this.send(slot, said, context)) {
+    if (now && this.send(slot, said, context, player)) {
       this.changed(slot);
       return true;
     }
     if (slot.waiting.length >= MAX_WAITING) return false;
-    slot.waiting.push({ text: said, context });
+    slot.waiting.push({ text: said, context, ...(player ? { player } : {}) });
     this.changed(slot);
     this.drain(slot);
     return true;

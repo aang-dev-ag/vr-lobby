@@ -50,6 +50,7 @@ import {
 import type { SavedGameInfo } from './rules/savedGames';
 import type { RuleSetInfo, RulesHost, RulesLoadArgs } from './rules/types';
 import type { OpCaller } from './agentBodies.ts';
+import { actingPlayer, changeSide, peerOfSide, type PlayerSide } from '../ui/guest.ts';
 import type { AgentInput } from '../screen/desktopAgent.ts';
 import type { KeyboardInput } from '../screen/forwardedScreens.ts';
 
@@ -298,6 +299,8 @@ export interface RequestContext {
   pointing_at?: string;
   head?: { pos: Vec3Tuple; rot: QuatTuple };
   source?: 'typed' | 'voice';
+  /** Who of the two said or pressed it; who is acting now where it is left out (ui/guest.ts). */
+  player?: PlayerSide;
   /** What the player saw; dropped for a bridge that does not take pictures (`canSendPictures`). */
   pictures?: readonly Picture[] | undefined;
 }
@@ -367,7 +370,7 @@ export interface AgentLink {
    * A rule set in the room asks an agent to take a turn. `convo`: the hosted agent's open conversation it is for;
    * `to`: the one agent. False when the link is not up: a wake does not wait.
    */
-  sendWake(text: string, wake: { rules: string; convo?: string; to?: string }): boolean;
+  sendWake(text: string, wake: { rules: string; convo?: string; to?: string; player?: PlayerSide | undefined }): boolean;
   /** The agent the bridge hosts; null unless `connected`, and with a bridge that hosts none. */
   readonly hostedAgent: HostedAgent | null;
   /** Configured ACP providers exposed by the bridge; empty unless `connected`. */
@@ -899,7 +902,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
   };
 
   const notice = (change: WorldChange): WorldNotice | null => {
-    const source = inOp ? 'agent' : 'remote' in change && change.remote ? 'friend' : 'local';
+    const source = inOp ? 'agent' : changeSide(change, store.localPeerId) === 'friend' ? 'friend' : 'local';
     switch (change.kind) {
       case 'spawn':
         return { kind: 'spawn', source, entity: change.entity };
@@ -1024,7 +1027,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     sendRequest(text, context = {}) {
       const trimmed = text.trim().slice(0, MAX_REQUEST_CHARS);
       if (!trimmed || !wanted) return false;
-      const request: PlayerRequest & { to?: string } = { text: trimmed, peer_id: store.localPeerId, at_ms: Date.now(), source: context.source ?? 'typed' };
+      const request: PlayerRequest & { to?: string } = { text: trimmed, peer_id: peerOfSide(context.player ?? actingPlayer(), store.localPeerId), at_ms: Date.now(), source: context.source ?? 'typed' };
       if (context.to !== undefined) request.to = context.to;
       if (context.pointing_at !== undefined) request.pointing_at = context.pointing_at;
       if (context.head) request.head = context.head;
@@ -1042,12 +1045,12 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
       return true;
     },
 
-    sendWake(text, { rules, convo, to }) {
+    sendWake(text, { rules, convo, to, player = 'mine' }) {
       const trimmed = text.trim().slice(0, MAX_REQUEST_CHARS);
       if (!trimmed || state !== 'connected' || ws?.readyState !== OPEN) return false;
       send({
         type: 'acp.wake',
-        wake: { text: trimmed, rules, peer_id: store.localPeerId, at_ms: Date.now(), ...(convo !== undefined ? { convo } : {}), ...(to !== undefined ? { to } : {}) },
+        wake: { text: trimmed, rules, peer_id: peerOfSide(player, store.localPeerId), at_ms: Date.now(), ...(convo !== undefined ? { convo } : {}), ...(to !== undefined ? { to } : {}) },
       });
       return true;
     },

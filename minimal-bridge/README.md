@@ -101,7 +101,7 @@ too. **Update** in the window runs `ideas-pull` first, with whatever sign-in `gi
 too.
 
 The window is its player's own until they share it in its menu. Then what it shows goes to the other player over the
-peer connection, and they can open files and turn pages; only the owner can press **Update**.
+peer connection, and they can open files, turn pages and press **Update**.
 
 ## Agent setup is the page's
 

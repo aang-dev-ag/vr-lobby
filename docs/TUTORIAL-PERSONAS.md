@@ -75,7 +75,8 @@ Tell a thread: *"Come into the VR lobby."* It takes a puppet under its own name.
 
 - **What you say to the puppet** arrives in the thread as a message. A busy thread may take a while; its puppet shows
   **Working…** meanwhile.
-- **Your friend can talk to it too**, without being asked first.
+- **Your friend can talk to it too**, without being asked first. It is told which of you spoke, by your names, and
+  whose it is. Tell it how you want your friend treated if that matters to you.
 - **Putting the puppet away settles the thread.** Settling the thread removes the puppet.
 - The puppet stays across page reloads and new sessions of the thread.
 - With the `t3` endpoint, you can also ask the Assistant to tell you when a thread finishes or has a question.

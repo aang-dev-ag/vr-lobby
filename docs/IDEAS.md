@@ -717,7 +717,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   - **A dropped message** (the channel drops what it cannot take) leaves the two sides different until the next slap or resume. The build should decide whether that is good enough or the state is sent again.
 - **Probes & Planning Questions:**
   1. Resume: wrist button, a second gentle pat on the head, or both? Does a paused voice expire, or give way to the next reply?
-  2. Is the friend's slap limited in any way (a switch for the owner to refuse it, or a cooldown against repeated slapping)?
+  2. The friend's slap is not limited because of the friend (the two trust each other, [AGENTS.md](../AGENTS.md)); a short cooldown only if one swing is counted twice.
   3. Should a slap do more, such as also cancelling a hosted agent's turn? The request as made is pause only.
   4. First step: `pause` and `resume` per speaker in `AgentVoice`, then the two messages in `VoiceShare`, with tests, and a wrist button. Then the slap, with speed and distance tuned in a headset.
 
@@ -726,7 +726,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 ### `IDEA-28` — Talk to Each Other's Agents
 
 - **Priority:** `TBD`
-- **Status:** `In Progress` *(2026-12-30: on Minimal Bridge the friend can face a persona and talk or type to it, and can use a panel its owner shares. Agents that are no personas are spoken to the same way, and nothing is allowed first, as decided below; only the old bridge still asks for its personas. What runs commands on the owner's computer is still theirs to approve. The notes below are from before this)*
+- **Status:** `In Progress` *(2026-12-30: on Minimal Bridge the friend can face a persona and talk or type to it, and can use a panel its owner shares. Agents that are no personas are spoken to the same way, and nothing is allowed first, as decided below; only the old bridge still asks for its personas. What runs commands on the owner's computer is still theirs to approve. An agent is told who spoke or pressed, by name, and decides for itself what to do about the friend's requests; an agent that asks with `lobby_next_request` gets it as `from`. The notes below are from before this)*
 - **Scope:** `web/src/world/`, `web/src/protocol/`, `web/src/main.ts`, `protocol/` (peer and page-to-bridge), `bridge/`. Not `frame/`.
 - **Proposed Goal:** Each player can talk or type to the other player's agent: tell it what to work on, give it instructions or pass it a message, and see or hear what it answers.
 - **Decided (2026-12-28):** high trust between friends. Assume both are happy for either to talk to their agent: no permissions, consent gates or abuse measures for now.

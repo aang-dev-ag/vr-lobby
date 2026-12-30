@@ -11,6 +11,7 @@ import type { OpCaller } from '../agentBodies.ts';
 import type { SetPose } from '../sets.ts';
 import type { QuatTuple, Vec3Tuple } from '../../protocol/packets.ts';
 import type { WorldScriptMessage, WorldStore } from '../types.ts';
+import type { PlayerSide } from '../../ui/guest.ts';
 
 /** What a script does with puppets (world/actors.ts): `world.puppet.spawn`, `.move`, `.look`, `.pose`, `.remove`, and its hands' `.grab`, `.release`, `.throw`, `.reach` and `.catch`. */
 export const PUPPET_OPS = ['puppet_spawn', 'puppet_move', 'puppet_look', 'puppet_pose', 'puppet_remove', 'puppet_grab', 'puppet_release', 'puppet_throw', 'puppet_reach', 'puppet_catch', 'puppet_sense'] as const;
@@ -118,7 +119,8 @@ export interface RulesHostOptions {
    * A rule set of this page's own asks the agent whose body `puppet` is to take a turn, with `text` as what it is told.
    * Throws a `WorldError` when that cannot be, or is too often. Without it, scripts wake nobody.
    */
-  wake?: (rules: string, puppet: string, text: string) => unknown;
+  /** `player`: who last acted in the set, to sign the wake with; none where nobody has. */
+  wake?: (rules: string, puppet: string, text: string, player?: PlayerSide) => unknown;
   /** Shows, changes and closes the windows of scripts, as the agent's tools of the same names do. Without it, scripts have none. */
   window?: (op: WindowOp, args: Record<string, unknown>) => Promise<unknown>;
   /** `about`: the things the words are from; without it they are for the player wherever they are. */

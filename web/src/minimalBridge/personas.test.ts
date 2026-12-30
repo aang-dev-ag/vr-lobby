@@ -430,7 +430,7 @@ describe('step 7: effort, colour, and owner-owned auto-approve', () => {
     expect(t.host.autoApproves('convo-abcd1234')).toBe(true);
 
     // Friend-triggered turn requires friend's grant to allow auto-approve too.
-    t.host.setTurnBy('convo-abcd1234', ANN.key);
+    t.host.setTurnBy('convo-abcd1234', 'friend');
     expect(t.host.autoApproves('convo-abcd1234')).toBe(false);
     t.host.setTurnBy('convo-abcd1234');
     expect(t.host.autoApproves('convo-abcd1234')).toBe(true);

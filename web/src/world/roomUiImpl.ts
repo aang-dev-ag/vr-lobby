@@ -10,6 +10,7 @@ import { buildThings, type BuildStore } from './prototypes/build.ts';
 import type { RoomPresence, RoomUiImpl, RoomUiOps, RoomUiStage } from './roomUiTypes.ts';
 import { shapeHalfExtents } from './shapeMath.ts';
 import { WORLD_ID_PATTERN, WorldError } from './types.ts';
+import { actingPlayer, type PlayerSide } from '../ui/guest.ts';
 
 /** A button of one window asks no more often than this. */
 const ASK_EVERY_MS = 1000;
@@ -43,7 +44,7 @@ export function createRoomUiImpl(
   now: () => number = () => performance.now(),
   onLink?: (href: string, label: string) => void,
   /** Hands an `EventButton`'s event to the rule sets; throws what is wrong with it. */
-  emit?: (name: string, data: unknown) => void,
+  emit?: (name: string, data: unknown, player: PlayerSide) => void,
   presence?: RoomPresence,
 ): RoomUiImpl {
   const windows = new UiWindows(undefined, stage.screens ? { sources: stage.screens } : undefined, undefined, onLink ?? stage.onLink);
@@ -111,7 +112,7 @@ export function createRoomUiImpl(
     open.pressedAt = now();
     if (open.on !== undefined) messages.touched(open.on, now());
     try {
-      emit?.(name, data);
+      emit?.(name, data, actingPlayer());
     } catch (err) {
       note(err instanceof Error ? err.message : String(err));
     }

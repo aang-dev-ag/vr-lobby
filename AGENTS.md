@@ -145,6 +145,11 @@ is not a design concern, in code, docs, comments or tool texts.
 - **Asked for or switched on by its owner, only what directly exposes something of theirs:** sharing their computer
   screen, microphone, clipboard, files or picture history; stored keys, tokens and pairing; control of their mouse and
   keyboard; and an agent running commands or changing files on their computer.
+- **Everything that reaches an agent says who it is from.** Each of the two is named to it, by the name they gave
+  themselves, and it is told which one it belongs to: a request, a press, a rule set's wake and a timer a press
+  started. How it treats what the other player asks is the agent's to decide. The page stamps it at the source
+  ([web/src/ui/guest.ts](web/src/ui/guest.ts)); a new way to reach an agent carries the stamp too, also where the
+  answer comes later. Commands that run unasked for the friend are what their owner allowed for them.
 - **Limits against slow frames, crashes, endless loops, full storage or old protocol versions stay.** Say that this is
   what they are for. The script sandbox and the bridge's tokens stay too: they are about broken code and the network.
 - In doubt, choose the open option.

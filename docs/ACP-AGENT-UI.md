@@ -110,8 +110,8 @@ Baby Menu is an Electron menu-bar app with three processes (renderer, preload br
 What does **not** carry over unchanged:
 
 - **Electron / React / Tailwind / Vite / webviews.** Steam Frame cannot run an Electron app, and neither client displays arbitrary DOM in VR. Agent-authored HTML/JS is not portable to the native renderer.
-- **`permissionMode: "approve-all"`.** A VR player holding a controller cannot watch a terminal, and the room can contain friend-authored text. Workspace edits can be auto-approved (that is the feature); anything else should surface as a host-owned permission prompt.
-- **`server.ts` as arbitrary privileged JS.** Baby Menu accepts it because the agent is already trusted on that machine; in VR, a button on a panel can be pressed by voice or by a friend watching, so capabilities should be a fixed, declared vocabulary first (see §7.4). Arbitrary host-side actions can be added later behind an explicit, opt-in mechanism.
+- **`permissionMode: "approve-all"`.** A VR player holding a controller cannot watch a terminal, and the room can contain text that is not a request. Workspace edits can be auto-approved (that is the feature); anything else should surface as a host-owned permission prompt.
+- **`server.ts` as arbitrary privileged JS.** Baby Menu accepts it because the agent is already trusted on that machine; in VR, a button on a panel can be pressed by voice or by either player, so capabilities should be a fixed, declared vocabulary first (see §7.4). Arbitrary host-side actions can be added later behind an explicit, opt-in mechanism.
 - **React module compilation.** The portable equivalent across TypeScript and Rust is a declarative UI document, not compiled TSX.
 
 ---
@@ -187,7 +187,7 @@ Key ownership decisions:
 
 1. **The bridge owns the ACP connection, composition, state, timers, snapshots and capabilities.** Like baby-menu's main process, it is the only component that touches the agent, the filesystem or privileged operations.
 2. **The clients own only rendering, hit-testing and input capture.** A client sends `{widget, node, value}`; the bridge looks up the node's declared action in the current composed doc (clients never send capability names or arbitrary ops), checks limits, runs it, and pushes a new state snapshot.
-3. **One ACP session and one agent-authored panel per player in v1.** It is private to that player; the friend neither sees it nor receives its code/data. Shared world panels are §12/M5.
+3. **One ACP session and one agent-authored panel per player in v1.** It was private to that player; since 2026-12-30 the friend sees a picture of it and presses that (§8.3), and receives none of its code or data.
 4. **ACP host is opt-in.** Without `--acp-agent` (or the drawer setting) the bridge stays exactly as it is today: MCP-only, pull loop. When an ACP host is active, player prompts go to `session/prompt` instead of `RequestQueue`; `lobby_next_request` is no longer needed by that agent (the seeded `AGENTS.md` and first prompt say so), though MCP-only scripts remain compatible in bridge-only mode.
 
 ---
@@ -214,7 +214,7 @@ Key ownership decisions:
 
 ### 6.3 Prompt routing and updates
 
-- **Player → agent:** a `/page` request event (typed or transcribed speech) carries `text`, `peer_id`, `at_ms`, optional `pointing_at`, optional `head`, optional `spoken`. If the ACP session is idle, send `session/prompt` with `[{type: 'text', text}]` (optionally include the pointing target/head in a short context block if the agent supports it; v1 text is baseline and the agent can call `world_get`). If a turn is already running, reject with a visible "agent is busy" status and leave Cancel available (baby-menu's one-turn-at-a-time rule) — or keep one queued slot; decide in M0. *(Decided at first: refuse, no queue. Changed 2026-12-27: up to 20 requests wait and become turns in order; see the decisions at the top.)*
+- **Player → agent:** a `/page` request event (typed or transcribed speech) carries `text`, `peer_id`, `at_ms`, optional `pointing_at`, optional `head`, optional `spoken`. On the Minimal Bridge every prompt also ends with whom it is from, and whether that is the agent's owner ([PERSONAS.md §2](PERSONAS.md)). If the ACP session is idle, send `session/prompt` with `[{type: 'text', text}]` (optionally include the pointing target/head in a short context block if the agent supports it; v1 text is baseline and the agent can call `world_get`). If a turn is already running, reject with a visible "agent is busy" status and leave Cancel available (baby-menu's one-turn-at-a-time rule) — or keep one queued slot; decide in M0. *(Decided at first: refuse, no queue. Changed 2026-12-27: up to 20 requests wait and become turns in order; see the decisions at the top.)*
 - **Cancel:** a host Stop control sends `session/cancel` and marks pending tool calls cancelled locally; the agent must answer the prompt with `stopReason: 'cancelled'`. Also resolve pending permissions with `cancelled`.
 - **Update mapping** (host-owned UI, never agent-drawn):
 
@@ -446,7 +446,7 @@ Existing `request`, `speech`, `world` events and `lobby_next_request` stay uncha
 | Privacy | The friend sees the panel's picture and presses it (§8.3); permission questions are the owner's. Room screenshots exclude the panel; `ui_screenshot` is owner-only and counted, and `ui_*` tools exist only for the hosted agent's own MCP session. |
 | Failure containment | Invalid doc keeps last good panel; missing doc shows host fallback; action/timer errors logged, not fatal; agent crash/exit surfaces bounded error and can restart; orphan child cleaned up on bridge exit. |
 
-Not protected against: a malicious agent binary itself, OS-level escape by an agent that ignores ACP permissions, a friend who floods within protocol limits, or flaws in browser/GUI decoders. Those match the existing residual-risk list in [AGENT-WORLD.md](AGENT-WORLD.md) §12.
+Not protected against: a malicious agent binary itself, OS-level escape by an agent that ignores ACP permissions, or flaws in browser/GUI decoders. Those match the existing residual-risk list in [AGENT-WORLD.md](AGENT-WORLD.md) §12.
 
 ---
 
@@ -495,7 +495,7 @@ Each milestone ends with something visible in the room and tests that run withou
 - **Exit:** shared fixtures pass in both vitest and Rust tests; the same panel renders and accepts presses on Frame in a smoke run; no change to the 72 fps budget without measurement.
 
 ### M5 — Optional extensions
-- **Shared panels:** promote a panel (or a widget) to a world object (new optional entity component or a dedicated replicated data path), validated as data on the friend's client, visible to both; permissions for friend interaction explicit. This is where a game control panel/scoreboard lives, still no code across the wire.
+- **Shared panels:** promote a panel (or a widget) to a world object (new optional entity component or a dedicated replicated data path), validated as data on the friend's client, visible to both and used by both. This is where a game control panel/scoreboard lives, still no code across the wire.
 - **Host-side actions:** opt-in worker-isolated host scripts and a capability registry (e.g., local system stats, HTTP fetch with allowlists), with explicit names shown to the player; ACP elicitation forms mapped to host-rendered controls; richer primitives (text input + on-screen keyboard/Steam keyboard integration, images from uploaded assets, sparkline).
 - **Hardening:** OS sandbox wrapper for the agent when available; ACP v2 entrypoint evaluation once it leaves Preview; bridge reachability story for Frame (tailnet/tunnel/TLS).
 

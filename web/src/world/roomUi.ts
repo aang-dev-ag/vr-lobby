@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { BuildStore } from './prototypes/build.ts';
 import { OPS, type Op, type RoomPresence, type RoomUi, type RoomUiImpl, type RoomUiOps, type RoomUiStage } from './roomUiTypes.ts';
 import { WorldError } from './types.ts';
+import type { PlayerSide } from '../ui/guest.ts';
 
 /**
  * What players and their agents put into the room with `ui/`: windows, ready-made objects and the
@@ -24,7 +25,7 @@ export function createRoomUi(
   store: () => BuildStore,
   sendRequest: (text: string, to: string | undefined) => boolean,
   onLink?: (href: string, label: string) => void,
-  emit?: (name: string, data: unknown) => void,
+  emit?: (name: string, data: unknown, player: PlayerSide) => void,
   presence?: RoomPresence,
 ): RoomUi {
   const hidden = new THREE.Group();

@@ -446,15 +446,19 @@ requests are not handed out this way: they are for agents, over MCP.
 
 ### Listening for requests
 
-Call `lobby_next_request` in a loop. It waits until the player asks for something and then returns:
+Call `lobby_next_request` in a loop. It waits until a player asks you for something and then returns:
 
 ```json
-{ "request": { "text": "make this one blue", "peer_id": 0, "at_ms": 1798351200000, "pointing_at": "ball", "head": { "pos": [-0.62, 1.5, 1.95], "rot": [0, 0, 0, 1] } } }
+{ "request": { "text": "make this one blue", "peer_id": 0, "from": { "player": "mine", "name": "Kim" }, "at_ms": 1798351200000, "pointing_at": "ball", "head": { "pos": [-0.62, 1.5, 1.95], "rot": [0, 0, 0, 1] } } }
 ```
 
 or `{"request": null}` when nothing came within `timeout_s` (default 60, at most 300). That is not an error: call it
 again. For each request: look (`world_get`) if you need to, act, say in a sentence what you did (`lobby_say`), listen
 again.
+
+- **`from` says who it is from.** `"mine"` is your owner, the player you belong to; `"friend"` is the other one. `name`
+  is what they call themselves. The two trust each other; how you act on what the friend asks is yours to decide.
+  The request of a wake by a rule set has `from` where a player has acted in that set: who did last.
 
 - **Your client may give up first.** Many MCP clients end a tool call after a fixed time, often 60 seconds. The
   bridge sends progress every 10 seconds to a client that asks for it, which keeps some of them waiting. If calls
@@ -487,6 +491,8 @@ Events are for following along. For anything that has to happen in the room when
 picked up, load [rules](#rules-that-run-in-the-room): they react within a frame.
 
 - `kind` is `event`, `spawn`, `remove`, `reset` or `physics`. **Updates are not reported**: they are mostly motion.
+- The event of an `EventButton` in a window has the `peer_id` of whoever pressed, and `source` says the same, also
+  where the friend pressed a window that your player's page runs.
 - `source` is `agent` (a call from the bridge, perhaps your own), `local` (your player or their page's
   simulation) or `friend`.
 - For `enter` and `leave`, `id` is the sensor and `other` what went in or out. For `contact`, `id` is the moving body.
@@ -795,7 +801,7 @@ rules before it left them.
 | `event` | The name (required) | `tick` and `rules` are refused |
 | `id`, `tag` | The event's `id`: that entity, or any with that tag | `start`, `timer` |
 | `other`, `other_tag` | The same for `other` | `start`, `timer`, `grab`, `release` |
-| `peer_id` | 0 for the host, 1 for the guest | All but `grab`, `release` and your own events |
+| `peer_id` | 0 for the host, 1 for the guest | All but `grab`, `release`, a window's button and your own events that carry one |
 | `every_s` | 0.1 to 86 400 seconds; the first time after that long | All but `timer`, which needs it |
 
 A `contact` is tried both ways round, so either body can be the one you call `id`. Tags count as they were when the event
@@ -867,7 +873,7 @@ wants to hear, and stays alive. Everything goes through one object, `world`:
 | `world.get(id)` | A copy of the entity as it is now, or `undefined` |
 | `world.entities(tag?)` | A list of copies: all, or those with the tag |
 | `world.players()` | `{ local, remote }` as in `world_get`, or `null` when it is not known yet; `remote` is `null` without a friend. Kept fresh on every event, and every tick while a "tick" handler is registered |
-| `world.wake(puppet, text)` | Asks the agent whose body that puppet is to take a turn: `text` reaches it as a prompt, marked as from this rule set. For "your turn", with what it needs to know to move. At most 6 a minute for one agent; refused for a puppet that is nobody's body. Both copies of a shared script can call it; it reaches the agents of the page the copy runs on. [Example 9](#9-noughts-and-crosses-that-a-puppet-can-play) |
+| `world.wake(puppet, text)` | Asks the agent whose body that puppet is to take a turn: `text` reaches it as a prompt, marked as from this rule set. For "your turn", with what it needs to know to move. At most 6 a minute for one agent; refused for a puppet that is nobody's body. Both copies of a shared script can call it; it reaches the agents of the page the copy runs on. The agent is told who last acted in the set. [Example 9](#9-noughts-and-crosses-that-a-puppet-can-play) |
 | `world.puppets()` | The [puppets](#puppets-and-a-body-in-the-room) of both players, as `world_get` gives them under `players.puppets`; empty until `world.players()` has an answer, so call that once at the start |
 | `world.puppet.catch(id, { entities, tag, hand, move, speed })` | A standing order, as the tool `puppet_catch`: the page catches for the puppet, every frame. `null` ends it |
 | `world.puppet.sense(id, { radius, tag, max })` | What the puppet perceives, as the tool `puppet_sense`: `{ things, more, players, puppets, pos, facing, holding }`. Each has `dist` and `bearing` (degrees: 0 ahead, 90 to its right, -90 to its left). A thing has `in_reach`, `held_by`, `vel` and `speed` while it moves, and `nearest: { in_s, at, dist, in_reach }` while it flies. Ask every tick to steer by it; the first answer takes two frames |
@@ -1484,5 +1490,5 @@ next();
 ```
 
 `world.wake` reaches only a puppet that is an agent's body, at most six times a minute for one agent, so that a game that
-runs away does not use up its turns. What it sends is marked for the agent as coming from the rule set and
-not from the player.
+runs away does not use up its turns. What it sends is marked for the agent as coming from the rule set, not
+typed or said by a player, with who last pressed, took or let go of something while the set ran.

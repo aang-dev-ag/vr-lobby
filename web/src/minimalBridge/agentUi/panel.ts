@@ -10,6 +10,7 @@ import { Changes, type Before } from './changes.ts';
 import { compose, emptyComposed, LAYOUT_PATH, widgetPath, type Composed, type Files } from './composer.ts';
 import { PanelStore, type Effect, type Origin, type Refusal } from './state.ts';
 import { isId, isObject, jsonBytes, LIMITS, prefix, sanitizeText, validateLayout, validateWidget, type Json, type WorldOp } from './validator.ts';
+import type { PlayerSide } from '../../ui/guest.ts';
 
 /** Time and timers, so that a test can bring its own. */
 export interface Clock {
@@ -34,7 +35,7 @@ export interface PanelEffects {
   /** A page op of `world.invoke`; it rejects when the page refuses it. */
   invoke?: (op: WorldOp, args: Record<string, unknown>, about: { convo: string }) => Promise<unknown>;
   /** A timer started with `wake` reached zero. */
-  onTimerWake?: (convo: string, wake: { key: string; text: string }) => void;
+  onTimerWake?: (convo: string, wake: { key: string; text: string; player?: PlayerSide }) => void;
 }
 
 export interface PanelEnv extends PanelEffects {
@@ -199,10 +200,10 @@ export class Panel {
     return this.store.applyDefaults(defaults, keys, timers, this.env.clock.now());
   }
 
-  private deliverTimerWakes(wakes: ReadonlyArray<{ key: string; wake: string }>): void {
-    for (const { key, wake } of wakes) {
+  private deliverTimerWakes(wakes: ReadonlyArray<{ key: string; wake: string; player?: PlayerSide }>): void {
+    for (const { key, wake, player } of wakes) {
       try {
-        this.env.onTimerWake?.(this.convo, { key, text: wake });
+        this.env.onTimerWake?.(this.convo, { key, text: wake, ...(player ? { player } : {}) });
       } catch (error) {
         this.env.error(error);
       }

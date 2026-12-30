@@ -75,6 +75,7 @@ import {
 } from './screen/desktopAgent.ts';
 import { createHelperUpkeep } from './screen/helperUpkeep.ts';
 import { createFlatHudGate, createMenuSyncGate, gameShelfLabel } from './ui/flatHudGate.ts';
+import { knowPlayers, peerOfSide, type PlayerSide } from './ui/guest.ts';
 import { createLocalScreenControls } from './screen/localScreenControls.ts';
 import { createLocalScreens, handedScreens, type LocalScreen } from './screen/localScreens.ts';
 import { type ScreenShareHandle } from './screen/screenCapture.ts';
@@ -443,6 +444,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   let remotePeerId = handoff?.state.remotePeerId ?? 1;
   let localDisplayName = handoff?.state.localDisplayName ?? 'Player';
   let remoteDisplayName = handoff?.state.remoteDisplayName ?? 'Friend';
+  knowPlayers(() => ({ mine: localDisplayName, friend: remoteDisplayName }));
   let remoteMuted = handoff?.state.remoteMuted ?? false;
   let remoteSharing = handoff?.state.remoteSharing ?? false;
   let micMuted = handoff?.state.micMuted ?? false;
@@ -1304,7 +1306,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   // Windows, ready-made objects and notices in the room; what an agent's window asks goes to that agent.
   const readers = createReaderWindows(lobbyScene, () => aiLink, (text) => setStatus(text));
   lobbyScene.scene.add(readers.group);
-  const roomUi = createRoomUi(lobbyScene, () => world.store, (text, to) => aiLink.sendRequest(text, to ? { to } : {}), readers.openOwnLink, (name, data) => world.store.emit(checkEmit({ name, ...(data === undefined || data === null ? {} : { data }) }), true), roomPresence({ actors: () => actors, chat: () => aiLink.chat, bodyOf: (by) => bodyOf({ by }), head: () => lobbyScene.getListenerPose().pos, isHeld: (id) => world.runtime.isHeld(id) }));
+  const roomUi = createRoomUi(lobbyScene, () => world.store, (text, to) => aiLink.sendRequest(text, to ? { to } : {}), readers.openOwnLink, (name, data, player) => world.store.emit(checkEmit({ name, peer_id: peerOfSide(player, world.store.localPeerId), ...(data === undefined || data === null ? {} : { data }) }), true), roomPresence({ actors: () => actors, chat: () => aiLink.chat, bodyOf: (by) => bodyOf({ by }), head: () => lobbyScene.getListenerPose().pos, isHeld: (id) => world.runtime.isHeld(id) }));
   roomNote = roomUi.note;
   // Personas (docs/PERSONAS.md): custom agents the two players set up together. With them, the questions only the player answers.
   const { personas, questions } = createOwnerQuestions({ stage: lobbyScene, peer: () => peer, link: () => aiLink, storage: browserKeys, friendName: () => remoteDisplayName, say: (text) => showCaption(text), bodyOf: (convo) => agentBodies.bodyOf(convo), bubble: (body, text) => actorView.say(body, text, performance.now()), threads: { list: () => talkableNow().flatMap((t) => { const body = t.to ? agentBodies.bodyOf(t.key) : undefined; return body === undefined ? [] : [{ agent: t.key, name: t.name, body, thread: t.thread === true }]; }), say: (agent, text) => void aiLink.sendRequest(text, { to: agent }) } });
@@ -1609,7 +1611,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const WAKES_A_MINUTE = 6;
 
   /** A rule set asks the agent whose body `puppet` is to take a turn (`world.wake`). */
-  function wakeAgent(rules: string, puppet: string, text: string): { woken: string } {
+  function wakeAgent(rules: string, puppet: string, text: string, player?: PlayerSide): { woken: string } {
     const key = agentBodies.keyOf(puppet);
     const woken = key === undefined ? undefined : talkableNow().find((t) => t.key === key);
     if (key === undefined || !woken) throw new WorldError('invalid', `the puppet "${puppet}" is not the body of one of this player's agents`);
@@ -1619,7 +1621,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       throw new WorldError('limit', `an agent is woken at most ${WAKES_A_MINUTE} times a minute: wait ${Math.ceil((60_000 - (now - recent[0])) / 1000)} s`);
     }
     // An open conversation of the hosted agent by its key; any other agent by its id.
-    const sent = aiLink.sendWake(text, { rules, ...(woken.convo !== undefined ? { convo: woken.convo } : woken.to ? { to: woken.to.id } : {}) });
+    const sent = aiLink.sendWake(text, { rules, player, ...(woken.convo !== undefined ? { convo: woken.convo } : woken.to ? { to: woken.to.id } : {}) });
     if (!sent) throw new WorldError('unavailable', 'the agents cannot be reached now');
     wakes.set(key, [...recent, now]);
     return { woken: puppet };

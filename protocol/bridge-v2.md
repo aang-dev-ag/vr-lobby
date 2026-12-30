@@ -134,7 +134,7 @@ that the op may still be carried out.
 | `sys.settings_get`, `sys.settings_set { key, value }`, `sys.reload` | the configuration, [§3.1](#31-settings) |
 | `world.notice { change }` | something that happened in the world, [world.md](world.md) |
 | `acp.request { request }` | something the player typed or said |
-| `acp.wake { wake }` | a rule set asks an agent to take a turn (`world.wake`): `{ text, rules, peer_id, at_ms, convo?, to? }`. The agent is told it is not the player's; the chat line and `lobby_next_request` carry `rules` |
+| `acp.wake { wake }` | a rule set asks an agent to take a turn (`world.wake`): `{ text, rules, peer_id, at_ms, convo?, to? }`. The agent is told it is not the player's; the chat line and `lobby_next_request` carry `rules`. `peer_id` is that of the player who last acted in the set, else the page's own |
 | `acp.cancel`, `acp.restart`, `acp.resume`, `acp.permission_answer`, `acp.auto_approve`, `acp.session_browse`, `acp.session_open`, `acp.session_archive`, `acp.session_desktop`, `acp.provider_select`, `acp.config` | the hosted agent, [agent-ui.md §7](agent-ui.md) |
 | `ui.input`, `ui.change_action` | the panel, [agent-ui.md](agent-ui.md) |
 | `video.start`, `video.stop`, `video.answer`, `video.keyframe`, `video.pointer`, `video.keyboard` | §6 |
@@ -151,7 +151,9 @@ added on 2026-12-29 without a new number: a page sends them only to a bridge tha
 `sys.welcome`, falling back to focusing the conversation and sending bare `acp.cancel`, `acp.restart`, or a
 continue prompt to older bridges.
 
-`request` is `{ text, peer_id, at_ms, pointing_at?, head?, to?, source?, picture?, more_pictures? }`. `text` is at most
+`request` is `{ text, peer_id, at_ms, pointing_at?, head?, to?, source?, picture?, more_pictures? }`. `peer_id` is that
+of the player who said or pressed it, which the page sets: the friend's where they pressed a window of this player's.
+This bridge does not tell its hosted agent who that was; the Minimal Bridge's page does. `text` is at most
 100 000 characters. `to` is the id of one agent; without it, whichever asks first, and with a hosted
 agent always that one (`acp`). `source` is `typed` or `voice`: a spoken one may be misheard, and may
 as a whole be a command for the lobby itself ([agent-ui.md](agent-ui.md)).

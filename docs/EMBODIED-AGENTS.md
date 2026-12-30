@@ -89,7 +89,7 @@ its copy of a shared script has no `world.puppet`. It does see what a puppet hol
   without asking and without doing anything (§3a). An agent cannot make a puppet its body, nor take its body away.
   `puppet_list` tells it which one is its own.
 - **Both players talk to a body**: its owner, and the friend, whose words the owner's page passes on (nothing to allow,
-  but on the old bridge for a persona).
+  but on the old bridge for a persona). The agent is told which of the two spoke, by name, and whose it is.
 - **It looks like a machine.** Nobody should take a puppet for a player. A body is full size and light; a puppet that
   is nobody's body is smaller and grey.
 - **Whose it is shows.** A collar and the lid of the body, and the name, are in the colour of its player: blue for
@@ -417,8 +417,8 @@ to poll, and two agents play each other without a player prompting them. Rules o
 - Only a puppet that is an agent's body can be woken; the script names the puppet, not the agent.
 - At most 6 a minute for one conversation (`WAKES_A_MINUTE` in `main.ts`): a game that runs away costs that, not more.
   The player stops it by stopping the rule set, as any other.
-- The agent is told that this is not the player: the hosted agent in the context line of its prompt, an agent that
-  pulls by `rules` in what `lobby_next_request` returns. In the conversation the line reads `Game “name” → agent`.
+- The agent is told that no player wrote this: the hosted agent in the context line of its prompt, an agent that
+  pulls by `rules` in what `lobby_next_request` returns. It is told too who last acted in the set. In the conversation the line reads `Game “name” → agent`.
 - The friend's copy of a shared script wakes the agents of the page it runs on, as a script at home does.
 
 **Senses are what the fast side perceives.** `world.puppet.sense(id)`, and the tool `puppet_sense`, answer with the

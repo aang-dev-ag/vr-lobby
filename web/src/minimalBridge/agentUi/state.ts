@@ -28,6 +28,7 @@ import {
   type Json,
   type WorldOp,
 } from './validator.ts';
+import { actingPlayer, type PlayerSide } from '../../ui/guest.ts';
 
 export const PROMPT_INTERVAL_MS = 2000;
 export const TICK_FLOOR_MS = 250;
@@ -64,7 +65,7 @@ export interface Dispatch {
 }
 
 /** By timer key: the deadline while it runs, else null; optionally paired with wake text. */
-export type TimerEntry = number | null | { deadline: number | null; wake?: string };
+export type TimerEntry = number | null | { deadline: number | null; wake?: string; player?: 'friend' };
 export type TimerRecord = Record<string, TimerEntry>;
 
 interface Ran {
@@ -85,15 +86,16 @@ function wholeSeconds(value: unknown): number | undefined {
 /** Seconds left until `deadline`, rounded up. */
 const secondsLeft = (deadline: number, now: number): number => Math.ceil((deadline - now) / 1000);
 
-/** Reads a stored timer entry in either legacy `number | null` or `{ deadline, wake? }` form. */
-function parseTimerEntry(entry: unknown, latest: number): { deadline: number | null; wake?: string } {
+/** Reads a stored timer entry in either legacy `number | null` or `{ deadline, wake?, player? }` form. */
+function parseTimerEntry(entry: unknown, latest: number): { deadline: number | null; wake?: string; player?: 'friend' } {
   if (typeof entry === 'number' && Number.isFinite(entry)) return { deadline: Math.min(entry, latest) };
   if (!isObject(entry)) return { deadline: null };
   const raw = entry.deadline;
   const deadline = typeof raw === 'number' && Number.isFinite(raw) ? Math.min(raw, latest) : null;
   if (typeof entry.wake !== 'string') return { deadline };
   const clean = prefix(sanitizeText(entry.wake), TIMER_WAKE_CHARS);
-  return clean.trim() ? { deadline, wake: clean } : { deadline };
+  if (!clean.trim()) return { deadline };
+  return { deadline, wake: clean, ...(entry.player === 'friend' ? { player: 'friend' as const } : {}) };
 }
 
 /** A refusal that reaches the player: thrown by what runs a press, and caught by it. */
@@ -106,7 +108,9 @@ export class PanelStore {
   /** Optional wake text armed on `timer.start` for each timer key. */
   private readonly timerWakes = new Map<string, string>();
   /** Timer wakes that fired since the caller last drained them. */
-  private readonly finishedWakes: Array<{ key: string; wake: string }> = [];
+  /** The timers the friend started: what one wakes is signed by them. Every other one is the owner's. */
+  private readonly friendTimers = new Set<string>();
+  private readonly finishedWakes: Array<{ key: string; wake: string; player: PlayerSide }> = [];
   /** What the current panel uses. */
   private declaredKeys: ReadonlySet<string> = new Set();
   private declaredTimers: ReadonlySet<string> = new Set();
@@ -135,6 +139,7 @@ export class PanelStore {
         const parsed = parseTimerEntry(entry, latest);
         store.timers.set(key, parsed.deadline);
         if (parsed.wake !== undefined) store.timerWakes.set(key, parsed.wake);
+        if (parsed.player) store.friendTimers.add(key);
       }
     }
     for (const [key, deadline] of store.timers) {
@@ -155,7 +160,7 @@ export class PanelStore {
     const out: TimerRecord = {};
     for (const [key, deadline] of this.timers) {
       const wake = this.timerWakes.get(key);
-      out[key] = wake !== undefined ? { deadline, wake } : deadline;
+      out[key] = wake !== undefined ? { deadline, wake, ...(this.friendTimers.has(key) ? { player: 'friend' as const } : {}) } : deadline;
     }
     return out;
   }
@@ -268,7 +273,7 @@ export class PanelStore {
     const wake = this.timerWakes.get(key);
     if (wake !== undefined) {
       this.timerWakes.delete(key);
-      this.finishedWakes.push({ key, wake });
+      this.finishedWakes.push({ key, wake, player: this.friendTimers.has(key) ? 'friend' : 'mine' });
     }
     if (this.timers.has(key)) this.timers.set(key, null);
     // Three keys that are there already: there is room.
@@ -279,7 +284,7 @@ export class PanelStore {
   }
 
   /** Drains wakes queued by timers that reached zero since the last call. */
-  takeFinishedWakes(): Array<{ key: string; wake: string }> {
+  takeFinishedWakes(): Array<{ key: string; wake: string; player: PlayerSide }> {
     return this.finishedWakes.length === 0 ? [] : this.finishedWakes.splice(0);
   }
 
@@ -365,6 +370,9 @@ export class PanelStore {
     if (!left) throw new Refused(`timer "${key}" has nothing to run: it is at zero or was never set; give timer.start "seconds", or reset it first`);
     this.setTimer(key, true, left, total !== undefined && total >= left ? total : left);
     this.timers.set(key, now + left * 1000);
+    // Timers are started by presses only, so who is acting now is who started it.
+    if (actingPlayer() === 'friend') this.friendTimers.add(key);
+    else this.friendTimers.delete(key);
     if (typeof action.wake === 'string') {
       const wake = prefix(sanitizeText(action.wake), TIMER_WAKE_CHARS);
       if (wake.trim()) this.timerWakes.set(key, wake);

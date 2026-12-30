@@ -7,6 +7,7 @@ import type { GuestThread, StoredGuest } from '../contracts.ts';
 import { readThreadState } from '../t3/threadState.ts';
 import type { CallT3 } from '../t3/watcher.ts';
 import { ONLY_NEW } from './instructions.ts';
+import { playerTitle, type PlayerSide } from '../../ui/guest.ts';
 
 export type { GuestThread, StoredGuest };
 
@@ -61,11 +62,13 @@ export function createThreadLink(options: { endpoint: () => string | null; open:
   };
 }
 
+const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
 /** What the thread is sent when a player speaks to its puppet. */
-export function guestMessage(name: string, thread: GuestThread, said: string, pointingAt?: string): string {
+export function guestMessage(name: string, thread: GuestThread, said: string, pointingAt?: string, player: PlayerSide = 'mine'): string {
   const environment = thread.environment_id !== undefined ? `, environment_id ${JSON.stringify(thread.environment_id)}` : '';
   return [
-    `[VR lobby] A player said to your puppet: ${JSON.stringify(said)}${pointingAt !== undefined ? ` (pointing at ${JSON.stringify(pointingAt)})` : ''}`,
+    `[VR lobby] ${capital(playerTitle(player))}, said to your puppet: ${JSON.stringify(said)}${pointingAt !== undefined ? ` (pointing at ${JSON.stringify(pointingAt)})` : ''}`,
     `Answer through the puppet: first call lobby_set_name with name ${JSON.stringify(name)}, thread_id ${JSON.stringify(thread.thread_id)}${environment}, then lobby_say a few words at once and do what was asked. Another lobby_say is optional: ${ONLY_NEW}.`,
   ].join('\n');
 }

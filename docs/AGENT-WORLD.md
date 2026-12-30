@@ -350,8 +350,9 @@ through the same `WorldStore` calls a scene interaction uses. One validator ther
 - One page at a time: a second one replaces the first, which must not reconnect by itself, or the two would
   fight for ever.
 
-**Requests.** What a player types or says goes to their own agent only, with their `peer_id`, the time, and, if known,
-what they pointed at and where their head was. An agent waits for it with `lobby_next_request`. The bridge cannot start a
+**Requests.** What a player types or says to their own agent goes to it, and what either says facing an agent's body or
+presses in its window goes to that agent. Each request has the `peer_id` of whoever it is from, `from` (`mine` or
+`friend`, and their name), the time, and, if known, what they pointed at and where their head was. An agent waits for it with `lobby_next_request`. The bridge cannot start a
 turn of an agent that connects like this. It can of one it hosts itself over ACP (`[[providers]]`), which gets requests as
 prompts and can build a panel: [ACP-AGENT-UI.md](ACP-AGENT-UI.md).
 
@@ -427,7 +428,7 @@ The friend is not told that a picture was taken. It shows what the player sees a
 | Room → agent | A screenshot goes to the agent, and with it to whoever runs the agent's model. What is on the shared screens, the friend's included, and the friend's avatar and name can be in it |
 | Voice → transcriber | Only while the player holds the control. The program is run without a shell, with the recording as one argument. A key for `--stt-url` is taken from the environment, is never logged and is not passed to `--stt-cmd` |
 | Player → agent | **A request typed or spoken in the lobby reaches the agent as an instruction**, with whatever permissions it has on the PC |
-| Friend → my agent | Nothing, on purpose: the friend may talk to it, wake it and press buttons that reach it. What it wants to run or change on my PC is still asked of me, or answered by auto-approve where I allowed that. Labels, tags, ids, event names and pictures are given to it as content, so that a sign in the room is not taken for a request |
+| Friend → my agent | Nothing, on purpose: the friend may talk to it, wake it and press buttons that reach it. The agent is told that it is them (the page stamps every request, press and wake with its player), and how it treats that is its own call. What it wants to run or change on my PC is still asked of me; auto-approve answers it in a turn of theirs only where I allowed that for them. Labels, tags, ids, event names and pictures are given to it as content, so that a sign in the room is not taken for a request |
 | Friend → my page | Everything received is validated; no code is accepted but a shared script, which goes into the sandbox and nowhere else (row above); assets are checked before they are decoded, and nothing in them is run or fetched; the agent's captions are shown as text, never as HTML |
 
 The friend is trusted: the rows about them keep a mistake or a broken script from taking the page down, and nothing more is

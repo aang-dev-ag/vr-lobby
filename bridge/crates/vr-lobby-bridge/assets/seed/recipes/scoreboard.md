@@ -65,7 +65,7 @@ A reset button for one side:
 
 ## Showing the score in the room as well
 
-The panel is seen by your player only. If the friend should see the score too, spawn an entity
+The panel is a window the friend sees too, unless your player switches that off. For a score that stands in the room, spawn an entity
 with a label in the room (`world_spawn`) and keep it current with a rule set, or update it yourself
 when "announce" prompts you.
 

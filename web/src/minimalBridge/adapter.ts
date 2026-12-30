@@ -12,11 +12,12 @@ import {
   type AgentLink,
   type AgentLinkOptions,
   type AgentLinkState,
-  type PlayerRequest,
   type WorldNotice,
 } from '../world/agentLink.ts';
 import type { BridgeVideoState } from '../world/bridgeVideo.ts';
 import type { WorldChange } from '../world/types.ts';
+import { actingPlayer, changeSide, peerOfSide } from '../ui/guest.ts';
+import type { PlayerMessage } from './mcp/sessions.ts';
 import { buildBridgeConfig, prefsChange } from './bridgeConfigView.ts';
 import type { FederationManager, MinimalBridgePrefs, MinimalStorage, MinimalTransport } from './contracts.ts';
 import { createFederationManager } from './federation.ts';
@@ -74,7 +75,7 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
   let agents = 0;
   let agentList: AgentInfo[] = [];
   let chat: readonly ChatMessage[] = [];
-  let waiting: Array<PlayerRequest & { to?: string }> = [];
+  let waiting: PlayerMessage[] = [];
   let hosts: Hosts | null = null;
   let storage: MinimalStorage | null = null;
   let prefs: MinimalBridgePrefs = defaultPrefs();
@@ -274,7 +275,7 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
 
   /** Updates and ownership are mostly motion: the agent asks with world_get. */
   const notice = (change: WorldChange): WorldNotice | null => {
-    const source = ops.inOp ? 'agent' : 'remote' in change && change.remote ? 'friend' : 'local';
+    const source = ops.inOp ? 'agent' : changeSide(change, store.localPeerId) === 'friend' ? 'friend' : 'local';
     switch (change.kind) {
       case 'spawn':
         return { kind: 'spawn', source, entity: change.entity };
@@ -397,9 +398,11 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
       const trimmed = text.trim().slice(0, MAX_REQUEST_CHARS);
       if (!trimmed || !wanted || disposed) return false;
       const [picture, ...more] = context.pictures ?? [];
-      const request: PlayerRequest & { to?: string } = {
+      const player = context.player ?? actingPlayer();
+      const request: PlayerMessage = {
         text: trimmed,
-        peer_id: store.localPeerId,
+        peer_id: peerOfSide(player, store.localPeerId),
+        player,
         at_ms: Date.now(),
         source: context.source ?? 'typed',
         ...(context.to !== undefined ? { to: context.to } : {}),
@@ -415,14 +418,15 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
       return true;
     },
 
-    sendWake(text, { rules, convo, to }) {
+    sendWake(text, { rules, convo, to, player }) {
       const trimmed = text.trim().slice(0, MAX_REQUEST_CHARS);
       const current = live();
       if (!trimmed || !current) return false;
       current.mcp.hub.wake({
         text: trimmed,
         rules,
-        peer_id: store.localPeerId,
+        peer_id: peerOfSide(player ?? 'mine', store.localPeerId),
+        ...(player !== undefined ? { player } : {}),
         at_ms: Date.now(),
         ...(convo !== undefined ? { convo } : {}),
         ...(to !== undefined ? { to } : {}),

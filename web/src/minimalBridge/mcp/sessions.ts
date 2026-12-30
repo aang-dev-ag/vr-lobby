@@ -29,6 +29,7 @@ import {
 } from './limits.ts';
 import type { McpLifecycle } from './server.ts';
 import { cut } from './text.ts';
+import { playerName, type PlayerSide } from '../../ui/guest.ts';
 
 /** A session of an agent that the page itself runs (acp/), told apart by its `?tag=`. */
 export interface HostedIdentity {
@@ -44,7 +45,8 @@ export interface Caller extends AgentRef {
   convo?: string;
 }
 
-export type PlayerMessage = PlayerRequest & { to?: string };
+/** `player`: who of the two said or did it; absent where neither did, as for a timer (ui/guest.ts). */
+export type PlayerMessage = PlayerRequest & { to?: string; player?: PlayerSide };
 
 /** Why a request is not the player's: a rule set woke the agent with it. */
 export interface Wake {
@@ -131,7 +133,7 @@ export interface LobbyHub extends McpLifecycle {
   /** What the player typed or said: into the conversation, and on to the agent it is for. */
   playerRequest(request: PlayerMessage): void;
   /** A rule set asks an agent to take a turn. */
-  wake(wake: { text: string; rules: string; peer_id: number; at_ms: number; to?: string; convo?: string }): void;
+  wake(wake: { text: string; rules: string; peer_id: number; player?: PlayerSide; at_ms: number; to?: string; convo?: string }): void;
   /** The next request for `agent`, or null after `timeoutMs` or once `signal` aborts. */
   nextRequest(agent: string, timeoutMs: number, signal: AbortSignal): Promise<Delivery | null>;
   /** It was handed to an agent: its line says to whom. */
@@ -183,6 +185,9 @@ const MAX_PICTURE_CHARS = 2 * 1024 * 1024;
 const failure = (code: string, message: string): Error & { code: string } => Object.assign(new Error(message), { code });
 
 /** `request` as it is passed on: the text cut to size, and only the parts that are sound. Null without a text. */
+/** A request as a line of the conversation: the friend's begins with their name. */
+export const lineOf = (request: PlayerMessage): string => (request.player === 'friend' ? `${playerName('friend') || 'The other player'}: ${request.text}` : request.text);
+
 function sanitize(request: PlayerMessage, now: number): PlayerMessage | null {
   const text = cut(request.text.trim(), MAX_REQUEST_CHARS);
   if (!text) return null;
@@ -190,7 +195,7 @@ function sanitize(request: PlayerMessage, now: number): PlayerMessage | null {
     .filter((p) => p !== undefined)
     .filter((p) => p.mime === 'image/jpeg' && p.data_b64.length <= MAX_PICTURE_CHARS && /^[A-Za-z0-9+/=]+$/.test(p.data_b64))
     .slice(0, 1 + MAX_MORE_PICTURES);
-  const { pointing_at, to, head, source } = request;
+  const { pointing_at, to, head, source, player } = request;
   return {
     text,
     peer_id: request.peer_id,
@@ -199,6 +204,7 @@ function sanitize(request: PlayerMessage, now: number): PlayerMessage | null {
     ...(to ? { to: cut(to, 64) } : {}),
     ...(head ? { head } : {}),
     ...(source ? { source } : {}),
+    ...(player ? { player } : {}),
     ...(pictures.length > 0 ? { picture: pictures[0] } : {}),
     ...(pictures.length > 1 ? { more_pictures: pictures.slice(1) } : {}),
   };
@@ -324,7 +330,7 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
     const to = { id: agent.id, name: agent.name };
     agent.awaiting = now();
     announce();
-    const message = guestMessage(agent.name, thread, delivery.request.text, delivery.request.pointing_at);
+    const message = guestMessage(agent.name, thread, delivery.request.text, delivery.request.pointing_at, delivery.request.player);
     options.guests!.link.send(thread, message).then(
       () => chat.amend(delivery.line, (m) => ({ ...m, taken_by: to })),
       (error: unknown) => {
@@ -456,7 +462,8 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
     const undelivered = target === null;
     const line = chat.add({
       from: 'player',
-      text: request.text,
+      // The friend's lines say so: they are carried to a successor and into its notes as what was said.
+      text: lineOf(request),
       ...(target !== undefined ? { agent: target ?? { id: request.to!, name: 'an agent that has left' } } : {}),
       ...(request.source === 'voice' ? { spoken: true as const } : {}),
       ...(undelivered ? { undelivered: true as const } : {}),
@@ -608,8 +615,8 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
     wake(wake) {
       if (!RULES_NAME.test(wake.rules)) return;
       const convo = wake.convo !== undefined && CONVO_KEY.test(wake.convo) ? wake.convo : undefined;
-      const { text, peer_id, at_ms, to } = wake;
-      deliver({ text, peer_id, at_ms, ...(to !== undefined ? { to } : {}) }, { rules: wake.rules, ...(convo ? { convo } : {}) });
+      const { text, peer_id, player, at_ms, to } = wake;
+      deliver({ text, peer_id, at_ms, ...(player ? { player } : {}), ...(to !== undefined ? { to } : {}) }, { rules: wake.rules, ...(convo ? { convo } : {}) });
     },
     nextRequest(agent, timeoutMs, signal) {
       if (signal.aborted) return Promise.resolve(null);

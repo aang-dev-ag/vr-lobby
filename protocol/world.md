@@ -178,7 +178,7 @@ has no `rev`, changes nothing in the world, and may arrive at any time after the
 |---|---|---|
 | `name` | same pattern as `id` | required: `contact`, `enter`, `leave`, `grab`, `release`, `play`, `stop` (§6), or a rule set's own |
 | `id`, `other` | entity ids | optional |
-| `peer_id` | peer | optional: the player involved |
+| `peer_id` | peer | optional: the player involved. The event of an `EventButton` in a window carries whoever pressed it |
 | `data` | object | optional, see below |
 
 `params` and `data` hold at most 16 entries. Names match `^[A-Za-z][A-Za-z0-9_]{0,47}$`; values are

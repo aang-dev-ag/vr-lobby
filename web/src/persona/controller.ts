@@ -5,7 +5,7 @@
  * alone, which no agent can reach.
  */
 import * as THREE from 'three';
-import { guestActing } from '../ui/guest.ts';
+import { asGuest, guestActing } from '../ui/guest.ts';
 import { UiWindows } from '../ui/windows.ts';
 import type { BridgeMessage, Grant, PageMessage, Persona, Prompt } from '../world/bridgeV2.ts';
 import { agentSetup } from './agentSetup.ts';
@@ -648,7 +648,8 @@ export function createPersonas(opts: PersonaOptions) {
     listen: () => opts.listen?.() ?? null,
     say: (id, body, text) => {
       const thread = threadOf(opts.threads, id);
-      if (thread) return opts.threads!.say(thread, text);
+      // Only the friend comes this way: the request to the agent is signed as theirs.
+      if (thread) return asGuest(() => opts.threads!.say(thread, text));
       // Which of several was spoken to is said only where instances are known of: an older bridge has one.
       const convo = model.putAway === null ? undefined : model.running.find((r) => r.id === id && r.convo !== undefined && opts.bodyOf?.(r.convo) === body)?.convo;
       const frame: SayFrame = { type: 'persona.say', persona_id: id, text: block(text, MAX_SAY), ...(convo === undefined ? {} : { instance: convo }) };

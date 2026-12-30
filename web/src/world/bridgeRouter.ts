@@ -5,6 +5,7 @@
  */
 import { NO_VOICE_LINK } from './voices/voiceLink.ts';
 import { createAgentLink, type AgentLink, type AgentLinkOptions, type AgentLinkState, type RequestContext } from './agentLink.ts';
+import { actingPlayer } from '../ui/guest.ts';
 
 export type LoadMinimalBridge = () => Promise<{ createMinimalAgentLink: (opts: AgentLinkOptions) => AgentLink }>;
 
@@ -118,7 +119,8 @@ export function createBridgeLink(opts: AgentLinkOptions, load: LoadMinimalBridge
     sendRequest(text, context) {
       if (active) return active.sendRequest(text, context);
       if (!target || own !== 'connecting' || !text.trim() || waiting.length >= MAX_WAITING_REQUESTS) return false;
-      waiting.push({ text, context });
+      // Stamped now: by the time it is sent, nobody is acting.
+      waiting.push({ text, context: { ...context, player: context?.player ?? actingPlayer() } });
       return true;
     },
     sendWake: (text, wake) => active?.sendWake(text, wake) ?? false,

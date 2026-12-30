@@ -37,6 +37,7 @@ import type { McpToolDefinition, McpToolResult, MinimalStorage, PersonaCallbacks
 import type { MemoryStore } from './mcp/memory.ts';
 import { createMoveGate, type MoveGate } from './moveGate.ts';
 import { PREFS_KEY } from './videoAdapter.ts';
+import type { PlayerSide } from '../ui/guest.ts';
 
 /** The person key of the owner themself, in an approval. */
 export const SELF = 'self';
@@ -205,7 +206,7 @@ export interface MinimalPersonaHost extends PersonaHost {
   /** Whether owner approvals currently auto-approve tool calls for this running instance's active turn. */
   autoApproves(convo: string): boolean;
   /** Marks who triggered the current turn (`SELF` when omitted, e.g. on turn end). */
-  setTurnBy(convo: string, by?: string): void;
+  setTurnBy(convo: string, player?: PlayerSide): void;
 }
 
 /** As kept in the `approvals` store: what the frozen record has, and what the panel shows. */
@@ -603,10 +604,8 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     const those = running.filter((r) => r.persona.id === id);
     const found = those.find((r) => r.convo === instance) ?? those[0];
     if (!found || !friend) return notice('What the other player said to a persona was not passed on: it is not in the room any more.');
-    if (found.convo !== undefined) {
-      turnBy.set(found.convo, friend.key);
-      opts.stage?.say(found.convo, text, line(friend.name, 40));
-    }
+    // Whose turn it is, is noted when the turn begins (`setTurnBy`): this may wait behind the owner's.
+    if (found.convo !== undefined) opts.stage?.say(found.convo, text, line(friend.name, 40));
   };
 
   // --- What the friend's persona borrows from here.
@@ -873,9 +872,10 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       return grants.get(approvalKey(speaker, entry.persona.id, entry.digest))?.auto_approve === true;
     },
 
-    setTurnBy(convo, by = SELF) {
-      if (by === SELF) turnBy.delete(convo);
-      else turnBy.set(convo, by);
+    setTurnBy(convo, player) {
+      // A friend who has left again has no grant here: their turn asks.
+      if (player === 'friend') turnBy.set(convo, friend?.key ?? 'friend');
+      else turnBy.delete(convo);
     },
 
     dispose() {

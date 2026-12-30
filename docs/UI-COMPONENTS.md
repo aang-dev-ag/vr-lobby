@@ -114,7 +114,8 @@ except where the grip has its own use (a screen whose mouse it right-clicks). Th
   window has (all but the grip), scroll, and type or talk into a `Field`, all on the owner's page. Mark with
   `ownerOnly(element)` only what works on the owner's computer or shows keys and tokens
   ([guest.ts](../web/src/ui/guest.ts)). A desktop screen and a page pulled off the wrist menu stay view only; the
-  agent's panel pulled off its place is pressed like a window.
+  agent's panel pulled off its place is pressed like a window. What a press sends to an agent says whose it was
+  (`actingPlayer()`); where that happens later, carry it along.
 - A wrist panel that is pulled off is carried on by its gizmo (`pull`, `carry`).
 
 #### What the lobby's own windows can have besides
