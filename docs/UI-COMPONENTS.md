@@ -29,6 +29,11 @@ A short thing in view that follows the head is a `HudPanel` ([hud.ts](../web/src
 fades, and keeps clear of the others. Captions, the talk strip and short messages ([notices.ts](../web/src/ui/notices.ts))
 are each one; a new one gets its place in `HUD_SLOTS`, never one of its own.
 
+**Follow the head only for what is meant for that player wherever they are:** answers to their requests, approvals,
+errors. What is about a thing in the room goes through `NearMessages`
+([nearMessages.ts](../web/src/ui/nearMessages.ts)), by `roomUi.near(text, { things })`: it stands above the thing and
+only a player near it sees it (2.5 m, until 3 m; or for a few seconds after they held it or pressed its button).
+
 Something long that stands on the floor for both players to walk up to, scroll and move is a `StandingBoard`
 ([standingBoard.ts](../web/src/ui/standingBoard.ts)): give `show` the elements and any buttons of its own; it adds the
 page number and Up, Down and Top. All boards are one size (`BOARD_M`). The What's new board and the features summary are

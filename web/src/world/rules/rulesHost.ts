@@ -7,6 +7,7 @@
  * runs of the friend's shared scripts are kept apart from its own sets (`copies`): the local agent
  * neither lists nor replaces them, and a set of its own may have the same name.
  */
+import type { MessageSource } from '../../ui/nearMessages.ts';
 import type { OpCaller } from '../agentBodies.ts';
 import { poseNow, poseOf, type SetPose } from '../sets.ts';
 import { parseWorldMessage, utf8Length } from '../messages.ts';
@@ -70,6 +71,8 @@ interface RuleSet {
   script: ScriptSet | null;
   /** Where `reset` puts things: as they were when the set was loaded, or spawned by it. A set moved since takes them along. */
   poses: Map<string, SetPose>;
+  /** What it has spawned. */
+  made: Set<string>;
   log: string[];
   lastLine: string;
   repeats: number;
@@ -125,6 +128,8 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
   let announceDue = false;
   /** The set whose rule is running, and how deep in a cascade. */
   let acting: RuleSet | null = null;
+  /** The thing the event that rule answers is about. */
+  let actingOn: string | undefined;
   let depth = 0;
   let lastFrameMs = -1;
   let sinceTickMs = 0;
@@ -179,12 +184,25 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
     return id;
   }
 
+  /**
+   * Where a set's words come from, so that only a player near it is told: what the script named, else what the
+   * event it is answering was about, else the set's own things. Undefined: it has nothing in the room.
+   */
+  function saidAbout(set: RuleSet, at: unknown, about: unknown): MessageSource | undefined {
+    const tag = `g-${set.name}`;
+    const own = [...store.entities()].filter((e) => set.made.has(e.id) || e.tags?.includes(tag)).map((e) => e.id);
+    const named = [at, about].find((id): id is string => typeof id === 'string' && !!store.get(id));
+    if (named !== undefined) return { things: [named], mine: own.length > 0 ? own : [named] };
+    return own.length > 0 ? { things: own } : undefined;
+  }
+
   /** What a rule or script asks for, done as an agent's call would be. Throws `WorldError`. */
   function perform(set: RuleSet, op: RuleOp, args: Record<string, unknown>): unknown {
     switch (op) {
       case 'spawn': {
         options.requireAssets?.(args.spec);
         const entity = store.spawn(args.spec as EntitySpec);
+        set.made.add(entity.id);
         if (set.kind === 'table') set.poses.set(entity.id, poseOf(entity, store));
         return entity;
       }
@@ -207,7 +225,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
       case 'say': {
         const text = typeof args.text === 'string' ? args.text.trim() : '';
         if (!text || text.length > SAY_MAX_CHARS) throw new WorldError('invalid', `say: must be text of 1 to ${SAY_MAX_CHARS} characters`);
-        options.say(text);
+        options.say(text, saidAbout(set, args.at, args.about ?? actingOn));
         return true;
       }
       case 'emit':
@@ -288,6 +306,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
 
   function run(set: RuleSet, index: number, event: WorldEvent | null, atDepth: number): void {
     acting = set;
+    actingOn = event?.id;
     depth = atDepth;
     try {
       runRule(set.table[index], index, event, {
@@ -301,6 +320,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
       console.error('[rules]', err);
     } finally {
       acting = null;
+      actingOn = undefined;
       depth = 0;
     }
   }
@@ -485,7 +505,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
   function make(name: string, kind: RuleSetKind, vars: Vars): RuleSet {
     return {
       name, kind, state: 'running', vars, firstVars: new Map(vars), table: [], timers: new Map(), startDue: false, script: null,
-      poses: new Map(), log: [], lastLine: '', repeats: 0, loadedMs: now(), windowMs: -Infinity, calls: 0, dropped: 0,
+      poses: new Map(), made: new Set(), log: [], lastLine: '', repeats: 0, loadedMs: now(), windowMs: -Infinity, calls: 0, dropped: 0,
       shared: false, home: true, load: 0, sendDue: false, friendCopy: 'none',
     };
   }

@@ -36,6 +36,8 @@
   let home = true;
   let started = null;
   let time = 0;
+  /** The thing of the event being handled, until the handler first waits. */
+  let about;
   let nextCall = 1;
   /** Errors since something last went well. */
   let streak = 0;
@@ -106,7 +108,9 @@
   }
 
   function fire(name, event) {
+    about = event?.id;
     for (const fn of [...(handlers.get(name) ?? [])]) run(fn, event, `on "${name}": `);
+    about = undefined;
   }
 
   // --- The API ---
@@ -221,7 +225,8 @@
     update: (id, patch) => call('update', { id, patch }),
     remove: (id) => call('remove', { id }),
     setPhysics: (config) => call('physics', { physics: config }),
-    say: (words) => call('say', { text: String(words) }),
+    /** Shown to a player near what it is about: `at`, else the thing of the event at hand, else the set's things. */
+    say: (words, { at } = {}) => call('say', { text: String(words), ...(at === undefined ? {} : { at }), ...(about === undefined ? {} : { about }) }),
     /** `emit('goal', { id, other, data })`, or the whole event as one object. */
     emit: (name, more) => call('emit', { event: typeof name === 'object' ? name : { ...more, name } }),
     play: (id) => call('play', { id }),

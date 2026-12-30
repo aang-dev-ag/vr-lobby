@@ -1,5 +1,6 @@
 import type { Movable } from '../ui/movable.ts';
 import type { Shareable } from '../ui/share.ts';
+import type { MessageSource } from '../ui/nearMessages.ts';
 import type * as THREE from 'three';
 import type { ScenePanel } from '../ui/scenePanel.ts';
 import type { VideoSources } from '../ui/video.ts';
@@ -24,11 +25,21 @@ export const OPS = ['window_help', 'window_show', 'window_patch', 'window_close'
 export type Op = (args: Record<string, unknown>) => Promise<unknown>;
 export type RoomUiOps = Record<(typeof OPS)[number], Op>;
 
+/** What of the room's people the UI needs to know, to show what is said only where it belongs. */
+export interface RoomPresence {
+  /** This player holds the thing. */
+  holds(id: string): boolean;
+  /** Where the window of this agent opens instead of in front of the player; null for in front. */
+  agentSpot(by: string): readonly [number, number, number] | null;
+}
+
 export interface RoomUiImpl {
   /** Takes the pointer, with the room's other panels. */
   readonly panel: ScenePanel;
   readonly ops: RoomUiOps;
   readonly note: (text: string) => void;
+  /** A message about things in the room: shown above them, to a player who is near. `onPage`: for one without a headset, once it shows. */
+  readonly near: (text: string, source: MessageSource, onPage?: () => void) => void;
   example(which: Example): void;
   preload(): void;
   /** What of it the friend can be shown (ui/share.ts). */

@@ -82,6 +82,46 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('who is told what a set says', () => {
+  const heard: Array<[string, unknown]> = [];
+  const listen = (): RulesHost => {
+    heard.length = 0;
+    return makeHost({ say: (text, about) => heard.push([text, about]) });
+  };
+
+  it('is about the thing the event was about, else the set\'s own things, else nothing', () => {
+    store.spawn(BALL);
+    store.spawn({ id: 'sign', tags: ['g-game'] });
+    const host = listen();
+    table(host, [say('hit', { event: 'contact' }), say('go')]);
+    store.emit({ name: 'contact', id: 'ball', other: 'sign' });
+    store.emit({ name: 'go' });
+    frames(host, 0.01);
+    expect(heard).toEqual([
+      ['hit', { things: ['ball'], mine: ['sign'] }],
+      ['go', { things: ['sign'] }],
+    ]);
+    table(host, [say('nowhere')], undefined, 'bare');
+    heard.length = 0;
+    store.emit({ name: 'go' });
+    frames(host, 0.01);
+    expect(heard).toContainEqual(['nowhere', undefined]);
+  });
+
+  it('is what a script names, or the thing of the event it is answering', async () => {
+    store.spawn(BALL);
+    store.spawn({ id: 'sign', tags: ['g-game'] });
+    const host = listen();
+    await host.load({ name: 'game', script: "world.on('go', ({ id }) => { world.say('event'); world.say('named', { at: 'sign' }); });" });
+    store.emit({ name: 'go', id: 'ball' });
+    await live(host, 0.1);
+    expect(heard).toEqual([
+      ['event', { things: ['ball'], mine: ['sign'] }],
+      ['named', { things: ['sign'], mine: ['sign'] }],
+    ]);
+  });
+});
+
 describe('table rules in the world', () => {
   it('react to an event in the next frame, whichever side it came from', () => {
     store.spawn({ id: 'score', label: { text: '0' } });

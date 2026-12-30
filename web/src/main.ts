@@ -135,9 +135,10 @@ import { VOICE_CHOICES_KEY } from './world/voices/choices.ts';
 import { createVoicePicker } from './world/voices/voicePicker.ts';
 import { facing, radiusOf, Senses, sight, type Holder, type SensedThing, type SenseQuestion, type Sight } from './world/senses.ts';
 import { ActorView } from './world/actorView.ts';
+import { roomPresence } from './world/roomPresence.ts';
 import { AgentWindows } from './world/agentWindows.ts';
 import { EyeContact } from './world/eyeContact.ts';
-import { AgentBodies, type BodyRecord, bodyOfCaller, callerOf, freeSpot, frontOf, gatedPuppets, targetOp, surroundingsOf, talkKeyOf, talkables, type Surroundings, type Talkable } from './world/agentBodies.ts';
+import { AgentBodies, type BodyRecord, bodyOfCaller, callerOf, freeSpot, frontOf, gatedPuppets, targetOp, surroundingsOf, talkKeyOf, talkables, bodyOp, type Surroundings, type Talkable } from './world/agentBodies.ts';
 import { friendsListenerOf, heardOf, litBody, readTalkPick, talkChoiceOf, type TalkChoice, type TalkPick } from './world/talkAim.ts';
 import { PanelStack } from './scene/panelStack.ts';
 import { hostedPanelSource } from './agentUi/hostedPanelSource.ts';
@@ -1273,7 +1274,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     // What the friend's side sends on joining may include things this player made earlier.
     if (change.kind === 'spawn' && change.remote && change.entity.creator !== localPeerId && !friendAdded) {
       friendAdded = true;
-      setStatus(`${remoteDisplayName} added objects to the room`);
+      const text = `${remoteDisplayName} added objects to the room`;
+      roomUi.near(text, { things: [change.entity.id] }, () => (statusText.textContent = text));
     }
   }
 
@@ -1303,7 +1305,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   // Windows, ready-made objects and notices in the room; what an agent's window asks goes to that agent.
   const readers = createReaderWindows(lobbyScene, () => aiLink, (text) => setStatus(text));
   lobbyScene.scene.add(readers.group);
-  const roomUi = createRoomUi(lobbyScene, () => world.store, (text, to) => aiLink.sendRequest(text, to ? { to } : {}), readers.openOwnLink, (name, data) => world.store.emit(checkEmit({ name, ...(data === undefined || data === null ? {} : { data }) }), true));
+  const roomUi = createRoomUi(lobbyScene, () => world.store, (text, to) => aiLink.sendRequest(text, to ? { to } : {}), readers.openOwnLink, (name, data) => world.store.emit(checkEmit({ name, ...(data === undefined || data === null ? {} : { data }) }), true), roomPresence({ actors: () => actors, chat: () => aiLink.chat, bodyOf: (by) => bodyOf({ by }), head: () => lobbyScene.getListenerPose().pos, isHeld: (id) => world.runtime.isHeld(id) }));
   roomNote = roomUi.note;
   // Personas (docs/PERSONAS.md): custom agents the two players set up together. With them, the questions only the player answers.
   const { personas, questions } = createOwnerQuestions({ stage: lobbyScene, peer: () => peer, link: () => aiLink, storage: browserKeys, friendName: () => remoteDisplayName, say: (text) => showCaption(text), bodyOf: (convo) => agentBodies.bodyOf(convo), bubble: (body, text) => actorView.say(body, text, performance.now()), threads: { list: () => talkableNow().flatMap((t) => { const body = t.thread ? agentBodies.bodyOf(t.key) : undefined; return body === undefined ? [] : [{ agent: t.key, name: t.name, body }]; }), say: (agent, text) => void aiLink.sendRequest(text, { to: agent }) } });
@@ -1838,7 +1840,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       players: describePlayers,
       puppet: gatedPuppets(puppetAct, { actors, bodies: agentBodies, front: frontKey, mayMove: (caller, target) => aiLink.mayMove?.(caller, target) ?? true }),
       wake: wakeAgent,
-      say: showCaption,
+      say: (text, about) => (about ? roomUi.near(text, about, () => showCaption(text)) : showCaption(text)),
       createSandbox: createFrameSandbox,
       requireAssets: (change) => media.assets.requireKnown(change),
       peerReady: () => peerEngines(store) !== null,
@@ -1899,7 +1901,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       store: world.store,
       getPlayers: describePlayers,
       listEngines: listPhysicsEngines,
-      asyncOps: { ...createAssetOps(world.store, world.media.assets), ...agentWindows.logged(puppetOps, (args) => agentBodies.keyOf(bodyOf(args) ?? '')), speak: (args) => roomVoices.speakOp(args), ...targetOp(puppetOf, { actors, bodies: agentBodies, front: frontKey }), ...roomUi.ops },
+      asyncOps: { ...createAssetOps(world.store, world.media.assets), ...agentWindows.logged(puppetOps, (args) => agentBodies.keyOf(bodyOf(args) ?? '')), speak: (args) => roomVoices.speakOp(args), ...bodyOp(syncBodies, bodyOf, () => agentBodies), ...targetOp(puppetOf, { actors, bodies: agentBodies, front: frontKey }), ...roomUi.ops },
       onTrace: (convo, pieces, reset) => agentWindows.trace(convo, pieces, reset),
       requireAssets: (change) => world.media.assets.requireKnown(change),
       onSay: personas.hears(showCaption),

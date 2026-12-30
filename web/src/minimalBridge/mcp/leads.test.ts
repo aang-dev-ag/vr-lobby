@@ -22,13 +22,13 @@ async function twoLeads(options: Parameters<typeof setup>[0] = {}) {
 }
 
 describe('a session that only connected', () => {
-  it('is nobody to the player until it joins', async () => {
+  it('is nobody to the player until it calls a tool', async () => {
     const room = await setup();
     await room.rpc('initialize', { clientInfo: { name: 'claude-code' } });
     await room.rpc('tools/list');
     expect(room.hub.agents()).toEqual([]);
     await room.call('world_events');
-    expect(room.hub.agents()).toEqual([]);
+    expect(room.hub.agents()).toHaveLength(1);
     await room.call('lobby_say', { text: 'Hello.' });
     expect(room.hub.agents()).toMatchObject([{ id: 'a1', name: 'Agent 1', client: 'claude-code' }]);
     room.dispose();

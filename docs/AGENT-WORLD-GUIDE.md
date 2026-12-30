@@ -884,7 +884,7 @@ wants to hear, and stays alive. Everything goes through one object, `world`:
 | `await world.update(id, patch)` | The entity as it is then |
 | `await world.remove(id)` | `true` |
 | `await world.setPhysics(config)` | The physics |
-| `await world.say(text)` | `true` |
+| `await world.say(text, { at }?)` | `true`. Shown above a thing, to a player near it: `at` (an entity's id), else the thing of the event at hand, else the set's own things (what it spawned or is tagged `g-<set>`); with none of these, a caption for your player |
 | `await world.emit(name, { id, other, data })` | `true`. The second argument is optional |
 | `await world.play(id)`, `await world.stop(id)` | `true` |
 | `world.setPose(id, pos, rot?)` | Nothing: see [motion of your own](#motion-and-physics-of-your-own) |

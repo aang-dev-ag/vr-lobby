@@ -240,6 +240,28 @@ export function targetOp(puppetOf: (args: Record<string, unknown>) => string, de
   };
 }
 
+/**
+ * The page's `agent_body` op: an agent does nothing in the room without a puppet, so the room tools ask here
+ * before each call. `sync` gives whoever has just joined its body first.
+ */
+export function bodyOp(sync: () => void, bodyOf: (args: Record<string, unknown>) => string | undefined, bodies: () => Pick<AgentBodies, 'isDismissed'>) {
+  return {
+    agent_body: async (args: Record<string, unknown>): Promise<{ puppet: string }> => {
+      sync();
+      const { convo, by } = callerOf(args);
+      const dismissed = bodies().isDismissed(convo ?? by ?? '');
+      const puppet = dismissed ? undefined : bodyOf(args);
+      if (puppet !== undefined) return { puppet };
+      throw new WorldError(
+        'unavailable',
+        dismissed
+          ? 'your puppet was taken away, and without one you can do nothing in the room. Wait until your player calls it back with the Body button'
+          : 'you have no puppet in the room, and without one you can do nothing there: there are too many puppets, or the page is only just connecting. Try again in a moment',
+      );
+    },
+  };
+}
+
 // --- Which puppet is whose.
 
 /** What it needs of `Actors`. */
@@ -363,6 +385,11 @@ export class AgentBodies {
     this.record('removed', key, this.bodies.get(key)!, 'taken away on purpose');
     this.bodies.delete(key);
     this.dismissed.add(key);
+  }
+
+  /** Its body was taken away, and not asked back. */
+  isDismissed(key: string): boolean {
+    return this.dismissed.has(key);
   }
 
   /** The player asks for a body that was taken away: it is made at the next look. */

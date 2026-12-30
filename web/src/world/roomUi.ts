@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { BuildStore } from './prototypes/build.ts';
-import { OPS, type Example, type Op, type RoomUi, type RoomUiImpl, type RoomUiOps, type RoomUiStage } from './roomUiTypes.ts';
+import { OPS, type Example, type Op, type RoomPresence, type RoomUi, type RoomUiImpl, type RoomUiOps, type RoomUiStage } from './roomUiTypes.ts';
 import { WorldError } from './types.ts';
 
 /**
@@ -25,6 +25,7 @@ export function createRoomUi(
   sendRequest: (text: string, to: string | undefined) => boolean,
   onLink?: (href: string, label: string) => void,
   emit?: (name: string, data: unknown) => void,
+  presence?: RoomPresence,
 ): RoomUi {
   const hidden = new THREE.Group();
   hidden.name = 'ui-private';
@@ -37,7 +38,7 @@ export function createRoomUi(
   const load = (): Promise<RoomUiImpl> => {
     loading ??= import('./roomUiImpl.ts').then(
       (module) => {
-        impl = module.createRoomUiImpl(stage, hidden, store, sendRequest, undefined, onLink, emit);
+        impl = module.createRoomUiImpl(stage, hidden, store, sendRequest, undefined, onLink, emit, presence);
         if (disposed) impl.dispose();
         return impl;
       },
@@ -77,6 +78,7 @@ export function createRoomUi(
     note: (text) => {
       if (stage.inVR) then((ui) => ui.note(text));
     },
+    near: (text, source, onPage) => then((ui) => ui.near(text, source, onPage)),
     example: (which) => then((ui) => ui.example(which)),
     preload: () => then((ui) => ui.preload()),
     update(dtSec) {

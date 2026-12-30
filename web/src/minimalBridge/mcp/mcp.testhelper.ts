@@ -30,13 +30,16 @@ export async function setup(options: Partial<RoomMcpOptions> = {}) {
   const sent: Array<{ bridge: string; frame: McpOutFrame }> = [];
   const ops: Array<{ op: string; args: Record<string, unknown> }> = [];
   const replies: Record<string, unknown> = {};
+  /** The calls of `agent_body`, which goes before every other op: kept apart from what the tools did. */
+  const gated: Array<Record<string, unknown>> = [];
   const storage = options.storage ?? memoryStorage();
   const room = await createRoomMcp({
     storage,
     send: (bridge, frame) => sent.push({ bridge, frame }),
     page: {
       run: async (op, args) => {
-        ops.push({ op, args });
+        if (op === 'agent_body') gated.push(args);
+        else ops.push({ op, args });
         const reply = replies[op];
         if (reply instanceof Error) throw reply;
         return reply ?? {};
@@ -77,7 +80,7 @@ export async function setup(options: Partial<RoomMcpOptions> = {}) {
   const tick = async (): Promise<void> => {
     for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
   };
-  return { ...room, storage, sent, ops, replies, frame, send, answered, settle, rpc, call, tick };
+  return { ...room, storage, sent, ops, gated, replies, frame, send, answered, settle, rpc, call, tick };
 }
 
 /** The first text block of a result. */

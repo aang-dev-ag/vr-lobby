@@ -6,6 +6,7 @@
  *
  * Like the store, everything here but `frameSandbox.ts` and `rulesPanel.ts` is free of the DOM.
  */
+import type { MessageSource } from '../../ui/nearMessages.ts';
 import type { OpCaller } from '../agentBodies.ts';
 import type { SetPose } from '../sets.ts';
 import type { QuatTuple, Vec3Tuple } from '../../protocol/packets.ts';
@@ -115,7 +116,8 @@ export interface RulesHostOptions {
    * Throws a `WorldError` when that cannot be, or is too often. Without it, scripts wake nobody.
    */
   wake?: (rules: string, puppet: string, text: string) => unknown;
-  say: (text: string) => void;
+  /** `about`: the things the words are from; without it they are for the player wherever they are. */
+  say: (text: string, about?: MessageSource) => void;
   createSandbox: SandboxFactory;
   /** As for the agent's own calls: throws a `WorldError` when a spec or patch refers to an asset the room does not have. */
   requireAssets?: (change: unknown) => void;

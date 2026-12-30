@@ -134,6 +134,10 @@ eyes, and goes at 1.6 m/s. What it holds is held as a player holds it: not simul
 
 - **Every agent has a puppet.** Each agent you can talk to stands in the room, with its name over its head. It
   appears when the agent joins and leaves when the agent has gone (§3a).
+- **No puppet, no doing.** An agent joins with its first call of a room tool, and every call asks the page whether
+  it has its body (`agent_body`). One whose body the player took away, or for which there is no room, is refused
+  everything until it has one; `lobby_set_name` alone goes through, as a thread names itself to get its own puppet
+  back. This holds under the Minimal Bridge; the legacy bridge serves its tools itself and does not ask.
 - **Talking:** face the puppet you mean and hold the talk control. It lights up, and the strip in view names it. With
   no puppet faced, what is said goes where it went before, and the strip says that. Pointing at a body with a
   controller while pressing also chooses it. Puppets that are nobody's body cannot be talked to.

@@ -41,6 +41,8 @@ export interface McpIngressOptions {
   instructions?: (session: McpSession) => string;
   /** Whether a session may see and call a tool, such as a persona with its own list. Absent: all. */
   allows?: (session: McpSession, tool: string) => boolean;
+  /** Asked before every call: why it is not carried out, or null. */
+  refuses?: (session: McpSession, tool: string) => Promise<string | null>;
   serverVersion?: string;
 }
 
@@ -127,6 +129,10 @@ export function createMcpIngressHost(options: McpIngressOptions): McpIngressHost
     if (!isObject(args)) throw new RpcError(INVALID_PARAMS, 'params.arguments must be an object');
     const found = toolsOf(session).get(name);
     if (!found) throw new RpcError(INVALID_PARAMS, `unknown tool "${name}"`);
+    const refused = await options.refuses?.(session, name);
+    if (refused) return { content: [{ type: 'text', text: refused }], isError: true };
+    // Given up while it was asked: the answer goes nowhere (`request`).
+    if (signal.aborted) return {};
     const token = isObject(params._meta) ? params._meta.progressToken : undefined;
     let tick = 0;
     const progress = isRpcId(token)

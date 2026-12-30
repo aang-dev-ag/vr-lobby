@@ -2,7 +2,7 @@ import { forgetBodyPlaces } from './bodyPlaces.ts';
 import { describe, expect, it } from 'vitest';
 import { debugEvents, debugView } from '../diag/debugLog.ts';
 import { Actors } from './actors.ts';
-import { AgentBodies, BODY_GRACE_MS, CLEAR_OF_PLAYER_M, CLEAR_OF_PUPPET_M, MAX_BODIES, bodyOfCaller, calledTo, callerOf, freeSpot, frontOf, gatedPuppets, othersBody, surroundingsOf, targetOp, talkKeyOf, talkables, type Surroundings, type Talkable } from './agentBodies.ts';
+import { AgentBodies, BODY_GRACE_MS, CLEAR_OF_PLAYER_M, CLEAR_OF_PUPPET_M, MAX_BODIES, bodyOfCaller, calledTo, callerOf, freeSpot, frontOf, gatedPuppets, othersBody, surroundingsOf, targetOp, talkKeyOf, talkables, bodyOp, type Surroundings, type Talkable } from './agentBodies.ts';
 import type { AgentInfo, AgentSessions } from './agentChat.ts';
 import { MAX_BODY_PLACES, bodyPlaces } from './bodyPlaces.ts';
 import type { Vec3Tuple } from '../protocol/packets.ts';
@@ -639,5 +639,18 @@ describe('what is written down of bodies', () => {
     bodies.sync(two, 32);
     expect(new Map(bodies.entries())).toEqual(new Map(made));
     expect(since(from)).toEqual([]);
+  });
+});
+
+describe('nothing is done without a puppet', () => {
+  it('gives whoever has just joined its body, and refuses one whose body was taken away or finds no room', async () => {
+    const { bodies } = room();
+    let list = [one('a1', 'Mason')];
+    const { agent_body } = bodyOp(() => bodies.sync(list, 0), (args) => bodies.bodyOf(String(args.by)), () => bodies);
+    const { puppet } = await agent_body({ by: 'a1' });
+    bodies.dismiss(puppet);
+    await expect(agent_body({ by: 'a1' })).rejects.toThrow('taken away');
+    list = [];
+    await expect(agent_body({ by: 'a2' })).rejects.toThrow('no puppet');
   });
 });

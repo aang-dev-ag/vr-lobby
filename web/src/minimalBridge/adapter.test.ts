@@ -103,6 +103,9 @@ afterEach(() => {
   for (const link of links.splice(0)) link.dispose();
 });
 
+/** Every caller has its puppet, as the page sees to it (world/agentBodies.ts `bodyOp`). */
+const embodied = { agent_body: async () => ({ puppet: 'p1' }) };
+
 /** With a plain conversation to talk to, which the app itself does not keep. */
 async function setup(more: Partial<AgentLinkOptions> = {}, manifest: Manifest = FULL) {
   const bridge = new Bridge();
@@ -114,7 +117,7 @@ async function setup(more: Partial<AgentLinkOptions> = {}, manifest: Manifest = 
   const onSay = vi.fn();
   const onStatus = vi.fn();
   const link = createMinimalAgentLink(
-    { store, getPlayers: () => ({}), listEngines: () => ['simple'], onSay, onStatus, ...more },
+    { store, getPlayers: () => ({}), listEngines: () => ['simple'], onSay, onStatus, ...more, asyncOps: { ...embodied, ...more.asyncOps } },
     { openStorage: async () => storage, createTransport: () => bridge, plainConversation: true },
   );
   links.push(link);
@@ -469,7 +472,7 @@ async function twoBridges(
   if (stored) await storage.put('prefs', 'prefs', stored);
   let made = 0;
   const link = createMinimalAgentLink(
-    { store: fakeStore().store, getPlayers: () => ({}), listEngines: () => ['simple'], onSay: vi.fn(), onStatus: vi.fn(), ...more },
+    { store: fakeStore().store, getPlayers: () => ({}), listEngines: () => ['simple'], onSay: vi.fn(), onStatus: vi.fn(), ...more, asyncOps: { ...embodied, ...more.asyncOps } },
     {
       openStorage: async () => storage,
       plainConversation: true,

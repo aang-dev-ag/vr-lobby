@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import type { Vec3Tuple } from '../protocol/packets.ts';
+import { NearMessages } from '../ui/nearMessages.ts';
 import { Notices } from '../ui/notices.ts';
 import type { Program } from '../ui/openui/program.ts';
 import { videoProblems } from '../ui/video.ts';
 import { UiWindows, MAX_WINDOWS, type Place } from '../ui/windows.ts';
 import type { Anchor } from '../ui/window.ts';
 import { buildThings, removeThings, type BuildStore } from './prototypes/build.ts';
-import type { RoomUiImpl, RoomUiOps, RoomUiStage } from './roomUiTypes.ts';
+import type { RoomPresence, RoomUiImpl, RoomUiOps, RoomUiStage } from './roomUiTypes.ts';
 import { exampleThings, exampleWindow } from './roomUiExamples.ts';
 import { shapeHalfExtents } from './shapeMath.ts';
 import { WORLD_ID_PATTERN, WorldError } from './types.ts';
@@ -26,6 +27,8 @@ interface AgentWindow {
   by: string | undefined;
   askedAt: number;
   pressedAt: number;
+  /** The thing its window stands on. */
+  on?: string;
 }
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
@@ -40,11 +43,14 @@ export function createRoomUiImpl(
   onLink?: (href: string, label: string) => void,
   /** Hands an `EventButton`'s event to the rule sets; throws what is wrong with it. */
   emit?: (name: string, data: unknown) => void,
+  presence?: RoomPresence,
 ): RoomUiImpl {
   const windows = new UiWindows(undefined, stage.screens ? { sources: stage.screens } : undefined, undefined, onLink ?? stage.onLink);
   const notices = new Notices();
   stage.scene.add(windows.group);
   hidden.add(notices.group);
+  const messages = new NearMessages({ at: (id) => store().get(id)?.pos ?? null, holds: (id) => presence?.holds(id) === true });
+  hidden.add(messages.group);
   const programs = new Map<string, AgentWindow>();
   let lang: Lang | null = null;
   let loading: Promise<Lang> | null = null;
@@ -102,6 +108,7 @@ export function createRoomUiImpl(
     const open = programs.get(id);
     if (!open || now() - open.pressedAt < PRESS_EVERY_MS) return;
     open.pressedAt = now();
+    if (open.on !== undefined) messages.touched(open.on, now());
     try {
       emit?.(name, data);
     } catch (err) {
@@ -166,8 +173,13 @@ export function createRoomUiImpl(
         // A program that is refused leaves the window as it was.
         const rendered = next.program.load(code);
         before?.program.dispose();
+        const stands = on ?? before?.on;
+        if (stands !== undefined) next.on = stands;
         programs.set(id, next);
-        const dropped = draw(l, id, rendered.root, { ...(place ? { place: place as Place } : {}), ...(on ? { anchor: anchorTo(on) } : {}) });
+        // A new window of an agent the player is away from opens at its puppet, not in the player's face.
+        const spot = !before && on === undefined && next.by !== undefined ? presence?.agentSpot(next.by) : null;
+        const anchor: Anchor | undefined = on ? anchorTo(on) : spot ? (out) => (out.set(...spot), true) : undefined;
+        const dropped = draw(l, id, rendered.root, { ...(place ? { place: place as Place } : {}), ...(anchor ? { anchor } : {}) });
         return { id, problems: [...rendered.problems, ...dropped] };
       }),
     window_patch: (args) =>
@@ -211,6 +223,9 @@ export function createRoomUiImpl(
     movables: () => windows.movables(),
     ops,
     note,
+    near(text, source, onPage) {
+      messages.post(text, source, now(), stage.inVR ? undefined : onPage);
+    },
     preload: () => void load().catch((err: unknown) => console.warn('[vr-lobby] could not load the UI language:', err)),
     example(which) {
       const { pos, forward } = stage.getListenerPose();
@@ -240,12 +255,14 @@ export function createRoomUiImpl(
       const { pos, forward } = stage.getListenerPose();
       windows.update(pos);
       notices.update(now(), pos, forward, dtSec, stage.inVR);
+      messages.update(now(), pos);
     },
     dispose() {
       disposed = true;
       for (const id of [...programs.keys()]) forget(id);
       windows.dispose();
       notices.dispose();
+      messages.dispose();
     },
   };
 }

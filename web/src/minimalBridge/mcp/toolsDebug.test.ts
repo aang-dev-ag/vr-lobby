@@ -63,8 +63,8 @@ describe('lobby_debug', () => {
       persona_instances_put_away: [{ instance: 'c2', persona: 'scout', name: 'Scout 2' }],
       records: { kept_total: 1, kept: [{ id: 'acp-1', key: 'c1' }], forgotten_total: 1, forgotten: ['acp-0'] },
     });
-    // Looking gives it no puppet.
-    expect(t.hub.agents()).toEqual([]);
+    // Looking puts it in the room too.
+    expect(t.hub.agents()).toHaveLength(1);
   });
 
   it('is neither listed for nor run by a process the page started', async () => {

@@ -86,10 +86,10 @@ describe('the puppet of a T3 Code thread', () => {
     r.dispose();
   });
 
-  it('is only for who names itself: building alone gives no puppet', async () => {
+  it('is there for whoever calls a tool, named or not', async () => {
     const r = await room();
     await r.call('world_events');
-    expect(r.hub.agents()).toEqual([]);
+    expect(r.hub.agents()).toHaveLength(1);
     await r.call('puppet_look_at', { player: 'mine' });
     expect(r.hub.agents()).toHaveLength(1);
     r.dispose();

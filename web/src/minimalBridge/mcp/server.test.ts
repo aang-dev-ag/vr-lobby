@@ -22,10 +22,22 @@ describe('JSON-RPC', () => {
     expect(names).not.toContain('puppet_voice');
     expect((await room.rpc('tools/list')).result.tools[0]).not.toHaveProperty('run');
     expect(room.hub.agents()).toEqual([]);
+    // The first call of a tool, whichever it is, puts it in the room: nothing is done without a puppet.
     await room.call('world_events');
-    expect(room.hub.agents()).toEqual([]);
-    await room.call('lobby_say', { text: 'Hello.' });
     expect(room.hub.agents()).toMatchObject([{ id: 'a1', name: 'Agent 1', client: 'claude-code' }]);
+    expect(room.gated).toEqual([{ by: 'a1' }]);
+    room.dispose();
+  });
+
+  it('carries out nothing for an agent that has no puppet, except taking its name', async () => {
+    const room = await setup();
+    room.replies.agent_body = Object.assign(new Error('your puppet was taken away'), { code: 'unavailable' });
+    const refused = await room.call('world_spawn', { shape: { type: 'sphere', radius: 0.1 }, pos: [0, 1, 0] });
+    expect(refused).toMatchObject({ isError: true });
+    expect(textOf(refused)).toBe('unavailable: your puppet was taken away');
+    expect(textOf(await room.call('lobby_say', { text: 'Hi.' }))).toContain('taken away');
+    expect(room.ops).toEqual([]);
+    expect((await room.call('lobby_set_name', { name: 'Mason' })).isError).toBeFalsy();
     room.dispose();
   });
 
@@ -163,6 +175,7 @@ describe('lobby_next_request', () => {
     });
     room.send('tools/call', { name: 'slow' }, 's1', '');
     room.send('tools/call', { name: 'slow' }, 's1', 'mac');
+    await room.tick();
     room.host.drop('mac');
     expect(signals.map((s) => s.aborted)).toEqual([false, true]);
     expect(room.host.sessions).toEqual([{ id: 's1', bridge: '' }]);

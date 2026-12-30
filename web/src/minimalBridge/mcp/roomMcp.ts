@@ -65,6 +65,19 @@ export async function createRoomMcp(options: RoomMcpOptions): Promise<RoomMcp> {
     lifecycle: hub,
     instructions: (session) => (hub.isHosted(session) ? HOSTED_INSTRUCTIONS : PULLING_INSTRUCTIONS),
     ...(options.allows ? { allows: options.allows } : {}),
+    // Nobody acts in the room unseen: whoever calls is there from now on, and has a puppet or is refused.
+    // Naming itself is how a thread gets its own puppet back, so that call is let through as it is.
+    refuses: async (session, tool) => {
+      if (tool === 'lobby_set_name') return null;
+      const { id, convo } = hub.caller(session, true);
+      try {
+        await options.page.run('agent_body', { by: id, ...(convo !== undefined ? { convo } : {}) });
+        return null;
+      } catch (error) {
+        const code = (error as { code?: unknown }).code;
+        return `${typeof code === 'string' ? code : 'internal'}: ${error instanceof Error ? error.message : String(error)}`;
+      }
+    },
     ...(options.serverVersion !== undefined ? { serverVersion: options.serverVersion } : {}),
   });
   host.addTools(
