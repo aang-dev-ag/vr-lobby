@@ -8,12 +8,13 @@ import type * as THREE from 'three';
 import { createPersonaDoor, type PersonaPage } from '../persona/door.ts';
 import { PanelStack } from '../scene/panelStack.ts';
 import type { ScenePanel } from '../ui/scenePanel.ts';
+import type { TalkStream } from '../world/agentTalk.ts';
 import type { PageMessage, ScriptAnswer } from '../world/bridgeV2.ts';
 import type { ScriptQuestion } from './scriptQuestion.ts';
 
 export interface OwnerQuestionsPage extends Omit<PersonaPage, 'link' | 'onQuestion'> {
   /** The link to the own bridge, looked up each time: it is made anew. */
-  link: () => { sendPersona(frame: PageMessage): boolean; answerScript(answer: ScriptAnswer): boolean };
+  link: () => { sendPersona(frame: PageMessage): boolean; answerScript(answer: ScriptAnswer): boolean; listen(): TalkStream | null };
 }
 
 /**

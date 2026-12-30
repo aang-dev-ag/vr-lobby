@@ -15,7 +15,7 @@ import { readStored, writeStored } from '../storedSettings.ts';
 import type { MenuState } from '../xr/menu/types.ts';
 import type { AgentLink, RequestContext } from './agentLink.ts';
 import { AgentTalk, type TalkNote, type TalkState, type TalkStream } from './agentTalk.ts';
-import { listenerName, type TalkChoice } from './talkAim.ts';
+import { listenerName, type FriendListener, type TalkChoice } from './talkAim.ts';
 import { TalkIndicator } from './talkIndicator.ts';
 
 /** Saved history of everything the player dictated, for the wrist menu's Clipboard page. */
@@ -35,8 +35,8 @@ export interface TalkControlOptions {
   /** The player's agent is on. */
   on: () => boolean;
   link: () => AgentLink;
-  /** Why nothing is to be recorded because the friend's agent is faced; null when it is not. */
-  friendsAgent: () => string | null;
+  /** The friend's puppet that is faced, and whether it hears; null when none is. */
+  friends: () => FriendListener | null;
   address: () => TalkAddress;
   selectConvo: (key: string) => void;
   /** Sends what was said, as a request. */
@@ -83,7 +83,7 @@ function copyBrowserClipboard(text: string): Promise<boolean> {
 }
 
 /** A recording goes to the agent, unless it is to be typed somewhere. */
-type TalkContext = TalkAddress['context'] & { typeInto?: TextTarget; heardName?: string };
+type TalkContext = TalkAddress['context'] & { typeInto?: TextTarget; heardName?: string; friend?: Extract<FriendListener, { listen: unknown }> };
 
 export function createTalkControl(opts: TalkControlOptions) {
   const { scene, screens, page } = opts;
@@ -96,6 +96,8 @@ export function createTalkControl(opts: TalkControlOptions) {
   /** The body that hears the talk that is held now, lit for as long. */
   let heardBody: string | null = null;
   let shown: TalkState = 'idle';
+  /** The friend's persona that the recording being made is for. */
+  let relay: TalkContext['friend'];
 
   const dictation = createDictation({
     focused: () => focusedTextField(scene.inVR, opts.roomField()),
@@ -114,29 +116,46 @@ export function createTalkControl(opts: TalkControlOptions) {
 
   const talk: AgentTalk<TalkContext> = new AgentTalk<TalkContext>({
     unavailable: () => {
+      const friends = opts.friends();
+      // Their persona needs nothing of this player's: no agent and no bridge.
+      if (friends && 'listen' in friends) return null;
       if (!opts.on()) return 'Your AI agent is off. Turn it on under "AI Agent" on the page to talk to it.';
       if (opts.link().state !== 'connected') return 'Your agent cannot hear you: the lobby bridge is not connected.';
       if (!opts.link().canListen) return 'Your agent cannot hear you: speech is not set up in the lobby bridge ([stt] in its configuration).';
       // The friend's agent is faced: it is theirs to talk to, and nobody else is meant, so nothing is recorded.
-      return opts.friendsAgent();
+      return friends?.refuse ?? null;
     },
     openMic,
     record: async (track, onSamples) => recordClip(track, await opts.voice.ensureContext(), { onSamples }),
-    listen: (onText) => opts.timed(opts.link().listen(onText)),
+    listen: (onText) => relay?.listen() ?? opts.timed(opts.link().listen(onText)),
     context: (source) => {
       const hit = source.startsWith('vr-') ? aim : source === 'key-field' ? null : opts.pointed();
       const aimed = hit !== null && hit.screen === 'local' && !opts.isPanel(hit.id);
       if (aimed) screens.focus(hit.id);
       typingInto = dictation.target(aimed);
       if (dictation.isScreen(typingInto)) opts.blurRoomField();
+      relay = undefined;
       if (typingInto) return ((heard = heardBody = null), { typeInto: typingInto });
       // Whom it is for is settled now, at the press, and does not change while the control is held or after.
+      const friends = opts.friends();
+      if (friends && 'listen' in friends) {
+        relay = friends;
+        heard = { name: friends.name, how: 'faced' };
+        heardBody = friends.body;
+        return { friend: friends };
+      }
       const address = opts.address();
       heard = address.heard;
       heardBody = address.body;
       return { ...address.context, heardName: address.heard.name };
     },
-    send: (text, { convo, heardName, ...context }) => {
+    send: (text, { convo, heardName, friend, ...context }) => {
+      // Their page has given it to the persona already, and said what it heard.
+      if (friend) {
+        friend.sent(text);
+        dictation.record(text, friend.name);
+        return true;
+      }
       // The words name their own target; a later press may have replaced the one shown.
       if (context.typeInto) return dictation.type((typingInto = context.typeInto), text);
       // The hosted agent's conversation it was said to, though another may have been talked to since.
@@ -145,7 +164,8 @@ export function createTalkControl(opts: TalkControlOptions) {
       dictation.record(text, sent === true ? heardName || 'Agent' : 'not sent');
       return sent;
     },
-    keep: (context) => !context.typeInto,
+    // Words for the friend's persona are not sent later either.
+    keep: (context) => !context.typeInto && !context.friend,
     onChange: render,
   });
   const indicator = new TalkIndicator();
@@ -213,7 +233,7 @@ export function createTalkControl(opts: TalkControlOptions) {
       if (down) aim = aimed;
       if (!down) talk.release(`vr-${side}`);
       // Players who do not use an agent press this button too, and need not hear about it.
-      else if (opts.on()) void talk.press(`vr-${side}`);
+      else if (opts.on() || opts.friends()) void talk.press(`vr-${side}`);
     },
     /** The wrist menu's button: a press starts, the next one sends. */
     toggle: (): void => talk.toggle('menu'),
@@ -226,6 +246,10 @@ export function createTalkControl(opts: TalkControlOptions) {
     },
     get holding(): boolean {
       return talk.holding;
+    },
+    /** Whether what is held now is for the friend's persona, whose body is theirs. */
+    get heardTheirs(): boolean {
+      return relay !== undefined && heardBody === relay.body;
     },
     /** The body that hears what is held now. */
     get heardBody(): string | null {
@@ -242,7 +266,7 @@ export function createTalkControl(opts: TalkControlOptions) {
     /** What the wrist menu says about talking. */
     menu(): Pick<MenuState, 'talkLabel' | 'talkStatus' | 'talking' | 'dictation'> {
       const rest = { talking: talk.holding, dictation: dictation.menu() };
-      if (!opts.on()) return { ...rest, talkLabel: 'Talk to agent', talkStatus: 'Your agent is off: see the Agent tab' };
+      if (!opts.on() && !talk.holding && talk.state !== 'waiting' && !opts.friends()) return { ...rest, talkLabel: 'Talk to agent', talkStatus: 'Your agent is off: see the Agent tab' };
       if (talk.holding) return { ...rest, talkLabel: 'Stop and send', talkStatus: 'Listening… press again to send' };
       if (talk.state === 'waiting') return { ...rest, talkLabel: 'Talk to agent', talkStatus: statusText('waiting') };
       return { ...rest, talkLabel: 'Talk to agent', talkStatus: 'Press, speak, then press again' };

@@ -15,9 +15,10 @@ function page() {
   const made = createOwnerQuestions({
     stage: { scene, getListenerPose: () => ({ pos: new THREE.Vector3(0, 1.6, 0), forward: new THREE.Vector3(0, 0, -1) }) },
     peer: () => null,
-    link: () => ({ sendPersona: () => false, answerScript: (answer) => sent.push(answer) > 0 }),
+    link: () => ({ sendPersona: () => false, listen: () => null, answerScript: (answer) => sent.push(answer) > 0 }),
     storage: null as never,
     friendName: () => 'Ann',
+    bodyOf: () => undefined,
     say: (text) => said.push(text),
   });
   vi.unstubAllGlobals();

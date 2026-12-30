@@ -48,7 +48,7 @@ export interface PanelModel {
   /** The notes the instances keep; null where the bridge has no such thing. */
   memories: readonly InstanceMemory[] | null;
   approvals: readonly Grant[];
-  friendRunning: readonly RunningPersona[];
+  friendRunning: readonly (RunningPersona & { bodies?: readonly string[] })[];
   /** What the other player's bridge lets this player use. */
   granted: ReadonlyArray<{ id: string; rev: number }>;
   field: { id: FieldId; value: string; selection: readonly [number, number] } | null;

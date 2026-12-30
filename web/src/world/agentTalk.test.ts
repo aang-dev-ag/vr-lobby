@@ -206,7 +206,7 @@ describe('AgentTalk', () => {
     await settle();
     expect(talk.keptCount).toBe(0);
     expect(stream.cancelled).toBe(true);
-    expect(notes.at(-1)).toEqual({ kind: 'problem', text: 'It failed (stt_failed). Nothing was typed.' });
+    expect(notes.at(-1)).toEqual({ kind: 'problem', text: 'It failed (stt_failed). Nothing was sent.' });
     expect(send).not.toHaveBeenCalled();
   });
 

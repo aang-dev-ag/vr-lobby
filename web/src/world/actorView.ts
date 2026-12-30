@@ -102,7 +102,7 @@ export class ActorView implements ScenePanel {
         figure.color = actor.color;
         figure.shell.color.set(actor.color ?? 0xdfe6ee);
       }
-      figure.shell.emissive.setHex(!own ? 0x000000 : actor.id === this.heard && this.heardLive ? HEARS : actor.id === this.aimed || actor.id === this.heard ? 0x1c3a52 : 0x000000);
+      figure.shell.emissive.setHex(id === this.heard && this.heardLive ? HEARS : (own && actor.id === this.aimed) || id === this.heard ? 0x1c3a52 : 0x000000);
       // Only for its owner: the friend is told the plain name.
       const name = own && this.outdated(actor.id) ? `${actor.name} · outdated` : actor.name;
       if (figure.name !== name) this.rename(figure, name);
@@ -147,8 +147,8 @@ export class ActorView implements ScenePanel {
    * This player's puppet that hears them: lit softly while it is the one the talk control would address (it is
    * faced), and brightly (`live`) for as long as the control is held to it. Null: none.
    */
-  setHeard(id: string | null, live: boolean): void {
-    this.heard = id;
+  setHeard(id: string | null, live: boolean, theirs = false): void {
+    this.heard = id === null ? null : `${theirs ? 'their' : 'own'}:${id}`;
     this.heardLive = live;
   }
 

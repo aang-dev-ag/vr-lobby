@@ -119,9 +119,16 @@ version number.
 | `state` | `running`, `granted` | What the sender's bridge runs and which `(persona, digest)` the receiver may use |
 | `ask` | `persona` | "May I talk to this?" The receiver's bridge prompts its player |
 | `say` | `id`, `text` | Words for a persona that runs on the receiver's bridge |
+| `voice` | `req`, `id`, `body`, `audio` | The same, spoken: 16 kHz mono 16-bit sound, base64, at most 2 minutes, said to the puppet `body` |
+| `heard` | `req`, `text` or `error` | What the receiver's bridge wrote it down as and gave to the persona, or why not |
 | `line` | `id`, `name`, `text` | An answer of the persona, for the other player |
 | `borrow` | `req`, `persona`, `call` | Use the receiver's voice or tool for one sentence or call |
 | `lent` | `req`, `ok`, `audio`, `mime`, `text`, `error` | The answer to `borrow` |
+
+**Speaking to a body.** A player allowed to talk to the other's persona may face its puppet and hold the talk control,
+as with their own; they need no agent and no bridge for it. Each entry of `state.running` carries `bodies`, the puppet
+ids of its instances. A page from before `bodies` sends none and is never sent `voice`, and it ignores the field, so
+the number stays. The owner's page writes down only what is for a persona it has allowed.
 
 ## 6. Page to bridge
 
@@ -136,7 +143,7 @@ a page that understands them says so in `sys.hello`; neither sends them to an en
 | `persona.revoke { persona_id, digest, peer }` | |
 | `persona.start { persona }` | |
 | `persona.stop { persona_id }` | |
-| `persona.say { persona_id, text }` | The friend's words |
+| `persona.say { persona_id, text, instance? }` | The friend's words; `instance`, sent only where instances are known of, is the one spoken to |
 | `persona.lend { req, persona, call }` | The friend asks for a voice or tool of ours |
 | `persona.borrowed { req, ok, … }` | What the friend answered to `persona.borrow` |
 

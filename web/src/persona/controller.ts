@@ -18,6 +18,7 @@ import type {
   ForgetFrame,
   InstanceState,
   PersonaV2,
+  SayFrame,
   SetAutoApproveFrame,
   StartFrame,
   StartWish,
@@ -26,6 +27,9 @@ import type {
 import { createPersonaPeer, type PersonaChunk, type PersonaPeer } from './peer.ts';
 import { PersonaStore, type Storage } from './store.ts';
 import { block, downgradeOffersV1, downgradePersonaV1, line, MAX_INSTRUCTIONS, MAX_NAME, MAX_SAY, readEntry, readOffers, readPersona, type PeerMessage } from './types.ts';
+import { createVoiceHearer, createVoiceSender } from './voiceRelay.ts';
+import type { TalkStream } from '../world/agentTalk.ts';
+import type { FriendListener } from '../world/talkAim.ts';
 import { approvalWindow, personaPanel, type FieldId, type PanelActions, type PanelModel } from './view.ts';
 
 /** The prompt's buttons work only after this long, so that a press that was on its way does nothing. */
@@ -37,6 +41,10 @@ const PANEL = 'personas';
 const PROMPT = 'approval';
 
 export interface PersonaOptions {
+  /** The puppet in the room that is the body of this conversation. */
+  bodyOf?: (convo: string) => string | undefined;
+  /** The own bridge, writing down speech; null when it cannot. */
+  listen?: () => TalkStream | null;
   scene: THREE.Scene;
   head: () => { pos: THREE.Vector3; forward: THREE.Vector3 };
   key: Promise<PersonKey>;
@@ -161,13 +169,26 @@ export function createPersonas(opts: PersonaOptions) {
     opts.sendBridge({ type: 'persona.people', self: me.id, ...(model.friend ? { peer: model.friend } : {}) });
   };
 
+  /** The puppets its instances stand as here, by which the friend knows whom they face. */
+  const bodiesOf = (id: string): string[] =>
+    model.running.flatMap((r) => {
+      const body = r.id === id && r.convo !== undefined ? opts.bodyOf?.(r.convo) : undefined;
+      return body === undefined ? [] : [body];
+    });
+  let toldBodies = '';
+  let bodiesAt = 0;
+  const allBodies = (): string => model.running.map((r) => bodiesOf(r.id).join()).join(';');
+
   const tellFriendState = (): void => {
     const friend = model.friend;
     if (!friend) return;
+    toldBodies = allBodies();
     peer?.send({
       t: 'state',
       // Each persona once: the other player talks to a persona, and an older page knows no instances.
-      running: model.running.filter((r, i) => r.id !== ASSISTANT_ID && model.running.findIndex((x) => x.id === r.id) === i),
+      running: model.running
+        .filter((r, i) => r.id !== ASSISTANT_ID && model.running.findIndex((x) => x.id === r.id) === i)
+        .map((r) => ({ ...r, bodies: bodiesOf(r.id) })),
       granted: model.approvals.filter((g) => g.peer === friend.key).map((g) => ({ id: g.persona_id, rev: g.rev })),
     });
   };
@@ -440,6 +461,22 @@ export function createPersonas(opts: PersonaOptions) {
     },
   };
 
+  const voiceOut = createVoiceSender((message) => peer?.send(message));
+  const voiceIn = createVoiceHearer({
+    allowed: (id) => {
+      const friend = model.friend;
+      return friend !== null && model.running.some((r) => r.id === id) && model.approvals.some((g) => g.persona_id === id && g.peer === friend.key);
+    },
+    listen: () => opts.listen?.() ?? null,
+    say: (id, body, text) => {
+      // Which of several was spoken to is said only where instances are known of: an older bridge has one.
+      const convo = model.putAway === null ? undefined : model.running.find((r) => r.id === id && r.convo !== undefined && opts.bodyOf?.(r.convo) === body)?.convo;
+      const frame: SayFrame = { type: 'persona.say', persona_id: id, text: block(text, MAX_SAY), ...(convo === undefined ? {} : { instance: convo }) };
+      opts.sendBridge(frame);
+    },
+    answer: (message) => peer?.send(message),
+  });
+
   const fromFriend = (message: PeerMessage): void => {
     switch (message.t) {
       case 'offers':
@@ -452,7 +489,13 @@ export function createPersonas(opts: PersonaOptions) {
       }
       case 'state':
         model.friendRunning = Array.isArray(message.running)
-          ? message.running.slice(0, MAX_THEIR_RUNNING).map((r) => ({ id: String(r?.id), name: line(String(r?.name), MAX_NAME), rev: Number(r?.rev) }))
+          ? message.running.slice(0, MAX_THEIR_RUNNING).map((r) => ({
+              id: String(r?.id),
+              name: line(String(r?.name), MAX_NAME),
+              rev: Number(r?.rev),
+              // Said by a page that can hear the friend; an older one says none.
+              ...(Array.isArray(r?.bodies) ? { bodies: r.bodies.slice(0, 16).map(String) } : {}),
+            }))
           : [];
         model.granted = Array.isArray(message.granted)
           ? message.granted.slice(0, 200).map((g) => ({ id: String(g?.id), rev: Number(g?.rev) }))
@@ -470,6 +513,12 @@ export function createPersonas(opts: PersonaOptions) {
         if (typeof message.id === 'string' && typeof message.text === 'string') {
           opts.sendBridge({ type: 'persona.say', persona_id: message.id.slice(0, 24), text: block(message.text, MAX_SAY) });
         }
+        return;
+      case 'voice':
+        void voiceIn.hear(message);
+        return;
+      case 'heard':
+        voiceOut.answered(message);
         return;
       case 'line': {
         if (typeof message.text !== 'string' || typeof message.name !== 'string') return;
@@ -498,6 +547,8 @@ export function createPersonas(opts: PersonaOptions) {
 
   const friendGone = (): void => {
     peer = null;
+    voiceOut.drop();
+    voiceIn.drop();
     model.friend = null;
     model.theirs = null;
     model.friendRunning = [];
@@ -582,6 +633,25 @@ export function createPersonas(opts: PersonaOptions) {
       const there = model.running.find((r) => r.id === ASSISTANT_ID)?.convo;
       if (there !== undefined) front(there);
       else actions.callAssistant();
+    },
+    /** Speaking to the friend's puppet `puppet`; null when it is no persona of theirs that can hear. */
+    friendsListener(puppet: string): FriendListener | null {
+      const run = model.friendRunning.find((r) => r.bodies?.includes(puppet));
+      const friend = model.friend;
+      if (!run || !friend) return null;
+      const rev = store.get(run.id)?.rev ?? run.rev;
+      if (!model.granted.some((g) => g.id === run.id && g.rev === rev)) {
+        return { refuse: `${friend.name} has not allowed you to talk to ${run.name} yet. Open Personas and ask them.` };
+      }
+      return {
+        name: run.name,
+        body: puppet,
+        listen: () => voiceOut.stream(run.id, puppet),
+        sent: (text) => {
+          addLine(run.id, `You: ${text}`);
+          render();
+        },
+      };
     },
     model: model as Readonly<PanelModel>,
     actions,
@@ -689,6 +759,11 @@ export function createPersonas(opts: PersonaOptions) {
     },
 
     update(): void {
+      // A body comes a moment after its persona, and the friend is told which it is.
+      if (model.friend && now() >= bodiesAt) {
+        bodiesAt = now() + 500;
+        if (allBodies() !== toldBodies) tellFriendState();
+      }
       // The buttons arm: the window is made again once. Every making drops a press that is under way.
       if (prompt && Number.isFinite(armedAt) && now() >= armedAt) {
         armedAt = -Infinity;

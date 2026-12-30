@@ -1,5 +1,6 @@
 import type { Vec3Tuple } from '../protocol/packets.ts';
 import type { AgentInfo } from './agentChat.ts';
+import type { TalkStream } from './agentTalk.ts';
 
 /**
  * Whom the talk button addresses: the agent whose puppet the player faces when they press it
@@ -126,11 +127,39 @@ export function talkChoiceOf(pick: TalkPick, gaze: { head: Vec3Tuple; forward: V
   return chooseTalk(pick, pointed, gaze && pick === 'puppet' ? facedPuppet(gaze.head, gaze.forward, bodies) : null, keyOf);
 }
 
+/**
+ * What facing the friend's puppet leads to: it is one of their personas that hears this player (`listen` records
+ * for it, `sent` is told what it was written down as), or `refuse` says why nothing is heard.
+ */
+export type FriendListener = { refuse: string } | { name: string; body: string; listen: () => TalkStream; sent: (text: string) => void };
+
 /** Why nothing is heard when the friend's agent is faced, said to the player in place of listening; null for any other choice. */
 export function friendsAgentText(choice: TalkChoice, shown: readonly Shown[], friend: string): string | null {
   if (choice.kind !== 'friends') return null;
   const name = shown.find(({ actor, own }) => !own && actor.id === choice.puppet)?.actor.name ?? 'That agent';
   return `${name} is ${friend || 'your friend'}'s agent and cannot hear you. Face one of your own.`;
+}
+
+/** `persona`: what the friend's puppet is to this player, as their page told it; null when it is no persona that could hear. */
+export function friendsListenerOf(choice: TalkChoice, shown: readonly Shown[], friend: string, persona: (puppet: string) => FriendListener | null): FriendListener | null {
+  if (choice.kind !== 'friends') return null;
+  return persona(choice.puppet) ?? { refuse: friendsAgentText(choice, shown, friend) ?? '' };
+}
+
+/**
+ * The body to light, whether it is being spoken to now, and whether it is the friend's: the one that hears what
+ * is held, or before a press (`choice`) the one that would.
+ */
+export function litBody(
+  held: { heardBody: string | null; heardTheirs: boolean },
+  choice: TalkChoice | null,
+  bodyOf: (key: string) => string | undefined,
+  persona: (puppet: string) => FriendListener | null,
+): [body: string | null, live: boolean, theirs: boolean] {
+  if (held.heardBody !== null) return [held.heardBody, true, held.heardTheirs];
+  if (choice?.kind === 'faced') return [bodyOf(choice.key) ?? null, false, false];
+  if (choice?.kind === 'friends' && 'listen' in (persona(choice.puppet) ?? {})) return [choice.puppet, false, true];
+  return [null, false, false];
 }
 
 /** Who is said to be listening while the control is held. `facing`: puppets choose, and the player is in VR. */
