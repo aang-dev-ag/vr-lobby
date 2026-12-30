@@ -568,7 +568,7 @@ describe('step 7 UI controls on minimal bridge', () => {
     }>;
     expect(created?.name).toBe('GUPPI');
     expect(created?.color).toBe('#2ec4b6');
-    expect(created?.voice).toEqual({ owner: created?.voice?.owner, offer: 'kokoro-tts', voice: 'am_fenrir' });
+    expect(created?.voice).toEqual({ owner: created?.voice?.owner, offer: 'kokoro-tts', voice: 'bm_george' });
     expect(created?.instructions).toContain(CHARACTER_OPENING);
     expect((shown.get('personas')!.content as UiContent).title).toBe('Persona: GUPPI');
   });
@@ -615,7 +615,7 @@ describe('step 7 UI controls on minimal bridge', () => {
     expect(updated.id).toBe('guppi-old');
     expect(updated.rev).toBe(stored.rev + 1);
     expect(updated.agent).toEqual({ owner: 'me', offer: 'oc', model: 'm1', effort: 'high' });
-    expect(updated.voice).toEqual({ owner: 'me', offer: 'kokoro-tts', voice: 'am_fenrir' });
+    expect(updated.voice).toEqual({ owner: 'me', offer: 'kokoro-tts', voice: 'bm_george' });
     expect(updated.mcp).toEqual([{ owner: 'me', offer: 't3', tools: ['t3_thread_list'] }]);
     expect(updated.color).toBe('#2ec4b6');
 

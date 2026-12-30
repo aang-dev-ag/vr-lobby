@@ -67,7 +67,10 @@ describe('GUPPI persona template', () => {
       pickGuppiVoice([
         { owner: 'self', offer: { id: 'kokoro', name: 'kokoro', voices: ['af_heart', 'bm_george', 'am_onyx', 'am_fenrir'] } },
       ]),
-    ).toEqual({ owner: 'self', offer: 'kokoro', voice: 'am_fenrir' });
+    ).toEqual({ owner: 'self', offer: 'kokoro', voice: 'bm_george' });
+    expect(
+      pickGuppiVoice([{ owner: 'self', offer: { id: 'kokoro', name: 'kokoro', voices: ['bm_george', 'bm_lewis'] } }])?.voice,
+    ).toBe('bm_lewis');
 
     expect(
       pickGuppiVoice([

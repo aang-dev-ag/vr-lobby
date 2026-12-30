@@ -14,15 +14,16 @@ export const GUPPI_DEFAULT_COLOR = '#2ec4b6';
 export const GUPPI_PREFERRED_VOICES = [
   'guppi',
   'guppy',
+  // The owner's ranking by ear, best first (2026-12-30).
+  'bm_lewis',
+  'am_michael',
+  'am_adam',
+  'bm_george',
   'am_fenrir',
   'am_onyx',
-  'bm_george',
-  'bm_lewis',
   'bm_daniel',
-  'am_adam',
   'uncle_fu',
   'ryan',
-  'am_michael',
 ] as const;
 
 export function pickGuppiVoice(sources: ReadonlyArray<{ owner: string; offer: VoiceOffer }>): VoicePick | undefined {
