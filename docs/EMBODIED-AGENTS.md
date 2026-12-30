@@ -247,7 +247,7 @@ puppet after the task.
 - **What is not there.** The bridge does not read the thread itself: it knows only what is said through
   `lobby_task`. Showing what the task's agent wrote in its own program needs a way to read that program's threads,
   which is outside this repository.
-- **Only the agent that leads speaks unasked; a task speaks when spoken to.** The player, 2026-12-29: *"I would
+- **Only the agents that lead speak unasked; a task speaks when spoken to.** The player, 2026-12-29: *"I would
   like it if an agent or a puppet would speak to me, but only if I speak to it. Aside from that, the orchestrator
   puppet should be the only one to talk to me. But if I single out one and talk to it, then that gives it
   permission to talk back to me."* The bridge holds to it (`hub/tasks.rs`), not the briefs:
@@ -255,16 +255,31 @@ puppet after the task.
     has no id before it connects and a name in a file would be taken by whichever session wears it. While no
     agent leads, which is every setup with one agent or with the lobby's own, nothing below applies and all is as
     it was. The lead ends with that session, or with `{"on": false}`.
+  - **More than one can lead (2026-12-29).** The owner's orchestrator is two: the lobby's assistant, which takes
+    what the player says and passes it on, and the orchestrator's own session, which never asks what the player
+    says and reports with `lobby_say`. With one lead, whichever had it starved the other. So the leads are a set:
+    every session that called `lobby_lead`, and with them, while there is at least one, **the agent the bridge
+    hosts**, which calls nothing (it has no such tool: it is what the player talks to by its nature, and already
+    got what is said to nobody). One of them leaving leaves the others leading. A hosted agent alone does not
+    turn the rule on, or every lobby with one would silence the other agents in it.
   - **`lobby_say` of any other session is refused** (`not_allowed`, before the page is asked for anything) unless
     the player faced its puppet and spoke to it: that opens five minutes (`REPLY_FOR`), which start anew when the
     session takes what was said.
-  - **What is said to nobody** goes to the agent that leads alone, also when a task asks first.
+  - **What is said to nobody** goes to those that lead alone, also when a task asks first: to the hosted agent
+    where there is one, as ever, and else to whichever lead asks with `lobby_next_request`. It is addressed to
+    none of them, so a lead that never asks holds nothing up.
   - **A task is told that it was spoken to with whatever it calls next**: a line is added to that tool's answer,
     upon which it calls `lobby_next_request` once with `timeout_s: 0`. Nothing else reaches a session that does not
     wait: what an MCP server sends by itself is not shown to the model by the programs tried against.
   - **Never lost.** What a task has not taken after a minute (`HAND_OVER_AFTER`), and at once what is said to a
-    task that is finished or whose session ends, goes to the agent that leads: `lobby_next_request` returns it
-    with `"for_task": {"id", "name"}`. The task may then no longer answer it.
+    task that is finished or whose session ends, goes where what is said to nobody goes: `lobby_next_request` of
+    a lead returns it with `"for_task": {"id", "name"}`, and the hosted agent gets it as a prompt whose note from
+    the lobby names that agent and its id. The task may then no longer answer it. The line of the conversation
+    stays the one it was, said to the task, and shows who took it.
+  - **A lead that never asks** (it has not once called `lobby_next_request`) is treated the same when the player
+    faces its puppet and speaks: after the minute it goes to the hosted agent, or to a lead that has asked, with
+    `for_task` naming the lead it was said to. Where no other lead takes requests it stays that lead's own, as
+    with one lead. A lead that does ask keeps what is said to it however long it is busy.
   - What a rule set wakes a task with is not the player's: it opens nothing and stays that task's.
 
 Tested in the bridge (`hub/tasks.rs`, `tests/node.rs`) and in the page's unit tests. **Not seen in a headset.**
@@ -499,7 +514,7 @@ queue of intents) can come at any time.
 | Two controllers at once? | The last command counts. If that proves confusing: a puppet a script steers refuses tool calls until the script lets go |
 | One body for all agents that connect by themselves? | No longer: each session has its own (§3a). Each body has its own window (§3b) |
 | Does every agent get a body, or only one the player gave one? | Every one, made by the page when the session appears: the player asked for that on 2026-12-28 |
-| What happens to what is said while facing a task's puppet? | Decided by the player on 2026-12-29: the task itself answers, and only then may it speak; what it does not take goes to the agent that leads ([§3c](#3c-one-puppet-for-each-task)) |
+| What happens to what is said while facing a task's puppet? | Decided by the player on 2026-12-29: the task itself answers, and only then may it speak; what it does not take goes to the agents that lead ([§3c](#3c-one-puppet-for-each-task)) |
 | Are the hosted agent's conversations separate puppets? | The open ones are, since each is an agent process with its own session. One that is only listed is not |
 | How is the agent chosen that the talk button addresses? | By the puppet the player faces at the press: 25° and 4 m, the one most in the middle (§3a). The pointer on a body still chooses first |
 | And with no puppet faced? | The agent talked to last, named on the strip with `No puppet faced:` |

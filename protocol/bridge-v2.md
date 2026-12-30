@@ -77,8 +77,8 @@ field, and no frame. A page from before reads the list as it always did and igno
 reads `task` where it is there, so with a bridge from before it shows every session that connected, as that bridge
 lists them.
 
-Who may speak (`lobby_lead`, 2026-12-29) is between the bridge and its agents only: no frame and no field of this
-protocol changed for it. A request said to a task's puppet is the same `acp.request` with `to` as before, and a
+Who may speak (`lobby_lead`, 2026-12-29; several sessions and the hosted agent can lead at once) is between the
+bridge and its agents only: no frame and no field of this protocol changed for it. A request said to a task's puppet is the same `acp.request` with `to` as before, and a
 `lobby_say` that is refused sends the page nothing.
 
 A frame the bridge cannot use is answered with `sys.error { code, message }`; the connection stays.

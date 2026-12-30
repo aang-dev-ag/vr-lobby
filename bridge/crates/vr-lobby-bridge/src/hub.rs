@@ -58,6 +58,9 @@ pub trait HostedControl: Send + Sync {
     fn frame(&self, message: PageMessage);
     /// A page has connected.
     fn greet(&self);
+    /// What the player said to the puppet of `from`, an agent that did not take it, while this
+    /// one leads. `line`: where the conversation has it already.
+    fn hand_over(&self, request: PageRequest, from: AgentRef, line: Option<Line>);
     /// A page has gone, perhaps for another one.
     fn page_gone(&self);
     /// It used `lobby_say` in the conversation `convo`: its answer needs no notice of its own.
@@ -87,7 +90,7 @@ struct Queued {
     line: Option<Line>,
     /// When the player said it.
     at: Instant,
-    /// The task whose puppet it was said to, when it went to the leading agent instead.
+    /// The agent whose puppet it was said to, when it went to the agents that lead instead.
     for_task: Option<AgentRef>,
 }
 
@@ -114,6 +117,8 @@ struct Agent {
     task: Option<AgentTask>,
     /// Its player spoke to it: until then it may answer, also where another agent leads.
     may_speak: Option<Instant>,
+    /// It has asked what the player says (`lobby_next_request`).
+    asked: bool,
 }
 
 /// What one MCP session has open, and when it was last heard from.
@@ -144,9 +149,9 @@ struct State {
     api_seen: Option<Instant>,
     /// The agent the bridge hosts, when it does.
     hosted: Option<AgentInfo>,
-    /// The session that said it is the one the player talks to (`lobby_lead`). While there is
-    /// one, the other sessions are its tasks: they speak only when spoken to.
-    lead: Option<String>,
+    /// The sessions that said they are the ones the player talks to (`lobby_lead`). While
+    /// there is one, the other sessions are their tasks: they speak only when spoken to.
+    leads: Vec<String>,
 }
 
 pub struct Hub {
@@ -213,7 +218,7 @@ impl Default for Hub {
                 announced: "[]".into(),
                 api_seen: None,
                 hosted: None,
-                lead: None,
+                leads: Vec::new(),
             }),
         }
     }
@@ -470,7 +475,8 @@ impl Hub {
         let Some(request) = sanitize_request(request) else {
             return;
         };
-        if let Some(control) = self.control() {
+        let control = self.control();
+        if let Some(control) = &control {
             // A command spoken to the lobby is for the lobby, whichever agent was chosen.
             let command = request.source == Some(RequestSource::Voice)
                 && self.ext.current().commands.read(&request.text).is_some();
@@ -513,16 +519,21 @@ impl Hub {
             at: Instant::now(),
             for_task: None,
         };
-        // Said to a task's puppet: that task may answer, or the leading agent gets it.
-        let queued = tasks::addressed(&mut state, queued);
-        let to = queued.to.clone();
-        // Who gets it is recorded by the caller that takes it, in `next_request`.
-        if let Pushed::Dropped(lost) = state.requests.push(queued, to) {
-            tracing::info!("no agent is taking requests: dropped the oldest one");
-            if let Some(line) = lost.line {
-                self.amend(&mut state, &line, |m| m.undelivered = true);
+        // Said to a task's puppet: that task may answer, or the agents that lead get it.
+        let mut for_hosted = tasks::ForHosted::new();
+        let hosted = control.is_some();
+        if let Some(queued) = self.addressed(&mut state, queued, hosted, &mut for_hosted) {
+            let to = queued.to.clone();
+            // Who gets it is recorded by the caller that takes it, in `next_request`.
+            if let Pushed::Dropped(lost) = state.requests.push(queued, to) {
+                tracing::info!("no agent is taking requests: dropped the oldest one");
+                if let Some(line) = lost.line {
+                    self.amend(&mut state, &line, |m| m.undelivered = true);
+                }
             }
         }
+        drop(state);
+        self.pass_to_hosted(for_hosted);
     }
 
     fn taken(&self, agent: &str, queued: &Queued) {
@@ -546,6 +557,9 @@ impl Hub {
         }
         let (waiter, mut receiver) = {
             let mut state = self.lock();
+            if let Some(asking) = state.agents.get_mut(agent) {
+                asking.asked = true;
+            }
             let own_only = tasks::led(&state, agent);
             if let Some(queued) = state.requests.take_for(Some(agent), own_only) {
                 drop(state);
@@ -680,6 +694,7 @@ impl Hub {
                     shown: false,
                     task: None,
                     may_speak: None,
+                    asked: false,
                 },
             );
             id
@@ -697,6 +712,8 @@ impl Hub {
     }
 
     pub fn dismiss(&self, agent: &str) {
+        let hosted = self.control().is_some();
+        let mut for_hosted = tasks::ForHosted::new();
         {
             let mut state = self.lock();
             let Some(gone) = state.agents.shift_remove(agent) else {
@@ -705,22 +722,23 @@ impl Hub {
             if let Some(session) = gone.session {
                 state.activity.remove(&session);
             }
-            if state.lead.as_deref() == Some(agent) {
-                state.lead = None;
-            }
+            state.leads.retain(|lead| lead != agent);
             let name = AgentRef {
                 id: agent.to_owned(),
                 name: gone.name,
             };
             for queued in state.requests.forget(agent) {
-                // What was said to a task that has ended goes to the agent that leads.
-                if let Some(queued) = self.hand_over(&mut state, queued, name.clone())
+                // What was said to an agent that has ended goes to the agents that lead.
+                let from = name.clone();
+                if let Some(queued) =
+                    self.hand_over(&mut state, queued, from, hosted, &mut for_hosted)
                     && let Some(line) = queued.line
                 {
                     self.amend(&mut state, &line, |m| m.undelivered = true);
                 }
             }
         }
+        self.pass_to_hosted(for_hosted);
         self.pictures
             .drop_owner(&crate::pictures::PictureOwner::Agent(agent.to_owned()));
         self.announce(false);

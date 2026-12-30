@@ -182,13 +182,15 @@ impl Hosted {
     /// What the player typed or said, as a prompt for the conversation in front; or what a rule
     /// set woke an agent with, for the conversation it names. While that agent is busy or
     /// starting it waits its turn. `friend`: the other player's name, and the conversation of
-    /// the persona they said it to.
+    /// the persona they said it to. `handed`: the agent whose puppet the player said it to and
+    /// that did not take it, and the line the conversation has of it already.
     pub(super) fn request(
         &self,
         state: &mut State,
         request: PageRequest,
         wake: Option<Wake>,
         friend: Option<(String, String)>,
+        handed: Option<(AgentRef, Option<Line>)>,
     ) {
         let spoken = request.source == Some(RequestSource::Voice);
         let heard = spoken
@@ -196,7 +198,19 @@ impl Hosted {
             .flatten();
         // A script of an extension does it, where one takes the action; only for the player's
         // own words, never for the other player's or a rule set's.
-        let own = friend.is_none() && wake.is_none();
+        let own = friend.is_none() && wake.is_none() && handed.is_none();
+        let (handed, known) = handed.map_or((None, None), |(from, line)| (Some(from), line));
+        // What was handed over is a line already, said to the other agent: it is not said twice.
+        let put = |line: NewLine| match &known {
+            Some(known) => {
+                self.hub.amend_line(known, |m| {
+                    m.taken_by = line.taken_by;
+                    m.undelivered = line.undelivered;
+                });
+                known.clone()
+            }
+            None => self.hub.add_line(ChatFrom::Player, line),
+        };
         if let Some(heard) = heard
             .as_ref()
             .filter(|h| own && self.hub.ext.current().scripts.takes(&h.action))
@@ -245,7 +259,7 @@ impl Hosted {
         let refused = |mut line: NewLine, agent: AgentRef| {
             line.agent = Some(agent);
             line.undelivered = true;
-            self.hub.add_line(ChatFrom::Player, line);
+            put(line);
         };
         let Some(slot) = state.slot(&key) else {
             return refused(line, agent);
@@ -288,6 +302,9 @@ impl Hosted {
         if let Some(name) = &friend {
             context.push(format!("This was said by {name}, the other player, not by your player. A question your tools raise is still put to your player."));
         }
+        if let Some(AgentRef { id, name }) = &handed {
+            context.push(format!("Your player said this facing the puppet of the agent \"{name}\" (id {id}), and it is handed to you instead: that agent does not listen for what the player says, has finished or has ended. Deal with it as the one that leads: answer the player, or pass it on to that agent or to whoever runs it."));
+        }
         let context =
             (!context.is_empty()).then(|| format!("(From the lobby: {})", context.join(" ")));
         let Some(slot) = state.slot(&key) else {
@@ -323,7 +340,7 @@ impl Hosted {
                 Ok(()) => {
                     line.agent = addressed.then(|| agent.clone());
                     line.taken_by = Some(agent);
-                    self.hub.add_line(ChatFrom::Player, line);
+                    put(line);
                     return;
                 }
                 Err((why, _)) => {
@@ -344,7 +361,7 @@ impl Hosted {
             return refused(line, agent);
         }
         line.agent = addressed.then_some(agent);
-        let line = self.hub.add_line(ChatFrom::Player, line);
+        let line = put(line);
         if let Some(slot) = state.slot_mut(&key) {
             slot.waiting.push_back(Waiting {
                 pictures: request.pictures().cloned().collect(),

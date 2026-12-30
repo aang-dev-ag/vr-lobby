@@ -376,6 +376,67 @@ async fn a_task_answers_its_player_only_when_spoken_to() {
 }
 
 #[tokio::test]
+async fn two_sessions_lead_and_the_one_that_asks_gets_what_the_player_says() {
+    let node = start().await;
+    let page = FakePage::connect(&node).await;
+    // The one that takes what the player says, and the one that only reports.
+    let asking = mcp_client(&mcp_url(&node)).await;
+    ok(&asking, "lobby_set_name", json!({ "name": "Assistant" })).await;
+    ok(&asking, "lobby_lead", json!({})).await;
+    let silent = mcp_client(&mcp_url(&node)).await;
+    ok(&silent, "lobby_set_name", json!({ "name": "Orchestrator" })).await;
+    let said = ok(&silent, "lobby_lead", json!({})).await;
+    assert_eq!(said["lead"], true);
+    assert_eq!(
+        said["leads"],
+        json!([{ "id": "a1", "name": "Assistant" }, { "id": "a2", "name": "Orchestrator" }])
+    );
+    let task = mcp_client(&mcp_url(&node)).await;
+    ok(&task, "lobby_set_name", json!({ "name": "Voice picker" })).await;
+
+    // Both that lead speak unasked; the task does not.
+    ok(&asking, "lobby_say", json!({ "text": "Passed on." })).await;
+    ok(&silent, "lobby_say", json!({ "text": "Started." })).await;
+    let unasked = call(&task, "lobby_say", json!({ "text": "Done." })).await;
+    assert!(text(&unasked).starts_with("not_allowed"));
+
+    // Said to nobody: never the task's, and not held for the one that does not ask.
+    page.request("a new task");
+    until(|| node.hub.has_requests()).await;
+    let none = ok(&task, "lobby_next_request", json!({ "timeout_s": 0 })).await;
+    assert_eq!(none["request"], Value::Null);
+    let got = ok(&asking, "lobby_next_request", json!({ "timeout_s": 0 })).await;
+    assert_eq!(got["request"]["text"], "a new task");
+
+    // One gives it up and is a task of the other; then it leads again.
+    let off = ok(&silent, "lobby_lead", json!({ "on": false })).await;
+    assert_eq!(off["leads"], json!([{ "id": "a1", "name": "Assistant" }]));
+    let refused = call(&silent, "lobby_say", json!({ "text": "Still here." })).await;
+    assert!(text(&refused).starts_with("not_allowed"));
+    ok(&silent, "lobby_lead", json!({})).await;
+
+    // Said to its puppet, and its session ends untaken: the other one gets it, by name.
+    let to_lead = json!({ "text": "how far is it", "peer_id": 0, "at_ms": 2, "to": "a2" });
+    page.out
+        .send(json!({ "type": "acp.request", "request": to_lead }))
+        .unwrap();
+    until(|| node.hub.has_requests()).await;
+    silent.cancel().await.unwrap();
+    until(|| node.hub.list_agents().len() == 2).await;
+    let got = ok(&asking, "lobby_next_request", json!({ "timeout_s": 0 })).await;
+    assert_eq!(got["request"]["text"], "how far is it");
+    assert_eq!(
+        got["request"]["for_task"],
+        json!({ "id": "a2", "name": "Orchestrator" })
+    );
+    // The one that is left still leads.
+    ok(&asking, "lobby_say", json!({ "text": "It ended." })).await;
+    let unasked = call(&task, "lobby_say", json!({ "text": "Done." })).await;
+    assert!(text(&unasked).starts_with("not_allowed"));
+    node.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_hung_up_caller_loses_no_request() {
     let node = start().await;
     let page = FakePage::connect(&node).await;

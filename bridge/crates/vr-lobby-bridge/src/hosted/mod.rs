@@ -789,7 +789,12 @@ impl Hosted {
 impl HostedControl for Hosted {
     fn ask(&self, request: PageRequest, wake: Option<Wake>) {
         let mut state = self.lock();
-        self.request(&mut state, request, wake, None);
+        self.request(&mut state, request, wake, None, None);
+    }
+
+    fn hand_over(&self, request: PageRequest, from: AgentRef, line: Option<Line>) {
+        let mut state = self.lock();
+        self.request(&mut state, request, None, None, Some((from, line)));
     }
 
     fn ask_friend(&self, request: PageRequest, name: String, persona_id: &str) {
@@ -800,7 +805,7 @@ impl HostedControl for Hosted {
             .find(|s| s.running().is_some_and(|r| r.persona.id == persona_id))
             .map(|s| s.key.clone());
         if let Some(convo) = convo {
-            self.request(&mut state, request, None, Some((name, convo)));
+            self.request(&mut state, request, None, Some((name, convo)), None);
         }
     }
 

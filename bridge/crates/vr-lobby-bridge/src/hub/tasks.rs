@@ -21,48 +21,24 @@ pub const MAX_THREAD_CHARS: usize = 80;
 
 /// How long a task may answer after its player spoke to it.
 pub const REPLY_FOR: Duration = Duration::from_secs(5 * 60);
-/// What was said to a task that has not taken it by then goes to the agent that leads.
+/// What was said to a task that has not taken it by then goes to the agents that lead.
 pub const HAND_OVER_AFTER: Duration = Duration::from_secs(60);
 pub(super) const HAND_OVER_CHECK: Duration = Duration::from_secs(5);
 
-/// Whether `agent` is a task of the agent that leads: there is such an agent, and it is another.
+/// Whether `agent` is one of the sessions that lead.
+pub(super) fn leads(state: &State, agent: &str) -> bool {
+    state.leads.iter().any(|lead| lead == agent)
+}
+
+/// Whether `agent` is a task of the agents that lead: there are such agents, and it is none of
+/// them. The agent the bridge hosts is never one: while any session leads, it leads too.
 pub(super) fn led(state: &State, agent: &str) -> bool {
-    let lead = state.lead.as_deref();
-    lead.is_some_and(|lead| lead != agent && state.agents.contains_key(lead))
-        && state.agents.contains_key(agent)
+    !state.leads.is_empty() && !leads(state, agent) && state.agents.contains_key(agent)
 }
 
-/// To the agent that leads, marked with the task it was said to.
-fn redirected(state: &State, mut queued: Queued, task: AgentRef) -> Queued {
-    queued.to.clone_from(&state.lead);
-    queued.for_task = Some(task);
-    queued
-}
-
-/// What the player said, on its way into the queue. Said to a task's puppet, it lets that task
-/// answer; said to one that is finished, it goes to the agent that leads at once.
-pub(super) fn addressed(state: &mut State, queued: Queued) -> Queued {
-    let Some(to) = queued.to.clone().filter(|to| led(state, to)) else {
-        return queued;
-    };
-    let Some(agent) = state.agents.get_mut(&to).filter(|_| queued.rules.is_none()) else {
-        return queued;
-    };
-    if agent
-        .task
-        .as_ref()
-        .is_some_and(|t| t.status == TaskStatus::Finished)
-    {
-        agent.may_speak = None;
-        let task = AgentRef {
-            id: to,
-            name: agent.name.clone(),
-        };
-        return redirected(state, queued, task);
-    }
-    agent.may_speak = Some(Instant::now() + REPLY_FOR);
-    queued
-}
+/// What goes to the hosted agent once the lock is released, each with whose puppet it was said
+/// to.
+pub(super) type ForHosted = Vec<(Queued, AgentRef)>;
 
 /// `agent` took what its player said to it: the time it may answer in starts anew.
 pub(super) fn heard(state: &mut State, agent: &str, queued: &Queued) {
@@ -105,7 +81,7 @@ fn find(state: &State, of: &str) -> Result<String, PageError> {
 }
 
 impl Hub {
-    /// `lobby_lead`: `agent` is the one the player talks to, or no longer is.
+    /// `lobby_lead`: `agent` is one of those the player talks to, or no longer is.
     pub fn lead(&self, agent: &str, on: bool) -> Result<Value, PageError> {
         let out = {
             let mut state = self.lock();
@@ -113,19 +89,25 @@ impl Hub {
             let session = state.agents.get_mut(agent).ok_or_else(ended)?;
             session.shown = true;
             let name = session.name.clone();
+            state.leads.retain(|lead| lead != agent);
             if on {
-                state.lead = Some(agent.to_owned());
-            } else if state.lead.as_deref() == Some(agent) {
-                state.lead = None;
+                state.leads.push(agent.to_owned());
             }
-            let lead = state.lead.as_deref() == Some(agent);
-            json!({ "id": agent, "name": name, "lead": lead })
+            // With whom it leads: the others that said so, and the agent the bridge hosts.
+            let hosted = state.hosted.as_ref().filter(|_| !state.leads.is_empty());
+            let all: Vec<AgentRef> = hosted
+                .map(|h| &h.id)
+                .into_iter()
+                .chain(&state.leads)
+                .filter_map(|id| Self::agent_ref(&state, id))
+                .collect();
+            json!({ "id": agent, "name": name, "lead": on, "leads": all })
         };
         self.announce(false);
         Ok(out)
     }
 
-    /// Whether `agent` may use `lobby_say` now. Where another agent leads, only as an answer.
+    /// Whether `agent` may use `lobby_say` now. Where other agents lead, only as an answer.
     pub(super) fn may_say(&self, agent: &str) -> Result<(), PageError> {
         let state = self.lock();
         if !led(&state, agent) {
@@ -147,24 +129,57 @@ impl Hub {
         led(&state, agent) && state.requests.has_for(agent)
     }
 
-    /// Passes what was said to the task `task` on to the agent that leads. Gives it back where
-    /// none does, or it was not the player's.
-    pub(super) fn hand_over(
+    /// What the player said, on its way into the queue. Said to a task's puppet, it lets that
+    /// task answer; said to one that is finished, it goes to the agents that lead at once, and
+    /// nothing comes back.
+    pub(super) fn addressed(
         &self,
         state: &mut State,
         queued: Queued,
-        task: AgentRef,
+        hosted: bool,
+        out: &mut ForHosted,
     ) -> Option<Queued> {
-        let leads = state
-            .lead
-            .as_ref()
-            .is_some_and(|lead| *lead != task.id && state.agents.contains_key(lead));
-        if !leads || queued.rules.is_some() || queued.for_task.is_some() {
+        let Some(to) = queued.to.clone().filter(|to| led(state, to)) else {
+            return Some(queued);
+        };
+        let Some(agent) = state.agents.get_mut(&to).filter(|_| queued.rules.is_none()) else {
+            return Some(queued);
+        };
+        let finished = |t: &AgentTask| t.status == TaskStatus::Finished;
+        if agent.task.as_ref().is_some_and(finished) {
+            agent.may_speak = None;
+            let name = agent.name.clone();
+            let task = AgentRef { id: to, name };
+            return self.hand_over(state, queued, task, hosted, out);
+        }
+        agent.may_speak = Some(Instant::now() + REPLY_FOR);
+        Some(queued)
+    }
+
+    /// Passes what was said to the puppet of `from` on to the agents that lead: to the hosted
+    /// one (`hosted`: there is one; into `out`), else to whichever of them asks first, as what
+    /// is said to nobody goes. Gives it back where nobody else leads, or it was not the
+    /// player's.
+    pub(super) fn hand_over(
+        &self,
+        state: &mut State,
+        mut queued: Queued,
+        from: AgentRef,
+        hosted: bool,
+        out: &mut ForHosted,
+    ) -> Option<Queued> {
+        let another = hosted || state.leads.iter().any(|lead| *lead != from.id);
+        if state.leads.is_empty() || !another || queued.rules.is_some() || queued.for_task.is_some()
+        {
             return Some(queued);
         }
-        let queued = redirected(state, queued, task);
-        let to = queued.to.clone();
-        if let Pushed::Dropped(lost) = state.requests.push(queued, to)
+        if hosted {
+            out.push((queued, from));
+            return None;
+        }
+        queued.to = None;
+        queued.for_task = Some(from);
+        if let Pushed::Dropped(lost) = state.requests.push(queued, None)
             && let Some(line) = lost.line
         {
             self.amend(state, &line, |m| m.undelivered = true);
@@ -172,39 +187,62 @@ impl Hub {
         None
     }
 
-    /// What was said to a task that has not taken it in [`HAND_OVER_AFTER`] goes to the agent
-    /// that leads, so that it is not lost with a task that does not listen.
-    pub fn hand_over_late(&self) {
-        let mut state = self.lock();
-        if state.lead.is_none() {
-            return;
-        }
-        let now = Instant::now();
-        let tasks: Vec<String> = state
-            .agents
-            .keys()
-            .filter(|id| led(&state, id))
-            .cloned()
-            .collect();
-        let late = state.requests.take_where(|queued: &Queued, to| {
-            queued.rules.is_none()
-                && queued.for_task.is_none()
-                && tasks.iter().any(|t| t == to)
-                && now.saturating_duration_since(queued.at) >= HAND_OVER_AFTER
-        });
-        for queued in late {
-            let id = queued.to.clone().unwrap_or_default();
-            let Some(agent) = state.agents.get_mut(&id) else {
-                continue;
-            };
-            agent.may_speak = None;
-            let name = agent.name.clone();
-            let task = AgentRef { id, name };
-            if let Some(back) = self.hand_over(&mut state, queued, task) {
-                let to = back.to.clone();
-                state.requests.put_back(back, to);
+    /// Gives the hosted agent what was handed over to it. Never with the lock held.
+    pub(super) fn pass_to_hosted(&self, handed: ForHosted) {
+        let control = self.control();
+        for (queued, from) in handed {
+            match &control {
+                Some(control) => control.hand_over(queued.request, from, queued.line),
+                None => {
+                    if let Some(line) = queued.line {
+                        self.amend_line(&line, |m| m.undelivered = true);
+                    }
+                }
             }
         }
+    }
+
+    /// What was said to a task that has not taken it in [`HAND_OVER_AFTER`] goes to the agents
+    /// that lead, so that it is not lost with a task that does not listen. So does what was
+    /// said to one of them that never asks what the player says, where another one takes it.
+    pub fn hand_over_late(&self) {
+        let hosted = self.control().is_some();
+        let mut out = ForHosted::new();
+        {
+            let mut state = self.lock();
+            if state.leads.is_empty() {
+                return;
+            }
+            let now = Instant::now();
+            let asks = |id: &String| state.agents.get(id).is_some_and(|a| a.asked);
+            let taken = hosted || state.leads.iter().any(asks);
+            let due: Vec<String> = state
+                .agents
+                .keys()
+                .filter(|id| led(&state, id) || (taken && leads(&state, id) && !asks(id)))
+                .cloned()
+                .collect();
+            let late = state.requests.take_where(|queued: &Queued, to| {
+                queued.rules.is_none()
+                    && queued.for_task.is_none()
+                    && due.iter().any(|t| t == to)
+                    && now.saturating_duration_since(queued.at) >= HAND_OVER_AFTER
+            });
+            for queued in late {
+                let id = queued.to.clone().unwrap_or_default();
+                let Some(agent) = state.agents.get_mut(&id) else {
+                    continue;
+                };
+                agent.may_speak = None;
+                let name = agent.name.clone();
+                let from = AgentRef { id, name };
+                if let Some(back) = self.hand_over(&mut state, queued, from, hosted, &mut out) {
+                    let to = back.to.clone();
+                    state.requests.put_back(back, to);
+                }
+            }
+        }
+        self.pass_to_hosted(out);
     }
 
     /// The session has named itself or used a tool: from now on it is an agent of the room.
@@ -318,6 +356,7 @@ mod tests {
 
     use super::super::{AGENT_QUIET, AGENT_SILENT, Reach};
     use super::*;
+    use vr_lobby_bridge_proto::HOSTED_AGENT_ID as HOSTED;
 
     fn change(status: Option<TaskStatus>, thread: Option<&str>, note: Option<&str>) -> TaskChange {
         TaskChange {
@@ -646,6 +685,239 @@ mod tests {
             json!({ "id": task, "name": "Voice picker" })
         );
         assert!(!hub.chat_history()[0].undelivered);
+    }
+
+    /// A hub with two agents that lead, of which only the first asks what the player says, and
+    /// a task.
+    fn two_leads() -> (Hub, String, String, String) {
+        let (hub, asking, task) = led_hub();
+        let silent = hub.admit(Reach::Http, None);
+        hub.rename(&silent, "Orchestrator");
+        let said = hub.lead(&silent, true).unwrap();
+        assert_eq!(said["lead"], true);
+        assert_eq!(
+            said["leads"],
+            json!([{ "id": asking, "name": "Guppi" }, { "id": silent, "name": "Orchestrator" }])
+        );
+        (hub, asking, silent, task)
+    }
+
+    #[tokio::test]
+    async fn several_agents_lead_and_one_leaving_keeps_the_others() {
+        let (hub, asking, silent, task) = two_leads();
+        assert!(hub.may_say(&asking).is_ok() && hub.may_say(&silent).is_ok());
+        assert_eq!(hub.may_say(&task).unwrap_err().code, "not_allowed");
+        // Said twice, it leads once.
+        assert_eq!(hub.lead(&silent, true).unwrap()["leads"][1]["id"], silent);
+
+        // One gives it up: it is a task of the other now.
+        let said = hub.lead(&asking, false).unwrap();
+        assert_eq!(said["lead"], false);
+        assert_eq!(
+            said["leads"],
+            json!([{ "id": silent, "name": "Orchestrator" }])
+        );
+        assert!(hub.may_say(&asking).is_err() && hub.may_say(&task).is_err());
+        assert!(hub.may_say(&silent).is_ok());
+        hub.lead(&asking, true).unwrap();
+
+        // One ends: the other still leads.
+        hub.dismiss(&silent);
+        assert!(hub.may_say(&asking).is_ok());
+        assert!(hub.may_say(&task).is_err());
+        hub.dismiss(&asking);
+        assert!(
+            hub.may_say(&task).is_ok(),
+            "nobody leads: nothing is held back"
+        );
+    }
+
+    #[tokio::test]
+    async fn what_is_said_to_nobody_goes_to_the_lead_that_asks() {
+        let (hub, asking, silent, task) = two_leads();
+        hub.player_request(said("a new task please", None));
+        assert_eq!(next(&hub, &task).await, None, "never to a task");
+        let got = next(&hub, &asking).await.unwrap();
+        assert_eq!(got["text"], "a new task please");
+        assert!(got.get("for_task").is_none());
+        assert_eq!(hub.chat_history()[0].taken_by.as_ref().unwrap().id, asking);
+
+        // The one that never asks is not waited for: the one that waits has it at once.
+        let hub = Arc::new(hub);
+        let waiting = tokio::spawn({
+            let (hub, asking) = (hub.clone(), asking.clone());
+            async move {
+                hub.next_request(&asking, Duration::from_secs(60), CancellationToken::new())
+                    .await
+            }
+        });
+        while !hub.list_agents().iter().any(|a| a.listening) {
+            tokio::task::yield_now().await;
+        }
+        hub.player_request(said("another", None));
+        assert_eq!(waiting.await.unwrap().unwrap()["text"], "another");
+        assert!(!hub.has_requests());
+
+        // And should it ask after all, it is given what is there, as one that leads.
+        hub.player_request(said("a third", None));
+        assert_eq!(next(&hub, &silent).await.unwrap()["text"], "a third");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_is_said_to_a_lead_that_never_asks_goes_to_one_that_does() {
+        let (hub, asking, silent, task) = two_leads();
+        assert_eq!(next(&hub, &asking).await, None, "it asks");
+        hub.player_request(said("how far are you", Some(&silent)));
+        hub.player_request(said("and you", Some(&asking)));
+        tokio::time::advance(HAND_OVER_AFTER - Duration::from_secs(1)).await;
+        hub.hand_over_late();
+        assert_eq!(next(&hub, &task).await, None);
+        // Its own, which stays its own however late: it asks.
+        let own = next(&hub, &asking).await.unwrap();
+        assert_eq!(own["text"], "and you");
+        assert!(own.get("for_task").is_none());
+        assert_eq!(next(&hub, &asking).await, None, "not before the minute");
+        hub.player_request(said("still yours", Some(&asking)));
+
+        tokio::time::advance(HAND_OVER_AFTER).await;
+        hub.hand_over_late();
+        hub.hand_over_late();
+        assert_eq!(next(&hub, &task).await, None);
+        // Its own first: what is handed over waits behind what was there.
+        let own = next(&hub, &asking).await.unwrap();
+        assert_eq!(own["text"], "still yours");
+        assert!(own.get("for_task").is_none());
+        let got = next(&hub, &asking).await.unwrap();
+        assert_eq!(got["text"], "how far are you");
+        assert_eq!(got["spoken"], true);
+        assert_eq!(
+            got["for_task"],
+            json!({ "id": silent, "name": "Orchestrator" })
+        );
+        let line = &hub.chat_history()[0];
+        assert!(!line.undelivered);
+        assert_eq!(line.agent.as_ref().unwrap().id, silent);
+        assert_eq!(line.taken_by.as_ref().unwrap().id, asking);
+        assert!(hub.may_say(&silent).is_ok(), "it leads, and may answer");
+
+        // What a task does not take goes the same way.
+        hub.player_request(said("are you stuck", Some(&task)));
+        tokio::time::advance(HAND_OVER_AFTER).await;
+        hub.hand_over_late();
+        let got = next(&hub, &asking).await.unwrap();
+        assert_eq!(got["for_task"]["name"], "Voice picker");
+
+        // What was said to a lead that ends untaken goes to the one that is left.
+        hub.player_request(said("before you go", Some(&silent)));
+        hub.dismiss(&silent);
+        let got = next(&hub, &asking).await.unwrap();
+        assert_eq!(got["text"], "before you go");
+        assert_eq!(got["for_task"]["id"], silent);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_is_said_to_a_lead_stays_its_own_where_no_other_takes_it() {
+        // Alone, as it was: it is kept for the one that leads, however long that takes.
+        let (hub, lead, _task) = led_hub();
+        hub.player_request(said("for you", Some(&lead)));
+        tokio::time::advance(HAND_OVER_AFTER * 2).await;
+        hub.hand_over_late();
+        let got = next(&hub, &lead).await.unwrap();
+        assert!(got.get("for_task").is_none());
+
+        // Two that lead and neither has asked yet: nobody to hand it to.
+        let (hub, first, second, _task) = two_leads();
+        hub.player_request(said("for the second", Some(&second)));
+        tokio::time::advance(HAND_OVER_AFTER * 2).await;
+        hub.hand_over_late();
+        assert_eq!(next(&hub, &first).await, None);
+        let got = next(&hub, &second).await.unwrap();
+        assert_eq!(got["text"], "for the second");
+        assert!(got.get("for_task").is_none());
+    }
+
+    /// The agent the bridge hosts, as far as the hub sees it: what it is handed.
+    #[derive(Default)]
+    struct FakeHosted {
+        asked: std::sync::Mutex<Vec<String>>,
+    }
+
+    impl super::super::HostedControl for FakeHosted {
+        fn ask(&self, request: PageRequest, _wake: Option<super::super::Wake>) {
+            self.asked.lock().unwrap().push(request.text);
+        }
+        fn ask_friend(&self, _request: PageRequest, _name: String, _persona_id: &str) {}
+        fn name_in(&self, _convo: &str) -> Option<String> {
+            None
+        }
+        fn frame(&self, _message: vr_lobby_bridge_proto::v2_page::PageMessage) {}
+        fn hand_over(
+            &self,
+            request: PageRequest,
+            from: AgentRef,
+            line: Option<super::super::Line>,
+        ) {
+            let known = if line.is_some() { "a line" } else { "no line" };
+            let text = format!("{} (to {}, {known})", request.text, from.name);
+            self.asked.lock().unwrap().push(text);
+        }
+        fn greet(&self) {}
+        fn page_gone(&self) {}
+        fn spoke(&self, _convo: &str) {}
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_hosted_agent_leads_with_the_sessions_that_do() {
+        let hosted = Arc::new(FakeHosted::default());
+        let asked = || std::mem::take(&mut *hosted.asked.lock().unwrap());
+        let control: Arc<dyn super::super::HostedControl> = hosted.clone();
+        let with_hosted = |hub: &Hub| hub.set_control(Some(Arc::downgrade(&control)));
+
+        // Nobody leads: what is said to a session stays that session's, however late.
+        let hub = Hub::default();
+        with_hosted(&hub);
+        let free = hub.admit(Reach::Http, None);
+        hub.appear(&free);
+        hub.player_request(said("for nobody", None));
+        hub.player_request(said("kept", Some(&free)));
+        tokio::time::advance(HAND_OVER_AFTER).await;
+        hub.hand_over_late();
+        assert_eq!(asked(), ["for nobody"]);
+        assert_eq!(next(&hub, &free).await.unwrap()["text"], "kept");
+
+        // A session leads and never asks: the hosted agent takes what it and its tasks do not.
+        let (hub, silent, task) = led_hub();
+        with_hosted(&hub);
+        assert!(hub.may_say(HOSTED).is_ok() && hub.may_say(&silent).is_ok());
+        assert!(hub.may_say(&task).is_err());
+        hub.player_request(said("for nobody", None));
+        hub.player_request(said("to the lead", Some(&silent)));
+        hub.player_request(said("to the task", Some(&task)));
+        tokio::time::advance(HAND_OVER_AFTER - Duration::from_secs(1)).await;
+        hub.hand_over_late();
+        assert_eq!(asked(), ["for nobody"]);
+        tokio::time::advance(Duration::from_secs(1)).await;
+        hub.hand_over_late();
+        hub.hand_over_late();
+        assert_eq!(
+            asked(),
+            [
+                "to the lead (to Guppi, a line)",
+                "to the task (to Voice picker, a line)"
+            ]
+        );
+        assert!(!hub.has_requests());
+        assert!(hub.chat_history().iter().all(|m| !m.undelivered));
+
+        // A finished task, and one that ends: at once.
+        let done = change(Some(TaskStatus::Finished), None, None);
+        hub.task(&task, None, done).unwrap();
+        hub.player_request(said("what came of it", Some(&task)));
+        assert_eq!(asked(), ["what came of it (to Voice picker, a line)"]);
+        hub.player_request(said("bye", Some(&silent)));
+        hub.dismiss(&silent);
+        assert!(asked().is_empty(), "the last one that led: the rule is off");
+        assert!(hub.chat_history().last().unwrap().undelivered);
     }
 
     #[test]

@@ -77,3 +77,9 @@
   only be triggered in unit tests (`Extensions::read_as`, `cfg(test)`): the tests' runtime without a sandbox and
   their origin "elsewhere" are not in a release build. Not tried in a headset as of 2026-12-29. The page is the
   trusted part: a page changed on `main` could send the answer; the log line and tray notice are what tells the owner.
+- **MCP protocol version "2026-07-28" is refused on purpose (looked at 2026-12-29).** Clients that try it first
+  get "Unsupported protocol version" and open a second session with "2025-11-25"; that is two lines in the log and
+  no fault. `rmcp` 3.17 already knows the newer version (`ProtocolVersion::V_2026_07_28`, its `NO_INITIALIZE`):
+  it has no `initialize` and no sessions, and `McpSession::supported_protocol_versions` stops at 2025-11-25 because
+  a session is what an agent of the room is (its id, its puppet, its place in `lobby_next_request`). Taking the
+  newer version means giving agents an identity without sessions, not a newer library.

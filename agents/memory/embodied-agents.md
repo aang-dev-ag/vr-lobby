@@ -173,5 +173,13 @@ the code unless it says otherwise.
   without one, nothing is restricted, which is what keeps the lobby's own agent and a single agent in a
   `lobby_next_request` loop as they were. Do not add another tool that shows or says something for an agent
   without asking it. A request said to a task carries `at`, and `hand_over_late` (every 5 s, from `recount`) moves
-  it to the lead after a minute with `for_task`.
+  it to the leads after a minute with `for_task`.
+- **Leads are a set (2026-12-29), and the hosted agent is one of them whenever a session leads.** It has no
+  `lobby_lead` (`NOT_HOSTED`) and is not in `State.agents`, so `led()` is never true for it; what is said to nobody
+  reaches it in `Hub::deliver` before the queue. What is handed over goes to it through `HostedControl::hand_over`
+  (a prompt with a note naming whose puppet was addressed, amending the line that is there instead of adding one),
+  and only without a hosted agent into the queue, addressed to nobody with `for_task`, where leads alone take it.
+  `HostedControl` is never called with the hub's lock held: hand-overs are collected (`ForHosted`) and passed on
+  after it is released. A lead's own untaken speech is handed over only if it never called `lobby_next_request`
+  (`Agent.asked`) and another lead takes requests. Tested in the hub and over MCP; not seen in a headset.
 
