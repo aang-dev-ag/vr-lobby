@@ -21,7 +21,7 @@ async function page() {
     head: () => ({ pos: head.clone(), forward: new THREE.Vector3(0, 0, -1) }),
     key: Promise.resolve({ publicKey: 'k', id: 'me', sign: async () => '' }),
     storage: null,
-    field: { open: () => {}, setSelection: () => {}, clear: () => {}, close: () => {}, element: () => null },
+    field: { open: () => {}, setSelection: () => {}, clear: () => {}, close: () => {}, element: () => null, guestLabel: () => null, ownerBusy: () => false, guestIdle: () => false, edit: () => {} },
     sendPeer: () => {},
     fingerprints: () => [],
     friendName: () => 'Ann',

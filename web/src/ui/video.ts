@@ -98,7 +98,7 @@ function buttonRow(p: Pass, buttons: readonly VideoButton[], x: number, y: numbe
     const bx = x + i * (each + SPACE.gap);
     const room = each - 32;
     const label = b.host === undefined ? fitText(b.label, font, room, p.measure) : b.label + fitTail(b.host, font, room - p.measure(b.label, font), p.measure);
-    p.hits.push({ x: bx, y, w: each, h: SPACE.button, press: b.press });
+    p.hits.push({ x: bx, y, w: each, h: SPACE.button, press: b.press, ownerOnly: true });
     p.ops.push({ op: 'box', x: bx, y, w: each, h: SPACE.button, r: SPACE.radius, fill: b.primary ? PALETTE.primary : PALETTE.button, stroke: '', hit: p.hits.length - 1 });
     p.ops.push({ op: 'text', x: bx + each / 2, y: y + SPACE.button / 2 + 1, text: label, size: font.size, weight: font.weight, color: PALETTE.ink, align: 'center' });
   });

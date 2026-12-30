@@ -1,5 +1,6 @@
 /** The gizmo wired to this room: what it moves, and what the two players tell each other about it. */
 import { PLACEMENT_MAX_ITEMS, type PlacementItem } from '../protocol/packets.ts';
+import { shares } from '../store/sharing.ts';
 import type { SceneGizmos } from '../scene/types.ts';
 import type { WorldEntity, WorldStore } from '../world/types.ts';
 import type { Arranger } from './arranger.ts';
@@ -44,7 +45,9 @@ function lazyArranger(load: Promise<Arranger | null>): SceneGizmos & { toggleMen
 
 export function createRoomPlacements(options: RoomPlacementOptions) {
   const book = new PlacementBook(options.storage);
-  const tell = (items: PlacementItem[]): void => options.send({ type: 'placement', peer_id: options.localPeerId(), items });
+  const tell = (items: PlacementItem[]): void => {
+    if (shares('placement')) options.send({ type: 'placement', peer_id: options.localPeerId(), items });
+  };
 
   const code = import('./roomArranger.ts');
   let loaded: Arranger | null = null;
@@ -86,7 +89,7 @@ export function createRoomPlacements(options: RoomPlacementOptions) {
       for (let i = 0; i < all.length; i += PLACEMENT_MAX_ITEMS) tell(all.slice(i, i + PLACEMENT_MAX_ITEMS));
     },
     receive(items: readonly PlacementItem[]): void {
-      if (book.merge(items)) loaded?.apply();
+      if (shares('placement') && book.merge(items)) loaded?.apply();
     },
   };
 }

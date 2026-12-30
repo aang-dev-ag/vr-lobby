@@ -25,7 +25,8 @@ export interface Sizing {
   height?: number;
 }
 
-export type UiElement = ElementKind & { sizing?: Sizing };
+/** `ownerOnly`: the friend who is shown the window may not press it (guest.ts): what deletes, or grants. */
+export type UiElement = ElementKind & { sizing?: Sizing; ownerOnly?: true };
 
 type ElementKind =
   | { type: 'Column' | 'Row' | 'List'; children: readonly UiElement[] }
@@ -160,10 +161,14 @@ export interface UiContent {
   dialog?: readonly UiElement[];
   /** The line round the question's card. */
   dialogTone?: Tone;
+  /** The friend who is shown it may only read and scroll. */
+  guestReadOnly?: boolean;
   /** Its edge: `selected` for the one the player talks to, `other` for another player's. */
   edge?: 'selected' | 'other';
 }
 
+/** The same element, pressed by the window's owner alone. */
+export const ownerOnly = (element: UiElement): UiElement => ({ ...element, ownerOnly: true });
 export const Window = (title: string, children: readonly UiElement[]): UiContent => ({ title, children });
 
 export const Column = (children: readonly UiElement[]): UiElement => ({ type: 'Column', children });

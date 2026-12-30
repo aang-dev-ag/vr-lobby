@@ -3,6 +3,8 @@
  * memory where there is none) so that they can be looked at and sent again.
  */
 import type { Picture } from './bridgeV2.ts';
+import type { Backend } from '../store/db.ts';
+import { copyOnce, diskStore, record, valuesOfKind } from '../store/records.ts';
 
 export const MAX_PICTURES = 24;
 /** Wide enough to tell what is in one when shown large on the menu. */
@@ -62,8 +64,20 @@ async function indexedDbPictures(): Promise<PictureStorage> {
   };
 }
 
+/** In the lobby's one database, filled once from the one they had of their own. */
+async function keptPictures(backend: Backend): Promise<PictureStorage> {
+  await copyOnce(backend, 'vr-lobby.pictures', async (old) => (await old('pictures')).map(([id, saved]) => record('picture', id, saved)));
+  return {
+    list: () => valuesOfKind<SavedPicture>(backend, 'picture'),
+    put: (saved) => backend.write([record('picture', saved.id, saved)]),
+    remove: (id) => backend.write([record('picture', id)]),
+  };
+}
+
 export async function openPictureStorage(): Promise<PictureStorage> {
   try {
+    const kept = diskStore();
+    if (kept) return await keptPictures(kept.backend);
     return await indexedDbPictures();
   } catch {
     // Private windows and tests: they last as long as the page.

@@ -1,8 +1,9 @@
 /** Settings kept in the browser. */
+import { browserKeys } from './store/kept.ts';
 
 export function readStored(key: string): string {
   try {
-    return window.localStorage.getItem(key) ?? '';
+    return browserKeys.getItem(key) ?? '';
   } catch {
     return '';
   }
@@ -10,7 +11,7 @@ export function readStored(key: string): string {
 
 export function writeStored(key: string, value: string): void {
   try {
-    window.localStorage.setItem(key, value);
+    browserKeys.setItem(key, value);
   } catch {
     // storage unavailable (private mode) — settings just won't persist
   }

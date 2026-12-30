@@ -3,6 +3,7 @@
  * the room, the same for both players, for them to walk up to. Each page draws its own, and marks what its
  * player has not yet said they read.
  */
+import { browserKeys } from '../store/kept.ts';
 import { Card, Label, List, Text, type UiElement } from '../ui/elements.ts';
 import { StandingBoard } from '../ui/standingBoard.ts';
 import type { Measure } from '../ui/text.ts';
@@ -93,7 +94,7 @@ function entry(change: Change, fresh: boolean): UiElement {
 /** `localStorage`, which a browser may refuse even to name. */
 function safeStorage(): Storage | null {
   try {
-    return window.localStorage;
+    return browserKeys as Storage;
   } catch {
     return null;
   }

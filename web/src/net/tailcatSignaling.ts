@@ -151,9 +151,16 @@ export interface StoredLobby {
 type LobbyStorage = Pick<Storage, 'getItem' | 'setItem'>;
 type RemovableStorage = Pick<Storage, 'removeItem'>;
 
-function defaultStorage(): Storage | null {
+let lobbyStorage: (LobbyStorage & RemovableStorage) | null = null;
+
+/** Where the lobby link is kept from now on; without this, `localStorage`. */
+export function useLobbyStorage(storage: LobbyStorage & RemovableStorage): void {
+  lobbyStorage = storage;
+}
+
+function defaultStorage(): (LobbyStorage & RemovableStorage) | null {
   try {
-    return window.localStorage;
+    return lobbyStorage ?? window.localStorage;
   } catch {
     return null;
   }

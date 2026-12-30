@@ -28,6 +28,8 @@ export interface DictationOptions {
   share: () => ShareEntry | null;
   /** Optional fallback/multi-screen paste target finder; defaults to `share()`. */
   pasteShare?: () => { target: ShareEntry | null; note: string };
+  /** The field of the friend's shared panel that the player holds, if any. */
+  remote?: () => TextTarget | null;
   /** Optional persistence for dictation history. */
   history?: { read: () => string; store: (value: string) => void; now?: () => Date };
   /** Optional browser clipboard fallback when no VR field or typeable screen is ready. */
@@ -115,7 +117,7 @@ export function createDictation(opts: DictationOptions) {
   };
 
   const pasteInfo = (): { target: string | null; note: string } => {
-    const field = fieldTargetFor(opts.focused(), true);
+    const field = opts.remote?.() ?? fieldTargetFor(opts.focused(), true);
     if (field?.alive()) return { target: field.label, note: '' };
     const res = resolvePasteShare();
     if (res.target) return { target: res.target.label || 'your screen', note: '' };
@@ -125,7 +127,7 @@ export function createDictation(opts: DictationOptions) {
   const paste = (text: string): boolean => {
     const cleaned = cleanDictation(text);
     if (!cleaned) return false;
-    const field = fieldTargetFor(opts.focused(), true);
+    const field = opts.remote?.() ?? fieldTargetFor(opts.focused(), true);
     if (field?.alive()) {
       if (field.insert(cleaned)) {
         last = field;
@@ -173,6 +175,8 @@ export function createDictation(opts: DictationOptions) {
     target(aimedAtOwnScreen: boolean): TextTarget | null {
       const screen = aimedAtOwnScreen ? screenTargetOf(opts.share()) : null;
       if (screen?.alive()) return screen;
+      const remote = opts.remote?.();
+      if (remote) return remote;
       // An empty message box is no target: its words would go to the agent anyway, which is what talking does.
       return fieldTargetFor(opts.focused(), false);
     },

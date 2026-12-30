@@ -319,7 +319,7 @@ export class FlatInput {
   }
 
   private takesClicks(hit: ScreenHit): boolean {
-    return hit.screen === 'local' && this.host.screens.controllable.has(hit.id);
+    return (hit.screen === 'local' ? this.host.screens.controllable : this.host.screens.usable).has(hit.id);
   }
 
   /** Points the mouse at the gizmos and their menu; true when it is on one. */

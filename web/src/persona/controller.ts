@@ -5,6 +5,7 @@
  * alone, which no agent can reach.
  */
 import * as THREE from 'three';
+import { guestActing } from '../ui/guest.ts';
 import { UiWindows } from '../ui/windows.ts';
 import type { BridgeMessage, Grant, PageMessage, Persona, Prompt } from '../world/bridgeV2.ts';
 import { MAX_OWN_CHARACTER, readInstructions, writeInstructions, type Instructions } from './character.ts';
@@ -26,6 +27,7 @@ import type {
 } from './instances.ts';
 import { createPersonaPeer, type PersonaChunk, type PersonaPeer } from './peer.ts';
 import { PersonaStore, type Storage } from './store.ts';
+import { shares } from '../store/sharing.ts';
 import { block, downgradeOffersV1, downgradePersonaV1, line, MAX_INSTRUCTIONS, MAX_NAME, MAX_SAY, readEntry, readOffers, readPersona, type PeerMessage } from './types.ts';
 import { createVoiceHearer, createVoiceSender } from './voiceRelay.ts';
 import type { TalkStream } from '../world/agentTalk.ts';
@@ -77,7 +79,8 @@ const clampRange = (text: string, range: readonly [number, number]): readonly [n
 export function createPersonas(opts: PersonaOptions) {
   const now = opts.now ?? (() => performance.now());
   const store = new PersonaStore(opts.storage);
-  const windows = new UiWindows(undefined, undefined, {});
+  // The player can show them to the friend, who then uses them too (ui/guest.ts).
+  const windows = new UiWindows(undefined, undefined, undefined, undefined, () => opts.field.ownerBusy());
   /** A set of its own: no agent's window op reaches it, and it takes the pointer first. */
   const prompts = new UiWindows(undefined, undefined, { frame: 'approval' });
   opts.scene.add(windows.group, prompts.group);
@@ -86,6 +89,8 @@ export function createPersonas(opts: PersonaOptions) {
   let peer: PersonaPeer | null = null;
   let connected = false;
   let armedAt = Infinity;
+  /** The friend's page compares what is kept with ours. */
+  let compared = false;
   let prompt: (Prompt & ApprovalPromptExt) | null = null;
   let promptAutoApprove = false;
   const model: PanelModel = {
@@ -195,7 +200,7 @@ export function createPersonas(opts: PersonaOptions) {
 
   const sendEverything = (): void => {
     peer?.send({ t: 'offers', offers: forPeerOffers() });
-    for (const entry of store.all()) peer?.send({ t: 'def', persona: 'deleted' in entry ? entry : forPeer(entry) });
+    for (const entry of shares('persona') ? store.all() : []) peer?.send({ t: 'def', persona: 'deleted' in entry ? entry : forPeer(entry) });
     tellFriendState();
   };
 
@@ -229,7 +234,7 @@ export function createPersonas(opts: PersonaOptions) {
   const save = (persona: PersonaV2): void => {
     // Stored first: with no friend there is nobody to send to, and `peer?.` skips its arguments too.
     const stored = store.put(persona);
-    peer?.send({ t: 'def', persona: forPeer(stored) });
+    if (shares('persona')) peer?.send({ t: 'def', persona: forPeer(stored) });
   };
 
   /** How much the field of a part of the instructions takes: what the other part leaves of the whole. */
@@ -360,12 +365,15 @@ export function createPersonas(opts: PersonaOptions) {
     remove(id) {
       commitField();
       const gone = store.remove(id);
-      if (gone) peer?.send({ t: 'def', persona: gone });
+      if (gone && shares('persona')) peer?.send({ t: 'def', persona: gone });
       if (model.running.some((r) => r.id === id)) opts.sendBridge({ type: 'persona.stop', persona_id: id });
       model.screen = { at: 'list' };
       render();
     },
     field(id: FieldId, value: string, selection?: readonly [number, number]) {
+      // A field changes hands when the other of the two presses it: the owner takes it back, or the friend
+      // gets one the owner left (the window holds their press off while the owner is at it).
+      if (model.field && guestActing() === (opts.field.guestLabel() === null)) commitField();
       if (model.field?.id === id) {
         const next = clampRange(model.field.value, selection ?? [model.field.value.length, model.field.value.length]);
         const cur = model.field.selection;
@@ -483,6 +491,8 @@ export function createPersonas(opts: PersonaOptions) {
         model.theirs = message.offers === null ? null : readOffers(message.offers);
         break;
       case 'def': {
+        // A friend that compares what is kept says it that way (sync/), which keeps two edits apart.
+        if (compared || !shares('persona')) break;
         const entry = readEntry(message.persona);
         if (entry && entry.id !== ASSISTANT_ID) store.merge(entry);
         break;
@@ -504,7 +514,7 @@ export function createPersonas(opts: PersonaOptions) {
       case 'ask': {
         const persona = readPersona(message.persona);
         if (!persona || persona.id === ASSISTANT_ID) return;
-        store.merge(persona);
+        if (!compared || !store.get(persona.id)) store.merge(persona);
         // The own bridge makes the question, from this persona: what is allowed is what is shown.
         opts.sendBridge({ type: 'persona.ask', persona: forBridge(persona), for_friend: true });
         break;
@@ -588,6 +598,15 @@ export function createPersonas(opts: PersonaOptions) {
   return {
     ready,
     panel: windows,
+    /** The stored personas were changed by the comparison with the friend's. */
+    reload(): void {
+      store.reload();
+      render();
+    },
+    /** While set, what the friend's page says a persona is does not replace ours. */
+    compare(on: boolean): void {
+      compared = on;
+    },
     /** Whether the instance of `convo` was made from an earlier version of its persona. Asked every frame. */
     outdated(convo: string | undefined): boolean {
       if (convo === undefined) return false;
@@ -658,8 +677,9 @@ export function createPersonas(opts: PersonaOptions) {
     open(): void {
       openPanel();
     },
+    /** The owner leaves their field; the friend's is not theirs to leave. */
     blur(): void {
-      commitField();
+      if (opts.field.guestLabel() === null) commitField();
     },
     toggle(): void {
       if (windows.has(PANEL)) {
@@ -759,6 +779,7 @@ export function createPersonas(opts: PersonaOptions) {
     },
 
     update(): void {
+      if (opts.field.guestIdle()) commitField();
       // A body comes a moment after its persona, and the friend is told which it is.
       if (model.friend && now() >= bodiesAt) {
         bodiesAt = now() + 500;

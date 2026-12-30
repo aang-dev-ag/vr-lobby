@@ -105,6 +105,11 @@ except where the grip has its own use (a screen whose mouse it right-clicks). Th
   Otherwise it is its player's own: its place is told to nobody, and only the player's own
   press in the menu calls `set`.
 - What is shared says so without the menu: a window in its title bar, a screen above it.
+- **Shared means the friend can use it** ([panelGuest.ts](../web/src/screen/panelGuest.ts)): they press what is in the
+  content, scroll, and type or talk into a `Field`, all on the owner's page. They never reach the bar, the chips, the
+  footer, a question the window asks, a link or a video. Mark what deletes or grants with `ownerOnly(element)`, and set
+  `guestReadOnly` on a content they may only read ([guest.ts](../web/src/ui/guest.ts)). A desktop screen and a panel
+  pulled off the wrist stay view only.
 - A wrist panel that is pulled off is carried on by its gizmo (`pull`, `carry`).
 
 #### What the lobby's own windows can have besides

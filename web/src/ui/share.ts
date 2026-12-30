@@ -5,6 +5,7 @@
  */
 import type * as THREE from 'three';
 import type { Placement } from '../protocol/packets.ts';
+import type { GuestInput } from './guest.ts';
 import { Mirror, type Picture } from './mirror.ts';
 
 export interface Shareable {
@@ -17,6 +18,8 @@ export interface Shareable {
   picture(): Picture | null;
   /** Where it stands; `size` is its width in metres. */
   placement(): Placement;
+  /** The friend uses it. Absent: they only see it. */
+  guest?(input: GuestInput): void;
 }
 
 /** One element as the screen the friend is sent. */
@@ -28,6 +31,8 @@ export interface SharedElement {
   width: number;
   height: number;
   placement: Placement;
+  /** The friend can press it and type in it. */
+  usable?: true;
 }
 
 /** The friend's page hears of moves at most this often. */
@@ -79,10 +84,11 @@ export class SharedElements {
       entry.paints = element.paints;
       kept.add(element);
       const { track, width, height } = entry.mirror;
-      list.push({ id: entry.id, track, forwarded: false, label: element.title.slice(0, 128), width, height, placement: element.placement() });
+      list.push({ id: entry.id, track, forwarded: false, label: element.title.slice(0, 128), width, height, placement: element.placement(), ...(element.guest ? { usable: true as const } : {}) });
     }
     for (const [element, entry] of this.entries) {
       if (kept.has(element)) continue;
+      element.guest?.({ kind: 'cancel' });
       entry.mirror.dispose();
       this.entries.delete(element);
     }
@@ -94,6 +100,23 @@ export class SharedElements {
     this.told = now;
     this.toldMs = nowMs;
     return true;
+  }
+
+  /** The friend uses the screen `id`: only an element that is shared now is reached. */
+  guest(id: string, input: GuestInput): boolean {
+    for (const [element, entry] of this.entries) {
+      if (entry.id !== id) continue;
+      if (!element.shared || !element.guest) return false;
+      element.guest(input);
+      return true;
+    }
+    return false;
+  }
+
+  /** Whether the friend is shown the screen `id` now, and may use it. */
+  usable(id: string): boolean {
+    for (const [element, entry] of this.entries) if (entry.id === id) return element.shared && element.guest !== undefined;
+    return false;
   }
 
   /** Puts a dot where the friend points on the screen `id`; false when it is none of these. */

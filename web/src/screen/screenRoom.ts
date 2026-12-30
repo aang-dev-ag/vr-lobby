@@ -72,6 +72,8 @@ export class ScreenRoom implements VideoSources {
   readonly group = new THREE.Group();
   /** Ids of one's own screens that take clicks. */
   readonly controllable = new Set<string>();
+  /** The friend's screens that are panels we may press (screen/panelGuest.ts). */
+  readonly usable = new Set<string>();
   private readonly screens: Record<ScreenOwner, Entry[]> = { local: [], remote: [] };
   private seatIndex = 0;
   private layout: LobbyLayout = 'co-watch';

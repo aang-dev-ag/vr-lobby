@@ -2,7 +2,7 @@
  * What the persona windows show, from the state alone: the reusable parts (ui/elements.ts) and what
  * pressing them asks for. Every string from a persona, an offer or the other player is drawn as text.
  */
-import { Badge, Button, Card, Divider, Item, Label, Row, Text, Title, Toggle, Window, Field, type UiContent, type UiElement } from '../ui/elements.ts';
+import { Badge, Button, Card, Divider, Item, Label, Row, Text, Title, Toggle, Window, Field, ownerOnly, type UiContent, type UiElement } from '../ui/elements.ts';
 import type { Grant, Prompt, RunningPersona } from '../world/bridgeV2.ts';
 import { CHARACTER_PRESETS, readInstructions } from './character.ts';
 import { PERSONA_COLORS } from './colors.ts';
@@ -212,8 +212,8 @@ function running(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
   const lendsMine = theirsRuns && (p.voice?.owner === m.me || p.mcp.some((x) => x.owner === m.me));
   if (mineRuns) {
     out.push(...(m.putAway === null ? single(m, a, p) : instances(m, a, p, m.putAway)));
-    if (m.friend) out.push(Button(`Let ${m.friend.name} talk to it`, () => a.allowFriend(p)));
-    if (borrowsTheirs) out.push(Button(`Ask ${m.friend!.name} for what is theirs`, () => a.askFriend(p)));
+    if (m.friend) out.push(ownerOnly(Button(`Let ${m.friend.name} talk to it`, () => a.allowFriend(p))));
+    if (borrowsTheirs) out.push(ownerOnly(Button(`Ask ${m.friend!.name} for what is theirs`, () => a.askFriend(p))));
   } else if (theirsRuns) {
     const granted = m.granted.some((g) => g.id === p.id && g.rev === p.rev);
     if (granted && m.friendRunning.some((r) => r.id === p.id)) {
@@ -222,7 +222,7 @@ function running(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
     } else {
       out.push(Button(granted ? `${m.friend!.name} has not started it` : `Ask ${m.friend!.name} to talk to it`, () => a.askFriend(p), 'primary'));
     }
-    if (lendsMine) out.push(Button('Let it use what is yours', () => a.allowFriend(p)));
+    if (lendsMine) out.push(ownerOnly(Button('Let it use what is yours', () => a.allowFriend(p))));
   } else {
     out.push(Text('Whoever offers its agent is not here.', 'muted'));
   }
@@ -303,7 +303,7 @@ function edit(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
   out.push(Label('Room and offered tools are limited to what is picked here. The agent’s own shell and file tools are held back only as far as it asks permission.', 'warn'));
   if (m.putAway === null) {
     const { auto_approve: auto, ...asking } = p;
-    out.push(Toggle('Auto-approve', auto === true, (on) => a.edit(on ? { ...asking, auto_approve: true } : asking)));
+    out.push(ownerOnly(Toggle('Auto-approve', auto === true, (on) => a.edit(on ? { ...asking, auto_approve: true } : asking))));
     if (auto) out.push(Label('It does what it asks to without asking, once its owner has allowed it so: commands and file changes on their computer too.', 'warn'));
   } else {
     out.push(Label('Auto-approve is chosen by the owner when allowing this persona, or under What I allowed.', 'muted'));
@@ -312,7 +312,7 @@ function edit(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
 
   out.push(...running(m, a, p));
   if (m.friendRunning.some((r) => r.id === p.id)) for (const l of m.lines) if (l.id === p.id) out.push(Text(l.text));
-  out.push(Row([Button('Back', () => a.open({ at: 'list' })), Button('Delete', () => a.remove(p.id), 'danger')]));
+  out.push(Row([Button('Back', () => a.open({ at: 'list' })), ownerOnly(Button('Delete', () => a.remove(p.id), 'danger'))]));
   return out;
 }
 
@@ -329,9 +329,9 @@ function approvals(m: PanelModel, a: PanelActions): UiElement[] {
         ),
         Row([
           ...(!ext.moves && m.putAway !== null
-            ? [Button(autoOn ? 'Turn off auto-approve' : 'Allow auto-approve', () => a.setAutoApprove(g, !autoOn))]
+            ? [ownerOnly(Button(autoOn ? 'Turn off auto-approve' : 'Allow auto-approve', () => a.setAutoApprove(g, !autoOn)))]
             : []),
-          Button('Revoke', () => a.revoke(g), 'danger'),
+          ownerOnly(Button('Revoke', () => a.revoke(g), 'danger')),
         ]),
       ];
     }),
@@ -361,7 +361,7 @@ function memories(m: PanelModel, a: PanelActions): UiElement[] {
       ...memory.notes.flatMap((note) => [
         Label(`${note.name}: ${note.about}`),
         ...wholeText(note.text).map((t) => Text(t, 'muted')),
-        Button(`Delete ${note.name}`, () => a.forget(memory.instance, note.name), 'danger'),
+        ownerOnly(Button(`Delete ${note.name}`, () => a.forget(memory.instance, note.name), 'danger')),
       ]),
     ]),
     ...(m.memories?.length ? [] : [Text('None of your agents has kept a note.', 'muted')]),
@@ -379,7 +379,10 @@ export function personaPanel(m: PanelModel, a: PanelActions): UiContent {
     if (of) return Window(`Refresh ${at.name}`, [...notice, ...refreshing(a, at, of)]);
   }
   const persona = at.at === 'edit' ? m.personas.find((p) => p.id === at.id) : undefined;
-  return persona ? Window(`Persona: ${persona.name}`, [...notice, ...edit(m, a, persona)]) : Window('Personas', [...notice, ...list(m, a)]);
+  if (!persona) return Window('Personas', [...notice, ...list(m, a)]);
+  // One that acts without asking is its owner's alone to change or start: the friend's words would run unasked.
+  const unasked = persona.auto_approve === true || m.approvals.some((g) => g.persona_id === persona.id && (g as Grant & AutoApproveGrant).auto_approve === true);
+  return { ...Window(`Persona: ${persona.name}`, [...notice, ...edit(m, a, persona)]), ...(unasked ? { guestReadOnly: true } : {}) };
 }
 
 /** Long text in pieces that each show whole: a `Text` is cut off after 40 lines. */
