@@ -1,0 +1,12 @@
+[package]
+name = "comm-core"
+description = "The panel's platform-free core: metrics, the demand-driven scheduler, widget layouts and session logs. A port of frame-perf-overlay's core/ (MIT, sasaken1102r)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+flate2 = "1"
+libc = "0.2"
+rand = "0.8"

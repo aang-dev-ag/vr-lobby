@@ -56,11 +56,8 @@ impl Seat {
 
     pub fn local(&self, tracked: Pose) -> Pose {
         let turn = [0.0, (-self.yaw / 2.0).sin(), 0.0, (-self.yaw / 2.0).cos()];
-        let offset = [
-            tracked.pos[0] - self.origin[0],
-            tracked.pos[1] - self.origin[1],
-            tracked.pos[2] - self.origin[2],
-        ];
+        let offset =
+            [tracked.pos[0] - self.origin[0], tracked.pos[1] - self.origin[1], tracked.pos[2] - self.origin[2]];
         let mut pos = rotate(turn, offset);
         let flat = pos[0].hypot(pos[2]);
         if flat > MAX_FROM_SEAT_M {
@@ -122,10 +119,7 @@ pub(crate) fn encode(pose: &LocalPose, peer_id: u8, seq: u16, ms: u32) -> Option
 pub(crate) fn decode(bytes: &[u8]) -> Option<FriendPose> {
     let packet = decode_avatar_packet(bytes)?;
     Some(FriendPose {
-        head: Pose {
-            pos: packet.delta_pos_mm.map(|v| f32::from(v) / 1000.0),
-            rot: packet.delta_rot_quat,
-        },
+        head: Pose { pos: packet.delta_pos_mm.map(|v| f32::from(v) / 1000.0), rot: packet.delta_rot_quat },
         speaking: packet.flags & AVATAR_FLAG_SPEAKING != 0,
     })
 }

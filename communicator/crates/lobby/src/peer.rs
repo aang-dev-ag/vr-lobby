@@ -151,9 +151,8 @@ impl Peer<'_> {
     fn signaling(&mut self, state: &mut State, message: SignalingMessage) -> Option<SignalingMessage> {
         match message {
             SignalingMessage::Sdp { sdp_type: SdpType::Offer, sdp } => {
-                let offer = SdpOffer::from_sdp_string(&sdp)
-                    .inspect_err(|e| log::warn!("unreadable offer: {e}"))
-                    .ok()?;
+                let offer =
+                    SdpOffer::from_sdp_string(&sdp).inspect_err(|e| log::warn!("unreadable offer: {e}")).ok()?;
                 let answer = state
                     .rtc
                     .sdp_api()

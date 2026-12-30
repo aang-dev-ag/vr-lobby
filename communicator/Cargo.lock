@@ -660,6 +660,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "comm-core"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "libc",
+ "rand 0.8.8",
+ "serde_json",
+]
+
+[[package]]
 name = "comm-lobby"
 version = "0.1.0"
 dependencies = [

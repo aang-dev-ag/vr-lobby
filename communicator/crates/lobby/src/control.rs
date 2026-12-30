@@ -23,8 +23,7 @@ pub fn peer_info(peer_id: u8, name: &str) -> String {
 }
 
 pub fn screen_limits(peer_id: u8) -> String {
-    json!({ "type": "screen_limits", "peer_id": peer_id, "max_pixels": NO_SCREEN_MAX_PIXELS, "max_fps": 1 })
-        .to_string()
+    json!({ "type": "screen_limits", "peer_id": peer_id, "max_pixels": NO_SCREEN_MAX_PIXELS, "max_fps": 1 }).to_string()
 }
 
 pub fn voice_state(peer_id: u8, muted: bool) -> String {

@@ -118,8 +118,6 @@ impl Sockets {
 
     /// The outside address in an answer to our own STUN request.
     pub fn reflexive(&self, datagram: &Datagram) -> Option<SocketAddr> {
-        is_stun_packet(&datagram.bytes)
-            .then(|| parse_xor_mapped_address(&datagram.bytes, Some(self.stun_id)))
-            .flatten()
+        is_stun_packet(&datagram.bytes).then(|| parse_xor_mapped_address(&datagram.bytes, Some(self.stun_id))).flatten()
     }
 }
