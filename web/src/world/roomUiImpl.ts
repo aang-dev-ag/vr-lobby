@@ -13,6 +13,8 @@ import { WORLD_ID_PATTERN, WorldError } from './types.ts';
 
 /** A button of one window asks no more often than this. */
 const ASK_EVERY_MS = 1000;
+/** And an `EventButton` acts no more often than this. */
+const PRESS_EVERY_MS = 200;
 const PLACES: readonly Place[] = ['front', 'left', 'right'];
 /** Status lines that say nothing to somebody who is in the room. */
 const QUIET = /^(WebXR visibility|Connecting WebRTC)/;
@@ -23,6 +25,7 @@ interface AgentWindow {
   program: Program;
   by: string | undefined;
   askedAt: number;
+  pressedAt: number;
 }
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
@@ -35,6 +38,8 @@ export function createRoomUiImpl(
   sendRequest: (text: string, to: string | undefined) => boolean,
   now: () => number = () => performance.now(),
   onLink?: (href: string, label: string) => void,
+  /** Hands an `EventButton`'s event to the rule sets; throws what is wrong with it. */
+  emit?: (name: string, data: unknown) => void,
 ): RoomUiImpl {
   const windows = new UiWindows(undefined, stage.screens ? { sources: stage.screens } : undefined, undefined, onLink ?? stage.onLink);
   const notices = new Notices();
@@ -93,6 +98,17 @@ export function createRoomUiImpl(
     note(sent ? `Sent: ${message}` : 'Not sent: your AI agent is off or not reachable');
   };
 
+  const press = (id: string, name: string, data: unknown): void => {
+    const open = programs.get(id);
+    if (!open || now() - open.pressedAt < PRESS_EVERY_MS) return;
+    open.pressedAt = now();
+    try {
+      emit?.(name, data);
+    } catch (err) {
+      note(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   /** Where the window of a thing stands: above it, for as long as it is there. */
   const anchorTo = (entityId: string): Anchor => {
     const half: Vec3Tuple = [0, 0, 0];
@@ -125,11 +141,12 @@ export function createRoomUiImpl(
       library: l.windowLibrary,
       root: 'Window',
       onAssistant: (message) => ask(id, message),
+      onEvent: (name, data) => press(id, name, data),
       onChange: () => {
         if (!disposed && programs.has(id)) draw(l, id, program.evaluate().root);
       },
     });
-    return { program, by, askedAt: -Infinity };
+    return { program, by, askedAt: -Infinity, pressedAt: -Infinity };
   };
 
   const ops: RoomUiOps = {

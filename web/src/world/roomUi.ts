@@ -24,6 +24,7 @@ export function createRoomUi(
   store: () => BuildStore,
   sendRequest: (text: string, to: string | undefined) => boolean,
   onLink?: (href: string, label: string) => void,
+  emit?: (name: string, data: unknown) => void,
 ): RoomUi {
   const hidden = new THREE.Group();
   hidden.name = 'ui-private';
@@ -36,7 +37,7 @@ export function createRoomUi(
   const load = (): Promise<RoomUiImpl> => {
     loading ??= import('./roomUiImpl.ts').then(
       (module) => {
-        impl = module.createRoomUiImpl(stage, hidden, store, sendRequest, undefined, onLink);
+        impl = module.createRoomUiImpl(stage, hidden, store, sendRequest, undefined, onLink, emit);
         if (disposed) impl.dispose();
         return impl;
       },

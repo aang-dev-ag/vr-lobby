@@ -160,3 +160,19 @@ describe('the instructions for an agent', () => {
     }
   });
 });
+
+describe('an EventButton', () => {
+  it('emits its event with what its data comes to, and tells the agent nothing', () => {
+    const said = vi.fn();
+    const events: unknown[] = [];
+    const program = new Program({ library: windowLibrary, root: 'Window', onAssistant: said, onEvent: (name, data) => events.push([name, data]) });
+    const { root, problems } = program.load(`$span = 60\nroot = Window("w", [a])\na = EventButton("Draw", "draw", {span: $span}, "primary")`);
+    const { content } = toContent(program, root);
+    const button = find(content.children, 'Button');
+    expect(problems).toEqual([]);
+    expect(button).toMatchObject({ label: 'Draw', style: 'primary' });
+    button.press?.();
+    expect(events).toEqual([['draw', { span: 60 }]]);
+    expect(said).not.toHaveBeenCalled();
+  });
+});

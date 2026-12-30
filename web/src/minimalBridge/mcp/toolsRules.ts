@@ -184,7 +184,7 @@ export const RULES_TOOLS: readonly RoomTool[] = [
   {
     name: 'window_show',
     title: 'Show your player a window',
-    description: 'Opens a window in the room that your player can read, press, move, resize and close, or replaces the window of the same id. Use it for what does not fit a caption: a status, a list, numbers, a choice to press. Buttons with @ToAssistant arrive as your player\'s request. Only your player sees it. Returns { id, problems }: problems is what was left out and why. Call window_help first.',
+    description: 'Opens a window in the room that your player can read, press, move, resize and close, or replaces the window of the same id. Use it for what does not fit a caption: a status, a list, numbers, a choice to press. Buttons with @ToAssistant arrive as your player\'s request; an EventButton acts on your rule sets at once, without you. Only your player sees it. Returns { id, problems }: problems is what was left out and why. Call window_help first.',
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: {
       type: 'object',

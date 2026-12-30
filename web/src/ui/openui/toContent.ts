@@ -106,6 +106,12 @@ function build(walk: Walk, node: ElementNode, depth: number): UiElement | null {
       const style = str(walk, p.style, 10);
       return ui.Button(label, () => walk.program.press(label, p.action), style === 'primary' || style === 'danger' ? (style as ButtonStyle) : 'normal');
     }
+    case 'EventButton': {
+      const style = str(walk, p.style, 10);
+      const event = str(walk, p.event, 48);
+      const press = (): void => walk.program.emit(event, walk.program.read(p.data));
+      return ui.Button(str(walk, p.label, 60), press, style === 'primary' || style === 'danger' ? (style as ButtonStyle) : 'normal');
+    }
     case 'Toggle': {
       const bound = p.value;
       const set = (on: boolean): void => void walk.program.write(bound, on);

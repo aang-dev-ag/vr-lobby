@@ -38,6 +38,7 @@ import { PersonaStore, type Storage } from './store.ts';
 import { shares } from '../store/sharing.ts';
 import { block, downgradeOffersV1, downgradePersonaV1, line, MAX_INSTRUCTIONS, MAX_NAME, MAX_SAY, readEntry, readOffers, readPersona, type PeerMessage } from './types.ts';
 import { CLIP_RATE } from '../audio/clip.ts';
+import { threadOf, threadState, type ThreadPuppets } from './threadPuppets.ts';
 import { createVoiceHearer, createVoiceSender, MAX_VOICE_SEC } from './voiceRelay.ts';
 import type { TalkStream } from '../world/agentTalk.ts';
 import type { FriendListener } from '../world/talkAim.ts';
@@ -68,6 +69,8 @@ const PROMPT = 'approval';
 export interface PersonaOptions {
   /** The puppet in the room that is the body of this conversation. */
   bodyOf?: (convo: string) => string | undefined;
+  /** The puppets of this player's T3 Code threads, which the friend may speak to too. */
+  threads?: ThreadPuppets;
   /** The own bridge, writing down speech; null when it cannot. */
   listen?: () => TalkStream | null;
   scene: THREE.Scene;
@@ -260,19 +263,21 @@ export function createPersonas(opts: PersonaOptions) {
     });
   let toldBodies = '';
   let bodiesAt = 0;
-  const allBodies = (): string => model.running.map((r) => bodiesOf(r.id).join()).join(';');
+  const allBodies = (): string => `${model.running.map((r) => bodiesOf(r.id).join()).join(';')}|${threadState(opts.threads).key}`;
 
   const tellFriendState = (): void => {
     const friend = model.friend;
     if (!friend) return;
     toldBodies = allBodies();
+    const threads = threadState(opts.threads);
     peer?.send({
       t: 'state',
       // Each persona once: the other player talks to a persona, and an older page knows no instances.
       running: model.running
         .filter((r, i) => r.id !== ASSISTANT_ID && model.running.findIndex((x) => x.id === r.id) === i)
-        .map((r) => ({ ...r, bodies: bodiesOf(r.id) })),
-      granted: model.approvals.filter((g) => g.peer === friend.key).map((g) => ({ id: g.persona_id, rev: g.rev })),
+        .map((r) => ({ ...r, bodies: bodiesOf(r.id) }))
+        .concat(threads.running),
+      granted: model.approvals.filter((g) => g.peer === friend.key).map((g) => ({ id: g.persona_id, rev: g.rev })).concat(threads.granted),
     });
   };
 
@@ -628,10 +633,13 @@ export function createPersonas(opts: PersonaOptions) {
   const voiceIn = createVoiceHearer({
     allowed: (id) => {
       const friend = model.friend;
+      if (friend !== null && threadOf(opts.threads, id)) return true;
       return friend !== null && model.running.some((r) => r.id === id) && model.approvals.some((g) => g.persona_id === id && g.peer === friend.key);
     },
     listen: () => opts.listen?.() ?? null,
     say: (id, body, text) => {
+      const thread = threadOf(opts.threads, id);
+      if (thread) return opts.threads!.say(thread, text);
       // Which of several was spoken to is said only where instances are known of: an older bridge has one.
       const convo = model.putAway === null ? undefined : model.running.find((r) => r.id === id && r.convo !== undefined && opts.bodyOf?.(r.convo) === body)?.convo;
       const frame: SayFrame = { type: 'persona.say', persona_id: id, text: block(text, MAX_SAY), ...(convo === undefined ? {} : { instance: convo }) };

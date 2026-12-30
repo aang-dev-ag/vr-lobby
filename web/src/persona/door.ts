@@ -14,6 +14,7 @@ import type { Shareable } from '../ui/share.ts';
 import { createFieldInput } from './field.ts';
 import { fingerprintsOf, indexedKeyStorage, loadPersonKey } from './identity.ts';
 import type { PersonaChunk } from './peer.ts';
+import type { ThreadPuppets } from './threadPuppets.ts';
 import type { Storage } from './store.ts';
 
 /** What the page lends the personas. The peer and the bridge link are looked up each time: both are made anew. */
@@ -29,6 +30,7 @@ export interface PersonaPage {
   /** The puppet that is the body of this conversation. */
   bodyOf: (convo: string) => string | undefined;
   bubble?: (body: string, text: string) => boolean;
+  threads?: ThreadPuppets;
   storage: Storage;
   friendName: () => string;
   say: (text: string) => void;
@@ -65,6 +67,7 @@ export function createPersonaDoor(page: PersonaPage) {
           listen: () => page.link().listen(),
           say: page.say,
           ...(page.bubble ? { bubble: page.bubble } : {}),
+          ...(page.threads ? { threads: page.threads } : {}),
           ...(page.onQuestion ? { onQuestion: page.onQuestion } : {}),
         });
         impl.compare(compared);

@@ -41,6 +41,7 @@ export const windowLibrary = createLibrary({
     define('Markdown', 'A document in Markdown: headings, lists, task lists, emphasis, code, quotes, simple tables. Links can be pressed to open a window; images are shown as their description', z.object({ text: z.string() })),
     define('Html', 'HTML with CSS and inline SVG, drawn as a still picture 476 CSS px wide on the dark window (text 19px, never under 16px): no scripts, clicks, links, forms, animation, shadows, filters or anything loaded from elsewhere. height, if given, is twice the CSS px', z.object({ html: z.string(), height: z.number().optional() })),
     define('Video', 'A video or a screen. source: an https:// address of a video file, which the player presses a button to load, or a screen by name: my-screen, friend-screen, or one of `videos` in window_help', z.object({ source: z.string(), caption: z.string().optional() })),
+    define('EventButton', 'A button that acts at once, without you: it emits `event`, a name of your own, to the rule sets in the room. data: up to 16 numbers, true/false or texts, such as {span: $span}', z.object({ label: z.string(), event: z.string(), data: z.any().optional(), style: z.string().optional().describe('normal, primary or danger') })),
   ],
 });
 
@@ -50,6 +51,7 @@ const RULES = [
   'Keep a window small and readable: a title, a few lines, one to three buttons. Text is large, about 45 characters across.',
   '`$name = value` declares a variable. `@Set($n, $n + 1)` and `@Reset($n)` change it on a press; `Toggle` and `Slider` write the one they are given. `+` joins text.',
   'A button that should tell you something: `Button("Stop", @ToAssistant("stop the tests"))`. You then receive that sentence as the player\'s request.',
+  'A button that only works the room, such as a reset or a next step, is an EventButton with a rule set that reacts to its event (rules_load): it acts within a frame. Keep @ToAssistant for what needs your thought.',
   'Title, Text and the other text components show text as it is. For a formatted document use Markdown; for a layout or a drawing of your own, Html. There are no queries, tools or loops.',
   'To change a window that is open, send only the statements that change, with the same names (window_patch). `name = null` removes one.',
 ];

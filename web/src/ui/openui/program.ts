@@ -73,6 +73,8 @@ export interface ProgramOptions {
   root: string;
   /** A button asked for the agent. */
   onAssistant?: (message: string) => void;
+  /** An `EventButton` was pressed. */
+  onEvent?: (name: string, data: unknown) => void;
   /** A press changed a `$variable`: what it draws may have changed. */
   onChange?: () => void;
 }
@@ -158,6 +160,11 @@ export class Program {
     this.view.store.set(prop.target, value);
     this.changed();
     return true;
+  }
+
+  /** An `EventButton` was pressed. */
+  emit(name: string, data: unknown): void {
+    this.options.onEvent?.(name, data);
   }
 
   /** A button was pressed: runs its steps. With none, the agent is sent the button's label. */

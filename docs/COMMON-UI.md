@@ -151,6 +151,10 @@ stop  = Button("Stop", @ToAssistant("stop the tests"))
 ui.show('build', Window('Build', [Status('running', 'cargo test'), Text(summary), Button('Stop', stop)]));
 ```
 
+`EventButton("Reset", "reset")`, with optional data such as `{span: $span}`, works the room without the agent: it
+emits that event, under a name of the agent's own, to the rule sets loaded on the player's page. Use it where a rule can
+do the job; `@ToAssistant` is for what takes thought.
+
 ### 5.2 Rules of the library
 
 - **The host owns the frame and the place.** An agent picks content and may hint at a place (in front, to a side,
