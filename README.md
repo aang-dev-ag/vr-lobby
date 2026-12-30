@@ -103,6 +103,7 @@ One-time repository setup: **Settings → Pages → Build and deployment → Sou
 | `web/` | Static TypeScript + Vite + Three.js + Vitest WebGL2/WebXR client (GitHub Pages compatible, `base: './'`) |
 | [`tools/desktop-agent/`](tools/desktop-agent/README.md) | Experimental (Windows-only, outside core v1 milestones): PowerShell helper turning pointer events into mouse input and listing/starting installed Steam games for the game shelf (localhost-only, token/origin-paired) |
 | [`bridge/`](bridge/README.md) | Experimental (outside core v1 milestones): `vr-lobby-bridge`, the local Rust program through which an AI agent acts in the lobby over MCP, what the player says is written down and a computer's screen is forwarded (loopback-only, token/origin-paired). Its protocol with the page: [protocol/bridge-v2.md](protocol/bridge-v2.md) |
+| [docs/TUTORIAL-PERSONAS.md](docs/TUTORIAL-PERSONAS.md) | Personas and T3 Code threads in the room: brief setup, how to talk to them, what to expect |
 | [docs/AGENT-WORLD.md](docs/AGENT-WORLD.md) | Agent world design: replicated entities, hot-swappable physics, assets, rule sets and their sandbox, speech, screenshots, the bridge, security, phases |
 | [docs/AGENT-WORLD-GUIDE.md](docs/AGENT-WORLD-GUIDE.md) | How to bring an agent into the lobby, talk to it, and build things with it; the rule language and script API; worked examples |
 | [docs/WORLD-PHYSICS.md](docs/WORLD-PHYSICS.md) | The physics engines, live engine swap, motion by a script, and how to add an engine |
