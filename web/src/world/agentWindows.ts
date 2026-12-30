@@ -342,7 +342,7 @@ export class AgentWindows {
     const key = agentKey || this.o.talkKey() || '';
     const puppet = this.o.bodies().bodyOf(key);
     // One that was taken out of the room is made again when it is called.
-    if (puppet === undefined) return this.o.status(this.o.bodies().recall(key) ? 'That agent’s puppet is back' : 'That agent has no puppet in the room yet');
+    if (puppet === undefined) return this.o.status(this.o.bodies().recall(key) ? 'Its puppet is back' : 'It has no puppet in the room yet');
     const { actors } = this.o;
     const { place, face } = calledTo(this.o.scene.getListenerPose());
     // At 1.5 m/s, and turned to where the player was once it is there, unless it was sent elsewhere meanwhile or is gone.
@@ -358,7 +358,7 @@ export class AgentWindows {
   /** The wrist menu's button for the agent that is talked to: here, with its conversation. */
   callAgent(): void {
     const key = this.o.talkKey() ?? this.o.talkable()[0]?.key;
-    if (key === undefined) return this.o.status('No agent is connected');
+    if (key === undefined) return this.o.status('Nobody is in the room');
     // One without a body still has its window.
     if (this.o.bodies().bodyOf(key) !== undefined) return this.callBody(key, true);
     this.o.bodies().recall(key);
@@ -447,7 +447,7 @@ export class AgentWindows {
     const convo = t?.convo;
     const persona = convo !== undefined ? (this.o.personas?.personaOf(convo) ?? null) : null;
     return {
-      name: t?.name || 'Agent',
+      name: t?.name || 'Persona',
       state: t?.state ?? 'idle',
       ...(paused ? { paused: true } : {}),
       ...(control === 'stop' ? { stop: () => this.stopAgent(key) } : {}),
@@ -469,14 +469,16 @@ export class AgentWindows {
       log: { on: show.log, set: set('log') },
       ...(shows ? { shared: { on: this.windows.isShared(key), set: (on: boolean) => this.windows.setShared(key, on) } } : {}),
       ...(open?.canDesktop ? { desktop: { has: open.state === 'desktop', open: () => void link.desktopConvo(key) } } : {}),
-      ...(hosted && all?.can ? { newAgent: () => this.newAgent() } : {}),
-      putAway: () => {
-        const body = this.o.bodies().bodyOf(key);
-        if (body === undefined) return;
-        this.o.bodies().dismiss(body);
-        this.o.actors.remove(body);
-      },
+      putAway: () => this.putAway(key),
     };
+  }
+
+  /** Takes the body of this conversation or program out of the room. */
+  putAway(key: string): void {
+    const body = this.o.bodies().bodyOf(key);
+    if (body === undefined) return;
+    this.o.bodies().dismiss(body);
+    this.o.actors.remove(body);
   }
 
   /** For the checks in a browser: which windows show, where the gizmos are and what the hands can touch with. */

@@ -103,6 +103,7 @@ afterEach(() => {
   for (const link of links.splice(0)) link.dispose();
 });
 
+/** With a plain conversation to talk to, which the app itself does not keep. */
 async function setup(more: Partial<AgentLinkOptions> = {}, manifest: Manifest = FULL) {
   const bridge = new Bridge();
   bridge.manifest = manifest;
@@ -114,7 +115,7 @@ async function setup(more: Partial<AgentLinkOptions> = {}, manifest: Manifest = 
   const onStatus = vi.fn();
   const link = createMinimalAgentLink(
     { store, getPlayers: () => ({}), listEngines: () => ['simple'], onSay, onStatus, ...more },
-    { openStorage: async () => storage, createTransport: () => bridge },
+    { openStorage: async () => storage, createTransport: () => bridge, plainConversation: true },
   );
   links.push(link);
   link.connect('ws://127.0.0.1:47815/minimal/v1', 'token');
@@ -471,6 +472,7 @@ async function twoBridges(
     { store: fakeStore().store, getPlayers: () => ({}), listEngines: () => ['simple'], onSay: vi.fn(), onStatus: vi.fn(), ...more },
     {
       openStorage: async () => storage,
+      plainConversation: true,
       createTransport: () => {
         if (made++ === 0) return primary;
         const remote = new Bridge();

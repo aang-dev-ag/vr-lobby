@@ -33,7 +33,6 @@ export type SettingsTab = 'moving' | 'comfort' | 'sound';
 export type BridgeTab = 'status' | 'configure';
 export type SettingsTarget = `setting:${string}:${string}` | 'comfort_recenter' | 'comfort_reset';
 export type TryExample = 'table' | 'bowling' | 'window' | 'clear';
-export type AgentConfigKind = 'provider' | 'model' | 'effort';
 
 /** Presses the menu answers itself: they only change what it shows. */
 export type MenuNavTarget =
@@ -54,8 +53,6 @@ export type MenuNavTarget =
   | 'clipboard_back'
   | 'clipboard_page:prev'
   | 'clipboard_page:next'
-  | `agent_pick:${AgentConfigKind}`
-  | 'agent_back'
   | 'pick_page:prev'
   | 'pick_page:next'
   | 'screen_page:prev'
@@ -82,26 +79,14 @@ export type MenuTarget =
   | 'ideas'
   | `layout:${SeatLayout}`
   | `background:${string}`
-  // Agent
+  // Personas
   | 'agent_power'
-  | 'agent_target'
   | 'agent_voices'
-  | 'agent_voice'
   | 'agent_picture'
-  | 'agent_call'
-  | 'agent_new'
-  | 'agent_personas'
-  | 'agent_activity'
-  | 'agent_cleanup'
-  | 'agent_more'
-  | `here_page:${'prev' | 'next'}`
-  /** Talk to this one and stay with it, by its `Talkable` key. */
-  | `talk_with:${string}`
-  /** The window of the persona instance with this conversation key. */
-  | `about:${string}`
-  | `provider:${string}`
-  | `model:${string}`
-  | `effort:${string}`
+  /** `<verb>:<ids>`, passed on to the personas (persona/roster.ts). */
+  | `roster:${string}`
+  /** What only the page itself shows: its tab, its ticks, its question. */
+  | `roster_ui:${string}`
   // Bridge
   | 'update_helper'
   | 'bridge_reload'
@@ -123,12 +108,40 @@ export type MenuTarget =
 
 export type SeatLayout = 'co-watch' | 'conversational';
 
-export interface AgentMenuConfig {
-  providers: ReadonlyArray<{ id: string; name: string; active: boolean }>;
-  model?: { current: string; currentLabel: string; options: ReadonlyArray<{ value: string; name: string }> };
-  effort?: { current: string; currentLabel: string; options: ReadonlyArray<{ value: string; name: string }> };
-  /** Disables model/effort selection while the agent is busy or starting. */
-  busy: boolean;
+/** One instance of a persona, or a program that connected by itself and is shown as one. */
+export interface RosterInstance {
+  id: string;
+  name: string;
+  /** The persona it is made from. */
+  persona: string;
+  state: 'room' | 'away' | 'theirs' | 'visitor';
+  /** What pressing its name talks to, where this player can choose it. */
+  talk?: string;
+  talking?: boolean;
+  /** What one in the room is doing, and what one put away was about. */
+  status?: string;
+  about?: string;
+  older?: boolean;
+}
+
+export interface RosterPersona {
+  id: string;
+  name: string;
+  about: string;
+  /** The other player's, which runs on their computer. */
+  shared: boolean;
+  /** This player can add an instance of it. */
+  add: boolean;
+  /** Not to be edited or deleted. */
+  fixed: boolean;
+}
+
+export interface Roster {
+  instances: readonly RosterInstance[];
+  personas: readonly RosterPersona[];
+  friend: string | null;
+  /** Instances are kept, so they can be deleted; a legacy bridge runs each persona once. */
+  keeps: boolean;
 }
 
 /** The screens the player's lobby bridge forwards, and the switch for the mouse on them. */
@@ -223,18 +236,10 @@ export interface MenuState {
   agent: AgentState;
   /** Puppets' voices are heard. Off until the player turns them on. */
   voices: boolean;
-  /** Whom the player talks to; pressing it moves on to the next. */
-  agentTarget: string;
-  /** Calls the body of the agent that is talked to over, with its conversation. */
-  callLabel: string;
-  /** Starts a new agent, a body in front of the player; null, and then without a button, where none can be started. */
-  newLabel: string | null;
   /** Games the player's agent saved in this browser, in the order of their buttons; at most `GAME_SLOTS` are shown. */
   savedGames: ReadonlyArray<{ title: string; running: boolean }>;
-  /** Who is in the room, to be talked to; `about`: the conversation whose persona window can be opened. */
-  here?: ReadonlyArray<{ key: string; name: string; status: string; talking: boolean; about?: string }>;
-  /** Configured ACP provider, model, and effort options. */
-  agentConfig?: AgentMenuConfig;
+  /** The lists of the Personas page. */
+  roster?: Roster;
   clipboard: ClipboardMenu;
   screen: ScreenMenu;
   diagnostics: DiagView;

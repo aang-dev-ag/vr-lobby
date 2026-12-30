@@ -59,6 +59,12 @@ export function createPersonaStage({ acp, heard, lost, autoApproves, forget }: P
     },
     nameOf: (convo) => acp.agentOf(convo)?.name,
     putAway: () => acp.putAway(),
+    rename: (convo, name) => acp.rename(convo, name),
+    plain: () => acp.plain().map(offerId),
+    adopt: (offer, persona, digest) => {
+      const source = acp.plain().find((s) => offerId(s) === offer);
+      if (source !== undefined) acp.adopt(source, { id: persona.id, version: digest, recipe: persona });
+    },
     ...(forget ? { forget } : {}),
   };
 }

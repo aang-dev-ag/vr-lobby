@@ -165,7 +165,7 @@ a page that understands them says so in `sys.hello`; neither sends them to an en
 
 ## 7. In the room
 
-The **Personas** window (wrist menu → Personas → **+ Add**, or the AI Agent section of the page) is built from the
+The **Personas** window (wrist menu → Personas → **Edit**, or the AI Agent section of the page) is built from the
 [reusable components](UI-COMPONENTS.md). Text is typed with a keyboard or dictated: press a field, then type, or hold
 push-to-talk. Talking to a persona on the other player's bridge is a field with Send in the same window.
 
@@ -200,8 +200,14 @@ by part, its tools and which run unasked, and every setting. There you also writ
 your agents or for one program, and set the variables a program is started with. These are kept in your browser
 alone ([STORAGE.md](STORAGE.md)); the value of a variable that authenticates is never shown again. **Activity log**
 lists what every agent was asked, said, did and asked leave for, and the raw ACP messages since the page was
-loaded. The **Personas** tab of the wrist menu lists who is in the room: press a name to talk to it, its arrow for
-its window.
+loaded.
+
+**The Personas tab of the wrist menu** has two lists ([rosterPage.ts](../web/src/xr/menu/rosterPage.ts)).
+**Instances**, shown first, are those in the room (press a name to talk to it; **Put away**, **Edit**, **Delete**),
+those put away (**Bring back**), and those the other player shares (talk only). **Personas** are the templates: **+ Add**
+puts a new instance in the room, **Edit** and **Delete** change the template, **+ New persona** starts an empty one or a
+GUPPI. **Select…** in either list puts away, brings back or deletes several at once; deleting asks first. There is no
+talking to anything that is no persona's instance: with nobody in the room, the page says to add one.
 
 ## The default assistant
 

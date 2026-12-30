@@ -30,9 +30,12 @@ function everyLayout(): Array<{ name: string; view: MenuView; widgets: Widget[] 
   const out: Array<{ name: string; view: MenuView; widgets: Widget[] }> = [];
   const insides: Array<Partial<MenuUi>> = [
     {},
-    { pick: 'provider' },
-    { pick: 'model' },
-    { pick: 'model', pickPage: 1 },
+    { roster: { ...INITIAL_UI.roster, page: 1 } },
+    { roster: { ...INITIAL_UI.roster, picked: ['c1', 'c5'] } },
+    { roster: { ...INITIAL_UI.roster, asked: ['c1'] } },
+    { roster: { ...INITIAL_UI.roster, tab: 'personas' } },
+    { roster: { ...INITIAL_UI.roster, tab: 'personas', picked: [] } },
+    { roster: { ...INITIAL_UI.roster, tab: 'new' } },
     { screenPage: 1 },
     { clipboardPage: 1 },
     { clipboardView: 'h0' },
@@ -110,13 +113,15 @@ describe('wrist menu layout', () => {
     expect(seen.get('comfort_recenter')).toBe('room');
     expect(seen.get('setting:voice:150')).toBe('room');
     expect(seen.get('layout:conversational')).toBe('room');
-    expect(seen.get('agent_power')).toBe('agent');
+    expect(seen.get('agent_power')).toBe('bridge');
+    expect(seen.get('agent_voices')).toBe('room');
+    expect(seen.get('agent_picture')).toBe('agent');
     expect(seen.get('diag_tab:fix')).toBe('status');
   });
 
   it('shows the games the agent saved, and says so when there are none', () => {
     expect(targets(layout('play')).filter((t) => t.startsWith('saved_game:'))).toEqual([]);
-    expect(layout('play').some((w) => w.kind === 'text' && w.text.includes('ask your agent'))).toBe(true);
+    expect(layout('play').some((w) => w.kind === 'text' && w.text.includes('ask a persona'))).toBe(true);
     expect(targets(layout('play', fullMenuState())).filter((t) => t.startsWith('saved_game:'))).toHaveLength(6);
   });
 
@@ -138,32 +143,27 @@ describe('wrist menu layout', () => {
     expect(new Set(row.map((w) => w.rect.y)).size).toBe(1);
   });
 
-  it('calls an agent, and starts a new one only where that can be done', () => {
-    expect(targets(layout('agent'))).toContain('agent_call');
-    expect(targets(layout('agent'))).toContain('agent_more');
-    expect(targets(layout('agent', menuState(), { more: true }))).not.toContain('agent_new');
-    expect(targets(layout('agent', menuState({ newLabel: 'New agent' }), { more: true }))).toContain('agent_new');
-  });
-
-  it('lists who is in the room, three to a page, to talk to and to open', () => {
-    const here = [1, 2, 3, 4].map((n) => ({ key: `c${n}`, name: `Scout ${n}`, status: 'Waiting for you', talking: n === 1, ...(n < 3 ? { about: `c${n}` } : {}) }));
-    const first = targets(layout('agent', menuState({ here })));
-    expect(first).toEqual(expect.arrayContaining(['talk_with:c1', 'talk_with:c3', 'about:c2', 'here_page:next', 'agent_activity', 'agent_cleanup']));
-    expect(first).not.toContain('talk_with:c4');
-    expect(first).not.toContain('about:c3');
-    expect(targets(layout('agent', menuState({ here }), { herePage: 1 }))).toContain('talk_with:c4');
-  });
-
-  it('opens a list to change the model, which waits while the agent is busy', () => {
+  it('lists the instances first, those in the room before those put away, to talk to, edit and delete', () => {
     const state = fullMenuState();
-    expect(targets(layout('agent', state, { more: true }))).toContain('agent_pick:model');
-    expect(targets(layout('agent', menuState(), { more: true }))).not.toContain('agent_pick:model');
-    expect(targets(layout('agent', state, { pick: 'model' }))).toContain('model:m0');
-    expect(targets(layout('agent', state, { pick: 'model', pickPage: 1 }))).toContain('model:m7');
-    const busy = { ...state, agentConfig: { ...state.agentConfig!, busy: true } };
-    const listed = targets(layout('agent', busy, { pick: 'model' }));
-    expect(listed).toContain('agent_back');
-    expect(listed.some((t) => t.startsWith('model:'))).toBe(false);
+    const first = targets(layout('agent', state));
+    expect(first).toEqual(expect.arrayContaining(['roster:talk:c1', 'roster:away:c1', 'roster:open:c1', 'roster_ui:ask:c1', 'roster:back:c5', 'roster:activity', 'roster_ui:select', 'agent_picture']));
+    expect(first).not.toContain('roster:back:c1');
+    expect(first).not.toContain('roster:away:c6');
+    expect(targets(layout('agent', state, { roster: { ...INITIAL_UI.roster, page: 1 } }))).toContain('roster:back:c6');
+  });
+
+  it('lists the personas as templates to add from, with one button for a new one', () => {
+    const found = targets(layout('agent', fullMenuState(), { roster: { ...INITIAL_UI.roster, tab: 'personas' } }));
+    expect(found).toEqual(expect.arrayContaining(['roster:add:scout', 'roster:edit:scout', 'roster_ui:ask:scout', 'roster_ui:tab:new']));
+    const starting = targets(layout('agent', fullMenuState(), { roster: { ...INITIAL_UI.roster, tab: 'new' } }));
+    expect(starting).toEqual(expect.arrayContaining(['roster:new:empty', 'roster:new:guppi', 'roster_ui:tab:personas']));
+  });
+
+  it('asks before it deletes', () => {
+    const found = targets(layout('agent', fullMenuState(), { roster: { ...INITIAL_UI.roster, asked: ['c1', 'c5'] } }));
+    expect(found).toContain('roster:delete:c1,c5');
+    expect(found).toContain('roster_ui:keep');
+    expect(found.some((t) => t.startsWith('roster:talk'))).toBe(false);
   });
 
   it('gives a page that stands by itself no grip, and no tabs', () => {
@@ -335,17 +335,17 @@ describe('wrist menu in use', () => {
     press('screen_page:next');
     press('screen_source:s6');
     press('tab:agent');
-    press('agent_more');
-    press('agent_pick:model');
-    // Opens on the page of the list the model in use is on.
-    press('model:m7');
-    press('agent_back');
-    // Back to what concerns the plain agent, and from there to the page.
-    press('agent_back');
-    expect(menu.targetPosition('agent_power')).not.toBeNull();
+    press('roster:talk:c2');
+    // What only changes the page stays with the menu.
+    press('roster_ui:select');
+    press('roster_ui:tick:c1');
+    press('roster_ui:tick:c5');
+    press('roster_ui:ask:c1,c5');
+    press('roster:delete:c1,c5');
+    expect(menu.targetPosition('roster:open:c1')).not.toBeNull();
     press('mic');
     press('pull:agent');
-    expect(pressed).toEqual(['screen_source:s6', 'model:m7', 'mic', 'pull:agent']);
+    expect(pressed).toEqual(['screen_source:s6', 'roster:talk:c2', 'roster:delete:c1,c5', 'mic', 'pull:agent']);
     menu.dispose();
   });
 

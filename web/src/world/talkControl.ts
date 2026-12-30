@@ -269,10 +269,10 @@ export function createTalkControl(opts: TalkControlOptions) {
     /** What the wrist menu says about talking. */
     menu(): Pick<MenuState, 'talkLabel' | 'talkStatus' | 'talking' | 'dictation'> {
       const rest = { talking: talk.holding, dictation: dictation.menu() };
-      if (!opts.on() && !talk.holding && talk.state !== 'waiting' && !opts.friends()) return { ...rest, talkLabel: 'Talk to agent', talkStatus: 'Your agent is off: see the Agent tab' };
+      if (!opts.on() && !talk.holding && talk.state !== 'waiting' && !opts.friends()) return { ...rest, talkLabel: 'Talk', talkStatus: 'Personas are off: see the Bridge tab' };
       if (talk.holding) return { ...rest, talkLabel: 'Stop and send', talkStatus: 'Listening… press again to send' };
-      if (talk.state === 'waiting') return { ...rest, talkLabel: 'Talk to agent', talkStatus: statusText('waiting') };
-      return { ...rest, talkLabel: 'Talk to agent', talkStatus: 'Press, speak, then press again' };
+      if (talk.state === 'waiting') return { ...rest, talkLabel: 'Talk', talkStatus: statusText('waiting') };
+      return { ...rest, talkLabel: 'Talk', talkStatus: 'Press, speak, then press again' };
     },
     /** What the debug state says of talking. */
     snapshot: () => ({ state: talk.state, heldBy: talk.heldBy, indicator: indicator.group.visible, heard, heardBody, text: statusText(talk.state) }),

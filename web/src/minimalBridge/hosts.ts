@@ -61,6 +61,11 @@ export interface HostsOptions {
   /** The hosted agent, its conversations or the agents to choose from changed. */
   onHostedChange: () => void;
   onLinkDsp?: SpeechDsp;
+  /**
+   * For tests of the conversation machinery: keep a conversation that is no persona's. A player only ever
+   * meets instances of personas, so the app does not set it.
+   */
+  plainConversation?: boolean;
 }
 
 export interface Hosts {
@@ -224,7 +229,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
   });
   const chat = mcp.hub.chat;
 
-  const hostedRef = (convo: string): AgentRef => acp?.agentOf(convo) ?? { id: HOSTED_AGENT_ID, name: 'Agent' };
+  const hostedRef = (convo: string): AgentRef => acp?.agentOf(convo) ?? { id: HOSTED_AGENT_ID, name: 'Persona' };
 
   /**
    * A request, or a wake of a rule set, for the agent the page hosts. `handed`: the player said it to the
@@ -251,8 +256,10 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     if (handed) notes.push(handedOverNote(handed.from));
     // A rule set, which the other player may have written, gives the assistant no work.
     const delivered = !(wake && isAssistant(key)) && acp?.prompt(request.text, { notes, ...(key !== undefined ? { convo: key } : {}), ...(wake ? { rules: wake.rules } : {}) });
-    if (!delivered) chat.amend(line, (m: ChatMessage) => ({ ...m, undelivered: true }));
-    else if (handed && key !== undefined) chat.amend(line, (m: ChatMessage) => ({ ...m, taken_by: hostedRef(key) }));
+    if (!delivered) {
+      chat.amend(line, (m: ChatMessage) => ({ ...m, undelivered: true }));
+      if (key === undefined && !wake && !options.plainConversation) page.onSay('Nobody is in the room to hear you. Add a persona from the wrist menu.');
+    } else if (handed && key !== undefined) chat.amend(line, (m: ChatMessage) => ({ ...m, taken_by: hostedRef(key) }));
   }
 
   const about = (convo: string): string =>
@@ -260,6 +267,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
   acp = createAcpHost({
     transport: federated,
     mcpIngressFor: (source) => federated.mcpIngressFor(source),
+    personasOnly: !options.plainConversation,
     about,
     onSuccessor(from, to, name, bring) {
       // Only what was said: the successor is told it, and does not take the old conversation up.

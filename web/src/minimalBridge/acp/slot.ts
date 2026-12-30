@@ -33,6 +33,8 @@ export interface Slot {
   key: string;
   /** Which of its persona's instances in the room it is. */
   nth: number;
+  /** The name the player gave it, over the one it has by its persona. */
+  label?: string;
   /** As `AcpRecord.place`. */
   place?: string;
   source: string;
@@ -133,7 +135,7 @@ export function stateOf(slot: Slot): SessionState {
 export const personaOf = (s: Pick<Slot, 'persona' | 'source'>): string => s.persona?.id ?? `plain:${s.source}`;
 
 /** What it is called: by its persona, never by what its agent makes of the conversation. */
-export const nameOf = (s: Slot): string => instanceName(s.persona?.name ?? viewOf(s).name, s.nth);
+export const nameOf = (s: Slot): string => s.label ?? instanceName(s.persona?.name ?? viewOf(s).name, s.nth);
 
 export function openConvo(slot: Slot, title: string): OpenConvo {
   return {

@@ -19,11 +19,10 @@ describe('an agent’s menu', () => {
     expect(ids(choices())).toEqual(['state', 'talk', 'come', 'conversation', 'away']);
     const all = choices({
       panel: { open: false, unread: true, toggle: () => {} },
-      newAgent: () => {},
       shared: { on: false, set: () => {} },
       desktop: { has: false, open: () => {} },
     });
-    expect(ids(all)).toEqual(['state', 'talk', 'come', 'panel', 'conversation', 'new', 'away']);
+    expect(ids(all)).toEqual(['state', 'talk', 'come', 'panel', 'conversation', 'away']);
     const under = agentOptions(all).find((o) => o.kind === 'menu');
     expect(under?.kind === 'menu' && under.options.map((o) => o.id)).toEqual(['thoughts', 'log', 'friend', 'desktop']);
 

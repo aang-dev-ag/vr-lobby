@@ -7,7 +7,7 @@ import { activityView } from './view/activity.ts';
 import { cleanUp } from './view/cleanUp.ts';
 import { inspectView } from './view/inspect.ts';
 import { instance } from './view/instance.ts';
-import { list } from './view/list.ts';
+import { list, newPersona } from './view/list.ts';
 import type { PanelActions, PanelModel } from './view/model.ts';
 import { persona } from './view/persona.ts';
 
@@ -20,6 +20,7 @@ export function personaPanel(m: PanelModel, a: PanelActions): UiContent {
   if (at.at === 'cleanup') return cleanUp(m, a, at);
   if (at.at === 'activity') return activityView(m, a, at);
   if (at.at === 'list') return list(m, a);
+  if (at.at === 'new') return newPersona(a);
   const of = m.personas.find((p) => p.id === at.id);
   if (!of) return list(m, a);
   if (at.at === 'inspect') return inspectView(m, a, of, at);

@@ -81,11 +81,13 @@ What follows from it (Minimal Bridge code):
 
 ### Rules
 
-1. **Every conversation is an instance of exactly one persona.** There is no separate "hosted agent". Each agent you
-   set up comes with a plain persona (no character), which is what you talk to today. An agent that connects by itself
-   is a **guest**: a persona with only the name it gave and one instance, for as long as it is connected.
+1. **Every conversation is an instance of exactly one persona.** There is no separate "hosted agent", and players are
+   never shown agents: what they make, put in the room and talk to is personas and their instances. Conversations from
+   before this became instances of an ordinary persona, **Helper**, which is renamed or deleted like any other. A
+   program that connects by itself is a **guest**: listed under the name it gave for as long as it is connected, to
+   talk to or put away, not to edit.
 2. **A persona has any number of instances.** Each is **in the room** (one body) or **put away** (in the persona's
-   history, to be brought back). "New agent" spawns an instance. One limit counts all instances in the room.
+   history, to be brought back). **+ Add** spawns an instance. One limit counts all instances in the room.
 3. **Instances are told apart by name and place:** "Scout", "Scout 2", or a name you give. The title the agent makes up
    labels the conversation in the list, and never renames the body.
 4. **An instance keeps the persona as it was spawned.** Editing the persona changes the next ones, and marks the
@@ -217,8 +219,8 @@ Each step ships alone. New product code goes in `web/`, per [AGENTS.md](../AGENT
 |---|---|---|
 | 1 | **Done 2026-12-29.** A persona keeps its name; `puppet_voice` and `puppet_voices` are gone; one room manual ([instructions.ts](../web/src/minimalBridge/mcp/instructions.ts)) | none |
 | 2 | **Done 2026-12-29.** **Character** in the persona editor, as presets and free text that are written into `instructions` ([character.ts](../web/src/persona/character.ts)) | none |
-| 3 | **Done 2026-12-29.** Every conversation's id is its own for good, and says which persona it is an instance of ([records.ts](../web/src/minimalBridge/acp/records.ts); none named: the plain persona of its agent). Persona conversations are saved and taken up again; place, lines, panel and pictures go by instance | none |
-| 4 | **Done 2026-12-29.** A conversation in the room is an instance, of a persona you made or of an agent's plain one, and several of one persona can stand. Instances are numbered ("Scout 2") and keep their names whatever the conversation is called; one limit of 8 counts them all; changing your agent closes nothing ([slots.ts](../web/src/minimalBridge/acp/slots.ts), [instances.ts](../web/src/persona/instances.ts)). Not built: naming an instance by hand (rule 3) | none |
+| 3 | **Done 2026-12-29.** Every conversation's id is its own for good, and says which persona it is an instance of ([records.ts](../web/src/minimalBridge/acp/records.ts); none named: one from before every conversation had a persona). Persona conversations are saved and taken up again; place, lines, panel and pictures go by instance | none |
+| 4 | **Done 2026-12-29.** A conversation in the room is an instance of a persona, and several of one persona can stand. Instances are numbered ("Scout 2") and keep their names whatever the conversation is called; one limit of 8 counts them all; changing your agent closes nothing ([slots.ts](../web/src/minimalBridge/acp/slots.ts), [instances.ts](../web/src/persona/instances.ts)). An instance is named by hand on its page | none |
 | 5 | **Done 2026-12-29.** The gate of §5, for tools and for rule sets ([moveGate.ts](../web/src/minimalBridge/moveGate.ts)) | none |
 | 6 | **Done 2026-12-29.** §6: memory tools; outdated mark and refresh, bringing memory and history ([memory.ts](../web/src/minimalBridge/mcp/memory.ts), [slots.ts](../web/src/minimalBridge/acp/slots.ts)) | none |
 | 7 | **Done 2026-12-29.** Persona editor offers every agent's models/efforts, multiple voice sources, and opted-in HTTP MCP tools; effort; body colour; auto-approve moved into owner approvals with N-1 downgrade for v1 peers and legacy bridges ([offerCatalog.ts](../web/src/minimalBridge/offerCatalog.ts), [mcpClient.ts](../web/src/minimalBridge/mcpClient.ts), [colors.ts](../web/src/persona/colors.ts), [peer.ts](../web/src/persona/peer.ts), [personas.ts](../web/src/minimalBridge/personas.ts)) | persona protocol 2 (v1 compatible) |

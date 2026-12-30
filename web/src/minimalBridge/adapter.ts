@@ -37,6 +37,8 @@ export interface MinimalAdapterDeps {
   transport?: MinimalTransportOptions;
   createTransport?: (opts: MinimalTransportOptions) => MinimalTransport;
   dsp?: SpeechDsp;
+  /** For tests: see `HostsOptions.plainConversation`. */
+  plainConversation?: boolean;
 }
 
 const EMPTY_VIDEO: BridgeVideoState = { sources: [], wanted: [], pictures: [] };
@@ -248,6 +250,7 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
         hosts?.personas?.refresh();
       },
       ...(deps.dsp ? { onLinkDsp: deps.dsp } : {}),
+      ...(deps.plainConversation ? { plainConversation: true } : {}),
     });
     if (disposed) {
       await made.dispose();

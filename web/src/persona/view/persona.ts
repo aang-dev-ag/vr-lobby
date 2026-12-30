@@ -51,9 +51,9 @@ function brain(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
   const agents = offered(m, 'agents');
   const agent = agents.find((o) => o.owner === p.agent.owner && o.offer.id === p.agent.offer);
   const out: UiElement[] = [
-    Card('Agent and machine', [
+    Card('What it runs on, and whose computer', [
       ...agents.map((o) => chosen(o === agent, o.offer.name, o.whose, () => a.edit({ ...p, agent: { owner: o.owner, offer: o.offer.id } }))),
-      ...(agents.length === 0 ? [Text('Nobody offers an agent yet: lend one under Bridge ▸ Configure on the wrist menu.', 'muted')] : []),
+      ...(agents.length === 0 ? [Text('Nothing to run it on yet: turn it on under Bridge ▸ Configure on the wrist menu.', 'muted')] : []),
     ]),
   ];
   if (agent && agent.offer.models.length > 0) {
@@ -89,7 +89,7 @@ function brain(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
       ...(o.offer.tools.length === 0 ? [Text(o.offer.error ?? 'Its tools are not listed yet.', 'muted')] : []),
     ]));
   }
-  out.push(Label('Room and offered tools are limited to what is picked here. The agent’s own shell and file tools are held back only as far as it asks permission.', 'warn'));
+  out.push(Label('Room and offered tools are limited to what is picked here. Its own shell and file tools are held back only as far as it asks permission.', 'warn'));
   return out;
 }
 
@@ -107,7 +107,7 @@ function allowed(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
     const { moves, auto_approve: auto } = g as typeof g & { moves?: true; auto_approve?: true };
     const whom = g.peer === 'self' ? 'you' : g.peer_name;
     out.push(Card(`For ${whom}`, [
-      Text(`${moves ? 'May move the bodies of other agents. ' : `May be run${auto ? ', and runs commands and changes files without asking' : ''}. `}${g.session ? 'For this session.' : 'Until you take it back.'}`, 'muted'),
+      Text(`${moves ? 'May move the bodies of others. ' : `May be run${auto ? ', and runs commands and changes files without asking' : ''}. `}${g.session ? 'For this session.' : 'Until you take it back.'}`, 'muted'),
       ...(!moves && m.putAway !== null ? [ownerOnly(Toggle('Commands and files without asking', auto === true, (on) => a.setAutoApprove(g, on)))] : []),
       ownerOnly(Button('Take it back', () => a.revoke(g), 'danger')),
     ]));
@@ -138,7 +138,7 @@ function room(m: PanelModel, a: PanelActions, p: PersonaV2, removing?: string): 
     for (const l of m.lines) if (l.id === p.id) out.push(Text(l.text));
     return out;
   }
-  if (!mineRuns) return [Text('Whoever offers its agent is not here.', 'muted')];
+  if (!mineRuns) return [Text('Whoever’s computer it runs on is not here.', 'muted')];
   const here = m.running.filter((r) => r.id === p.id);
   const away = m.putAway?.filter((x) => x.persona.id === p.id) ?? [];
   const stay = (instance?: string): void => a.open({ at: 'edit', id: p.id, tab: 'room', ...(instance !== undefined ? { removing: instance } : {}) });

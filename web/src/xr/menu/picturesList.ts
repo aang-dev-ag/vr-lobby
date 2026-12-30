@@ -40,7 +40,7 @@ export function picturesView({ pictures }: MenuState, ui: PicturesUi): Widget[] 
     { kind: 'shot', rect: { x: PAD, y: top, w: INNER_W, h: actionY - GAP - top }, label: shot.at, shot, whole: true },
     button({ x: PAD, y: actionY, w: INNER_W - DELETE_W - GAP, h: 92 }, `picture_attach:${shot.id}`, shot.attached ? 'Remove from message' : 'Attach to message', {
       tone: shot.attached ? 'on' : 'main',
-      status: shot.attached ? 'Goes with what you say next' : 'Then talk or type to your agent',
+      status: shot.attached ? 'Goes with what you say next' : 'Then talk or type to a persona',
       center: true,
     }),
     button({ x: MENU_W - PAD - DELETE_W, y: actionY, w: DELETE_W, h: 92 }, `picture_delete:${shot.id}`, 'Delete', { tone: 'off', center: true }),
@@ -51,8 +51,8 @@ export function picturesList({ pictures }: MenuState, ui: PicturesUi, y: number)
   if (pictures.length === 0) {
     return [
       note(y + 180, 'No pictures yet.'),
-      note(y + 226, 'Press Show agent under Agent: every picture you take'),
-      note(y + 266, 'is kept here, to send to your agent again.'),
+      note(y + 226, 'Press Show what I see under Personas: every picture'),
+      note(y + 266, 'you take is kept here, to send again.'),
     ];
   }
   const out: Widget[] = [];

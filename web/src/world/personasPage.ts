@@ -1,15 +1,15 @@
 /**
- * The Personas page of the wrist menu (xr/menu/pages.ts): what it shows of the agents, and what a press on it
- * does, with whom the player talks to among it.
+ * What the wrist menu's Personas page (xr/menu/rosterPage.ts) is given and what its presses do, with whom the
+ * player talks to among it.
  */
+import type { RosterVerb } from '../persona/roster.ts';
 import type { MenuActions } from '../xr/menu/wiring.ts';
-import type { MenuState } from '../xr/menu/types.ts';
+import type { MenuState, Roster, RosterInstance } from '../xr/menu/types.ts';
 import type { Talkable } from './agentBodies.ts';
-import { agentMenuConfig } from './agentMenuConfig.ts';
 import { talkTargetName, type AgentInfo, type AgentRef } from './agentChat.ts';
 import { nextTalkPick, type TalkPick } from './talkAim.ts';
 
-type Link = Pick<import('./agentLink.ts').AgentLink, 'state' | 'agents' | 'agentList' | 'hostedAgent' | 'sessions' | 'providers'>;
+type Link = Pick<import('./agentLink.ts').AgentLink, 'state' | 'agents' | 'agentList'>;
 
 export interface PersonasPageDeps {
   link(): Link;
@@ -23,18 +23,16 @@ export interface PersonasPageDeps {
   setPick(pick: TalkPick): void;
   target(): AgentRef | null;
   setTarget(target: AgentRef | null): void;
-  windows(): { callAgent(): void; newAgent(): void };
+  /** Takes the body of one that connected by itself out of the room. */
+  dismiss(key: string): void;
   voices(): { on: boolean; set(on: boolean): void };
-  voicePicker(): { toggle(): void };
   personas(): {
-    personaOf(convo: string): unknown;
-    toggle(): void;
-    show(screen: 'activity' | 'cleanup'): void;
-    editFor(convo: string): void;
+    roster(): Roster;
+    press(verb: RosterVerb, ids: readonly string[]): void;
   };
 }
 
-type Presses = 'agent_power' | 'agent_target' | 'agent_voices' | 'agent_voice' | 'agent_call' | 'agent_new' | 'agent_personas' | 'agent_activity' | 'agent_cleanup' | 'talk_with' | 'about';
+type Presses = 'agent_power' | 'agent_voices' | 'roster';
 
 const STATUS = { idle: 'Waiting for you', working: 'Working', asking: 'Asks you something' } as const;
 
@@ -45,7 +43,7 @@ export function createPersonasPage(deps: PersonasPageDeps) {
   };
 
   /**
-   * The talk control is for the puppet the player faces; a press here goes over to the list of before (any agent,
+   * The talk control is for the puppet the player faces; a press here goes over to the list of before (anyone,
    * then each one in turn), and after the last one back to facing.
    */
   const cycle = (): void => {
@@ -58,48 +56,42 @@ export function createPersonasPage(deps: PersonasPageDeps) {
     deps.setTarget(next ? { id: next.id, name: next.name } : null);
   };
 
-  const here = (): NonNullable<MenuState['here']> => {
+  /** The personas' own list, with what each one in the room is doing, and those that connected by themselves. */
+  const roster = (): Roster => {
+    const listed = deps.personas().roster();
+    const talkable = deps.talkable();
     const talking = deps.pick() === 'puppet' ? null : deps.talkKey();
-    return deps.talkable().map(({ key, name, state, convo }) => ({
-      key,
-      name,
-      status: STATUS[state],
-      talking: key === talking,
-      ...(convo !== undefined && deps.personas().personaOf(convo) ? { about: convo } : {}),
-    }));
+    const instances = listed.instances.map((i): RosterInstance => {
+      const t = i.state === 'room' ? talkable.find((x) => x.convo === i.id) : undefined;
+      return t ? { ...i, talk: t.key, talking: t.key === talking, status: STATUS[t.state] } : i;
+    });
+    const visitors = talkable
+      .filter((t) => t.to !== undefined)
+      .map((t): RosterInstance => ({ id: t.key, name: t.name, persona: t.name, state: 'visitor', talk: t.key, talking: t.key === talking }));
+    return { ...listed, instances: [...instances, ...visitors] };
   };
 
   const actions: Pick<MenuActions, Presses> = {
     agent_power: () => deps.power(),
-    agent_target: cycle,
     agent_voices: () => deps.voices().set(!deps.voices().on),
-    agent_voice: () => deps.voicePicker().toggle(),
-    agent_call: () => deps.windows().callAgent(),
-    agent_new: () => deps.windows().newAgent(),
-    agent_personas: () => deps.personas().toggle(),
-    agent_activity: () => deps.personas().show('activity'),
-    agent_cleanup: () => deps.personas().show('cleanup'),
-    talk_with: (key) => {
+    roster: (value) => {
+      const colon = value.indexOf(':');
+      const verb = colon < 0 ? value : value.slice(0, colon);
+      const ids = colon < 0 ? [] : value.slice(colon + 1).split(',');
+      if (verb === 'dismiss') return ids.forEach((id) => deps.dismiss(id));
+      if (verb !== 'talk') return deps.personas().press(verb as RosterVerb, ids);
+      const key = ids[0]!;
+      // The one talked to, pressed again: whoever is faced hears, as before.
+      if (deps.pick() !== 'puppet' && deps.talkKey() === key) return deps.setPick('puppet');
       // Chosen by name: facing another does not take it over.
       deps.setPick('list');
       deps.talkTo(key);
     },
-    about: (convo) => deps.personas().editFor(convo),
   };
 
-  const menu = (): Pick<MenuState, 'here' | 'agent' | 'agentTarget' | 'callLabel' | 'newLabel' | 'agentConfig'> => {
+  const menu = (): Pick<MenuState, 'roster' | 'agent'> => {
     const link = deps.link();
-    const agentConfig = agentMenuConfig(link.providers, link.hostedAgent);
-    return {
-      here: here(),
-      // Facing a puppet chooses; the list is one press away.
-      agentTarget: deps.pick() === 'puppet' ? 'Whoever you face' : targetText(),
-      agent: { on: deps.on(), paired: deps.paired(), link: link.state, count: link.agents },
-      // With four buttons in its row there is only room for the short forms.
-      callLabel: 'Call here',
-      newLabel: link.hostedAgent !== null && link.sessions?.can ? 'New agent' : null,
-      ...(agentConfig ? { agentConfig } : {}),
-    };
+    return { roster: roster(), agent: { on: deps.on(), paired: deps.paired(), link: link.state, count: link.agents } };
   };
 
   return { actions, menu, cycle, targetText };

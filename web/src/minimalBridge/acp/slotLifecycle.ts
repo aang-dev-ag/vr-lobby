@@ -35,6 +35,7 @@ export function buildRecord(
     front,
     key: slot.key,
     nth: slot.nth,
+    ...(slot.label !== undefined ? { label: slot.label } : {}),
     waiting: [...slot.waiting],
     ...(slot.place !== undefined ? { place: slot.place } : {}),
   };
@@ -159,9 +160,36 @@ export function listPutAway(records: Records, slots: readonly Slot[]): PutAway[]
     const count = many.get(recipe.id) ?? 0;
     if (count >= MAX_PUT_AWAY) continue;
     many.set(recipe.id, count + 1);
-    out.push({ instance: r.key, persona: recipe, name: instanceName(recipe.name, r.nth ?? 1), title: r.title ?? '' });
+    // Put away, its process is not kept: one with a process was in the room when the page was left.
+    const ran = r.live ? { live: true as const } : {};
+    out.push({ instance: r.key, persona: recipe, name: r.label ?? instanceName(recipe.name, r.nth ?? 1), title: r.title ?? '', ...ran });
   }
   return out;
+}
+
+/** `slot` where it is in the room, else the record of one that is put away. */
+export function renameInstance(records: Records, slot: Slot | undefined, key: string, name: string): void {
+  const record = records.personas().find((r) => r.key === key);
+  const label = name === '' ? undefined : name;
+  if (slot) {
+    if (label === undefined) delete slot.label;
+    else slot.label = label;
+  }
+  if (!record) return;
+  const { label: _, ...rest } = record;
+  records.put(label === undefined ? rest : { ...rest, label }, true);
+}
+
+/** The conversations of before there were only personas: what each ran on. */
+export const plainSources = (records: Records): string[] => [...new Set(records.plain().filter((r) => r.prompted && !r.archived).map((r) => r.source))];
+
+/** Makes those of `source` instances of a persona, which keeps what was said in them. */
+export function adoptPlain(records: Records, source: string, persona: NonNullable<AcpRecord['persona']>): void {
+  let nth = 0;
+  for (const r of records.of(source).filter((r) => r.prompted && !r.archived).reverse()) {
+    const { live: _live, front: _front, ...kept } = r;
+    records.put({ ...kept, persona, nth: ++nth, key: r.key ?? `was:${r.id}` }, true);
+  }
 }
 
 /** Plain conversations whose live process outlived a reload and can be taken up again. */

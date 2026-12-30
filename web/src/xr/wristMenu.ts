@@ -9,12 +9,13 @@ import type { HandPose, Handedness } from './hands.ts';
 import { navigateBridge } from './menu/bridgePage.ts';
 import { MENU_H, MENU_W, pageCount } from './menu/cells.ts';
 import { navigateClipboard } from './menu/clipboardPage.ts';
-import { INITIAL_UI, PICKS_PER_PAGE, HERE_PER_PAGE, SCREENS_PER_PAGE, layoutMenu, picksOf, viewRect, widgetAt, type MenuUi } from './menu/pages.ts';
-import type { AgentConfigKind, MenuPage, MenuState, MenuTarget, MenuView, SettingsTab } from './menu/types.ts';
+import { INITIAL_UI,  SCREENS_PER_PAGE, layoutMenu, viewRect, widgetAt, type MenuUi } from './menu/pages.ts';
+import { navigateRoster, ROSTER_UI } from './menu/rosterPage.ts';
+import type { MenuPage, MenuState, MenuTarget, MenuView, SettingsTab } from './menu/types.ts';
 import { paintWidgets, radiusOf, widgetKey, type Painters, type Widget } from './menu/widgets.ts';
 
 export { viewRect };
-export type { AgentMenuConfig, MenuState, MenuTarget, MenuView, ScreenMenu } from './menu/types.ts';
+export type { MenuState, MenuTarget, MenuView, ScreenMenu } from './menu/types.ts';
 
 /** Width of the menu in the room, in metres. */
 const PANEL_W = 0.3;
@@ -48,17 +49,14 @@ const EMPTY_STATE: MenuState = {
   helperLabel: 'Update helper',
   helperStatus: '',
   bridge: { note: '', config: null },
-  talkLabel: 'Talk to agent',
+  talkLabel: 'Talk',
   talkStatus: '',
   talking: false,
-  pictureLabel: 'Show agent',
+  pictureLabel: 'Show what I see',
   pictureStatus: '',
   pictures: [],
   agent: { on: false, paired: false, link: 'off', count: 0 },
   voices: false,
-  agentTarget: 'Whoever you face',
-  callLabel: 'Call agent',
-  newLabel: null,
   savedGames: [],
   clipboard: { target: null, note: '', items: [] },
   screen: { status: '', sources: [], mouse: true, mouseStatus: '' },
@@ -189,7 +187,7 @@ export class WristMenu {
   private readonly bandMaterial = new THREE.MeshBasicMaterial({ color: 0x7dd3fc, toneMapped: false });
   private readonly dwell: Record<Handedness, number> = { left: 0, right: 0 };
   private openSide: Handedness | null = null;
-  private readonly ui: MenuUi = { ...INITIAL_UI };
+  private readonly ui: MenuUi = { ...INITIAL_UI, roster: { ...ROSTER_UI } };
   private state: MenuState = EMPTY_STATE;
   private selectedId: string;
   /** The widgets as last laid out, for the view they were laid out for. */
@@ -308,8 +306,8 @@ export class WristMenu {
     this.face.cancel();
     this.face.clearAim();
     // It opens again on the same page, but not in the middle of a list.
-    this.ui.pick = null;
-    this.ui.more = false;
+    this.ui.roster.picked = null;
+    this.ui.roster.asked = null;
     this.ui.bridgePick = null;
     this.ui.clipboardView = null;
     this.laid = null;
@@ -372,8 +370,10 @@ export class WristMenu {
 
   /** What only changes what the menu shows stays inside it. */
   private act(target: MenuTarget): void {
-    if (this.navigate(target)) this.laid = null;
-    else this.onPress(target);
+    const own = this.navigate(target);
+    // A press that is passed on can end a question or the choosing, which shows at once too.
+    if (own || target.startsWith('roster:')) this.laid = null;
+    if (!own) this.onPress(target);
   }
 
   /** True when `target` was the menu's own business. */
@@ -382,9 +382,7 @@ export class WristMenu {
     const ui = this.ui;
     if (kind === 'tab') {
       ui.page = value as MenuPage;
-      ui.pick = null;
-      ui.more = false;
-      ui.herePage = 0;
+      ui.roster = { ...ROSTER_UI };
       ui.bridgePick = null;
       ui.bridgePage = 0;
       ui.clipboardView = null;
@@ -396,27 +394,11 @@ export class WristMenu {
       ui.settingsTab = value as SettingsTab;
     } else if (kind === 'diag_tab') {
       ui.diagTab = value as MenuUi['diagTab'];
-    } else if (kind === 'agent_pick') {
-      ui.pick = value as AgentConfigKind;
-      // Opens where the one in use is.
-      const at = picksOf(this.state, ui.pick)?.options.findIndex((o) => o.selected) ?? -1;
-      ui.pickPage = at < 0 ? 0 : Math.floor(at / PICKS_PER_PAGE);
-    } else if (target === 'agent_more') {
-      ui.more = true;
-    } else if (target === 'agent_back') {
-      if (ui.pick === null) ui.more = false;
-      ui.pick = null;
-    } else if (kind === 'here_page') {
-      const last = pageCount(this.state.here?.length ?? 0, HERE_PER_PAGE) - 1;
-      ui.herePage = Math.min(last, Math.max(0, ui.herePage + (value === 'next' ? 1 : -1)));
-    } else if (kind === 'pick_page') {
-      const count = ui.pick ? (picksOf(this.state, ui.pick)?.options.length ?? 0) : 0;
-      ui.pickPage = Math.min(pageCount(count, PICKS_PER_PAGE) - 1, Math.max(0, ui.pickPage + (value === 'next' ? 1 : -1)));
     } else if (kind === 'screen_page') {
       const last = pageCount(this.state.screen.sources.length, SCREENS_PER_PAGE) - 1;
       ui.screenPage = Math.min(last, Math.max(0, ui.screenPage + (value === 'next' ? 1 : -1)));
     } else {
-      return navigateBridge(target, ui, this.state) || navigateClipboard(target, ui, this.state);
+      return navigateRoster(target, ui.roster, this.state) || navigateBridge(target, ui, this.state) || navigateClipboard(target, ui, this.state);
     }
     return true;
   }

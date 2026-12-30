@@ -19,6 +19,8 @@ import type {
   MoveQuestion,
   OffersV2,
   PersonaV2,
+  AdoptFrame,
+  RenameFrame,
   PutAway,
   ResetFrame,
   SayFrame,
@@ -80,7 +82,7 @@ export function checkPersona(p: PersonaV2): string | null {
     return `its instructions must be text of at most ${MAX_INSTRUCTIONS} characters`;
   }
   const { agent, voice } = p;
-  if (!plain(agent.owner, 44) || !plain(agent.offer, 24)) return 'it names no agent';
+  if (!plain(agent.owner, 44) || !plain(agent.offer, 24)) return 'it names nothing to run on';
   if (agent.model !== undefined && (agent.model === '' || agent.model.length > 160 || /\p{Cc}/u.test(agent.model))) return 'its model is not one';
   if (agent.effort !== undefined && !isEffort(agent.effort)) return 'its effort is not one';
   if (p.color !== undefined && normalizePersonaColor(p.color) === undefined) return 'its colour is not one';
@@ -158,6 +160,10 @@ export interface PersonaStage {
   nameOf?(convo: string): string | undefined;
   /** The instances that can be brought back; without it, the page hears nothing of instances. */
   putAway?(): PutAway[];
+  rename?(convo: string, name: string): void;
+  /** The offers whose conversations are of no persona yet, and giving them one. */
+  plain?(): string[];
+  adopt?(offer: string, persona: PersonaV2, digest: string): void;
 }
 
 /** What this player's computer makes and calls, for its own personas and the friend's (W2, W5). */
@@ -342,6 +348,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
         ...(r.convo !== undefined ? { convo: r.convo } : {}),
       })),
       ...(putAway ? { put_away: putAway } : {}),
+      ...(opts.stage?.plain?.().length ? { plain: opts.stage.plain() } : {}),
       ...(opts.memory ? { memories: opts.memory.all().map((m) => ({ instance: m.convo, name: m.name, notes: m.notes })) } : {}),
       approvals: [...grants.values()].map(
         (g): Grant & MoveGrant & AutoApproveGrant => ({
@@ -396,7 +403,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
 
   const start = async (wanted: PersonaV2, front: boolean, wish: StartWish = {}): Promise<void> => {
     const persona = ownRecipe(wanted);
-    if (!persona) return notice('Not started: turn your agent on first.');
+    if (!persona) return notice('Not started: turn Personas on first, under Bridge on the wrist menu.');
     const why = checkPersona(persona);
     if (why !== null) return notice(`Not started: ${why}.`);
     const digest = await personaDigest(persona);
@@ -408,11 +415,11 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     if (!allowedHere(persona.id, digest)) return ask(persona, false, wish);
     const offer = offered().agents.find((a) => a.id === persona.agent.offer);
     const { model, effort } = persona.agent;
-    if (!offer || (model !== undefined && !offer.models.includes(model))) return notice('Not started: that agent or model is not offered.');
+    if (!offer || (model !== undefined && !offer.models.includes(model))) return notice('Not started: what it runs on, or its model, is not offered.');
     if (effort !== undefined && offer.efforts && offer.efforts.length > 0 && !offer.efforts.includes(effort)) {
       return notice('Not started: that effort is not offered.');
     }
-    if (!opts.stage) return notice('Not started: this bridge hosts no agent.');
+    if (!opts.stage) return notice('Not started: this bridge can run no persona.');
     const replaced = wish.refresh === undefined ? undefined : running.find((r) => r.convo === wish.refresh);
     // Gone by now, as after a second press: there is nothing to succeed.
     if (wish.refresh !== undefined && !replaced && !opts.stage.putAway?.().some((p) => p.instance === wish.refresh)) return notice('Not refreshed: that one is not here any more.');
@@ -435,11 +442,11 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     const canAutoApprove = ours(persona.agent.owner);
     if (canAutoApprove) {
       const offer = offers.agents.find((a) => a.id === persona.agent.offer);
-      if (!offer) throw new Error('this bridge does not offer that agent');
+      if (!offer) throw new Error('this bridge does not offer what it runs on');
       const { model, effort } = persona.agent;
-      if (model !== undefined && !offer.models.includes(model)) throw new Error('the agent is not offered with that model');
+      if (model !== undefined && !offer.models.includes(model)) throw new Error('that model is not offered');
       if (effort !== undefined && offer.efforts && offer.efforts.length > 0 && !offer.efforts.includes(effort)) {
-        throw new Error('the agent is not offered with that effort');
+        throw new Error('that effort is not offered');
       }
       const effortText = effort !== undefined ? ` (effort: ${effort})` : '';
       lines.push(`Runs: ${line(offer.name, 80)} with ${model ?? 'its usual model'}${effortText}.`);
@@ -493,7 +500,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     try {
       if (forFriend && wanted.id === ASSISTANT_ID) throw new Error('your assistant is yours alone');
       const persona = ownRecipe(wanted);
-      if (!persona) throw new Error('turn your agent on first');
+      if (!persona) throw new Error('turn Personas on first');
       const why = checkPersona(persona);
       if (why !== null) throw new Error(why);
       const digest = await personaDigest(persona);
@@ -689,6 +696,16 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
   const failed = (err: unknown): McpToolResult => ({ content: [{ type: 'text', text: reason(err) }], isError: true });
   const succeeded = (text: string): McpToolResult => ({ content: [{ type: 'text', text }] });
 
+  /** A persona's instance is given a name, or older conversations are given to a persona. */
+  const relabel = async (frame: RenameFrame | AdoptFrame): Promise<void> => {
+    if (frame.type === 'persona.rename') opts.stage?.rename?.(frame.instance, line(frame.name, MAX_NAME));
+    else {
+      const persona = ownRecipe(frame.persona);
+      if (persona && checkPersona(persona) === null) opts.stage?.adopt?.(persona.agent.offer, persona, await personaDigest(persona));
+    }
+    tellState();
+  };
+
   const handle = async (frame: PageMessage): Promise<void> => {
     if (disposed) return;
     // Only this page's own window sends it, which the legacy protocol knows nothing of.
@@ -706,6 +723,8 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       if (only === undefined) notice('Started from scratch.');
       return tellState();
     }
+    const own = frame as unknown as RenameFrame | AdoptFrame;
+    if (own.type === 'persona.rename' || own.type === 'persona.adopt') return relabel(own);
     if (raw.type === 'persona.auto_approve') {
       // Not awaited: turning it on waits for a press that arrives as a later frame on this queue.
       void setGrantAutoApprove(raw);

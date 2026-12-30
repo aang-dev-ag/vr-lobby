@@ -8,6 +8,8 @@ import type { TalkStream } from '../world/agentTalk.ts';
 import type { BridgeMessage, PageMessage } from '../world/bridgeV2.ts';
 import type { FriendListener } from '../world/talkAim.ts';
 import type { Personas } from './controller.ts';
+import type { RosterVerb } from './roster.ts';
+import type { Roster } from '../xr/menu/types.ts';
 import type { Shareable } from '../ui/share.ts';
 import { createFieldInput } from './field.ts';
 import { fingerprintsOf, indexedKeyStorage, loadPersonKey } from './identity.ts';
@@ -121,6 +123,9 @@ export function createPersonaDoor(page: PersonaPage) {
     outdated: (convo: string | undefined): boolean => impl?.outdated(convo) ?? false,
     personaOf: (convo: string | undefined) => impl?.personaOf(convo) ?? null,
     editFor: (convo: string): void => use((p) => p.editFor(convo)),
+    /** The wrist menu's two lists; empty until the persona code is here. */
+    roster: (): Roster => impl?.roster() ?? { instances: [], personas: [], friend: null, keeps: true },
+    press: (verb: RosterVerb, ids: readonly string[]): void => use((p) => p.press(verb, ids)),
     /** Opens the window on the activity log or on the clean-up. */
     show: (screen: 'activity' | 'cleanup'): void => use((p) => p.show(screen)),
     refreshFor: (convo: string): void => use((p) => p.refreshFor(convo)),

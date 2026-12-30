@@ -30,7 +30,6 @@ export interface AgentChoices {
   /** Of the conversation's window, while it shows: whether the friend is shown it. */
   shared?: { on: boolean; set(on: boolean): void };
   desktop?: { has: boolean; open(): void };
-  newAgent?(): void;
   putAway(): void;
 }
 
@@ -42,8 +41,8 @@ export function agentOptions(a: AgentChoices): ThingOption[] {
     { kind: 'note', id: 'state', label: a.paused ? 'Paused.' : STATES[a.state] },
     { kind: 'button', id: 'talk', label: conversation.open ? 'Close conversation' : 'Open conversation', style: 'primary', closes: true, press: () => conversation.toggle() },
     { kind: 'button', id: 'come', label: 'Call here', closes: true, press: () => a.callHere() },
-    ...(a.stop ? [{ kind: 'button', id: 'stop', label: 'Stop agent', style: 'danger', closes: true, press: () => a.stop?.() } as const] : []),
-    ...(a.resume ? [{ kind: 'button', id: 'resume', label: 'Resume agent', style: 'primary', closes: true, press: () => a.resume?.() } as const] : []),
+    ...(a.stop ? [{ kind: 'button', id: 'stop', label: 'Stop', style: 'danger', closes: true, press: () => a.stop?.() } as const] : []),
+    ...(a.resume ? [{ kind: 'button', id: 'resume', label: 'Resume', style: 'primary', closes: true, press: () => a.resume?.() } as const] : []),
     ...(panel
       ? [{ kind: 'button', id: 'panel', label: panel.open ? 'Close panel' : panel.unread ? '● Open panel' : 'Open panel', closes: true, press: () => panel.toggle() } as const]
       : []),
@@ -66,8 +65,7 @@ export function agentOptions(a: AgentChoices): ThingOption[] {
           : []),
       ],
     },
-    ...(a.newAgent ? [{ kind: 'button', id: 'new', label: 'New agent', closes: true, press: () => a.newAgent?.() } as const] : []),
-    { kind: 'button', id: 'away', label: 'Put the puppet away', style: 'danger', closes: true, press: () => a.putAway() },
+    { kind: 'button', id: 'away', label: 'Put away', style: 'danger', closes: true, press: () => a.putAway() },
   ];
 }
 

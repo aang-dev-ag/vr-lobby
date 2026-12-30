@@ -13,6 +13,8 @@ export type InspectTab = 'told' | 'tools' | 'settings';
 
 export type Screen =
   | { at: 'list' }
+  /** What a new persona starts from. */
+  | { at: 'new' }
   /** `removing`: the instance whose deletion waits for the second press. */
   | { at: 'edit'; id: string; tab?: Tab; deleting?: boolean; removing?: string }
   /** One instance, by the key of its conversation, and what an update of it would bring along. */
@@ -24,7 +26,7 @@ export type Screen =
   | { at: 'inspect'; id: string; tab: InspectTab; convo?: string; open?: number };
 /** What can be done to everything at once. */
 export type CleanUp = 'scratch' | 'room' | 'personas' | 'approvals';
-export type FieldId = 'name' | 'character' | 'instructions' | 'say' | 'told_all' | 'told_program' | 'var_name' | 'var_value';
+export type FieldId = 'name' | 'character' | 'instructions' | 'say' | 'told_all' | 'told_program' | 'var_name' | 'var_value' | 'instance_name';
 
 export interface PanelModel {
   screen: Screen;

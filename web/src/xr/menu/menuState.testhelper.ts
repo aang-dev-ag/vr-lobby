@@ -22,11 +22,7 @@ export function menuState(more: Partial<MenuState> = {}): MenuState {
     pictures: [],
     agent: { on: true, paired: true, link: 'connected', count: 1 },
     voices: false,
-    agentTarget: 'Agent',
-    callLabel: 'Call agent',
-    newLabel: null,
     savedGames: [],
-    agentConfig: { providers: [{ id: 'p1', name: 'One', active: true }], busy: false },
     clipboard: { target: null, note: 'Click a text field or open a controllable screen', items: [] },
     screen: { status: '', sources: [], mouse: true, mouseStatus: '' },
     diagnostics: EMPTY_VIEW,
@@ -37,11 +33,9 @@ export function menuState(more: Partial<MenuState> = {}): MenuState {
 
 /** Everything at once: every button the menu can have is there. */
 export function fullMenuState(): MenuState {
-  const options = (name: string) => Array.from({ length: 9 }, (_, i) => ({ value: `${name}${i}`, name: `${name} ${i}` }));
   return menuState({
     friend: { connected: true, name: 'A friend with quite a long name indeed' },
     dictation: { canUndo: true },
-    newLabel: 'New agent',
     bridge: {
       note: '',
       assistant: { running: true },
@@ -57,11 +51,14 @@ export function fullMenuState(): MenuState {
       },
     },
     savedGames: Array.from({ length: 6 }, (_, i) => ({ title: `Game ${i}`, running: i === 1 })),
-    agentConfig: {
-      providers: [{ id: 'p1', name: 'One', active: true }, { id: 'p2', name: 'Two', active: false }],
-      model: { current: 'm7', currentLabel: 'm 7', options: options('m') },
-      effort: { current: 'e0', currentLabel: 'e 0', options: options('e') },
-      busy: false,
+    roster: {
+      instances: [
+        ...Array.from({ length: 4 }, (_, i) => ({ id: `c${i + 1}`, name: `Scout ${i + 1}`, persona: 'Scout', state: 'room' as const, talk: `c${i + 1}`, talking: i === 0, status: 'Working' })),
+        ...Array.from({ length: 3 }, (_, i) => ({ id: `c${i + 5}`, name: `Scout ${i + 5}`, persona: 'Scout', state: 'away' as const, about: 'Lamp colours' })),
+      ],
+      personas: [{ id: 'scout', name: 'Scout', about: '4 in the room', shared: false, add: true, fixed: false }],
+      friend: 'Alex',
+      keeps: true,
     },
     clipboard: {
       target: 'Work PC',

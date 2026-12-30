@@ -70,6 +70,20 @@ export interface PutAway {
   name: string;
   /** What its conversation is about. */
   title: string;
+  /** It was in the room when the page was left, and its process may still run. */
+  live?: true;
+}
+
+/** The owner names one of their instances; empty takes the name back. */
+export interface RenameFrame {
+  type: 'persona.rename';
+  instance: string;
+  name: string;
+}
+/** Makes the conversations of no persona, which ran on `persona`'s offer, instances of it. */
+export interface AdoptFrame {
+  type: 'persona.adopt';
+  persona: PersonaV2;
 }
 
 /** The notes one instance keeps, for its owner to read. */
@@ -85,6 +99,8 @@ export interface InstanceState {
   /** The default assistant as it would be started now; absent while there is no agent for it. */
   assistant?: PersonaV2;
   memories?: InstanceMemory[];
+  /** The offers that conversations of no persona ran on, from before there were only personas. */
+  plain?: string[];
 }
 
 /** On the question about moving another agent's body: whose "always" it would be. */

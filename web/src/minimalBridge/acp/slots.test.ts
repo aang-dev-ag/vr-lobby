@@ -501,3 +501,46 @@ describe('a persona', () => {
     expect(p.host.agentOf(convo)?.name).toBe('Scout');
   });
 });
+
+describe('a page where players meet only personas', () => {
+  const only = { personasOnly: true };
+  // With its recipe, as the persona host has it: what can be listed as put away.
+  const whole = { ...scout(), recipe: { id: 'scout', name: 'Scout' } as never };
+
+  it('keeps no conversation that is no persona’s', async () => {
+    const p = page(undefined, undefined, only);
+    await p.host.attach();
+    expect(p.host.openSession(null)).toBe(false);
+    expect(p.host.prompt('anyone there?')).toBe(false);
+    expect(p.seen.sessions?.open ?? []).toEqual([]);
+  });
+
+  it('gives what was said before there were personas to one of them', async () => {
+    const bridge = new FakeBridge();
+    const storage = memoryStorage();
+    const before = await opened(bridge, storage);
+    await answer(before, await ask(before, 'remember this'));
+    before.host.dispose();
+
+    const p = page(bridge, storage, only);
+    await p.host.attach();
+    expect(p.host.plain()).toEqual(['claude']);
+    p.host.adopt('claude', whole);
+    expect(p.host.plain()).toEqual([]);
+    expect(p.host.putAway()).toMatchObject([{ name: 'Scout', persona: { id: scout().id } }]);
+  });
+
+  it('calls an instance by the name the player gave it, until the name is taken back', async () => {
+    const p = page(undefined, undefined, only);
+    await p.host.attach();
+    const convo = await p.host.openPersona('claude', whole, true);
+    await ready(p);
+    await answer(p, await ask(p, 'mind the lamps'));
+    p.host.rename(convo, 'Lamp keeper');
+    expect(p.host.agentOf(convo)?.name).toBe('Lamp keeper');
+    p.host.closePersona(convo);
+    expect(p.host.putAway()[0]?.name).toBe('Lamp keeper');
+    p.host.rename(convo, '');
+    expect(p.host.putAway()[0]?.name).toBe('Scout');
+  });
+});

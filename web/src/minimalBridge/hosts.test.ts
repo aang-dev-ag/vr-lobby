@@ -35,6 +35,7 @@ describe('hosts proactive wake wiring', () => {
       onAgents: vi.fn(),
       onChat: vi.fn(),
       onHostedChange: vi.fn(),
+      plainConversation: true,
     });
     created.push(hosts);
     await hosts.acp.attach();

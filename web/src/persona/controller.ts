@@ -9,6 +9,7 @@ import { guestActing } from '../ui/guest.ts';
 import { UiWindows } from '../ui/windows.ts';
 import type { BridgeMessage, Grant, PageMessage, Persona, Prompt } from '../world/bridgeV2.ts';
 import { agentSetup } from './agentSetup.ts';
+import { pressRoster, rosterOf, type RosterVerb } from './roster.ts';
 import { ACTIVITY_PAGE } from './view/activity.ts';
 import { MAX_OWN_CHARACTER, readInstructions, writeInstructions, type Instructions } from './character.ts';
 import type { FieldInput } from './field.ts';
@@ -16,12 +17,14 @@ import { applyGuppiTemplate, createGuppiPersona, GUPPI_DEFAULT_ROOM_TOOLS, isGup
 import type { PersonKey } from './identity.ts';
 import { ASSISTANT_ID } from './instances.ts';
 import type {
+  AdoptFrame,
   AnswerFrame,
   ApprovalPromptExt,
   DeleteFrame,
   ForgetFrame,
   InstanceState,
   PersonaV2,
+  RenameFrame,
   ResetFrame,
   SayFrame,
   SetAutoApproveFrame,
@@ -51,7 +54,8 @@ const FIELD_LABELS: Record<FieldId, string> = {
   character: "the persona's character",
   instructions: "the persona's instructions",
   say: 'your words to the persona',
-  told_all: 'your instructions for all agents',
+  instance_name: "this one's name",
+  told_all: 'your instructions for all personas',
   told_program: 'your instructions for this program',
   var_name: "the variable's name",
   var_value: "the variable's value",
@@ -283,7 +287,10 @@ export function createPersonas(opts: PersonaOptions) {
     opts.field.close();
     const screen = model.screen;
     const persona = screen.at === 'edit' ? store.get(screen.id) : null;
-    if (field.id === 'told_all' || field.id === 'told_program') {
+    if (field.id === 'instance_name' && screen.at === 'instance') {
+      const frame: RenameFrame = { type: 'persona.rename', instance: screen.convo, name: line(field.value, MAX_NAME) };
+      opts.sendBridge(frame as unknown as PageMessage);
+    } else if (field.id === 'told_all' || field.id === 'told_program') {
       const program = model.inspection?.program ?? '';
       agentSetup()?.setInstruction(field.id === 'told_all' ? 'all' : 'program', program, block(field.value, MAX_INSTRUCTIONS));
     } else if (field.id === 'var_name') model.draft = { ...model.draft, name: field.value.replace(/[^A-Za-z0-9_]/g, '').slice(0, 128) };
@@ -340,6 +347,36 @@ export function createPersonas(opts: PersonaOptions) {
     windows.show(PANEL, personaPanel(model, actions), { ...headNow(), place: 'front', onClose: () => commitField(), onSelect: () => commitField() });
   };
 
+  /**
+   * What the page's own host told of: conversations of no persona, which become instances of "Helper", and
+   * instances that were in the room when the page was left, which come back.
+   */
+  const restored = new Set<string>();
+  const adopted = new Set<string>();
+  let plain: readonly string[] = [];
+  const takeUp = (): void => {
+    for (const offer of plain) {
+      if (adopted.has(offer) || !model.me || !model.mine?.agents.some((o) => o.id === offer)) continue;
+      const id = `helper-${offer.toLowerCase().replace(/[^a-z0-9_-]/g, '')}`.slice(0, 24);
+      let helper = store.get(id) as PersonaV2 | null;
+      if (!helper) {
+        if (store.full()) continue;
+        save({ id, rev: 0, name: 'Helper', instructions: '', agent: { owner: model.me, offer }, room_tools: model.mine.room_tools.map((g) => g.id), mcp: [] });
+        helper = store.get(id) as PersonaV2 | null;
+      }
+      if (!helper) continue;
+      adopted.add(offer);
+      const frame: AdoptFrame = { type: 'persona.adopt', persona: forBridge(helper) as PersonaV2 };
+      opts.sendBridge(frame as unknown as PageMessage);
+    }
+    for (const x of model.putAway ?? []) {
+      // Only what starts without a question: a reload is no time for one.
+      if (!x.live || restored.has(x.instance) || !model.approvals.some((g) => g.persona_id === x.persona.id && g.peer === 'self')) continue;
+      restored.add(x.instance);
+      actions.start(x.persona, { instance: x.instance });
+    }
+  };
+
   const guppiDefaults = () => {
     const available = (model.mine ?? model.theirs)?.room_tools.map((g) => g.id) ?? [];
     const roomTools = available.length > 0 ? GUPPI_DEFAULT_ROOM_TOOLS.filter((g) => available.includes(g)) : [...GUPPI_DEFAULT_ROOM_TOOLS];
@@ -365,7 +402,7 @@ export function createPersonas(opts: PersonaOptions) {
       const other = model.theirs?.agents[0];
       const agent =
         own && model.me ? { owner: model.me, offer: own.id } : other && model.friend ? { owner: model.friend.key, offer: other.id } : null;
-      if (!agent) return note('Nobody offers an agent yet: lend one under Bridge ▸ Configure on the wrist menu.');
+      if (!agent) return note('Nothing to run it on yet: turn it on under Bridge ▸ Configure on the wrist menu.');
       const persona: PersonaV2 = {
         id: newId(),
         rev: 0,
@@ -385,7 +422,7 @@ export function createPersonas(opts: PersonaOptions) {
       const other = model.theirs?.agents[0];
       const agent =
         own && model.me ? { owner: model.me, offer: own.id } : other && model.friend ? { owner: model.friend.key, offer: other.id } : null;
-      if (!agent) return note('Nobody offers an agent yet: lend one under Bridge ▸ Configure on the wrist menu.');
+      if (!agent) return note('Nothing to run it on yet: turn it on under Bridge ▸ Configure on the wrist menu.');
       const { roomTools, voice } = guppiDefaults();
       const persona = createGuppiPersona({ id: newId(), agent, roomTools, ...(voice ? { voice } : {}) });
       save(persona);
@@ -470,7 +507,7 @@ export function createPersonas(opts: PersonaOptions) {
           : [value.length, value.length];
       model.field = { id, value, selection: initSel };
       const max =
-        id === 'name' ? MAX_NAME : id === 'say' ? MAX_SAY : id === 'var_name' ? 128 : id === 'var_value' ? MAX_VARIABLE
+        id === 'name' || id === 'instance_name' ? MAX_NAME : id === 'say' ? MAX_SAY : id === 'var_name' ? 128 : id === 'var_value' ? MAX_VARIABLE
         : id === 'character' || id === 'instructions' ? roomFor(id) : MAX_INSTRUCTIONS;
       opts.field.open({
         value,
@@ -750,6 +787,14 @@ export function createPersonas(opts: PersonaOptions) {
       openPanel();
       actions.open(screen === 'activity' ? { at: 'activity', show: 'all', limit: ACTIVITY_PAGE } : { at: 'cleanup', keepTemplates: true });
     },
+    roster: () => rosterOf(model),
+    /** A press on the wrist menu's lists. */
+    press(verb: RosterVerb, ids: readonly string[]): void {
+      pressRoster(verb, ids, model, actions, (screen) => {
+        openPanel();
+        actions.open(screen);
+      });
+    },
     refreshFor(convo: string): void {
       const run = model.running.find((r) => r.convo === convo);
       const def = run ? store.get(run.id) : null;
@@ -868,7 +913,9 @@ export function createPersonas(opts: PersonaOptions) {
           model.memories = (message as InstanceState).memories ?? null;
           model.approvals = message.approvals;
           model.assistant = (message as InstanceState).assistant ?? null;
+          plain = (message as InstanceState).plain ?? [];
           tellFriendState();
+          takeUp();
           break;
         case 'persona.prompt': {
           const next = message.prompt;

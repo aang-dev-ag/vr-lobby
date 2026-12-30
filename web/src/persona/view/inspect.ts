@@ -66,7 +66,7 @@ function settings(m: PanelModel, a: PanelActions, at: At, of: Inspection): UiEle
     field(m, a, 'var_name', 'Name', m.draft.name),
     field(m, a, 'var_value', 'Value', m.draft.value),
     ownerOnly(Button('Save it', m.draft.name !== '' && m.draft.value !== '' ? () => a.saveVariable(at.id) : undefined, 'primary')),
-    Label('It counts for agents started from then on. Where the bridge’s configuration sets one, that stays.'),
+    Label('It counts for instances started from then on. Where the bridge’s configuration sets one, that stays.'),
   ]));
   return out;
 }

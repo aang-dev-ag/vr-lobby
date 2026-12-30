@@ -983,9 +983,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     setPick: (pick) => writeStored(TALK_PICK_KEY, (talkPick = pick)),
     target: () => aiTarget,
     setTarget: (target) => setAiTarget(target),
-    windows: () => agentWindows,
+    dismiss: (key) => agentWindows.putAway(key),
     voices: () => roomVoices,
-    voicePicker: () => voicePicker,
     personas: () => personas,
   });
 
@@ -1022,9 +1021,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     clipboard_paste: (id) => talk.dictation.pasteEntry(id),
     clipboard_delete: (id) => talk.dictation.deleteEntry(id),
     clipboard_clear: () => talk.dictation.clearHistory(),
-    provider: (id) => aiHosted.onSelectProvider(id),
-    model: (value) => aiHosted.onSetConfig('model', value),
-    effort: (value) => aiHosted.onSetConfig('effort', value),
     diag_report: () => monitor.press('diag_report'),
     diag_audio: () => monitor.press('diag_audio'),
     diag_reset: () => monitor.press('diag_reset'),
@@ -2343,7 +2339,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   });
 
   /** What the wrist menu says about the agent. */
-  function talkMenuText(): Pick<MenuState, 'talkLabel' | 'talkStatus' | 'talking' | 'pictureLabel' | 'pictureStatus' | 'pictures' | 'dictation' | 'here' | 'agent' | 'agentTarget' | 'callLabel' | 'newLabel' | 'agentConfig'> {
+  function talkMenuText(): Pick<MenuState, 'talkLabel' | 'talkStatus' | 'talking' | 'pictureLabel' | 'pictureStatus' | 'pictures' | 'dictation' | 'roster' | 'agent'> {
     return { ...talk.menu(), ...requestPicture.menu(), ...personasPage.menu() };
   }
 

@@ -3,12 +3,12 @@ import type { DiagTab } from '../../diag/diagnostics.ts';
 import { BACKDROPS } from '../../scene/backdrops.ts';
 import type { ComfortSettings } from '../comfort.ts';
 import { bridgePage, type BridgeUi } from './bridgePage.ts';
-import { BODY_BOTTOM, BODY_Y, GAP, INNER_W, MENU_H, MENU_W, PAD, PAGE_H, PAGE_Y, TITLE_H, button, cell, clampPage, heading, note, pageCount, pager, pickList, row } from './cells.ts';
+import { BODY_BOTTOM, BODY_Y, GAP, INNER_W, MENU_H, MENU_W, PAD, PAGE_H, PAGE_Y, TITLE_H, button, cell, clampPage, heading, note, pageCount, pager, row } from './cells.ts';
+import { ROSTER_UI, rosterPage, type RosterUi } from './rosterPage.ts';
 import { clipboardHint, clipboardPage, type ClipboardUi } from './clipboardPage.ts';
 import {
   TAB_PAGES,
   VIEW_TITLES,
-  type AgentConfigKind,
   type MenuPage,
   type MenuState,
   type MenuTarget,
@@ -28,8 +28,6 @@ const DOCK_H = 112;
 /** Buttons for games the agent saved. */
 export const GAME_SLOTS = 6;
 export const SCREENS_PER_PAGE = 5;
-export const PICKS_PER_PAGE = 6;
-export const HERE_PER_PAGE = 3;
 
 export { MENU_H, MENU_W, pageCount };
 
@@ -54,16 +52,11 @@ export interface MenuUi extends BridgeUi, ClipboardUi {
   page: MenuPage;
   settingsTab: SettingsTab;
   diagTab: DiagTab;
-  /** The list of providers, models or efforts that is open on the Agent page. */
-  pick: AgentConfigKind | null;
-  pickPage: number;
   screenPage: number;
-  herePage: number;
-  /** The Personas page shows what concerns the plain agent. */
-  more: boolean;
+  roster: RosterUi;
 }
 
-export const INITIAL_UI: Readonly<MenuUi> = { page: 'play', settingsTab: 'moving', diagTab: 'overview', pick: null, pickPage: 0, screenPage: 0, herePage: 0, more: false, clipboardTab: 'text', clipboardPage: 0, clipboardView: null, picturePage: 0, pictureView: null, bridgeTab: 'status', bridgePick: null, bridgePage: 0 };
+export const INITIAL_UI: Readonly<MenuUi> = { page: 'play', settingsTab: 'moving', diagTab: 'overview', screenPage: 0, roster: ROSTER_UI, clipboardTab: 'text', clipboardPage: 0, clipboardView: null, picturePage: 0, pictureView: null, bridgeTab: 'status', bridgePick: null, bridgePage: 0 };
 
 export interface LayoutOptions {
   /** Worn on the wrist: what can be pulled off has a grip. */
@@ -82,15 +75,15 @@ function playPage(state: MenuState): Widget[] {
   const out: Widget[] = [
     { kind: 'toggle', rect: row(y, 88), target: 'game_table', label: 'Game table', status: state.gameTable ? 'In the room for both of you' : 'Put away for both of you', on: state.gameTable },
     button(row(y + 100, 96), 'load_games', state.gamesLabel, { status: state.gamesStatus, tone: 'main' }),
-    heading(y + 208, 'Games your agent saved'),
+    heading(y + 208, 'Games your personas saved'),
   ];
   const saved = state.savedGames.slice(0, GAME_SLOTS);
-  if (saved.length === 0) out.push(note(y + 316, 'None yet: ask your agent to save one'));
+  if (saved.length === 0) out.push(note(y + 316, 'None yet: ask a persona to save one'));
   saved.forEach((game, i) => {
     const r = cell(i % 3, 3, y + 246 + Math.floor(i / 3) * 90, 80);
     out.push(button(r, `saved_game:${i}`, game.title, { status: game.running ? 'Running: press to stop' : 'Press to start', tone: game.running ? 'on' : 'plain', center: true }));
   });
-  out.push(heading(y + 432, 'Try without an agent'));
+  out.push(heading(y + 432, 'Try without a persona'));
   const tries = [['table', 'Table, ball & tower'], ['bowling', 'Bowling'], ['window', 'Example window'], ['clear', 'Remove the examples']] as const;
   tries.forEach(([id, label], i) => out.push(button(cell(i % 2, 2, y + 470 + Math.floor(i / 2) * 94, 84), `try:${id}`, label, { center: true })));
   return out;
@@ -130,107 +123,10 @@ function roomPage(state: MenuState, selectedBackdrop: string): Widget[] {
   (['50', '100', '150'] as const).forEach((v, i) => {
     out.push({ kind: 'choice', rect: cell(i, 3, y + 540, 76), target: `setting:voice:${v}`, label: `${v}%`, selected: state.settings.voice === v });
   });
-  out.push(button(state.ideas ? cell(0, 2, y + 634, 92) : row(y + 634, 92), 'comfort_recenter', 'Recentre me', { status: 'Puts you back in your seat at your height', center: true }));
-  if (state.ideas) out.push(button(cell(1, 2, y + 634, 92), 'ideas', 'Ideas', { status: 'Read your private ideas together', center: true }));
-  return out;
-}
-
-/** In words, for the switch on the Agent page. */
-export function agentStatusText({ on, paired, link, count }: MenuState['agent']): string {
-  if (!paired) return 'Not paired yet: pair it on the web page';
-  if (!on) return 'Off. Press to let your agent in';
-  if (link === 'unauthorized') return 'Wrong pairing token: pair again on the web page';
-  if (link === 'unreachable') return 'Bridge not reachable on this PC';
-  if (link !== 'connected') return 'Connecting to your bridge…';
-  return count === 0 ? 'Connected. No agent has joined yet' : `Connected, ${count} agent${count === 1 ? '' : 's'}`;
-}
-
-interface Picks {
-  title: string;
-  current: string;
-  options: ReadonlyArray<{ value: string; name: string; selected: boolean }>;
-}
-
-export function picksOf(state: MenuState, kind: AgentConfigKind): Picks | null {
-  const config = state.agentConfig;
-  if (!config) return null;
-  if (kind === 'provider') {
-    if (config.providers.length === 0) return null;
-    return {
-      title: 'Provider',
-      current: config.providers.find((p) => p.active)?.name ?? 'Choose',
-      options: config.providers.map((p) => ({ value: p.id, name: p.name, selected: p.active })),
-    };
-  }
-  const from = kind === 'model' ? config.model : config.effort;
-  if (!from) return null;
-  return {
-    title: kind === 'model' ? 'Model' : 'Effort',
-    current: from.currentLabel,
-    options: from.options.map((o) => ({ value: o.value, name: o.name, selected: o.value === from.current })),
-  };
-}
-
-function agentPicks(state: MenuState, ui: MenuUi, kind: AgentConfigKind, picks: Picks): Widget[] {
-  const busy = kind !== 'provider' && state.agentConfig?.busy === true;
-  return pickList({
-    title: busy ? 'Wait until your agent is done' : `Choose: ${picks.title.toLowerCase()}`,
-    back: 'agent_back',
-    options: picks.options.map((o) => ({ name: o.name, selected: o.selected, target: busy ? null : (`${kind}:${o.value}` as const), dim: busy && !o.selected })),
-    page: ui.pickPage,
-    perPage: PICKS_PER_PAGE,
-    turn: 'pick_page',
-  });
-}
-
-/** Who is in the room: press a name to talk to it, its arrow for everything about it. */
-function hereList(out: Widget[], state: MenuState, ui: MenuUi, y: number): void {
-  const here = state.here ?? [];
-  if (here.length === 0) out.push(note(y + 100, 'Nobody is in the room. Add one.'));
-  const page = clampPage(ui.herePage, here.length, HERE_PER_PAGE);
-  const openW = 96;
-  here.slice(page * HERE_PER_PAGE, (page + 1) * HERE_PER_PAGE).forEach((one, i) => {
-    const top = y + i * 90;
-    const talk: Rect = { x: PAD, y: top, w: one.about === undefined ? INNER_W : INNER_W - openW - GAP, h: 82 };
-    out.push(button(talk, `talk_with:${one.key}`, one.talking ? `● ${one.name}` : one.name, { status: one.status, tone: one.talking ? 'on' : 'plain' }));
-    if (one.about !== undefined) out.push(button({ x: MENU_W - PAD - openW, y: top, w: openW, h: 82 }, `about:${one.about}`, '›', { center: true }));
-  });
-  pager(out, y + 3 * 90, page, pageCount(here.length, HERE_PER_PAGE), 'here_page:prev', 'here_page:next');
-}
-
-/** What concerns the agent you set up, rather than a persona. */
-function morePage(state: MenuState): Widget[] {
-  const y = BODY_Y;
-  const out: Widget[] = [button(row(y, 72), 'agent_back', '‹ Back to Personas')];
-  if (state.newLabel !== null) out.push(button(row(y + 88, 88), 'agent_new', state.newLabel, { center: true }));
-  // The window in which a voice is chosen for an agent and heard from its puppet (world/voices/voicePicker.ts).
-  out.push(button(row(y + 188, 80), 'agent_voice', 'Choose a voice', { status: 'What your agent speaks in: accents, female or male, with a sample' }));
-  const kinds = (['provider', 'model', 'effort'] as const).flatMap((kind) => {
-    const found = picksOf(state, kind);
-    return found ? [{ kind, found }] : [];
-  });
-  if (kinds.length > 0) out.push(heading(y + 290, 'What a plain agent runs on'));
-  kinds.forEach(({ kind, found }, i) => out.push(button(row(y + 326 + i * 74, 64), `agent_pick:${kind}`, `${found.title}: ${found.current}`, { arrow: true })));
-  return out;
-}
-
-function agentPage(state: MenuState, ui: MenuUi): Widget[] {
-  const picks = ui.pick ? picksOf(state, ui.pick) : null;
-  if (ui.pick && picks) return agentPicks(state, ui, ui.pick, picks);
-  if (ui.more) return morePage(state);
-  const y = BODY_Y;
-  const out: Widget[] = [{ kind: 'toggle', rect: row(y, 96), target: 'agent_power', label: 'Your agents', status: agentStatusText(state.agent), on: state.agent.on }];
-  hereList(out, state, ui, y + 108);
-  out.push(
-    button(cell(0, 4, y + 450, 88), 'agent_personas', '+ Add', { center: true, tone: 'main' }),
-    button(cell(1, 4, y + 450, 88), 'agent_call', state.callLabel, { center: true }),
-    button(cell(2, 4, y + 450, 88), 'agent_activity', 'Activity', { center: true }),
-    button(cell(3, 4, y + 450, 88), 'agent_cleanup', 'Clean up', { center: true }),
-    button(row(y + 548, 88), 'agent_picture', state.pictureLabel, { status: state.pictureStatus, tone: 'main' }),
-    button(cell(0, 3, y + 646, 96), 'agent_target', 'Talks to', { status: state.agentTarget }),
-    { kind: 'toggle', rect: cell(1, 3, y + 646, 96), target: 'agent_voices', label: 'Voices', status: state.voices ? 'You hear agents' : 'Muted', on: state.voices },
-    button(cell(2, 3, y + 646, 96), 'agent_more', 'More', { status: 'Voice and model', arrow: true }),
-  );
+  const last = state.ideas ? 3 : 2;
+  out.push(button(cell(0, last, y + 634, 92), 'comfort_recenter', 'Recentre me', { status: 'Back to your seat', center: true }));
+  out.push({ kind: 'toggle', rect: cell(1, last, y + 634, 92), target: 'agent_voices', label: 'Persona voices', status: state.voices ? 'You hear them' : 'Muted', on: state.voices });
+  if (state.ideas) out.push(button(cell(2, 3, y + 634, 92), 'ideas', 'Ideas', { status: 'Read them together', center: true }));
   return out;
 }
 
@@ -296,7 +192,7 @@ function settingsPage(state: MenuState, ui: MenuUi): Widget[] {
     if (setting.label) out.push({ kind: 'text', style: 'label', text: setting.label, rect: row(top, labelH) });
     setting.choices.forEach((c, j) => out.push({ kind: 'choice', rect: cell(j, setting.choices.length, top + choiceOffset, choiceH), ...c }));
   });
-  if (ui.settingsTab === 'sound') out.push(note(y + 340, 'Your friend’s voice is under Room, agents’ voices under Agent.'));
+  if (ui.settingsTab === 'sound') out.push(note(y + 340, 'Your friend’s voice is under Room, personas’ voices under Room.'));
   return out;
 }
 
@@ -319,7 +215,7 @@ function pageHint(page: MenuPage, state: MenuState, ui: MenuUi): string {
   if (page === 'play') return 'something to do together';
   if (page === 'screens') return state.screen.sources.length ? 'from your lobby bridge' : '';
   if (page === 'room') return 'the place and the two of you';
-  if (page === 'agent') return 'yours alone';
+  if (page === 'agent') return 'yours and those shared with you';
   if (page === 'clipboard') return clipboardHint(state, ui);
   if (page === 'bridge') return 'the program on your PC';
   if (page === 'settings') return 'only for you, kept here';
@@ -331,7 +227,7 @@ function pageBody(page: MenuPage, ui: MenuUi, state: MenuState, backdrop: string
   if (page === 'play') return playPage(state);
   if (page === 'screens') return screensPage(state, ui);
   if (page === 'room') return roomPage(state, backdrop);
-  if (page === 'agent') return agentPage(state, ui);
+  if (page === 'agent') return rosterPage(state, ui.roster);
   if (page === 'clipboard') return clipboardPage(state, ui);
   if (page === 'bridge') return bridgePage(state, ui);
   if (page === 'settings') return settingsPage(state, ui);

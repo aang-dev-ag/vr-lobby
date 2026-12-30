@@ -17,7 +17,7 @@ import { AutoApprove } from './permissions.ts';
 import { introductionOf, lobbyContext, withContext } from './prompts.ts';
 import { openSetup, playerInstructions, record, wire, type ActivityKind } from './setup.ts';
 import { defaultPrefs, updatePrefs } from '../storage.ts';
-import { Records } from './records.ts';
+import { Records, type AcpRecord } from './records.ts';
 import { AcpSession, DEFAULT_TIMEOUTS, type LiveState, type PastLine, type SessionEvent, type Timeouts } from './session.ts';
 import { agentRef, isBlank, isBusy, isDown, isUntouched, nameOf, newSlot, openConvo, personaOf, stateOf, viewOf, type PersonaTalk, type Slot } from './slot.ts';
 import {
@@ -30,8 +30,7 @@ import {
   isSafeToPark,
   keptRecord,
   listPutAway,
-  recoverCandidates,
-} from './slotLifecycle.ts';
+  recoverCandidates, adoptPlain, plainSources, renameInstance } from './slotLifecycle.ts';
 
 /**
  * So many instances are in the room at once, each with an agent process. One more takes the place of an
@@ -66,6 +65,8 @@ export interface AcpHostOptions {
   mcpIngressFor?: (source: string) => McpIngressManifest | undefined;
   /** The agents there are may have changed while the connection stayed. */
   onManifest?: (listener: () => void) => () => void;
+  /** Every conversation is of a persona: none is made that is not (docs/AGENT-LAYERS.md). */
+  personasOnly?: boolean;
   /** An agent of a bridge that was taken away. */
   retired?: (source: string) => boolean;
   /** What an instance is told before its first request, besides what it is told anyway. */
@@ -91,6 +92,11 @@ export interface MinimalAcpHost extends AcpHost {
   openPersona(source: string, talk: PersonaTalk, front: boolean, wish?: StartWish): Promise<string>;
   /** Puts it away: it is kept, to be brought back. */
   closePersona(convo: string): void;
+  /** Gives an instance a name of the player's own; empty: the one by its persona again. */
+  rename(convo: string, name: string): void;
+  /** What the conversations that are of no persona ran on. */
+  plain(): string[];
+  adopt(source: string, persona: NonNullable<AcpRecord['persona']>): void;
   /** The instances of personas that are put away, the last one first. */
   putAway(): PutAway[];
   /** Deletes the instance of `convo` for good, or without one every conversation. */
@@ -297,6 +303,7 @@ class Host implements MinimalAcpHost {
       slot.waiting = [...(record.waiting ?? [])];
       slot.updatedMs = record.updated_ms;
       if (record.place !== undefined) slot.place = record.place;
+      if (record.label !== undefined) slot.label = record.label;
     }
     this.slots.push(slot);
     return slot;
@@ -642,7 +649,7 @@ class Host implements MinimalAcpHost {
   }
 
   openSession(id: string | null): boolean {
-    if (!this.connected || this.active === null) return false;
+    if (!this.connected || this.active === null || this.opts.personasOnly) return false;
     this.used = true;
     const open = this.slots.find((s) => (id === null ? isBlank(s) && s.source === this.active : s.acpId === id));
     if (open) {
@@ -879,6 +886,20 @@ class Host implements MinimalAcpHost {
     return listPutAway(this.records, this.slots);
   }
 
+  plain(): string[] {
+    return plainSources(this.records);
+  }
+
+  adopt(source: string, persona: NonNullable<AcpRecord['persona']>): void {
+    adoptPlain(this.records, source, persona);
+    this.publish();
+  }
+
+  rename(convo: string, name: string): void {
+    renameInstance(this.records, this.slot(convo), convo, name);
+    this.publish();
+  }
+
   forget(convo?: string): Forgotten {
     const deps = { records: this.records, slots: this.slots, getFront: () => this.front, setFront: (key: string | null) => (this.front = key), closeSlot: (slot: Slot) => this.closeSlot(slot) };
     const gone = forgetInstances(deps, convo);
@@ -1002,7 +1023,7 @@ class Host implements MinimalAcpHost {
 
   /** A page that was just loaded, or an agent that is within reach again: goes on with what was left. */
   private async recover(running: readonly string[]): Promise<void> {
-    const open = recoverCandidates(this.records, this.slots, running, (source) => this.reachable(source), MAX_INSTANCES);
+    const open = this.opts.personasOnly ? [] : recoverCandidates(this.records, this.slots, running, (source) => this.reachable(source), MAX_INSTANCES);
     for (const record of open) {
       const live = record.live;
       if (!live) continue;
@@ -1028,7 +1049,8 @@ class Host implements MinimalAcpHost {
 
   /** Puts a conversation in front: the one the player was in last, or a new one. */
   private openFront(): void {
-    if (this.active === null) {
+    if (this.opts.personasOnly) this.front = [...this.slots].sort((a, b) => b.usedAt - a.usedAt)[0]?.key ?? null;
+    if (this.active === null || this.opts.personasOnly) {
       this.publish();
       return;
     }

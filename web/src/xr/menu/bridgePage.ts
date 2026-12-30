@@ -1,5 +1,6 @@
 /** The Bridge page of the wrist menu: the PC helper, what the lobby bridge runs with, and what can be changed there. */
 import { BODY_Y, button, cell, clampPage, note, pageCount, pager, pickList, row } from './cells.ts';
+import { agentStatusText } from './statusText.ts';
 import type { BridgeChoice, BridgeTab, MenuState, MenuTarget } from './types.ts';
 import type { Widget } from './widgets.ts';
 
@@ -37,7 +38,11 @@ export function bridgePage(state: MenuState, ui: BridgeUi): Widget[] {
     });
   }
   const y = BODY_Y;
-  const out: Widget[] = [button(row(y, 96), 'update_helper', state.helperLabel, { status: state.helperStatus })];
+  const out: Widget[] = [
+    button(cell(0, 2, y, 96), 'update_helper', state.helperLabel, { status: state.helperStatus }),
+    // Whether the page connects to the bridge for your personas at all.
+    { kind: 'toggle', rect: cell(1, 2, y, 96), target: 'agent_power', label: 'Personas', status: agentStatusText(state.agent), on: state.agent.on },
+  ];
   if (!config) {
     out.push(note(y + 250, why));
     return out;

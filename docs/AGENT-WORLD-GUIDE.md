@@ -128,7 +128,7 @@ First [set up transcription](#set-up-transcription), once. Then hold a control, 
 | **Hold to talk** in the drawer | On the page | Hold it with the mouse or a finger. With the keyboard, hold Space or Enter while it has the focus |
 | The **V** key | On the page, not in VR | Hold it. It does nothing while you type in a field, or while the agent is off |
 | **A** or **X**, the lower button on either controller | In VR | Hold it |
-| **Talk to agent** on the wrist menu | In VR, for tracked hands | Press once to start; it then reads **Stop and send**: press again |
+| **Talk** on the wrist menu | In VR, for tracked hands | Press once to start; it then reads **Stop and send**: press again |
 
 A chime of two rising notes tells you that it listens, and two falling ones that it stopped. Your friend hears both
 chimes too, from where you are, fainter the further away they stand. In VR a strip shows it as well.
@@ -160,7 +160,7 @@ you speak, as *Hearing: …*, if your transcription gives it piece by piece.
 | No microphone. Allow it for this page in your browser, then try again. | The page may not use the microphone |
 | Your microphone was disconnected. … / Your microphone stopped, so nothing was sent. | Connect it and reload the page |
 
-On the wrist menu, *Your agent is off: see the Agent tab*, *Listening… press again to send* and
+On the wrist menu, *Personas are off: see the Bridge tab*, *Listening… press again to send* and
 *Press, speak, then press again* mean what they say.
 
 #### Set up transcription
