@@ -1,0 +1,49 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { MinimalBridgePrefs } from '../contracts.ts';
+import { offerId } from '../personaStage.ts';
+import { createAgentVoices, type AgentVoicesOptions } from './agentVoices.ts';
+
+const agent = { id: 'a1', name: 'Guppi' };
+
+function setup(over: Partial<AgentVoicesOptions> = {}) {
+  const speech = { speak: vi.fn(async () => {}) };
+  const catalog = {
+    offers: () => ({ agents: [], mcp: [], voices: [{ id: offerId('kokoro'), name: 'kokoro', voices: ['af_heart', 'am_onyx'] }] }),
+    refresh: vi.fn(async () => {}),
+  };
+  const prefs = (): MinimalBridgePrefs => ({ tts: { protocol: 'openai-http', source: 'kokoro' } }) as MinimalBridgePrefs;
+  const play = vi.fn(async () => ({ seconds: 1, from: 'body' as const, waiting: 0 }));
+  const voices = createAgentVoices({ speech, catalog, prefs, play, personas: () => null, ...over });
+  return { voices, speech, play };
+}
+
+describe('the voice of an agent', () => {
+  it('is the usual one until it chooses, and again when it gives its own up', async () => {
+    const { voices, speech } = setup();
+    voices.aloud('Hi.', agent);
+    expect(speech.speak).toHaveBeenLastCalledWith('Hi.', { agent }, undefined);
+    expect(await voices.choose(agent, 'am_onyx')).toEqual({ voice: 'am_onyx', voices: ['af_heart', 'am_onyx'] });
+    voices.aloud('Hi.', agent);
+    expect(speech.speak).toHaveBeenLastCalledWith('Hi.', { agent }, 'am_onyx');
+    // Another agent's is its own.
+    voices.aloud('Hi.', { id: 'a2', name: 'Scout' });
+    expect(speech.speak).toHaveBeenLastCalledWith('Hi.', expect.anything(), undefined);
+    expect((await voices.choose(agent, '')).voice).toBeNull();
+  });
+
+  it('is one of those listed', async () => {
+    const { voices } = setup();
+    await expect(voices.choose(agent, 'nobody')).rejects.toThrow('there is no voice "nobody"');
+    expect((await voices.choose(agent)).voice).toBeNull();
+  });
+
+  it('takes the place of its persona’s', async () => {
+    const speak = vi.fn(async () => ({ audio_b64: 'AAAA', mime: 'audio/wav', req: '', ok: true as const }));
+    const { voices, play, speech } = setup({ personas: () => ({ speak, voiceOffer: () => offerId('kokoro') }) });
+    await voices.choose({ id: 'a1', convo: 'c1' }, 'am_onyx');
+    voices.aloud('Hi.', agent, 'c1');
+    expect(speak).toHaveBeenCalledWith('c1', 'Hi.', 'am_onyx');
+    await vi.waitFor(() => expect(play).toHaveBeenCalled());
+    expect(speech.speak).not.toHaveBeenCalled();
+  });
+});

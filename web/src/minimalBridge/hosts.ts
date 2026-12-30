@@ -16,6 +16,7 @@ import { handedOverNote, wakeContextNote } from './acp/prompts.ts';
 import { ASSISTANT_ID } from '../persona/instances.ts';
 import { createAgentUiHost, type AgentUiPanels } from './agentUi/runtime.ts';
 import type { FederationManager, LinkReaderHost, McpSession, McpToolResult, MinimalBridgePrefs, MinimalStorage, MinimalTransport, SpeechHost } from './contracts.ts';
+import { createAgentVoices } from './speech/agentVoices.ts';
 import { createFederatedTransport, type FederatedTransport } from './federatedTransport.ts';
 import { forgetConvos } from './forget.ts';
 import { createIdeasRepo } from './ideasRepo.ts';
@@ -35,7 +36,6 @@ import { createPersonaLender, createPersonaStage, offerId, personaOffers } from 
 import { createPersonaHost, hasRoomTool, type MinimalPersonaHost } from './personas.ts';
 import { fromBase64 } from './speech/bytes.ts';
 import { createSpeechDsp, type SpeechDsp } from './speech/dsp.ts';
-import { spokenText } from './speech/spokenText.ts';
 import { createSpeechHost } from './speech/sttClient.ts';
 import { createMinimalVideoHost, type MinimalVideoAdapter } from './videoAdapter.ts';
 import { createHttpMcpClient } from './mcpClient.ts';
@@ -156,26 +156,8 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     onChange: () => personas?.refresh(),
   });
 
-  /** In the persona's own voice where it has one, else in the usual one. */
-  const aloud = (text: string, agent: AgentRef, convo?: string): void => {
-    const hasOwnVoice = convo !== undefined && personas?.of(convo)?.persona.voice !== undefined;
-    if (!hasOwnVoice) {
-      void speech.speak(text, { agent, ...(convo !== undefined ? { convo } : {}) }).catch(warn('it could not be spoken'));
-      return;
-    }
-    const spoken = spokenText(text);
-    if (!spoken) return;
-    const own = personas?.speak(convo, spoken) ?? null;
-    if (!own) {
-      void speech.speak(text, { agent, convo }).catch(warn('it could not be spoken'));
-      return;
-    }
-    void own
-      .then(async (sound) => {
-        if (sound.audio_b64 && sound.mime) await play({ audio_b64: sound.audio_b64, mime: sound.mime, agent, convo });
-      })
-      .catch(warn('a persona could not be heard'));
-  };
+  const voices = createAgentVoices({ speech, catalog, prefs, play, personas: () => personas });
+  const aloud = voices.aloud;
 
   const isAssistant = (convo: string | null | undefined): boolean => convo != null && personas?.of(convo)?.persona.id === ASSISTANT_ID;
 
@@ -221,6 +203,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       return fromBase64(file.body_b64 ?? '');
     },
     aloud: (text, caller) => aloud(text, { id: caller.id, name: caller.name }, caller.convo),
+    voice: (caller, name) => voices.choose(caller, name),
     mayMove: async (caller, target) => {
       const who = mover({ by: caller.id, ...(caller.convo !== undefined ? { convo: caller.convo } : {}) });
       return who !== null && personas !== null && (await personas.moves.wait(who, target));

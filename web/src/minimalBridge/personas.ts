@@ -53,7 +53,7 @@ const MAX_TOOLS = 64;
 /** Between the name of an offer and the name of its tool. */
 const SEPARATOR = '__';
 
-/** The groups the room's own tools are picked in. `lobby_say` and `lobby_next_request` are part of every persona. */
+/** The groups the room's own tools are picked in. `lobby_say`, `lobby_voice` and `lobby_next_request` are part of every persona. */
 const GROUPS: ReadonlyArray<ToolGroup & { prefixes: readonly string[] }> = [
   { id: 'world', label: 'Change the room', prefixes: ['world_'] },
   { id: 'rules', label: 'Rules and games', prefixes: ['rules_', 'behavior_'] },
@@ -197,8 +197,13 @@ export interface MinimalPersonaHost extends PersonaHost {
   moves: MoveGate;
   /** The persona of a conversation, or null when it is not one's. */
   of(convo: string): RunningRecipe | null;
-  /** What it says in its own voice; null when it has none, and the usual one is meant. */
-  speak(convo: string, text: string): Promise<Lent> | null;
+  /** The offer of this player's that its persona's voice is from; null when it has none of this player's. */
+  voiceOffer(convo: string): string | null;
+  /**
+   * What it says in its own voice; null when it has none, and the usual one is meant. `voice` takes the
+   * place of the persona's name in it, which only this player's own offer allows.
+   */
+  speak(convo: string, text: string, voice?: string): Promise<Lent> | null;
   /** The tools of its MCP picks, the friend's ones named `f_…`. */
   tools(convo: string): McpToolDefinition[];
   /** Null when `name` is not one of those tools. */
@@ -819,16 +824,23 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       return found ? { persona: found.persona, digest: found.digest } : null;
     },
 
-    speak(convo, text) {
+    voiceOffer(convo) {
+      const pick = of(convo)?.persona.voice;
+      return pick && ours(pick.owner) ? pick.offer : null;
+    },
+
+    speak(convo, text, voice) {
       const persona = of(convo)?.persona;
       const pick = persona?.voice;
       if (!persona || !pick) return null;
       if (!ours(pick.owner)) {
+        // Its owner makes only the voice they allowed, so another one is this player's usual source.
+        if (voice !== undefined) return null;
         return borrow(persona, { kind: 'speak', offer: pick.offer, ...(pick.voice !== undefined ? { voice: pick.voice } : {}), text });
       }
       const lender = opts.lender;
       if (!lender) return Promise.reject(new Error('that voice is not offered'));
-      return lender.speak(pick.offer, pick.voice, text).then((sound) => ({ ...sound, req: '', ok: true }));
+      return lender.speak(pick.offer, voice ?? pick.voice, text).then((sound) => ({ ...sound, req: '', ok: true }));
     },
 
     tools(convo) {

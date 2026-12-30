@@ -164,6 +164,8 @@ interface Said {
   answer: number;
   words: string;
   about: About;
+  /** Instead of the player's usual voice. */
+  voice: string | undefined;
   done: () => void;
 }
 
@@ -175,7 +177,7 @@ export interface SpeakerOptions extends SpeechCallbacks {
 
 export interface Speaker {
   /** Resolves once it has been given to the page, or dropped. */
-  speak(text: string, about?: About): Promise<void>;
+  speak(text: string, about?: About, voice?: string): Promise<void>;
   stop(): void;
 }
 
@@ -192,7 +194,7 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
   const say = async (said: Said, mine: number): Promise<number | null> => {
     const prefs = options.prefs().tts;
     if (!prefs || options.transport.state !== 'connected') return null;
-    const sound = await synthesize({ transport: options.transport, dsp: options.dsp, prefs, text: said.words, voice: prefs.voice });
+    const sound = await synthesize({ transport: options.transport, dsp: options.dsp, prefs, text: said.words, voice: said.voice ?? prefs.voice });
     if (mine !== generation) return null;
     const played = await options.play({ ...sound, ...said.about });
     const seconds = played?.seconds;
@@ -244,11 +246,11 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
   };
 
   return {
-    speak(text, about = {}) {
+    speak(text, about = {}, voice) {
       const { id, parts } = Sentences.split(text);
       if (!parts.length || !options.prefs().tts) return Promise.resolve();
       const all = parts.map(
-        (words) => new Promise<void>((done) => waiting.push({ answer: id, words, about, done })),
+        (words) => new Promise<void>((done) => waiting.push({ answer: id, words, about, voice, done })),
       );
       // An answer too many pushes out the oldest, all of it.
       while (new Set(waiting.map((said) => said.answer)).size > MAX_WAITING) dropAnswer(waiting[0]!.answer);

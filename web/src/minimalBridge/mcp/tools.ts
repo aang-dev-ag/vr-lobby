@@ -84,6 +84,8 @@ export interface RoomToolsOptions {
   readFile?: (session: McpSession, path: string) => Promise<Uint8Array>;
   /** Says it in a voice, where there is one. */
   aloud?: (text: string, caller: Caller) => void;
+  /** `lobby_voice`: the caller's voice and those there are, after choosing `voice` where one is given. */
+  voice?: (caller: Caller, voice: string | undefined) => Promise<{ voice: string | null; voices: string[] }>;
   /** The hosted agent used `lobby_say` in that conversation: its answer needs no notice of its own. */
   spoke?: (convo: string, text: string) => void;
   /** Whether the caller may move `target`, another agent's body: its player is asked. Without it nothing is held back. */
@@ -346,6 +348,10 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
     world_events: (call) => json(hub.drainEvents(typeof call.args.max === 'number' ? call.args.max : DEFAULT_EVENTS)),
     lobby_next_request: nextRequest,
     lobby_say: say,
+    lobby_voice: async (call) => {
+      if (!options.voice) throw failure('unavailable', 'nothing speaks here: what you say is only written');
+      return json(await options.voice(call.caller, str(call.args.voice)));
+    },
     lobby_set_name: setName,
     lobby_task: (call) => {
       const { status } = call.args;

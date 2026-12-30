@@ -15,7 +15,7 @@ the plan's audit of `bridge/` and its research, not measured on this code.
 - Not yet run end to end against `minimal-bridge/`.
 - Not carried over from the legacy bridge: answers are spoken when the turn ends, not sentence by sentence as they are
   written; there is no `puppet_voice`, on purpose ([AGENT-LAYERS.md](../../docs/AGENT-LAYERS.md): a voice is a persona's or
-  the player's); personas are offered no MCP tools (the manifest does not say which endpoint
+  the player's; `lobby_voice` is the one exception, an agent's own choice for as long as the page lasts); personas are offered no MCP tools (the manifest does not say which endpoint
   speaks MCP).
 
 ## T3 Code (2026-12-30, T3 Code 0.1.19-nightly.20261229)

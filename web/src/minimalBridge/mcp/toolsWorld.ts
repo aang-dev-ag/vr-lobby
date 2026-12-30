@@ -412,6 +412,18 @@ export const WORLD_TOOLS: readonly RoomTool[] = [
     run: { builtin: 'lobby_say' },
   },
   {
+    name: 'lobby_voice',
+    title: 'Choose your voice',
+    description: 'The voice you speak with in the room: what you say with lobby_say and your written answers, from the next one on. Without arguments it changes nothing and returns {"voice", "voices"}: the voice you chose (null: your usual one) and those there are. voice: a name from voices; "" gives you your usual voice back. It holds for you alone, until your player reloads the lobby. To change it for good, your player picks a voice in the persona editor.',
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: { voice: { type: 'string', maxLength: 64, pattern: '^([A-Za-z0-9][A-Za-z0-9_-]*)?$' } },
+      additionalProperties: false,
+    },
+    run: { builtin: 'lobby_voice' },
+  },
+  {
     name: 'lobby_set_name',
     title: 'Name this session',
     description: 'Sets the name the player sees for you: in the list they choose from when they talk to one agent, and in front of what you say. You are "Agent 1", "Agent 2", … until you choose one. Pick something that says what you are doing, such as "Builder" or "Chess referee". It also gives you a puppet in the room, so call it only when what you are there for is something to see or to try: building, something interactive, or acting in the world. A T3 Code thread gives its own thread_id (currentThreadId of t3_thread_list; environment_id too if it runs on a linked environment): its puppet then stays until the thread is settled, what a player says to it arrives in the thread as a message, and you do not wait for it with lobby_next_request or a script of your own. Returns {"id", "name"}.',

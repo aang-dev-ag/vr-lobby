@@ -124,6 +124,11 @@ What follows from it (Minimal Bridge code):
 
 `puppet_voice` goes away: a voice is a persona's. `puppet_spawn` stays for props.
 
+One exception (user's decision, 2026-12-30): an agent may choose its own voice with `lobby_voice`
+([agentVoices.ts](../web/src/minimalBridge/speech/agentVoices.ts)). The choice goes by instance (a guest's by its
+session), takes the place of the persona's voice, changes no persona or approval, and is gone when the page reloads.
+A persona's voice borrowed from the friend cannot be swapped there, so the choice is made from the player's own.
+
 The Voices window (2026-12-29, [EMBODIED-AGENTS.md §5](EMBODIED-AGENTS.md)) chooses a voice per agent body with the
 legacy bridge only. Here it says that a voice is a persona's. Its parts are the page's
 ([`voices/`](../web/src/world/voices/voicePicker.ts)): the list by accent and gender, the samples from the puppet

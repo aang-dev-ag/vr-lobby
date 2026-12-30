@@ -42,6 +42,7 @@ export type Builtin =
   | 'world_events'
   | 'lobby_next_request'
   | 'lobby_say'
+  | 'lobby_voice'
   | 'lobby_set_name'
   | 'lobby_task'
   | 'lobby_lead'

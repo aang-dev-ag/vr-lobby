@@ -23,6 +23,8 @@ export const UNASKED_ROOM_TOOLS: readonly string[] = [
   'world_play_sound',
   'lobby_next_request',
   'lobby_say',
+  // Its own voice and nothing else.
+  'lobby_voice',
   'lobby_screenshot',
   'lobby_get_picture',
   'rules_load',
