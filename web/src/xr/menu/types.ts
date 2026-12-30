@@ -124,7 +124,7 @@ export interface RosterInstance {
   older?: boolean;
   /** Why the room did not bring it back by itself. */
   why?: string;
-  /** A visitor that is the puppet of a T3 Code thread. */
+  /** A guest, or the friend's, that is the puppet of a T3 Code thread. */
   thread?: true;
 }
 
@@ -146,6 +146,8 @@ export interface Roster {
   friend: string | null;
   /** Instances are kept, so they can be deleted; a legacy bridge runs each persona once. */
   keeps: boolean;
+  /** This player's default assistant while none of its instances is in the room, to add it from. */
+  missing?: RosterPersona;
 }
 
 /** The screens the player's lobby bridge forwards, and the switch for the mouse on them. */

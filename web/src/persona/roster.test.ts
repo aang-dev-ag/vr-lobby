@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { pressRoster, rosterOf } from './roster.ts';
+import { ROSTER_UI, rosterPage } from '../xr/menu/rosterPage.ts';
+import type { MenuState, RosterInstance } from '../xr/menu/types.ts';
 import type { PanelActions, PanelModel } from './view/model.ts';
 
 const persona = (id: string, name: string, owner = 'me') => ({ id, rev: 2, name, instructions: '', agent: { owner, offer: 'oc' }, room_tools: [], mcp: [] });
@@ -70,5 +72,28 @@ describe('one the room could not bring back by itself', () => {
   it('says why on its row, and nowhere else', () => {
     const putAway = [{ instance: 'c2', name: 'Scout 2', persona: scout, title: '', why: 'Needs your OK' }];
     expect(rosterOf(model({ putAway })).instances.at(-1)).toMatchObject({ id: 'c2', state: 'away', why: 'Needs your OK' });
+  });
+});
+
+describe('the default assistant and who came from where', () => {
+  const assistant = persona('player-assistant', 'Assistant', 'self');
+
+  it('is offered among the instances while none of it is in the room', () => {
+    expect(rosterOf(model({ assistant })).missing).toMatchObject({ id: 'player-assistant', add: true });
+    expect(rosterOf(model({ assistant, running: [{ id: 'player-assistant', name: 'Assistant', rev: 2, convo: 'c3' }] as never })).missing).toBeUndefined();
+  });
+
+  it('marks the friend’s T3 Code thread as one', () => {
+    const theirs = rosterOf(model({ friendRunning: [{ id: 'guest:a1', name: 'Mason', rev: 0 }] })).instances.find((i) => i.state === 'theirs');
+    expect(theirs).toMatchObject({ name: 'Mason', thread: true });
+  });
+
+  it('lists them under headings by where they come from, and fits them on the page', () => {
+    const roster = { ...rosterOf(model({ assistant })), instances: [] as RosterInstance[] };
+    roster.instances = (['away', 'theirs', 'visitor', 'room'] as const).map((state) => ({ id: state, name: state, persona: 'P', state }));
+    const widgets = rosterPage({ roster } as unknown as MenuState, ROSTER_UI);
+    const headings = widgets.flatMap((w) => (w.kind === 'text' && w.style === 'heading' ? [w.text] : []));
+    expect(headings).toEqual(['Yours · press a name to talk to it', 'Guests · came in by themselves', 'Ann’s · shared with you']);
+    expect(widgets.some((w) => w.kind === 'button' && w.label === 'Next ▶')).toBe(true);
   });
 });

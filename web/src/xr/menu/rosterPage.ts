@@ -2,7 +2,7 @@
  * The Personas page of the wrist menu: the instances there are, in the room or put away, and the personas
  * they are made from. Each is edited or deleted by itself, or several at once.
  */
-import { BODY_Y, GAP, INNER_W, MENU_W, PAD, button, cell, clampPage, heading, note, pageCount, pager, row } from './cells.ts';
+import { BODY_Y, GAP, INNER_W, MENU_W, PAD, button, cell, clampPage, heading, note, pager, row } from './cells.ts';
 import type { MenuState, MenuTarget, Roster, RosterInstance, RosterPersona } from './types.ts';
 import type { Widget } from './widgets.ts';
 
@@ -29,8 +29,50 @@ const EMPTY: Roster = { instances: [], personas: [], friend: null, keeps: true }
 
 const STATE = { room: 'In the room', away: 'Put away', theirs: 'Theirs', visitor: 'Visiting' } as const;
 
-/** In the order they are listed. */
-const sorted = (of: readonly RosterInstance[]): RosterInstance[] => [...of.filter((i) => i.state !== 'away'), ...of.filter((i) => i.state === 'away')];
+/** In the order they are listed: by where they come from, and those put away last. */
+const ORDER = ['room', 'visitor', 'theirs', 'away'] as const;
+const sorted = (of: readonly RosterInstance[]): RosterInstance[] => ORDER.flatMap((state) => of.filter((i) => i.state === state));
+
+/** The default assistant where it is not in the room is listed with one's own, to add it from. */
+type Listed = RosterInstance | RosterPersona;
+
+function listOf(roster: Roster, personas: boolean): readonly Listed[] {
+  if (personas) return roster.personas;
+  const all = sorted(roster.instances);
+  if (!roster.missing) return all;
+  const at = all.filter((i) => i.state === 'room').length;
+  return [...all.slice(0, at), roster.missing, ...all.slice(at)];
+}
+
+/** The heading an item stands under. */
+function groupOf(item: Listed, personas: boolean, friend: string | null): string {
+  const whose = friend ?? 'your friend';
+  if (personas) return 'shared' in item && item.shared ? `Shared by ${whose}` : 'Templates · + Add puts a new instance in the room';
+  const state = 'state' in item ? item.state : 'room';
+  if (state === 'visitor') return 'Guests · came in by themselves';
+  if (state === 'theirs') return `${friend ?? 'Your friend'}’s · shared with you`;
+  return state === 'away' ? 'Yours · put away' : 'Yours · press a name to talk to it';
+}
+
+/** As many to a page as fit under their headings. */
+function pagesOf(items: readonly Listed[], group: (item: Listed) => string): Listed[][] {
+  const pages: Listed[][] = [[]];
+  let used = 0;
+  let last = '';
+  for (const item of items) {
+    const under = group(item);
+    let page = pages[pages.length - 1]!;
+    if (page.length === PER_PAGE || used + PITCH + (under === last ? 0 : HEAD) > PAGER_Y - LIST_Y) {
+      pages.push((page = []));
+      used = 0;
+      last = '';
+    }
+    used += PITCH + (under === last ? 0 : HEAD);
+    last = under;
+    page.push(item);
+  }
+  return pages;
+}
 
 /** What can be ticked: what this player may delete or put away. */
 function choosable(roster: Roster, ui: RosterUi): string[] {
@@ -57,8 +99,8 @@ function object(y: number, name: string, about: string, press: MenuTarget | null
 }
 
 function instanceAbout(i: RosterInstance, friend: string | null): string {
-  if (i.state === 'theirs') return `${friend ?? 'Your friend'}’s, shared with you · from ${i.persona}`;
-  if (i.state === 'visitor') return i.thread ? 'A T3 Code thread. Putting it away settles the thread' : 'Visiting: it connected by itself';
+  if (i.state === 'theirs') return i.thread ? `${friend ?? 'Your friend'}’s T3 Code thread` : `${friend ?? 'Your friend'}’s · from ${i.persona}`;
+  if (i.state === 'visitor') return i.thread ? 'T3 Code thread · Put away settles it' : 'A program that connected by itself';
   if (i.why) return `${i.why.replace(/\.$/, '')} · from ${i.persona}`;
   const first = i.state === 'room' ? (i.status ?? STATE.room) : i.about ? `“${i.about}”` : STATE.away;
   return `${first} · from ${i.persona}${i.older ? ', older version' : ''}`;
@@ -121,31 +163,32 @@ export function rosterPage(state: MenuState, ui: RosterUi): Widget[] {
     starts(out);
     return out;
   }
-  const all: ReadonlyArray<RosterInstance | RosterPersona> = personas ? roster.personas : sorted(roster.instances);
+  const all = listOf(roster, personas);
   const ticks = choosable(roster, ui);
   const listed = ui.picked ? all.filter((x) => ticks.includes(x.id)) : all;
-  const page = clampPage(ui.page, listed.length, PER_PAGE);
+  const under = (item: Listed): string => groupOf(item, personas, roster.friend);
+  const pages = pagesOf(listed, under);
+  const page = clampPage(ui.page, pages.length, 1);
   let y = LIST_Y;
   let group = '';
-  for (const item of listed.slice(page * PER_PAGE, (page + 1) * PER_PAGE)) {
-    const under = 'state' in item
-      ? (item.state === 'away' ? 'Put away' : 'In the room · press a name to talk to it')
-      : item.shared ? `Shared by ${roster.friend ?? 'your friend'}` : 'Templates · + Add puts a new instance in the room';
-    if (under !== group) {
-      out.push(heading(y, (group = under)));
+  for (const item of pages[page]!) {
+    if (under(item) !== group) {
+      out.push(heading(y, (group = under(item))));
       y += HEAD;
     }
     if (ui.picked) {
       const about = 'state' in item ? `${STATE[item.state]} · from ${item.persona}` : item.about;
       out.push({ kind: 'toggle', rect: row(y, ROW), target: `roster_ui:tick:${item.id}`, label: item.name, status: about, on: ui.picked.includes(item.id) });
-    } else out.push(...('state' in item ? instanceRow(item, roster, y) : personaRow(item, y)));
+    } else if ('state' in item) out.push(...instanceRow(item, roster, y));
+    else if (personas) out.push(...personaRow(item, y));
+    else out.push(...object(y, item.name, 'Your default assistant · not in the room', null, [[`roster:add:${item.id}`, '+ Add', 140, 'main']]));
     y += PITCH;
   }
   if (listed.length === 0) {
     out.push(note(LIST_Y + 120, personas ? 'No personas yet.' : 'Nobody is here yet.'));
     if (!personas) out.push(note(LIST_Y + 164, 'Make a persona, then add it to the room.'));
   }
-  pager(out, PAGER_Y, page, pageCount(listed.length, PER_PAGE), 'roster_ui:page:prev', 'roster_ui:page:next');
+  pager(out, PAGER_Y, page, pages.length, 'roster_ui:page:prev', 'roster_ui:page:next');
 
   if (ui.picked) {
     const chosen = ui.picked.join(',');

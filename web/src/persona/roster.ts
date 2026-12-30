@@ -14,7 +14,7 @@ export function rosterOf(m: PanelModel): Roster {
   const instances: RosterInstance[] = [
     // A bridge that runs each persona once knows its instance by the persona alone.
     ...m.running.map((r): RosterInstance => ({ id: r.convo ?? r.id, name: r.name, persona: named(r.id), state: 'room', ...older(r.id, r.rev) })),
-    ...m.friendRunning.map((r): RosterInstance => ({ id: `theirs:${r.id}:${r.name}`, name: r.name, persona: named(r.id), state: 'theirs' })),
+    ...m.friendRunning.map((r): RosterInstance => ({ id: `theirs:${r.id}:${r.name}`, name: r.name, persona: named(r.id), state: 'theirs', ...(r.id.startsWith(THREAD_PREFIX) ? { thread: true as const } : {}) })),
     ...(m.putAway ?? []).map((x): RosterInstance => ({ id: x.instance, name: x.name, persona: x.persona.name, state: 'away', ...(x.title ? { about: x.title } : {}), ...(x.why ? { why: x.why } : {}), ...older(x.persona.id, x.persona.rev) })),
   ];
   const count = (id: string, state: RosterInstance['state']): number =>
@@ -34,9 +34,11 @@ export function rosterOf(m: PanelModel): Roster {
       fixed,
     };
   };
+  const assistant = m.assistant ? row(m.assistant, true) : null;
   return {
     instances,
-    personas: [...(m.assistant ? [row(m.assistant, true)] : []), ...m.personas.map((p) => row(p, false))],
+    ...(assistant?.add && !m.running.some((r) => r.id === assistant.id) ? { missing: assistant } : {}),
+    personas: [...(assistant ? [assistant] : []), ...m.personas.map((p) => row(p, false))],
     friend: m.friend?.name ?? null,
     keeps: m.putAway !== null,
   };
