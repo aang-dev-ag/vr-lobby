@@ -31,9 +31,8 @@ it, nor share a port, a file or a variable of the environment with one.
 ### What CI and a release do
 
 - `.github/workflows/bridge-ci.yml`: lint and tests on Windows and Linux ARM, and the license check.
-  The compiled tests are kept under a key made of everything they are compiled from (`bridge/`,
-  `frame/crates/proto/`, `protocol/`), so a run that changes none of it compiles nothing. A test
-  that includes a file from another folder needs that folder added to the key there.
+  Only the Rust caches are kept between runs, saved from `main`; a release run deletes the ones
+  a newer set has replaced.
 - `.github/workflows/release-bridge.yml`: a push to `main` that changes what the bridge is built
   from is release `0.2.<run number>`. Runs for pushes close together build and test side by side.
   Only publishing waits its turn, and a run whose turn comes after a newer commit's release is out

@@ -1,0 +1,310 @@
+# Builds the Minimal Bridge with its tray and Moonlight sidecar and publishes them as a GitHub
+# Release, which the tray's "Update Now" installs. As release-bridge.yml, which says why each step
+# is there, but releases 0.1.<run number>, tagged minimal-bridge-v0.1.<run number>, signed with the
+# same key. No macOS build: its runners never picked up a job for this repository.
+
+name: Release minimal bridge
+
+on:
+  # By hand, or by a run that could not publish (see the last step).
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags:
+      - "minimal-bridge-v*"
+    # For main; a pushed tag is built whatever it changed.
+    paths:
+      - "minimal-bridge/**"
+      - "minimal-bridge-tray/**"
+      - "bridge/crates/updater/**"
+      - "sidecars/moonlight/**"
+      - "frame/crates/proto/**"
+      - ".github/workflows/minimal-bridge-ci.yml"
+      - ".github/workflows/release-minimal-bridge.yml"
+      - "!**/*.md"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/minimal-bridge-ci.yml
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Cross-built on Linux with cargo-xwin, which fetches Microsoft's CRT and Windows SDK.
+          - { target: x86_64-pc-windows-msvc, os: ubuntu-24.04, build: xwin build }
+          # The older Ubuntu, so that the programs run with an older glibc too.
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm, build: build }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      TARGET: ${{ matrix.target }}
+      BUILD: ${{ matrix.build }}
+      # aws-lc-sys builds its Windows assembly without NASM being installed.
+      AWS_LC_SYS_PREBUILT_NASM: "1"
+      # cargo-xwin would fetch the ARM headers and libraries from Microsoft as well.
+      XWIN_ARCH: x86_64
+      VR_LOBBY_RELEASE_PUBKEY: ${{ vars.VR_LOBBY_RELEASE_PUBKEY }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set the release version
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            version="${GITHUB_REF_NAME#minimal-bridge-v}"
+          else
+            version="0.1.${GITHUB_RUN_NUMBER}"
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-].+)?$ ]]; then
+            echo "Tag ${GITHUB_REF_NAME} is not minimal-bridge-v<semver>" >&2
+            exit 1
+          fi
+          if [[ -z "${VR_LOBBY_RELEASE_PUBKEY}" ]]; then
+            echo "vars.VR_LOBBY_RELEASE_PUBKEY is not set" >&2
+            exit 1
+          fi
+          echo "VR_LOBBY_MINIMAL_BRIDGE_VERSION=${version}" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Hash the build profiles
+        id: profiles
+        run: echo "hash=$(awk '/^\[/ { keep = /^\[profile/ } keep' minimal-bridge/Cargo.toml minimal-bridge-tray/Cargo.toml sidecars/moonlight/Cargo.toml | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      # Saved on main only: what a tag's run saves, no other run can read.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            minimal-bridge
+            minimal-bridge-tray
+            sidecars/moonlight
+          # The action's own key leaves out profiles (see bridge-ci.yml).
+          key: ${{ steps.profiles.outputs.hash }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+
+      # Microsoft's CRT and SDK: a quarter of an hour to fetch.
+      - name: Restore the Windows SDK
+        id: xwin
+        if: matrix.build == 'xwin build'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cargo-xwin
+          key: xwin-0.25.0-x86_64
+
+      - name: Install cargo-xwin
+        if: matrix.build == 'xwin build'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang lld llvm
+          rustup component add llvm-tools
+          # Pinned by checksum: what it builds goes into a signed release.
+          name=cargo-xwin-v0.25.0.x86_64-unknown-linux-musl.tar.gz
+          curl -fsSL -o "$RUNNER_TEMP/$name" \
+            "https://github.com/rust-cross/cargo-xwin/releases/download/v0.25.0/$name"
+          echo "0f09f9df77889309550cf868f38172b3adc103f6509078c1130c145fc3016a85  $RUNNER_TEMP/$name" | sha256sum -c -
+          tar -C "$HOME/.cargo/bin" -xzf "$RUNNER_TEMP/$name"
+          echo "XWIN_CACHE_DIR=$HOME/.cache/cargo-xwin" >> "$GITHUB_ENV"
+
+      - name: Build the bridge
+        working-directory: minimal-bridge
+        run: cargo $BUILD --release --locked --target "$TARGET" -p vr-lobby-minimal-bridge
+
+      - name: Build the tray
+        working-directory: minimal-bridge-tray
+        run: cargo $BUILD --release --locked --target "$TARGET"
+
+      - name: Build the Moonlight sidecar (GPL-3.0, a program of its own)
+        working-directory: sidecars/moonlight
+        run: cargo $BUILD --release --locked --target "$TARGET"
+
+      - name: Save the Windows SDK
+        if: matrix.build == 'xwin build' && github.ref == 'refs/heads/main' && steps.xwin.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cargo-xwin
+          key: ${{ steps.xwin.outputs.cache-primary-key }}
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          exe=""
+          if [[ "$TARGET" == *windows* ]]; then exe=".exe"; fi
+          stage="$(mktemp -d)"
+          names=()
+          for file in minimal-bridge/vr-lobby-minimal-bridge minimal-bridge-tray/vr-lobby-minimal-bridge-tray; do
+            cp "${file%/*}/target/$TARGET/release/${file#*/}$exe" "$stage/"
+            names+=("${file#*/}$exe")
+          done
+          cp "sidecars/moonlight/target/$TARGET/release/vr-lobby-moonlight$exe" "$stage/"
+          # The notice and the full text of the license, which has to go with the program.
+          cat sidecars/moonlight/LICENSE sidecars/moonlight/COPYING > "$stage/LICENSE.moonlight"
+          names+=("vr-lobby-moonlight$exe" LICENSE.moonlight)
+
+          if [[ "$TARGET" == *windows* ]]; then
+            # Built on Linux, so it cannot be asked: the version has to be inside it.
+            grep -qaF "$VR_LOBBY_MINIMAL_BRIDGE_VERSION" "$stage/vr-lobby-minimal-bridge$exe" ||
+              { echo "the program does not carry $VR_LOBBY_MINIMAL_BRIDGE_VERSION" >&2; exit 1; }
+          else
+            said="$("$stage/vr-lobby-minimal-bridge$exe" --version || true)"
+            if [[ "$said" != *" $VR_LOBBY_MINIMAL_BRIDGE_VERSION" ]]; then
+              echo "the program says \"$said\", not $VR_LOBBY_MINIMAL_BRIDGE_VERSION" >&2
+              exit 1
+            fi
+          fi
+
+          mkdir -p dist
+          if [[ "$TARGET" == *windows* ]]; then
+            (cd "$stage" && 7z a -tzip "$GITHUB_WORKSPACE/dist/vr-lobby-minimal-bridge-$TARGET.zip" "${names[@]}")
+          else
+            tar -C "$stage" -czf "dist/vr-lobby-minimal-bridge-$TARGET.tar.gz" "${names[@]}"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: [test, build]
+    # Started by hand on another branch, it only builds.
+    if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # One publisher at a time, and every one of them gets its turn (queue: max; the default
+    # keeps a single waiting run and cancels the others). GitHub does not promise the order in
+    # which they start, so the first step decides whether this run may still publish.
+    concurrency:
+      group: release-minimal-bridge-publish
+      queue: max
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      # To start the run again, for main as it is now.
+      actions: write
+    steps:
+      # Releases appear in the order of the commits on main, and their numbers only go up:
+      # the updater installs the highest number. A run that comes to its turn after
+      # a run for a newer commit has published does not publish: the newer release has its
+      # commit's code in it. Nothing else publishes between this check and the release below,
+      # because of the concurrency group. A tag pushed by hand names its own version.
+      - name: Is this still the newest to publish?
+        id: turn
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The highest 0.1.<number> that has a tag. A release gets its tag when it is published.
+          newest="$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/minimal-bridge-v0.1." --jq '.[].ref' |
+            sed -n 's#^refs/tags/minimal-bridge-v0\.1\.\([0-9][0-9]*\)$#\1#p' | sort -n | tail -n 1)"
+          if [[ -z "$newest" ]]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # ahead: this commit comes after that release's on main. identical: the same commit.
+          order="$(gh api "repos/$GITHUB_REPOSITORY/compare/minimal-bridge-v0.1.$newest...$GITHUB_SHA" --jq .status)"
+          if (( newest < GITHUB_RUN_NUMBER )) && [[ "$order" == ahead || "$order" == identical ]]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "publish=false" >> "$GITHUB_OUTPUT"
+          if (( newest == GITHUB_RUN_NUMBER )); then
+            echo "::notice::Not published: 0.1.$newest is this run's release, and it is out already."
+          elif [[ "$order" == ahead ]]; then
+            # A run for an older commit got a higher number and published first. Never seen;
+            # then this commit's code is in no release, so main is released again.
+            gh workflow run release-minimal-bridge.yml --ref main --repo "$GITHUB_REPOSITORY"
+            echo "::warning::Not published: 0.1.$newest is out, from an older commit. Started a new run for main."
+          else
+            echo "::notice::Not published: 0.1.$newest is out, from a commit that is not older than this one. It has this commit's code in it."
+          fi
+
+      - uses: actions/download-artifact@v8
+        if: steps.turn.outputs.publish == 'true'
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Sign SHA256SUMS and check the signature against the public key
+        if: steps.turn.outputs.publish == 'true'
+        env:
+          VR_LOBBY_RELEASE_SIGNING_KEY: ${{ secrets.VR_LOBBY_RELEASE_SIGNING_KEY }}
+          VR_LOBBY_RELEASE_PUBKEY: ${{ vars.VR_LOBBY_RELEASE_PUBKEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${VR_LOBBY_RELEASE_SIGNING_KEY}" ]]; then
+            echo "secrets.VR_LOBBY_RELEASE_SIGNING_KEY is not set" >&2
+            exit 1
+          fi
+          (cd dist && sha256sum vr-lobby-minimal-bridge-* > SHA256SUMS && cat SHA256SUMS)
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          printf '%s\n' "$VR_LOBBY_RELEASE_SIGNING_KEY" > "$work/key.pem"
+          openssl pkeyutl -sign -rawin -inkey "$work/key.pem" -in dist/SHA256SUMS -out "$work/sig"
+
+          # The programs carry the public key: a signature they cannot check must not go out.
+          if [[ "$VR_LOBBY_RELEASE_PUBKEY" =~ ^[0-9a-fA-F]{64}$ ]]; then
+            printf '%s' "$VR_LOBBY_RELEASE_PUBKEY" | xxd -r -p > "$work/raw"
+          else
+            printf '%s' "$VR_LOBBY_RELEASE_PUBKEY" | base64 -d > "$work/raw"
+          fi
+          { printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00'; cat "$work/raw"; } > "$work/pub.der"
+          openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey "$work/pub.der" \
+            -in dist/SHA256SUMS -sigfile "$work/sig"
+
+          base64 -w 0 "$work/sig" > dist/SHA256SUMS.sig
+          printf '\n' >> dist/SHA256SUMS.sig
+
+      - name: Publish the GitHub Release
+        if: steps.turn.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            version="${GITHUB_REF_NAME#minimal-bridge-v}"
+            release=(--verify-tag)
+          else
+            version="0.1.${GITHUB_RUN_NUMBER}"
+            release=(--target "$GITHUB_SHA")
+          fi
+          # 0.2.0-rc.1: for trying a release out.
+          if [[ "$version" == *-* ]]; then release+=(--prerelease); fi
+          # Not "latest": that stays with whatever else this repository releases.
+          if gh release create "minimal-bridge-v$version" dist/* "${release[@]}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --latest=false \
+            --title "Minimal bridge ${version}" \
+            --notes "vr-lobby-moonlight, in each archive, is GPL-3.0-or-later (LICENSE.moonlight); its source is sidecars/moonlight at this tag." \
+            --generate-notes
+          then exit 0; fi
+
+          # GitHub refuses (403) to tag a commit whose workflow files are no longer main's, which
+          # happens when such a change is pushed while this runs. Then release main instead.
+          workflows() {
+            gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows?ref=$1" --jq '[.[].sha] | join(" ")'
+          }
+          here="$(workflows "$GITHUB_SHA")"
+          now="$(workflows main)"
+          if [[ "$GITHUB_REF_TYPE" == branch && "$here" != "$now" ]]; then
+            gh workflow run release-minimal-bridge.yml --ref main --repo "$GITHUB_REPOSITORY"
+            echo "::warning::Not published: the workflows on main changed. Started a new run for main."
+            exit 0
+          fi
+          exit 1

@@ -33,7 +33,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 | `IDEA-04` | `TBD` | Full architecture review, hygiene & maintenance plan (defences against code sprawl & anti-patterns) | `Idea` | Whole repo (`web/`, `frame/`, `tools/`, `sidecars/`, `protocol/`, `.github/`, `docs/`) | [agent-world.md](../agents/memory/agent-world.md) |
 | `IDEA-05` | `TBD` | Finish Rust binaries auto-release & auto-update (Steam Frame & Windows) | `In Progress` | `frame/crates/update/`, `.github/workflows/release-frame.yml`, future `bridge/` & `sidecars/moonlight/` releases | [release-frame.yml](../.github/workflows/release-frame.yml) |
 | `IDEA-06` | `TBD` | Configuration engine & pluggable feature flags (realtime VR wrist config, P2P sync protocol & static bridge config) | `Idea` | `protocol/`, `web/`, `frame/`, `bridge/` | [config.rs](../bridge/crates/vr-lobby-bridge/src/config.rs), [wristMenu.ts](../web/src/xr/wristMenu.ts) |
-| `IDEA-07` | `TBD` | ACP agent as T3 Code MCP orchestrator (self-evolution coding harness for `vr-lobby`) | `Idea` | `bridge/`, `docs/ACP-AGENT-UI.md`, `IDEA-06` | [ACP-AGENT-UI.md](ACP-AGENT-UI.md) |
+| `IDEA-07` | `TBD` | ACP agent as T3 Code MCP orchestrator (self-evolution coding harness for `vr-lobby`) | `In Progress` | `bridge/`, `docs/ACP-AGENT-UI.md`, `IDEA-06` | [ACP-AGENT-UI.md](ACP-AGENT-UI.md) |
 | `IDEA-08` | `TBD` | Core vs. pluggable architecture split (hardened hangout core + fault-isolated feature plugins) | `Idea` | `protocol/`, `web/`, `frame/`, `bridge/` | [protocol/README.md](../protocol/README.md), [hotUpdate.ts](../web/src/live/hotUpdate.ts) |
 | `IDEA-09` | **`P0 (Highest — Tonight)`** | Install & run `kunchenguid/vision` skill to establish `VISION.md` (shared session) | `In Progress` | Repo skills, `VISION.md`, `AGENTS.md` | [kunchenguid/vision](https://github.com/kunchenguid/vision) |
 | `IDEA-10` | `TBD` | `kunchenguid/lavish-axi` presentation layer & shared interactive VR HTML review board | `Idea` | Repo skills, `AGENTS.md`, `bridge/`, `web/`, `frame/`, `protocol/` | [kunchenguid/lavish-axi](https://github.com/kunchenguid/lavish-axi), [chatWindow.ts](../web/src/world/chatWindow.ts) |
@@ -59,7 +59,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 | `IDEA-30` | `TBD` | Replay a proud shot in the redneck golf game (`rgolf`) as a ghost for both players | `Idea` | `rgolf` saved game (rule script), `web/src/world/rules/` if made general | [AGENT-WORLD.md §8](AGENT-WORLD.md) |
 | `IDEA-31` | `TBD` | Puppet voices follow your gaze: full when you look towards the puppet, quiet when you look away | `In Progress` | `web/src/world/agentVoice.ts`, `web/src/main.ts` | [EMBODIED-AGENTS.md §5](EMBODIED-AGENTS.md) |
 | `IDEA-32` | `TBD` | In-room change board: after a live update, show both players what changed, when, what to try and who pushed it | `In Progress` | `web/vite.config.ts`, `web/src/live/`, `web/src/world/`, `.github/workflows/deploy-pages.yml` | [board.ts](../web/src/changes/board.ts) |
-| `IDEA-33` | `TBD` | Tell the player when T3 Code threads the lobby agent started have finished, and talk over what next | `Idea` | `bridge/`, T3 Code MCP tools, `IDEA-07` | [ACP-AGENT-UI.md](ACP-AGENT-UI.md) |
+| `IDEA-33` | `TBD` | Tell the player when T3 Code threads the lobby agent started have finished, and talk over what next | `In Progress` | `bridge/`, T3 Code MCP tools, `IDEA-07` | [ACP-AGENT-UI.md](ACP-AGENT-UI.md) |
 | `IDEA-34` | `TBD` | Remove the desktop helper's mouse forwarding for the shared browser screen, now that Moonlight control works | `Idea` | `tools/desktop-agent/`, `web/src/screen/`, `web/src/main.ts`, `IDEA-01` | [desktop-agent README](../tools/desktop-agent/README.md), [bridge video](../bridge/README.md#video) |
 | `IDEA-35` | `TBD` | Portals that let the players step into other rooms | `Idea` | `web/`, `protocol/`, `IDEA-03` | [AGENT-WORLD.md](AGENT-WORLD.md) |
 | `IDEA-36` | `TBD` | Send a forwarded screen to the friend without encoding it a second time | `Idea` | `web/`, `bridge/`, `protocol/`, `IDEA-01` | [bridge video](../bridge/README.md#video), [screen-share-cost.md](../agents/memory/screen-share-cost.md) |
@@ -229,7 +229,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 
 ### `IDEA-07` — ACP Agent as T3 Code MCP Orchestrator (Self-Evolution Coding Harness for `vr-lobby`)
 
-- **Status:** `Idea`
+- **Status:** `In Progress` *(2026-12-30: on Minimal Bridge the Assistant hands work to T3 Code with its own T3 tools and, with `IDEA-33`, is told when it is done; the Research Notes below were written for the legacy bridge)*
 - **Scope:** `bridge/`, `docs/ACP-AGENT-UI.md`, `IDEA-06` (per-player config & feature flag)
 - **Proposed Goal:** Add an opt-in, per-player configurable (and feature-flagged) **Orchestrator Mode** for the VR-hosted ACP agent that attaches the **T3 Code MCP server** as its coding harness for modifying `vr-lobby` (or other chosen repos) — instructing the ACP agent to delegate coding tasks to T3 Code threads/subagents, track ongoing session/thread progress, surface blockers or approvals inside VR, and report results back to the player without editing source trees directly itself.
 - **Current State & Links:**
@@ -867,7 +867,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 ### `IDEA-33` — Watch the Threads the Lobby Agent Starts
 
 - **Priority:** `TBD`
-- **Status:** `Idea` *(2026-12-28: tool descriptions and bridge code read; nothing tried)*
+- **Status:** `In Progress` *(2026-12-30: built in the page for Minimal Bridge ([t3/](../web/src/minimalBridge/t3/), option B with the page as watcher; [setup](../minimal-bridge/README.md#being-told-about-t3-code-threads)); tried from the page's code through a Minimal Bridge against a real T3 Code; not yet with a hosted agent in a headset)*
 - **Scope:** `bridge/`, the lobby agent's instructions and its T3 Code MCP tools. Related: `IDEA-07`.
 - **Proposed Goal:** When the lobby agent, or an orchestrator thread working for it, starts T3 Code threads, something watches them. When one reports back, the agent is woken, tells the player whether it needs them, and they work out follow-up questions and next steps together.
 - **Current State & Links:**

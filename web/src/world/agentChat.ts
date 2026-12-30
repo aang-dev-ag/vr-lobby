@@ -61,6 +61,8 @@ export interface ChatMessage {
   picture?: true;
   /** From a rule set in the room, by this name, and not from the player. */
   rules?: string;
+  /** News from a program, by this name, that woke the agent; not from the player. */
+  event?: string;
   /** From the player: the agent that received it. Absent while it waits. */
   taken_by?: AgentRef;
   /** From the player: no agent will get it. */
@@ -125,6 +127,7 @@ export function readChatMessage(raw: unknown): ChatMessage | null {
   if (raw.from === 'player') {
     if (raw.spoken === true) message.spoken = true;
     if (raw.panel === true) message.panel = true;
+    if (typeof raw.event === 'string') message.event = oneLine(raw.event, MAX_AGENT_NAME_CHARS);
     if (raw.picture === true) message.picture = true;
     if (typeof raw.rules === 'string' && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(raw.rules)) message.rules = raw.rules;
     const taker = readAgentRef(raw.taken_by);
@@ -352,7 +355,7 @@ export function chatLine(message: ChatMessage): ChatLine {
   }
   const { agent, taken_by: taker } = message;
   // What a game told an agent is not what the player said.
-  const from = message.rules ? `Game “${message.rules}”` : 'You';
+  const from = message.rules ? `Game “${message.rules}”` : (message.event ?? 'You');
   const who = agent ? `${from} → ${agent.name}` : from;
   // What was said before is told as it was: who received it then is not known.
   if (message.past) return { who: 'You', text: message.text, status: 'earlier', failed: false };

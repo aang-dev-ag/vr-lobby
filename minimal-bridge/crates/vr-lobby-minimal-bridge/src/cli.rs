@@ -14,9 +14,15 @@ use crate::secrets::{self, HostSecrets};
 use crate::video::VideoCommand;
 use crate::{http, mcp, paths, tls, video};
 
+/// A release build is told its version; the updater asks the program for it.
+const VERSION: &str = match option_env!("VR_LOBBY_MINIMAL_BRIDGE_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 /// Forwards to the lobby page only what a web browser cannot do itself.
 #[derive(Debug, Parser)]
-#[command(version)]
+#[command(version = VERSION)]
 struct Cli {
     /// The configuration, instead of the one in the bridge's folder.
     #[arg(long, global = true, env = "VR_LOBBY_MINIMAL_BRIDGE_CONFIG")]
@@ -28,7 +34,11 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Run the bridge (the default).
-    Serve,
+    Serve {
+        /// Stop when standard input ends: how the tray stops it, on every system.
+        #[arg(long)]
+        exit_with_stdin: bool,
+    },
     /// Print the link that pairs the lobby page with this bridge.
     Pair {
         /// The name the page dials, where it is not this computer.
@@ -159,7 +169,7 @@ fn config_command(path: &Path, command: ConfigCommand) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn serve(path: &Path) -> anyhow::Result<()> {
+fn serve(path: &Path, exit_with_stdin: bool) -> anyhow::Result<()> {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
     tracing_subscriber::fmt()
@@ -168,13 +178,15 @@ fn serve(path: &Path) -> anyhow::Result<()> {
         .init();
     let config = config::load(path)?;
     let token = secrets::pairing_token(&config::folder_of(path)?)?;
-    http::serve(state(config), token)
+    http::serve(state(config), token, exit_with_stdin)
 }
 
 pub fn run() -> anyhow::Result<()> {
     let cli = Cli::parse();
     tls::ensure_crypto_provider();
-    let command = cli.command.unwrap_or(Command::Serve);
+    let command = cli.command.unwrap_or(Command::Serve {
+        exit_with_stdin: false,
+    });
     // It needs no configuration, and may run where there is none.
     if let Command::McpStdio { url } = &command {
         return mcp::stdio_proxy::run(url);
@@ -184,7 +196,7 @@ pub fn run() -> anyhow::Result<()> {
         None => paths::config_file()?,
     };
     match command {
-        Command::Serve => serve(&path),
+        Command::Serve { exit_with_stdin } => serve(&path, exit_with_stdin),
         Command::Pair { host } => pair(&path, host),
         Command::Config(command) => config_command(&path, command),
         Command::Secret(command) => secret(&path, command),
