@@ -9,7 +9,7 @@ import { UiWindows } from '../ui/windows.ts';
 import type { BridgeMessage, Grant, PageMessage, Persona, Prompt } from '../world/bridgeV2.ts';
 import { MAX_OWN_CHARACTER, readInstructions, writeInstructions, type Instructions } from './character.ts';
 import type { FieldInput } from './field.ts';
-import { createGuppiPersona, GUPPI_DEFAULT_ROOM_TOOLS } from './guppiTemplate.ts';
+import { createGuppiPersona, GUPPI_DEFAULT_ROOM_TOOLS, pickGuppiVoice } from './guppiTemplate.ts';
 import type { PersonKey } from './identity.ts';
 import { ASSISTANT_ID } from './instances.ts';
 import type {
@@ -270,7 +270,12 @@ export function createPersonas(opts: PersonaOptions) {
       if (!agent) return note('Nobody offers an agent yet: lend one under Bridge ▸ Configure on the wrist menu.');
       const available = (model.mine ?? model.theirs)?.room_tools.map((g) => g.id) ?? [];
       const roomTools = available.length > 0 ? GUPPI_DEFAULT_ROOM_TOOLS.filter((g) => available.includes(g)) : [...GUPPI_DEFAULT_ROOM_TOOLS];
-      const persona = createGuppiPersona({ id: newId(), agent, roomTools });
+      const voiceSources = [
+        ...(model.me && model.mine ? model.mine.voices.map((offer) => ({ owner: model.me!, offer })) : []),
+        ...(model.friend && model.theirs ? model.theirs.voices.map((offer) => ({ owner: model.friend!.key, offer })) : []),
+      ];
+      const voice = pickGuppiVoice(voiceSources);
+      const persona = createGuppiPersona({ id: newId(), agent, roomTools, ...(voice ? { voice } : {}) });
       save(persona);
       actions.open({ at: 'edit', id: persona.id });
     },

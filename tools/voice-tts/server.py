@@ -55,8 +55,10 @@ MODELS = {
 }
 # American (a…) and British (b…), women (.f) and men (.m).
 KOKORO_VOICES = (
-    "af_heart", "af_bella", "af_nicole", "am_michael", "am_fenrir", "am_puck",
-    "bf_emma", "bf_isabella", "bm_george", "bm_fable",
+    "af_heart", "af_bella", "af_nicole",
+    "am_fenrir", "am_onyx", "am_adam", "am_michael", "am_echo", "am_eric", "am_liam", "am_puck",
+    "bf_emma", "bf_isabella",
+    "bm_george", "bm_lewis", "bm_daniel", "bm_fable",
 )
 SPEAKERS = ("ryan", "aiden", "serena", "vivian", "uncle_fu", "dylan", "eric", "ono_anna", "sohee")
 # A tag is a few words in square brackets; `list[0]` is not one.

@@ -8,6 +8,7 @@ import {
   GUPPI_DEFAULT_ROOM_TOOLS,
   GUPPI_NAME,
   GUPPI_TASK_INSTRUCTIONS,
+  pickGuppiVoice,
   type GuppiSnark,
 } from './guppiTemplate.ts';
 import { MAX_INSTRUCTIONS, MAX_NAME, readPersona } from './types.ts';
@@ -42,11 +43,48 @@ describe('GUPPI persona template', () => {
       agent: { owner: 'self', offer: 'claude', model: 'claude-sonnet-4-5' },
       roomTools: ['panel', 'world'],
       color: '#1b998b',
+      voice: { owner: 'self', offer: 'kokoro-tts', voice: 'am_fenrir' },
     });
     expect(persona.agent).toEqual({ owner: 'self', offer: 'claude', model: 'claude-sonnet-4-5' });
     expect(persona.room_tools).toEqual(['panel', 'world']);
     expect(persona.color).toBe('#1b998b');
+    expect(persona.voice).toEqual({ owner: 'self', offer: 'kokoro-tts', voice: 'am_fenrir' });
     expect(checkPersona(persona)).toBeNull();
+    expect(readPersona(persona)?.voice).toEqual({ owner: 'self', offer: 'kokoro-tts', voice: 'am_fenrir' });
+  });
+
+  it('picks the best matching GUPPI voice with own sources preferred over friends', () => {
+    expect(
+      pickGuppiVoice([
+        { owner: 'self', offer: { id: 'kokoro', name: 'kokoro', voices: ['af_heart', 'bm_george', 'am_onyx', 'am_fenrir'] } },
+        { owner: 'self', offer: { id: 'clone', name: 'clone', voices: ['guppi'] } },
+      ]),
+    ).toEqual({ owner: 'self', offer: 'clone', voice: 'guppi' });
+
+    expect(
+      pickGuppiVoice([
+        { owner: 'self', offer: { id: 'kokoro', name: 'kokoro', voices: ['af_heart', 'bm_george', 'am_onyx', 'am_fenrir'] } },
+      ]),
+    ).toEqual({ owner: 'self', offer: 'kokoro', voice: 'am_fenrir' });
+
+    expect(
+      pickGuppiVoice([
+        { owner: 'self', offer: { id: 'kokoro', name: 'kokoro', voices: ['af_heart', 'bm_george'] } },
+      ]),
+    ).toEqual({ owner: 'self', offer: 'kokoro', voice: 'bm_george' });
+
+    expect(
+      pickGuppiVoice([
+        { owner: 'self', offer: { id: 'own-tts', name: 'own', voices: ['am_onyx'] } },
+        { owner: 'friend', offer: { id: 'friend-tts', name: 'friend', voices: ['am_onyx'] } },
+      ]),
+    ).toEqual({ owner: 'self', offer: 'own-tts', voice: 'am_onyx' });
+
+    expect(
+      pickGuppiVoice([
+        { owner: 'self', offer: { id: 'kokoro', name: 'kokoro', voices: ['af_heart', 'af_bella'] } },
+      ]),
+    ).toBeUndefined();
   });
 
   it.each(['books2to4', 'book1'] as const)('%s variant round-trips cleanly and passes validation', (snark) => {

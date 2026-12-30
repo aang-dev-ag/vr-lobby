@@ -3,12 +3,36 @@
  * interface. Built purely as data on top of the shared `character.ts` format so it works
  * across both bridges and approval prompts without changing generated wire types.
  */
-import type { AgentPick, Persona } from '../world/bridgeV2.ts';
+import type { AgentPick, Persona, VoiceOffer, VoicePick } from '../world/bridgeV2.ts';
 import { writeInstructions } from './character.ts';
 
 export const GUPPI_NAME = 'GUPPI';
 export const GUPPI_DEFAULT_ROOM_TOOLS = ['panel', 'windows', 'rules', 'puppets', 'screenshot', 'world'] as const;
 export const GUPPI_DEFAULT_COLOR = '#2ec4b6';
+
+export const GUPPI_PREFERRED_VOICES = [
+  'guppi',
+  'guppy',
+  'am_fenrir',
+  'am_onyx',
+  'bm_george',
+  'bm_lewis',
+  'bm_daniel',
+  'am_adam',
+  'uncle_fu',
+  'ryan',
+  'am_michael',
+] as const;
+
+export function pickGuppiVoice(sources: ReadonlyArray<{ owner: string; offer: VoiceOffer }>): VoicePick | undefined {
+  for (const preferred of GUPPI_PREFERRED_VOICES) {
+    for (const { owner, offer } of sources) {
+      const matched = offer.voices.find((name) => name.toLowerCase() === preferred);
+      if (matched !== undefined) return { owner, offer: offer.id, voice: matched };
+    }
+  }
+  return undefined;
+}
 
 export type GuppiSnark = 'book1' | 'books2to4';
 
@@ -65,6 +89,7 @@ export interface CreateGuppiPersonaArgs {
   roomTools?: readonly string[];
   snark?: GuppiSnark;
   color?: string;
+  voice?: VoicePick;
 }
 
 export function createGuppiPersona({
@@ -73,6 +98,7 @@ export function createGuppiPersona({
   roomTools = GUPPI_DEFAULT_ROOM_TOOLS,
   snark = 'books2to4',
   color = GUPPI_DEFAULT_COLOR,
+  voice,
 }: CreateGuppiPersonaArgs): GuppiPersona {
   const character = GUPPI_CHARACTER[snark];
   const instructions = writeInstructions({
@@ -90,6 +116,7 @@ export function createGuppiPersona({
       offer: agent.offer,
       ...(agent.model !== undefined ? { model: agent.model } : {}),
     },
+    ...(voice !== undefined ? { voice: { owner: voice.owner, offer: voice.offer, ...(voice.voice !== undefined ? { voice: voice.voice } : {}) } } : {}),
     room_tools: [...roomTools],
     mcp: [],
     color,

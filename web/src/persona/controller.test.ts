@@ -386,11 +386,26 @@ describe('step 7 UI controls on minimal bridge', () => {
 
   it('creates a valid GUPPI persona from the template button and opens the editor', async () => {
     const t = await page();
+    t.personas.frame({
+      type: 'persona.offers',
+      offers: {
+        agents: [{ id: 'oc', name: 'OpenCode', models: [] }],
+        voices: [{ id: 'kokoro-tts', name: 'kokoro-tts', voices: ['af_heart', 'bm_george', 'am_onyx', 'am_fenrir'] }],
+        mcp: [],
+        room_tools: [],
+      },
+    });
     t.personas.open();
     press('personas', 'New from template: GUPPI');
-    const [created] = t.personas.store.list() as Array<{ name: string; color?: string; instructions: string }>;
+    const [created] = t.personas.store.list() as Array<{
+      name: string;
+      color?: string;
+      voice?: { owner: string; offer: string; voice?: string };
+      instructions: string;
+    }>;
     expect(created?.name).toBe('GUPPI');
     expect(created?.color).toBe('#2ec4b6');
+    expect(created?.voice).toEqual({ owner: created?.voice?.owner, offer: 'kokoro-tts', voice: 'am_fenrir' });
     expect(created?.instructions).toContain(CHARACTER_OPENING);
     expect((shown.get('personas')!.content as UiContent).title).toBe('Persona: GUPPI');
   });

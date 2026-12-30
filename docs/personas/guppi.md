@@ -13,8 +13,9 @@ Source modules (`guppiTemplate.ts` is wired into **Personas** as **New from temp
 ## Persona Configuration
 
 Open **Personas** on the VR wrist menu and click **New from template: GUPPI** to pre-fill Name,
-Character, Instructions, Room tools, and `#2ec4b6` (Teal) body color (leaving Effort, Voice, and
-optional MCP offers ready to pick), or apply these settings manually:
+Character, Instructions, Room tools, `#2ec4b6` (Teal) body color, and the best offered GUPPI voice
+(`guppi` / `guppy` on Chatterbox, or `am_fenrir` / `am_onyx` / `bm_george` on Kokoro), leaving
+Effort and optional MCP offers ready to pick, or apply these settings manually:
 
 | Field | Value |
 |---|---|
@@ -83,9 +84,11 @@ Use [`tools/voice-tts/server.py`](../../tools/voice-tts/server.py) on Apple Sili
   uv run tools/voice-tts/server.py --engine chatterbox
   ```
   and pick voice `guppi` in the persona editor.
-- **Fast fallback (`kokoro`):** Launch with a crisp male voice (`bm_george` or `am_fenrir`):
+- **Fast fallback (`kokoro`):** **New from template: GUPPI** automatically selects the best offered
+  voice (`am_fenrir` gravelly/gruff, `am_onyx` deep flat baritone, or `bm_george` dry British naval
+  officer). Launch with one of those speakers:
   ```sh
-  uv run tools/voice-tts/server.py --engine kokoro --speaker bm_george
+  uv run tools/voice-tts/server.py --engine kokoro --speaker am_fenrir
   ```
 
 > **TTS warning — never use square-bracketed tags in spoken output:**

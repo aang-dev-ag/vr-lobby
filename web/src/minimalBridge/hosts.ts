@@ -30,6 +30,7 @@ import { createPersonaLender, createPersonaStage, offerId, personaOffers } from 
 import { createPersonaHost, hasRoomTool, type MinimalPersonaHost } from './personas.ts';
 import { fromBase64 } from './speech/bytes.ts';
 import { createSpeechDsp, type SpeechDsp } from './speech/dsp.ts';
+import { spokenText } from './speech/spokenText.ts';
 import { createSpeechHost } from './speech/sttClient.ts';
 import { createMinimalVideoHost, type MinimalVideoAdapter } from './videoAdapter.ts';
 import { createProactiveWakeHub, type ProactiveWakeHub } from './wakeHub.ts';
@@ -122,14 +123,21 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
 
   /** In the persona's own voice where it has one, else in the usual one. */
   const aloud = (text: string, agent: AgentRef, convo?: string): void => {
-    const own = convo !== undefined ? (personas?.speak(convo, text) ?? null) : null;
-    if (!own) {
+    const hasOwnVoice = convo !== undefined && personas?.of(convo)?.persona.voice !== undefined;
+    if (!hasOwnVoice) {
       void speech.speak(text, { agent, ...(convo !== undefined ? { convo } : {}) }).catch(warn('it could not be spoken'));
+      return;
+    }
+    const spoken = spokenText(text);
+    if (!spoken) return;
+    const own = personas?.speak(convo, spoken) ?? null;
+    if (!own) {
+      void speech.speak(text, { agent, convo }).catch(warn('it could not be spoken'));
       return;
     }
     void own
       .then(async (sound) => {
-        if (sound.audio_b64 && sound.mime) await play({ audio_b64: sound.audio_b64, mime: sound.mime, agent, ...(convo !== undefined ? { convo } : {}) });
+        if (sound.audio_b64 && sound.mime) await play({ audio_b64: sound.audio_b64, mime: sound.mime, agent, convo });
       })
       .catch(warn('a persona could not be heard'));
   };
