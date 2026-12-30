@@ -153,6 +153,9 @@ ui.show('build', Window('Build', [Status('running', 'cargo test'), Text(summary)
 emits that event, under a name of the agent's own, to the rule sets loaded on the player's page. Use it where a rule can
 do the job; `@ToAssistant` is for what takes thought.
 
+A rule script opens windows of its own with `world.window.show(id, code, { on })`, in the same language. They close with
+the set, so a saved game has its windows wherever it is started, without an agent.
+
 ### 5.2 Rules of the library
 
 - **The host owns the frame and the place.** An agent picks content and may hint at a place (in front, to a side,

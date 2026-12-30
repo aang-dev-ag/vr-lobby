@@ -235,6 +235,16 @@
       /** What it perceives: { things, players, puppets }, each with dist and bearing. question: { radius, tag, max }. */
       sense: (id, question) => call('puppet_sense', { id, question: question ?? {} }),
     }),
+    /**
+     * Windows of this set, for its own player: they close when it ends. `code` is a program as for the tool `window_show`;
+     * an EventButton in it reaches `world.on`. `on`: the thing the window stands above.
+     */
+    window: Object.freeze({
+      show: (id, code, { on, place } = {}) => call('window_show', { id, code, on, place }),
+      /** Only the statements that change. Fails with `not_found` once the player has closed it. */
+      patch: (id, code) => call('window_patch', { id, code }),
+      close: (id) => call('window_close', { id }),
+    }),
     spawn: (spec) => call('spawn', { spec }),
     update: (id, patch) => call('update', { id, patch }),
     remove: (id) => call('remove', { id }),

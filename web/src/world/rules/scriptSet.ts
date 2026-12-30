@@ -12,6 +12,7 @@ import {
   RULES_LOG_LINE_CHARS,
   RULES_MAX_ERRORS_IN_A_ROW,
   RULES_WATCHDOG_MS,
+  WINDOW_OPS,
   type PuppetOp,
   type Sandbox,
   type SandboxFactory,
@@ -38,7 +39,7 @@ export { PUPPET_OPS, type PuppetOp };
 /** `world.wake`: prompts the agent whose body a puppet is. */
 export const WAKE_OP = 'wake';
 export const WAKE_MAX_CHARS = 1000;
-export const SCRIPT_OPS = ['spawn', 'update', 'remove', 'physics', 'say', 'emit', 'play', 'stop', WAKE_OP, ...PUPPET_OPS] as const;
+export const SCRIPT_OPS = ['spawn', 'update', 'remove', 'physics', 'say', 'emit', 'play', 'stop', WAKE_OP, ...PUPPET_OPS, ...WINDOW_OPS] as const;
 export type ScriptOp = (typeof SCRIPT_OPS)[number];
 
 export interface ScriptSetOptions {

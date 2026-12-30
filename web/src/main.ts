@@ -1838,6 +1838,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       players: describePlayers,
       puppet: gatedPuppets(puppetAct, { actors, bodies: agentBodies, front: frontKey, mayMove: (caller, target) => aiLink.mayMove?.(caller, target) ?? true }),
       wake: wakeAgent,
+      window: (op, args) => roomUi.ops[op](args),
       say: (text, about) => (about ? roomUi.near(text, about, () => showCaption(text)) : showCaption(text)),
       createSandbox: createFrameSandbox,
       requireAssets: (change) => media.assets.requireKnown(change),

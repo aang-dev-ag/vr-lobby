@@ -162,3 +162,7 @@ it says otherwise, a point was read from the code.
   - `~/.claude/sessions/<pid>.json` lists every running session with `sessionId` and `entrypoint` (`claude-desktop` for the app, `sdk-ts` for the adapter). Not documented: if a hand-off stops coming back, look there first.
   - An agent that is started again for a conversation tells its whole past (`onPast`); `park` marks it told, and after a return only what follows the player's last request here is recorded.
 - Project folders (`--acp-project`, `projects` in `config.json`): the agent keeps its workspace as `cwd`, because the panel, `fs/*`, the conversation folders and the edits allowed without asking all hang on it; the player's folders go in ACP `additionalDirectories` instead, only to an agent whose `sessionCapabilities.additionalDirectories` says it takes them. `decidePermission` lets reads and searches there through (`readDirs`) and never an edit. The first prompt then names the folders, so `ownWords` finds its end by `FIRST_PROMPT_END`, not by its whole text.
+- **Windows of a rule set (2026-12-30).** `world.window` in a script goes through `rules/setWindows.ts` to the ops of
+  `roomUi.ts`; the windows close in `halt`, not in `dispose`, so that a live update does not close what the restarted
+  script shows again. The friend's copy of a shared script is refused: a window's buttons can speak to the player's agents.
+  Checked with unit tests and the brick-arch game's script run in Node; not on a headset.

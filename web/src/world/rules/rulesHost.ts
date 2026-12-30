@@ -23,6 +23,7 @@ import {
   type WorldScriptMessage,
 } from '../types.ts';
 import { PUPPET_OPS, ScriptSet, WAKE_MAX_CHARS, WAKE_OP, WATCH_INTERVAL_MS, type PuppetOp } from './scriptSet.ts';
+import { createSetWindows } from './setWindows.ts';
 import { packScript, unpackScript } from './sharedScript.ts';
 import { SAY_MAX_CHARS, checkEmit, checkSetName, matchEvent, parseRules, parseVars, runRule, type Rule, type RuleEvent, type RuleOp } from './tableRules.ts';
 import {
@@ -36,6 +37,7 @@ import {
   RULES_MAX_SETS,
   RULES_MAX_SOURCE_BYTES,
   RULES_TICK_HZ,
+  WINDOW_OPS,
   type FriendCopyState,
   type RuleSetInfo,
   type RuleSetKind,
@@ -45,6 +47,7 @@ import {
   type RulesLoadArgs,
   type RulesSnapshot,
   type Vars,
+  type WindowOp,
 } from './types.ts';
 
 const TICK_MS = 1000 / RULES_TICK_HZ;
@@ -110,6 +113,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
   const { store } = options;
   const now = options.now ?? (() => performance.now());
   const sets = new Map<string, RuleSet>();
+  const windows = createSetWindows<RuleSet>(options.window, now);
   /** Copies of the friend's shared scripts, by name. A name here and in `sets` are two different sets. */
   const copies = new Map<string, RuleSet>();
   const incoming = new Map<string, Incoming>();
@@ -549,6 +553,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
             // A copy of the friend's script is none of this player's agents.
             return options.puppet(op as PuppetOp, args, set.home ? set.by : { friend: true });
           }
+          if ((WINDOW_OPS as readonly string[]).includes(op)) return windows.act(set, op as WindowOp, args);
           return perform(set, op as RuleOp, args);
         },
         log: (line) => log(set, line),
@@ -597,6 +602,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
     set.reason = reason;
     set.script?.close();
     set.script = null;
+    windows.end(set);
     set.timers.clear();
     const refuse = launching.get(set);
     launching.delete(set);

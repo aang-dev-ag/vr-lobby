@@ -15,6 +15,9 @@ import type { WorldScriptMessage, WorldStore } from '../types.ts';
 /** What a script does with puppets (world/actors.ts): `world.puppet.spawn`, `.move`, `.look`, `.pose`, `.remove`, and its hands' `.grab`, `.release`, `.throw`, `.reach` and `.catch`. */
 export const PUPPET_OPS = ['puppet_spawn', 'puppet_move', 'puppet_look', 'puppet_pose', 'puppet_remove', 'puppet_grab', 'puppet_release', 'puppet_throw', 'puppet_reach', 'puppet_catch', 'puppet_sense'] as const;
 export type PuppetOp = (typeof PUPPET_OPS)[number];
+/** What a script does with windows: `world.window.show`, `.patch` and `.close`. */
+export const WINDOW_OPS = ['window_show', 'window_patch', 'window_close'] as const;
+export type WindowOp = (typeof WINDOW_OPS)[number];
 
 export const RULES_MAX_SETS = 8;
 export const RULES_MAX_RULES = 64;
@@ -116,6 +119,8 @@ export interface RulesHostOptions {
    * Throws a `WorldError` when that cannot be, or is too often. Without it, scripts wake nobody.
    */
   wake?: (rules: string, puppet: string, text: string) => unknown;
+  /** Shows, changes and closes the windows of scripts, as the agent's tools of the same names do. Without it, scripts have none. */
+  window?: (op: WindowOp, args: Record<string, unknown>) => Promise<unknown>;
   /** `about`: the things the words are from; without it they are for the player wherever they are. */
   say: (text: string, about?: MessageSource) => void;
   createSandbox: SandboxFactory;
