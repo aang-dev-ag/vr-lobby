@@ -866,7 +866,7 @@ wants to hear, and stays alive. Everything goes through one object, `world`:
 |---|---|
 | `world.get(id)` | A copy of the entity as it is now, or `undefined` |
 | `world.entities(tag?)` | A list of copies: all, or those with the tag |
-| `world.players()` | `{ local, remote }` as in `world_get`, or `null` when it is not known yet; `remote` is `null` without a friend. Kept fresh every tick after the first call |
+| `world.players()` | `{ local, remote }` as in `world_get`, or `null` when it is not known yet; `remote` is `null` without a friend. Kept fresh on every event, and every tick while a "tick" handler is registered |
 | `world.wake(puppet, text)` | Asks the agent whose body that puppet is to take a turn: `text` reaches it as a prompt, marked as from this rule set. For "your turn", with what it needs to know to move. At most 6 a minute for one agent; refused for a puppet that is nobody's body, and in the friend's copy of a shared script. [Example 9](#9-noughts-and-crosses-that-a-puppet-can-play) |
 | `world.puppets()` | The [puppets](#puppets-and-a-body-in-the-room) of both players, as `world_get` gives them under `players.puppets`; empty until `world.players()` has an answer, so call that once at the start |
 | `world.puppet.catch(id, { entities, tag, hand, move, speed })` | A standing order, as the tool `puppet_catch`: the page catches for the puppet, every frame. `null` ends it |
