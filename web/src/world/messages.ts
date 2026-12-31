@@ -507,6 +507,43 @@ function parseWorldActor(m: Obj): WorldMessage {
   };
 }
 
+/** What is said about puppets' voices: the sound itself, who listens, who talks, and which puppet is held or silent. */
+function parseVoiceMessage(m: Obj): WorldVoiceMessage {
+  switch (m.type) {
+    case 'world_voice_hears':
+      if (typeof m.on !== 'boolean') fail('on', `must be true or false, got ${show(m.on)}`);
+      return { type: 'world_voice_hears', on: m.on as boolean };
+    case 'world_speaking':
+      if (typeof m.on !== 'boolean') fail('on', `must be true or false, got ${show(m.on)}`);
+      return { type: 'world_speaking', on: m.on as boolean };
+    case 'world_voice_pause':
+      if (typeof m.on !== 'boolean') fail('on', `must be true or false, got ${show(m.on)}`);
+      if (m.yours !== undefined && m.yours !== true) fail('yours', `must be true or absent, got ${show(m.yours)}`);
+      return { type: 'world_voice_pause', actor: parseId(m.actor, 'actor'), on: m.on as boolean, ...(m.yours === true ? { yours: true as const } : {}) };
+    case 'world_hush':
+      if (m.yours !== undefined && m.yours !== true) fail('yours', `must be true or absent, got ${show(m.yours)}`);
+      return { type: 'world_hush', actor: parseId(m.actor, 'actor'), ...(m.yours === true ? { yours: true as const } : {}) };
+    case 'world_voice': {
+      const parts = parseInteger(m.parts, 'parts', 1, WORLD_VOICE_MAX_PARTS);
+      const { data } = m;
+      if (typeof data !== 'string' || data.length === 0 || data.length > WORLD_VOICE_PART_CHARS || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) {
+        fail('data', `must be 1 to ${WORLD_VOICE_PART_CHARS} characters of base64`);
+      }
+      return {
+        type: 'world_voice',
+        actor: parseId(m.actor, 'actor'),
+        say: parseInteger(m.say, 'say', 0, 0xffffffff),
+        part: parseInteger(m.part, 'part', 0, parts - 1),
+        parts,
+        data: data as string,
+        ...(m.volume === undefined ? {} : { volume: parseNumber(m.volume, 'volume', 0, MAX_VOLUME) }),
+      };
+    }
+    default:
+      return fail('type', `unknown world message ${show(m.type)}`);
+  }
+}
+
 /** What every message has that carries a part of a longer text (parts.ts). */
 function parseTextPart(m: Obj): { part: number; parts: number; text: string } {
   const parts = parseInteger(m.parts, 'parts', 1, WORLD_SCRIPT_MAX_PARTS);
@@ -592,30 +629,11 @@ function parseMessageBody(m: Obj): WorldMessage {
     case 'world_actor_gone':
       return { type: 'world_actor_gone', id: parseId(m.id, 'id') };
     case 'world_voice_hears':
-      if (typeof m.on !== 'boolean') fail('on', `must be true or false, got ${show(m.on)}`);
-      return { type: 'world_voice_hears', on: m.on as boolean };
     case 'world_speaking':
-      if (typeof m.on !== 'boolean') fail('on', `must be true or false, got ${show(m.on)}`);
-      return { type: 'world_speaking', on: m.on as boolean };
+    case 'world_voice_pause':
     case 'world_hush':
-      if (m.yours !== undefined && m.yours !== true) fail('yours', `must be true or absent, got ${show(m.yours)}`);
-      return { type: 'world_hush', actor: parseId(m.actor, 'actor'), ...(m.yours === true ? { yours: true as const } : {}) };
-    case 'world_voice': {
-      const parts = parseInteger(m.parts, 'parts', 1, WORLD_VOICE_MAX_PARTS);
-      const { data } = m;
-      if (typeof data !== 'string' || data.length === 0 || data.length > WORLD_VOICE_PART_CHARS || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) {
-        fail('data', `must be 1 to ${WORLD_VOICE_PART_CHARS} characters of base64`);
-      }
-      return {
-        type: 'world_voice',
-        actor: parseId(m.actor, 'actor'),
-        say: parseInteger(m.say, 'say', 0, 0xffffffff),
-        part: parseInteger(m.part, 'part', 0, parts - 1),
-        parts,
-        data: data as string,
-        ...(m.volume === undefined ? {} : { volume: parseNumber(m.volume, 'volume', 0, MAX_VOLUME) }),
-      };
-    }
+    case 'world_voice':
+      return parseVoiceMessage(m);
     default:
       return fail('type', `unknown world message ${show(m.type)}`);
   }
@@ -655,6 +673,7 @@ const BESIDE_WORLD: Record<BesideWorld['type'], true> = {
   world_voice: true,
   world_voice_hears: true,
   world_speaking: true,
+  world_voice_pause: true,
   world_hush: true,
 };
 

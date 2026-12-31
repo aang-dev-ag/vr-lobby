@@ -11,8 +11,8 @@
  * The pieces go a few a frame, so that a voice does not hold up the world behind it. The channel
  * drops a message it cannot take; a voice with a piece missing is not played.
  *
- * Each page also says while its own player speaks (`world_speaking`), so that both hold their agents'
- * voices for the same while.
+ * Each page also says while its own player speaks (`world_speaking`), so that on both no agent begins an
+ * answer meanwhile, and passes on which puppets a player holds (`world_voice_pause`, world/voicePause.ts).
  */
 import { parseWorldMessage } from './messages.ts';
 import { WORLD_VOICE_MAX_BYTES, WORLD_VOICE_PART_BYTES, type WorldVoiceMessage } from './types.ts';
@@ -39,6 +39,10 @@ export interface VoiceShareOptions {
   hushed: (actor: string, own: boolean) => void;
   /** The friend's player began, or stopped, speaking. */
   friendSpoke?: () => void;
+  /** The friend's `world_voice_pause`: a player holds what a puppet says, or lets it go on (world/voicePause.ts). */
+  paused?: (message: Extract<WorldVoiceMessage, { type: 'world_voice_pause' }>) => void;
+  /** The friend is gone. */
+  closed?: () => void;
   now?: () => number;
 }
 
@@ -87,6 +91,7 @@ export class VoiceShare {
     this.friendSpokeMs = -Infinity;
     this.outgoing.length = 0;
     this.incoming = null;
+    this.opts.closed?.();
   }
 
   /** The player muted or unmuted voices. */
@@ -151,7 +156,7 @@ export class VoiceShare {
   /** True when the message was about voices and is dealt with. */
   handleMessage(message: unknown): boolean {
     const type = (message as { type?: unknown } | null)?.type;
-    if (type !== 'world_voice' && type !== 'world_voice_hears' && type !== 'world_hush' && type !== 'world_speaking') return false;
+    if (type !== 'world_voice' && type !== 'world_voice_hears' && type !== 'world_hush' && type !== 'world_speaking' && type !== 'world_voice_pause') return false;
     let m: WorldVoiceMessage;
     try {
       m = parseWorldMessage(message) as WorldVoiceMessage;
@@ -164,6 +169,10 @@ export class VoiceShare {
       // `yours` is this side's. The sender's own is the friend's puppet here.
       if (!m.yours && this.incoming?.actor === m.actor) this.incoming = null;
       this.opts.hushed(m.actor, m.yours === true);
+      return true;
+    }
+    if (m.type === 'world_voice_pause') {
+      this.opts.paused?.(m);
       return true;
     }
     if (m.type === 'world_speaking') {

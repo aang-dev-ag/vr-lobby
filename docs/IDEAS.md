@@ -819,7 +819,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   1. How quiet when looked away: the floor above, or silent? Should it be a setting?
   2. Are the angles right on the headset?
   3. With several puppets in view, should the one nearest the centre be favoured over the others?
-  4. Should puppet voices also duck while either player is talking?
+  4. ~~Should puppet voices also duck while either player is talking?~~ They do since 2026-12-31 ([EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) §5, `VOICE_FADE`).
   5. Should a puppet that is asking for something, or that was just spoken to, stay at full volume even when not looked at?
 
 ---

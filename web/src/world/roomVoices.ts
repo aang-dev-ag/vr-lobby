@@ -1,7 +1,9 @@
 /**
  * The voices of puppets in the room, for this player: what their own agents say (the bridge makes the
  * sound, world/agentVoice.ts), what the friend's puppets say (world/voiceShare.ts), the one switch that
- * mutes them all, and the samples of the Voices window (world/voices/voicePicker.ts).
+ * mutes them all, and the samples of the Voices window (world/voices/voicePicker.ts). While a player talks the
+ * voices are quieter (world/voiceFloor.ts), and a player can hold one with the button over its puppet
+ * (world/voicePause.ts).
  *
  * Voices are muted until the player turns them on, and nothing here turns them on for them.
  */
@@ -9,10 +11,11 @@ import type { Vec3Tuple } from '../protocol/packets.ts';
 import { soundLevels } from '../audio/soundLevels.ts';
 import { MAX_VOLUME } from '../ui/soundOptions.ts';
 import { agentGizmoKey } from './agentGizmo.ts';
-import { AgentVoice, VOICE_MAX_BYTES, type Gaze } from './agentVoice.ts';
+import { AgentVoice, VOICE_MAX_BYTES, type Gaze, type HeldVoice } from './agentVoice.ts';
 import { theirPuppetGizmos, theirPuppetKey, type TheirPuppet } from './theirPuppetGizmos.ts';
 import { WorldError, type WorldVoiceMessage } from './types.ts';
-import { PlayerTalking, TalkHold, type TalkSigns } from './voiceFloor.ts';
+import { LevelGate, PlayerTalking, TalkFade, TalkHold, type TalkSigns } from './voiceFloor.ts';
+import { pauseButton, VoicePauses, type PauseButton } from './voicePause.ts';
 import { VoiceShare } from './voiceShare.ts';
 
 /** Who speaks: one of this side's agents (its conversation's key or its id), a puppet of this side by its id, or a puppet of the friend's. */
@@ -24,6 +27,12 @@ const PUPPET_VOICE = 'puppet:';
 const ownVoiceKey = (agent: string): string => `own-voice:${agent}`;
 /** How long a sample is taken to be where its length is not known: the player is muted, and only the friend hears it. */
 const SAMPLE_SECONDS = 4;
+
+/** The puppets a player holds and what they have still to say, for the build that takes the page over (live/hotUpdate.ts). */
+export interface VoicesHandoff {
+  held: string[];
+  voices: HeldVoice[];
+}
 
 export interface RoomVoicesOptions {
   audio: { readonly audioContext: AudioContext | null; ensureContext(): Promise<unknown> };
@@ -48,6 +57,8 @@ export interface RoomVoicesOptions {
   slapped: (puppet: string, own: boolean) => void;
   /** The page's button for the switch. */
   button: HTMLButtonElement;
+  /** What the build before this one held, after a live update. */
+  handed?: VoicesHandoff | undefined;
   now?: () => number;
 }
 
@@ -75,10 +86,54 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
   const theirVolumes = new Map<string, number>();
   const theirGizmos = theirPuppetGizmos(() => opts.theirPuppets?.() ?? []);
 
-  /** Whether this player talks: agents wait for them, here and on the friend's page. */
+  /** Whether this player talks: no agent begins an answer then, here or on the friend's page. */
   const talking = new PlayerTalking();
   /** The friend's page may be an older one, which says that its player talks for as long as its microphone hears anything. */
   const friendHold = new TalkHold();
+  /** Whether somebody is heard talking at this moment, by this page itself: the voices are low then, and come back. */
+  const fade = new TalkFade();
+  const friendHeard = new LevelGate();
+  let low = false;
+  /** This side's puppet that a voice comes from; undefined for the friend's, a sample's, and one without a body. */
+  const ownBody = (speaker: string): string | undefined => {
+    const { kind, id } = whoOf(speaker);
+    return kind === 'agent' ? opts.bodyOf({ convo: id, by: id }) : undefined;
+  };
+  /** The puppets a player holds (world/voicePause.ts), and the speakers that were found held, by their puppet. */
+  const heldSpeakers = new Map<string, string>();
+  const pauses: VoicePauses = new VoicePauses({
+    send: opts.send,
+    now,
+    hasPuppet: (puppet, own) => (own ? opts.hasPuppet(puppet) : (opts.theirPuppets?.().some((actor) => actor.id === puppet) ?? true)),
+    // It left while it was held: nothing of it is said from nowhere.
+    gone: (puppet, own) => {
+      if (!own) return agentVoice.stop(`${THEIR_VOICE}${puppet}`);
+      agentVoice.stop((speaker) => heldSpeakers.get(speaker) === puppet);
+      for (const [speaker, body] of heldSpeakers) if (body === puppet) heldSpeakers.delete(speaker);
+    },
+  });
+  const isHeld = (speaker: string): boolean => {
+    const { kind, id } = whoOf(speaker);
+    if (kind === 'their') return pauses.isHeld(id, false);
+    const body = ownBody(speaker) ?? heldSpeakers.get(speaker);
+    if (body === undefined || !pauses.isHeld(body, true)) return heldSpeakers.delete(speaker) && false;
+    heldSpeakers.set(speaker, body);
+    return true;
+  };
+  /** What stands over each puppet now, by `own:<id>` and `their:<id>`. */
+  const buttons = new Map<string, PauseButton>();
+  const buttonKey = (puppet: string, own: boolean): string => `${own ? 'own' : 'their'}:${puppet}`;
+  const lookAtButtons = (): void => {
+    if (buttons.size > 0) buttons.clear();
+    for (const speaker of agentVoice.answering) {
+      const { kind, id } = whoOf(speaker);
+      const own = kind !== 'their';
+      const puppet = own ? ownBody(speaker) : id;
+      if (puppet !== undefined) buttons.set(buttonKey(puppet, own), pauseButton({ answering: true, held: pauses.isHeld(puppet, own) }));
+    }
+    // One that is held has its button also while it has nothing more to say, or is not heard on this page at all.
+    for (const { puppet, own } of pauses.held()) buttons.set(buttonKey(puppet, own), pauseButton({ answering: false, held: true }));
+  };
   /** What agents say, aloud: the bridge makes the sound, and it comes from the agent's body. */
   const agentVoice = new AgentVoice({
     context: () => opts.audio.audioContext,
@@ -94,6 +149,8 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
       const friend = friendHold.holds(share.friendSpeaks, at);
       return talking.holds(at) || friend;
     },
+    low: () => low,
+    held: isHeld,
     isSample: (speaker) => speaker.startsWith(PUPPET_VOICE),
     now,
   });
@@ -118,10 +175,22 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
       // The friend slapped one of this side's: they are told it is silent, and what was still on its way stops.
       if (own) share.hush(actor, true);
     },
+    paused: (message) => {
+      pauses.handle(message);
+      // At once, also where no frames are drawn.
+      agentVoice.update();
+      lookAtButtons();
+    },
+    closed: () => pauses.peerClosed(),
   });
+  if (opts.handed) {
+    pauses.restore(opts.handed.held);
+    agentVoice.adopt(opts.handed.voices);
+  }
 
-  /** Cuts off what comes from that puppet, and what waits or is coming. */
+  /** Cuts off what comes from that puppet, and what waits or is coming. It is held no longer. */
   const silence = (puppet: string, own: boolean): void => {
+    pauses.set(puppet, own, false);
     if (!own) return agentVoice.stop(`${THEIR_VOICE}${puppet}`);
     if (friendNext?.puppet === puppet) friendNext = null;
     agentVoice.stop((speaker) => {
@@ -239,13 +308,31 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
       share.hush(puppet, own);
     },
 
-    /** Once a frame, after the poses, with what shows of this player talking. */
+    /** Once a frame, after the poses, with what shows of this player talking and how loud the friend arrives. */
     update(signs?: TalkSigns): void {
-      if (signs) talking.hear(signs, now());
-      share.speaking(talking.holds(now()));
+      const at = now();
+      if (signs) talking.hear(signs, at);
+      share.speaking(talking.holds(at));
+      // Exactly what is heard here now: this player's own microphone or talk control, and the friend's voice as it arrives.
+      low = fade.update((signs?.held ?? false) || (signs?.heard ?? false) || friendHeard.hear(signs?.friend ?? 0), at);
+      pauses.update();
       agentVoice.update();
       share.update();
+      lookAtButtons();
     },
+
+    /** What stands over that puppet's head: a button to hold what it says, one to let it go on, or none. */
+    pauseButton: (puppet: string, own: boolean): PauseButton => buttons.get(buttonKey(puppet, own)) ?? null,
+
+    /** This player pressed it. */
+    pressPause(puppet: string, own: boolean): void {
+      pauses.press(puppet, own);
+      agentVoice.update();
+      lookAtButtons();
+    },
+
+    /** What is held, for the build that takes the page over. */
+    handOver: (): VoicesHandoff => ({ held: pauses.snapshot(), voices: agentVoice.handOver() }),
 
     dispose(): void {
       clearTimeout(friendTimer);

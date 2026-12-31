@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mayStart, PlayerTalking, TALK_HOLD_MAX_MS, TALK_ONSET_MS, TALK_RELEASE_MS, TalkHold, TURN_RANGE_M, type Turn } from './voiceFloor.ts';
+import { fadeTimeConstant, LevelGate, mayStart, PlayerTalking, TALK_HOLD_MAX_MS, TALK_ONSET_MS, TALK_RELEASE_MS, TalkFade, TalkHold, TURN_RANGE_M, VOICE_FADE, type Turn } from './voiceFloor.ts';
 
 describe('whether the player talks', () => {
   const heard = { held: false, heard: true };
@@ -81,5 +81,72 @@ describe('who may speak', () => {
 
   it('takes a voice with no place to be beside everyone', () => {
     expect(mayStart(turn(0), [turn(9, { playing: true, took: 1, at: null })])).toBe(false);
+  });
+});
+
+describe('how agents’ voices give way to talk', () => {
+  /** Frames every 20 ms for so long, with talk heard or not. The state after the last. */
+  const run = (fade: TalkFade, from: number, ms: number, talking: boolean | ((t: number) => boolean)): boolean => {
+    let low = false;
+    for (let t = from; t <= from + ms; t += 20) low = fade.update(typeof talking === 'function' ? talking(t) : talking, t);
+    return low;
+  };
+
+  it('goes to a level that is low and still heard, in about a second, and back a little slower', () => {
+    expect(VOICE_FADE.lowGain).toBeGreaterThanOrEqual(0.15);
+    expect(VOICE_FADE.lowGain).toBeLessThanOrEqual(0.4);
+    for (const seconds of [VOICE_FADE.downS, VOICE_FADE.upS]) {
+      expect(seconds).toBeGreaterThanOrEqual(0.7);
+      expect(seconds).toBeLessThanOrEqual(1.5);
+      // Where a gain that eases by this constant has got to after that long: all but there, and half-way not at once.
+      const left = (t: number): number => Math.exp(-t / fadeTimeConstant(seconds));
+      expect(left(seconds)).toBeLessThan(0.06);
+      expect(left(seconds / 6)).toBeGreaterThan(0.5);
+    }
+  });
+
+  it('does not move for a cough or a breath, and does for talk that goes on', () => {
+    const fade = new TalkFade();
+    expect(run(fade, 0, VOICE_FADE.onsetMs - 20, true)).toBe(false);
+    expect(run(fade, 400, 2000, false)).toBe(false);
+    // Short noises with quiet between them never add up.
+    expect(run(fade, 3000, 5000, (t) => t % 1000 < 200)).toBe(false);
+    expect(run(fade, 10_000, VOICE_FADE.onsetMs + 20, true)).toBe(true);
+  });
+
+  it('takes what begins with a break between two syllables for one talk', () => {
+    const fade = new TalkFade();
+    expect(run(fade, 0, VOICE_FADE.onsetMs + 100, (t) => t < 100 || t > 100 + VOICE_FADE.gapMs - 60)).toBe(true);
+  });
+
+  it('stays low over a breath between two sentences, and comes back once it has been quiet', () => {
+    const fade = new TalkFade();
+    run(fade, 0, 1000, true);
+    expect(run(fade, 1020, VOICE_FADE.holdMs - 40, false)).toBe(true);
+    expect(run(fade, 1020 + VOICE_FADE.holdMs - 20, 1000, true)).toBe(true);
+    const quietFrom = 1020 + VOICE_FADE.holdMs + 1000;
+    expect(run(fade, quietFrom, VOICE_FADE.holdMs - 40, false)).toBe(true);
+    expect(run(fade, quietFrom + VOICE_FADE.holdMs - 20, 40, false)).toBe(false);
+    // And goes down again for the next talk.
+    expect(run(fade, quietFrom + 5000, VOICE_FADE.onsetMs + 20, true)).toBe(true);
+  });
+
+  it('comes back from what goes on without a break for too long, until it has been quiet', () => {
+    const fade = new TalkFade();
+    expect(run(fade, 0, VOICE_FADE.maxMs - 20, true)).toBe(true);
+    expect(run(fade, VOICE_FADE.maxMs, 60_000, true)).toBe(false);
+    const quietFrom = VOICE_FADE.maxMs + 60_020;
+    run(fade, quietFrom, VOICE_FADE.holdMs, false);
+    expect(run(fade, quietFrom + VOICE_FADE.holdMs + 20, VOICE_FADE.onsetMs + 20, true)).toBe(true);
+  });
+
+  it('hears the friend from one level on and until a lower one, so that a voice near the line does not flicker', () => {
+    const gate = new LevelGate();
+    const between = (VOICE_FADE.friendOn + VOICE_FADE.friendOff) / 2;
+    expect(gate.hear(between)).toBe(false);
+    expect(gate.hear(VOICE_FADE.friendOn + 0.01)).toBe(true);
+    expect(gate.hear(between)).toBe(true);
+    expect(gate.hear(VOICE_FADE.friendOff - 0.001)).toBe(false);
+    expect(gate.hear(between)).toBe(false);
   });
 });

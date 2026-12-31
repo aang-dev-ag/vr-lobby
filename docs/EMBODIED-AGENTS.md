@@ -456,19 +456,41 @@ behind the player is still noticed. It rises in about 0.15 s and falls in about 
 its own head; nothing is sent. A voice without a body is not changed, nor is the players' own voice chat. The angles
 and the floor are not yet tuned on a headset.
 
-**Voices take turns** ([`voiceFloor.ts`](../web/src/world/voiceFloor.ts)). Each page keeps its own queue for what its
-player hears; all that is sent is whether that player is talking (`world_speaking`,
-[world.md §8](../protocol/world.md#puppets)).
+**Voices take turns, and give way to the players** ([`voiceFloor.ts`](../web/src/world/voiceFloor.ts)). Each page
+keeps its own queue for what its player hears.
 
-- **The players come first.** While either talks (the talk control is held, or their microphone hears them for 0.35 s)
-  no agent speaks, on both pages. One cut off mid-sentence goes on, from 0.3 s earlier, once they have been quiet for
-  1.2 s. A friend on a build from before is not heard to talk, and does not wait for this player either.
+- **A voice fades under the players' talk; it does not stop** (the owner, 2026-12-31: stopping at every word of
+  theirs was too much). While either player talks, every agent's voice goes on and eases down to a quarter of its
+  loudness in about a second, stays there for 0.9 s after the last sound of talk, and eases back in about 1.2 s. Talk
+  counts once it has gone on for 0.35 s, so a cough or a breath moves nothing; what goes on for 30 s without a
+  break is taken for music or a noisy room, and the voices come back until it has been quiet. All the numbers are
+  `VOICE_FADE`. Each page decides from what it hears at that moment (its own microphone or held talk control, and the
+  friend's voice as it arrives, from a peak of 0.03 until it is under 0.015), so both hear the same and nothing is
+  sent for it. A sample from the Voices window is not lowered.
+- **No agent begins an answer while either talks**, on both pages (`world_speaking`,
+  [world.md §8](../protocol/world.md#puppets)): the talk control is held, or a microphone has heard them for 0.35 s,
+  until they have been quiet for 1.2 s, and for a microphone's sound 8 s at most. This is all that is left of the
+  rule that agents wait. An answer under way never waits: what an agent says within 4 s of its last sound
+  (`ANSWER_GAP_MS`) is the same answer going on. It begins low if they are still talking.
+- **Either player can pause an agent** with the button beside its puppet's name
+  ([`voicePause.ts`](../web/src/world/voicePause.ts)). The button is there while the agent gives an answer (until 4 s
+  after its last sound) and while it is held. Pressed, the voice fades out in 40 ms and stops; the button turns into
+  an arrow, and pressed again the voice goes on from the same place. What the agent goes on to say meanwhile, and a
+  new answer of its own, wait behind it (up to 96 sentences; the oldest is dropped after that). The page the puppet
+  belongs to keeps whether it is held and tells the friend (`world_voice_pause`), so both see the same button; each
+  page stops its own sound, so the two may be a fraction of a second apart in the sentence. It stays held, with the
+  button showing, until a player lets it go, it is slapped, or the puppet leaves the room. A held agent does not
+  keep those beside it waiting. A live update of the page keeps it: the held puppets and their sound are handed
+  over (`aiAgent.voices`). It is pressed with a ray, with the mouse on the flat page, or by putting a fingertip or a
+  controller's tip into it. Only an agent with a puppet has one. A friend on a build from before ignores the
+  message: there the voice goes on, and that page still stops voices while either talks.
 - **Agents within 3 m of each other speak one at a time**, the friend's included. One keeps its turn for 1.2 s after its
   last sound, so that the next sentence of its answer is not talked over. Further apart, they speak at once.
 - A sample from the Voices window was asked for, and takes no turn.
 
-The distance and the times are not yet tuned on a headset. A microphone that picks up the agents from loudspeakers would
-make them wait for themselves; the browser's echo cancellation is relied on for that.
+The distance, the levels and the times are not yet tuned on a headset, and the button has not been pressed in one. A
+microphone that picks up the agents from loudspeakers would make them lower themselves; the browser's echo
+cancellation is relied on for that.
 
 There is no `puppet_voice`: a voice is a persona's or the player's ([AGENT-LAYERS.md](AGENT-LAYERS.md)), and an agent
 may choose its own with `lobby_voice` for as long as the page lasts

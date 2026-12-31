@@ -34,6 +34,16 @@ describe('Tag', () => {
     expect(tag.height).toBeGreaterThan(2 * 0.04);
   });
 
+  it('is a square key with a sign to pause or to go on, as wide as it is high', () => {
+    const tag = new Tag({ size: 0.075, face: 'key' });
+    expect(tag.width).toBe(0);
+    expect(tag.show({ glyph: 'pause' })).toBe(true);
+    expect([tag.width, tag.height]).toEqual([0.075, 0.075]);
+    const painted = texture(tag).version;
+    tag.show({ glyph: 'play' });
+    expect(texture(tag).version).toBeGreaterThan(painted);
+  });
+
   it('is nothing without words', () => {
     const tag = new Tag({ size: 0.04 });
     expect(tag.show({ text: '  \n ' })).toBe(false);

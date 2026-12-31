@@ -55,7 +55,7 @@ Used by the page's own code. A label of a world object is its entity's `label`, 
 
 | Component | For |
 |---|---|
-| `Tag` ([tag.ts](../web/src/ui/tag.ts)) | Words or a glyph on a rounded face: a name, what a puppet says, an object's label, a round button, a key, print on a desk, a screen's hint strip and resize corner |
+| `Tag` ([tag.ts](../web/src/ui/tag.ts)) | Words or a glyph on a rounded face: a name, what a puppet says, an object's label, a round button, a key (the pause button beside a puppet's name is one, with the glyphs `pause` and `play`), print on a desk, a screen's hint strip and resize corner |
 | `StatusScreen` ([picture.ts](../web/src/ui/picture.ts)) | A screen that says how something stands: title, text, a picture, a tone (including a shared screen waiting for video) |
 | `Cover` ([picture.ts](../web/src/ui/picture.ts)) | The front of a box with a cover picture or a name, such as a game cartridge |
 

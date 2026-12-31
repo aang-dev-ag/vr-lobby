@@ -130,7 +130,7 @@ import { chatOf, sessionName, sessionStateWord, panelSessions, withPersonas, typ
 import { ChatShareSender } from './world/chatShare.ts';
 import { FriendChatWindows } from './world/chatWindow.ts';
 import { Actors, type PuppetSpec } from './world/actors.ts';
-import { createRoomVoices } from './world/roomVoices.ts';
+import { createRoomVoices, type VoicesHandoff } from './world/roomVoices.ts';
 import { SlapDetector, palmOf } from './world/slap.ts';
 import { VOICE_CHOICES_KEY } from './world/voices/choices.ts';
 import { createVoicePicker } from './world/voices/voicePicker.ts';
@@ -226,6 +226,8 @@ export interface AppHandoff {
       bodies?: BodyRecord[];
       /** The friend's puppets as last heard: the friend tells of one only when it changes. */
       theirs?: WorldActor[];
+      /** The puppets a player holds with the pause button, and what they have still to say (world/roomVoices.ts). */
+      voices?: VoicesHandoff;
       /** The hosted agent's panel was open in the room. */
       panel?: PanelPlace | null;
       /** Video id of the forwarded screen that was showing, to be asked for again. Same absence. */
@@ -1428,12 +1430,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     return talkChoiceOf(talkPick, lobbyScene.inVR ? { head: pos.toArray(), forward: forward.toArray() } : null, actors.shown(), actorView.aimedId, (puppet) => agentBodies.keyOf(puppet));
   }
 
-  const actorView = new ActorView((puppet) => agentWindows.pressBody(puppet), (puppet) => personas.outdated(agentBodies.keyOf(puppet)));
+  const actorView = new ActorView((puppet) => agentWindows.pressBody(puppet), (puppet) => personas.outdated(agentBodies.keyOf(puppet)), { button: (id, own) => roomVoices.pauseButton(id, own), press: (id, own) => roomVoices.pressPause(id, own), tips: () => lobbyScene.touchTips() });
   lobbyScene.scene.add(actorView.group);
   /** What the build that takes over in a live update gets: the agents' bodies and the friend's puppets. The player's other puppets are lost. */
-  let puppetsHanded: { bodies: BodyRecord[]; theirs: WorldActor[] } | undefined;
+  let puppetsHanded: { bodies: BodyRecord[]; theirs: WorldActor[]; voices: VoicesHandoff } | undefined;
   cleanups.push(() => {
-    puppetsHanded = { bodies: agentBodies.snapshot(), theirs: actors.shown().flatMap(({ actor, own }) => (own ? [] : [actor])) };
+    puppetsHanded = { bodies: agentBodies.snapshot(), theirs: actors.shown().flatMap(({ actor, own }) => (own ? [] : [actor])), voices: roomVoices.handOver() };
     // The friend is told that the other puppets are gone. The bodies stay as they are for them: the next build has them again.
     for (const { id } of actors.list()) if (agentBodies.keyOf(id) === undefined) actors.remove(id);
     actors.dispose();
@@ -1469,7 +1471,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     hasPuppet: (puppet) => actors.has(puppet),
     keyOf: (puppet) => agentBodies.keyOf(puppet), theirPuppets: () => actors.shown().flatMap(({ actor, own }) => (!own && actor.agent ? [actor] : [])),
     stored: { read: () => readStored(AGENT_VOICES_KEY), write: (value) => writeStored(AGENT_VOICES_KEY, value) },
-    button: btnAgentVoices,
+    button: btnAgentVoices, handed: handoff?.state.aiAgent?.voices,
     slapped: (puppet, own) => {
       actorView.hush(puppet, !own);
       const key = own ? agentBodies.keyOf(puppet) : undefined;
@@ -2604,7 +2606,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     rulesHost.update(worldMs);
     world.view.update(dtSec, listener.pos);
     world.media.sounds.update();
-    roomVoices.update({ held: talk.holding, heard: localFace.speaking && voiceOn() });
+    roomVoices.update({ held: talk.holding, heard: localFace.speaking && voiceOn(), friend: voiceEngine.getRemoteAudioPeak(`peer-${remotePeerId}`) });
     watchSlaps(worldMs);
     voicePicker.update();
     settings.update(lobbyScene.getListenerPose().pos, nowMs);

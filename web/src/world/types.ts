@@ -226,10 +226,13 @@ export const WORLD_VOICE_PART_CHARS = Math.ceil(WORLD_VOICE_PART_BYTES / 3) * 4;
  * `world_hush`: the puppet `actor` was slapped and is silent: the sender's, or with `yours` the receiver's.
  * `world_speaking`: the sender's player is speaking, or no longer: both pages hold their agents' voices meanwhile.
  * Said again while it lasts (world/voiceShare.ts).
+ * `world_voice_pause`: a player holds what the puppet `actor` says (`on`), or lets it go on: the sender's, or with
+ * `yours` the receiver's, which then answers with what holds. Said again while it is held (world/voicePause.ts).
  */
 export type WorldVoiceMessage =
   | { type: 'world_voice_hears'; on: boolean }
   | { type: 'world_speaking'; on: boolean }
+  | { type: 'world_voice_pause'; actor: string; on: boolean; yours?: true }
   | { type: 'world_hush'; actor: string; yours?: true }
   | { type: 'world_voice'; actor: string; say: number; part: number; parts: number; data: string; volume?: number };
 

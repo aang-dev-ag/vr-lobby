@@ -83,6 +83,19 @@ the code unless it says otherwise.
 - **Voices are muted by default, with one switch for all** (`vr-lobby.agentVoices` in local storage, `setVoices` in
   `main.ts`): the player asked for that on 2026-12-28 when asking for a voice both players hear. It mutes the
   player's own agents too; whether that is wanted was my reading, not said.
+- **Voices fade under talk and are paused by a button; they are no longer stopped by talk** (the owner, in VR,
+  2026-12-31: "you're pausing and muting yourself every time we are talking ... really aggressive"). Do not bring the
+  stop back. `VOICE_FADE` in `voiceFloor.ts` has every number; `TalkFade` must be fed every frame (a gap over 200 ms
+  between two calls restarts the 0.35 s onset, which is how a test that stepped in big jumps failed). The fade is a
+  second gain node per voice (`fade`), apart from the gaze one, so that turning the head during a fade does not cut
+  it short. What is left of "agents wait" is only that an answer does not *begin* over talk (`talking` in
+  `AgentVoice`, 8 s cap); whether the owner wants even that is not known, they spoke only of answers under way.
+  The pause button is a `Tag` key in `actorView.ts` beside the name, state in `voicePause.ts`, shared by
+  `world_voice_pause` (optional message, no new protocol number: an older page drops it). The friend's side lets a
+  held puppet go on if it is not re-said for 7 s, so a page that pauses the puppet of a friend on an old build sees
+  it resume by itself. The fade on the listener's page follows the friend's voice as it arrives: a friend who holds
+  the talk control with their voice chat off lowers agents on their own page only. Not heard or pressed in a
+  headset.
 - **`VoiceShare` is not in the handoff of a live update**, and no hello comes twice. So `world_voice_hears` is
   repeated every 5 s and `adoptHandoff` calls `voiceShare.peerJoined()`; before 2026-12-28 a page that had updated
   itself never sent its puppets' voices to the friend again until the two reconnected (seen with two headless

@@ -352,6 +352,8 @@ describe('agents with a body', () => {
     expect(parseWorldMessage({ ...part, extra: 1 })).toEqual(part);
     expect(parseWorldMessage({ type: 'world_voice_hears', on: false })).toEqual({ type: 'world_voice_hears', on: false });
     expect(parseWorldMessage({ type: 'world_speaking', on: true })).toEqual({ type: 'world_speaking', on: true });
+    expect(parseWorldMessage({ type: 'world_voice_pause', actor: 'c1', on: true, extra: 1 })).toEqual({ type: 'world_voice_pause', actor: 'c1', on: true });
+    expect(parseWorldMessage({ type: 'world_voice_pause', actor: 'c1', on: false, yours: true })).toEqual({ type: 'world_voice_pause', actor: 'c1', on: false, yours: true });
     expect(isWorldMessage({ ...part, data: 'A'.repeat(types.WORLD_VOICE_PART_CHARS) })).toBe(true);
     for (const bad of [
       { ...part, part: 2 },
@@ -365,6 +367,9 @@ describe('agents with a body', () => {
       { type: 'world_voice_hears', on: 1 },
       { type: 'world_voice_hears' },
       { type: 'world_speaking' },
+      { type: 'world_voice_pause', actor: 'c1' },
+      { type: 'world_voice_pause', actor: 'Not An Id', on: true },
+      { type: 'world_voice_pause', actor: 'c1', on: true, yours: false },
     ]) {
       expect(isWorldMessage(bad), JSON.stringify(bad).slice(0, 80)).toBe(false);
     }

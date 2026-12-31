@@ -13,7 +13,7 @@ import { PALETTE } from './theme.ts';
  * it may be told what to show as often as its caller likes.
  */
 
-export type TagGlyph = 'talk' | 'question' | 'cross' | 'previous' | 'next' | 'resize';
+export type TagGlyph = 'talk' | 'question' | 'cross' | 'previous' | 'next' | 'resize' | 'pause' | 'play';
 
 export interface TagStyle {
   /** In the room, in metres: how high a letter of the words is (1 em), or how wide and high a sign with a glyph is. */
@@ -81,8 +81,12 @@ function drawGlyph(ctx: Ctx2D, glyph: TagGlyph, color: string, px: number): void
     ctx.moveTo(0.359, 0.61);
     ctx.lineTo(0.328, 0.781);
     ctx.lineTo(0.516, 0.625);
+  } else if (glyph === 'pause') {
+    ctx.rect(0.28, 0.25, 0.16, 0.5);
+    ctx.rect(0.56, 0.25, 0.16, 0.5);
   } else {
-    const way = glyph === 'next' ? 1 : -1;
+    // `play` is the arrow of `next`: go on.
+    const way = glyph === 'previous' ? -1 : 1;
     ctx.moveTo(0.5 + way * 0.25, 0.5);
     ctx.lineTo(0.5 - way * 0.19, 0.22);
     ctx.lineTo(0.5 - way * 0.19, 0.78);
@@ -118,6 +122,11 @@ export class Tag {
   /** In the room, margin included; 0 while there is nothing to see. */
   get height(): number {
     return this.surface.mesh.visible ? this.surface.size.h : 0;
+  }
+
+  /** In the room, margin included; 0 while there is nothing to see. */
+  get width(): number {
+    return this.surface.mesh.visible ? this.surface.size.w : 0;
   }
 
   /** Turns it to the viewer (room frame). */

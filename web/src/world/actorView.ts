@@ -4,7 +4,9 @@ import { LAYERS } from '../ui/layers.ts';
 import { Tag } from '../ui/tag.ts';
 import { PALETTE } from '../ui/theme.ts';
 import { handsOf } from './actors.ts';
+import { BodyTouch, type TouchableBody } from './bodyTouch.ts';
 import type { WorldActor, WorldActorState } from './types.ts';
+import type { PauseButton } from './voicePause.ts';
 
 /**
  * Draws the puppets (actors.ts): a head with a visor and two lit eyes, a body that tapers off below it, the name
@@ -12,7 +14,8 @@ import type { WorldActor, WorldActorState } from './types.ts';
  * full size and light; one that is nobody's body is smaller and grey. A collar and the top of the body are in the
  * colour of the player it belongs to, as its name is. Two hands float by its sides, or where they are held out.
  * The eyes say what it does: still when idle, pulsing while its agent works, another colour while that asks, bright
- * when a picture is taken from them.
+ * when a picture is taken from them. While its agent speaks, a button stands beside its name that holds what it says
+ * and lets it go on (world/voicePause.ts): either player presses it, with a ray, a fingertip or the mouse.
  */
 
 /** Whose it is: this player's in the colour of their pointer, the friend's in that of their avatar. */
@@ -29,6 +32,21 @@ const SAID_MS = 8000;
 const NAME = { size: 0.04, wrapEm: 16, maxLines: 8, layer: LAYERS.nameplate } as const;
 const SAID = { size: 0.034, wrapEm: 22, maxLines: 8 } as const;
 const BUSY = { size: 0.03, face: 'pill' } as const;
+/** The button that holds what it says: a key beside the name, to the viewer's right of it, clear of the face. */
+const PAUSE = { size: 0.075, px: 96, face: 'key', layer: LAYERS.nameplate } as const;
+const PAUSE_GAP_M = 0.025;
+/** Around its middle, what a ray has to meet to point at it. */
+const PAUSE_HIT_M = 0.055;
+
+/** What the view asks about the voices, and tells them (world/roomVoices.ts). */
+export interface ActorVoiceButtons {
+  /** What stands beside that puppet's name now. */
+  button: (id: string, own: boolean) => PauseButton;
+  /** A player pressed it. */
+  press: (id: string, own: boolean) => void;
+  /** What the player can touch with, by hand, in the room frame; null for one that is not tracked. */
+  tips?: () => ReadonlyArray<THREE.Vector3 | null>;
+}
 /** The shell's glow while its agent is being spoken to. */
 const HEARS = 0x2f7fb0;
 /** The shell of an agent's body, and of a puppet that is nobody's, where neither was given a colour. */
@@ -48,6 +66,9 @@ interface Figure {
   said: { tag: Tag; untilMs: number } | null;
   /** The sign that it is still at work, while nothing it says stands there. */
   busy: Tag | null;
+  /** The button that holds what it says, and where its middle is while it shows. */
+  pause: Tag | null;
+  pauseAt: THREE.Vector3 | null;
   hands: THREE.Mesh[];
   /** Where its gizmo stands: above the name and what it says. */
   signAt: THREE.Vector3;
@@ -57,6 +78,9 @@ interface Figure {
   agent: boolean;
   color: string | undefined;
 }
+
+const ORIGIN = { x: 0, y: 0, z: 0 };
+const figureKey = (figure: { id: string; own: boolean }): string => `${figure.own ? 'own' : 'their'}:${figure.id}`;
 
 export class ActorView implements ScenePanel {
   readonly group = new THREE.Group();
@@ -73,19 +97,27 @@ export class ActorView implements ScenePanel {
   private readonly friends = new THREE.MeshBasicMaterial({ color: OWNER.their.hex });
   private readonly dark = new THREE.MeshStandardMaterial({ color: 0x10161f, roughness: 0.35, metalness: 0.2 });
   private readonly sphere = new THREE.Sphere(new THREE.Vector3(), HIT_M);
+  private readonly button = new THREE.Sphere(new THREE.Vector3(), PAUSE_HIT_M);
+  private readonly touchable: TouchableBody[] = [];
   private readonly ray = new THREE.Ray();
   private readonly hit = new THREE.Vector3();
   private aimed: string | null = null;
+  /** The figure whose pause button the pointer is on. */
+  private aimedPause: string | null = null;
+  private readonly touch = new BodyTouch();
+  private readonly right = new THREE.Vector3();
   private heard: string | null = null;
   private heardLive = false;
 
   /**
    * `onPress`: the player pressed one of their own; false when nothing came of it. `outdated`: whether one of
-   * their own is an instance of an earlier version of its persona, which its name then says.
+   * their own is an instance of an earlier version of its persona, which its name then says. `voice`: the button
+   * that holds what a puppet says.
    */
   constructor(
     private readonly onPress: (id: string) => boolean,
     private readonly outdated: (id: string) => boolean = () => false,
+    private readonly voice: ActorVoiceButtons | null = null,
   ) {
     this.group.name = 'agent-actors';
   }
@@ -125,12 +157,57 @@ export class ActorView implements ScenePanel {
       }
       if (figure.said && nowMs >= figure.said.untilMs) this.unsay(figure);
       figure.signAt.set(actor.pos[0], y + SIGN_GAP_M, actor.pos[2]);
+      this.placePause(figure, this.voice?.button(actor.id, own) ?? null, viewer);
     }
+    this.touchPauses();
     for (const [id, figure] of this.figures) {
       if (seen.has(id)) continue;
       this.figures.delete(id);
       this.drop(figure);
     }
+  }
+
+  /** The button beside the name: shown, lit while it is pointed at, and put to the viewer's right of the name. */
+  private placePause(figure: Figure, button: PauseButton, viewer: THREE.Vector3): void {
+    if (!button) {
+      if (!figure.pause) return;
+      figure.pause.show({});
+      figure.pauseAt = null;
+      return;
+    }
+    if (!figure.pause) {
+      figure.pause = new Tag(PAUSE);
+      figure.pause.mesh.userData.pauseButton = true;
+      this.group.add(figure.pause.mesh);
+    }
+    const lit = this.aimedPause === figureKey(figure);
+    const color = OWNER[figure.own ? 'own' : 'their'].css;
+    figure.pause.show({ glyph: button === 'resume' ? 'play' : 'pause', color: lit ? PALETTE.ink : color, edge: color, lit });
+    const at = (figure.pauseAt ??= new THREE.Vector3());
+    const name = figure.namePlate;
+    const { x, y, z } = figure.group.position;
+    // Level with the name; where there is none, where it would be.
+    at.set(x, name?.height ? name.mesh.position.y : y + NAME_GAP_M + PAUSE.size / 2, z);
+    this.right.set(viewer.z - z, 0, x - viewer.x);
+    if (this.right.lengthSq() > 1e-8) at.addScaledVector(this.right.normalize(), (name?.width ?? 0) / 2 + PAUSE_GAP_M + PAUSE.size / 2);
+    figure.pause.mesh.position.copy(at);
+    figure.pause.face(viewer);
+  }
+
+  /** A fingertip, or a controller's tip, put into a button presses it. */
+  private touchPauses(): void {
+    const tips = this.voice?.tips?.();
+    if (!this.voice || !tips) return;
+    this.touchable.length = 0;
+    for (const [id, { pauseAt }] of this.figures) if (pauseAt) this.touchable.push({ id, sign: [pauseAt.x, pauseAt.y, pauseAt.z], asking: true });
+    for (const id of this.touch.update(ORIGIN, this.touchable, tips).pressed) this.pressPause(id);
+  }
+
+  private pressPause(key: string): boolean {
+    const figure = this.figures.get(key);
+    if (!figure?.pauseAt || !this.voice) return false;
+    this.voice.press(figure.id, figure.own);
+    return true;
   }
 
   /** Where the gizmo of one of this player's puppets stands. Null when it is not drawn. */
@@ -167,7 +244,8 @@ export class ActorView implements ScenePanel {
     this.heardLive = live;
   }
 
-  // --- The pointer: only this player's own are pointed at, to choose the one that is talked to.
+  // --- The pointer: only this player's own are pointed at, to choose the one that is talked to. The button that
+  // holds what a puppet says is pointed at over the friend's too.
 
   intersect(origin: THREE.Vector3, direction: THREE.Vector3): number | null {
     return this.nearest(origin, direction)?.dist ?? null;
@@ -175,15 +253,18 @@ export class ActorView implements ScenePanel {
 
   aim(origin: THREE.Vector3, direction: THREE.Vector3): number | null {
     const hit = this.nearest(origin, direction);
-    this.aimed = hit?.id ?? null;
+    this.aimed = hit && !hit.pause ? hit.id : null;
+    this.aimedPause = hit?.pause ? hit.id : null;
     return hit?.dist ?? null;
   }
 
   clearAim(): void {
     this.aimed = null;
+    this.aimedPause = null;
   }
 
   press(): boolean {
+    if (this.aimedPause !== null) return this.pressPause(this.aimedPause);
     return this.aimed !== null && this.onPress(this.aimed);
   }
 
@@ -210,10 +291,18 @@ export class ActorView implements ScenePanel {
     this.group.removeFromParent();
   }
 
-  private nearest(origin: THREE.Vector3, direction: THREE.Vector3): { id: string; dist: number } | null {
+  /** What the ray meets first: a body (`id` is the puppet's), or a pause button (`id` is the figure's key). */
+  private nearest(origin: THREE.Vector3, direction: THREE.Vector3): { id: string; dist: number; pause?: true } | null {
     this.ray.set(origin, direction);
-    let best: { id: string; dist: number } | null = null;
-    for (const figure of this.figures.values()) {
+    let best: { id: string; dist: number; pause?: true } | null = null;
+    for (const [key, figure] of this.figures) {
+      if (figure.pauseAt) {
+        this.button.center.copy(figure.pauseAt);
+        if (this.ray.intersectSphere(this.button, this.hit)) {
+          const dist = this.hit.distanceTo(origin);
+          if (!best || dist < best.dist) best = { id: key, dist, pause: true };
+        }
+      }
       // Only an agent's body is something to point at: it is how the player says "you".
       if (!figure.own || !figure.agent) continue;
       this.sphere.center.copy(figure.group.position);
@@ -256,7 +345,7 @@ export class ActorView implements ScenePanel {
       if (!agent) hand.scale.setScalar(0.75);
       this.group.add(hand);
     }
-    const figure: Figure = { group, eyes, shell, name: '', namePlate: null, said: null, busy: null, hands, signAt: new THREE.Vector3(), id: actor.id, own, agent, color: actor.color };
+    const figure: Figure = { group, eyes, shell, name: '', namePlate: null, said: null, busy: null, pause: null, pauseAt: null, hands, signAt: new THREE.Vector3(), id: actor.id, own, agent, color: actor.color };
     this.figures.set(id, figure);
     this.group.add(group);
     return figure;
@@ -291,6 +380,7 @@ export class ActorView implements ScenePanel {
     figure.shell.dispose();
     figure.namePlate?.dispose();
     figure.busy?.dispose();
+    figure.pause?.dispose();
     this.unsay(figure);
   }
 }

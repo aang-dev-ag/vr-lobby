@@ -582,6 +582,7 @@
         { "$ref": "#/$defs/WorldMsgActorGone" },
         { "$ref": "#/$defs/WorldMsgVoiceHears" },
         { "$ref": "#/$defs/WorldMsgSpeaking" },
+        { "$ref": "#/$defs/WorldMsgVoicePause" },
         { "$ref": "#/$defs/WorldMsgVoice" },
         { "$ref": "#/$defs/WorldMsgHush" }
       ]
@@ -801,6 +802,13 @@
       "additionalProperties": false,
       "required": ["type", "on"],
       "properties": { "type": { "const": "world_speaking" }, "on": { "type": "boolean" } }
+    },
+    "WorldMsgVoicePause": {
+      "description": "A player holds what a puppet says (`on`), or lets it go on from where it stopped: the sender's puppet `actor`, or with `yours` the receiver's, which the receiver holds too and answers with the same message without `yours`. Said again about every 2 seconds while one of the sender's own is held.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "actor", "on"],
+      "properties": { "type": { "const": "world_voice_pause" }, "actor": { "$ref": "#/$defs/WorldId" }, "on": { "type": "boolean" }, "yours": { "const": true } }
     },
     "WorldMsgVoice": {
       "description": "One part of the sound (WAV, MP3 or Ogg) of what the sender's puppet just said, for the receiver to play from that puppet's head. The parts of one thing said come in order; at most 2 MiB in all.",
