@@ -28,7 +28,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: check-web
+  group: check-web-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
