@@ -25,7 +25,7 @@ async function world() {
     storage: storage(),
     callbacks: { onPersona: (m) => messages.push(m) },
     offers: () => ({ agents: [{ id: 'claude', name: 'claude', models: [] }], voices: [], mcp: [] }),
-    assistant: (roomTools) => assistantPersona('claude', roomTools),
+    assistant: (roomTools) => assistantPersona({ offer: 'claude' }, roomTools),
     stage: {
       start: async ({ persona }) => (started.push(persona), 'c1'),
       stop: () => {},
@@ -74,7 +74,7 @@ describe('an agent that comes within reach only after the page asked', () => {
     const host = createPersonaHost({
       storage: storage(),
       callbacks: { onPersona: (m) => messages.push(m) },
-      assistant: (roomTools) => (reached ? assistantPersona('claude', roomTools) : null),
+      assistant: (roomTools) => (reached ? assistantPersona({ offer: 'claude' }, roomTools) : null),
     });
     await settle();
     const state = () => messages.filter((m) => m.type === 'persona.state').at(-1) as StateMessage;
@@ -88,7 +88,7 @@ describe('an agent that comes within reach only after the page asked', () => {
 describe('one the room brings back by itself', () => {
   it('asks and says nothing where it is not allowed, and notes it on the instance', async () => {
     const messages: BridgeMessage[] = [];
-    const told = assistantPersona('claude', []);
+    const told = assistantPersona({ offer: 'claude' }, []);
     const host = createPersonaHost({
       storage: storage(),
       callbacks: { onPersona: (m) => messages.push(m) },

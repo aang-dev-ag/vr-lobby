@@ -222,6 +222,33 @@ describe('the Minimal Bridge link', () => {
     await vi.waitFor(async () => expect(await prefs()).toMatchObject({ agent: 'codex', screen_sound: true }));
   });
 
+  it('keeps one choice of what the Assistant runs on, from its page and from Bridge, Configure', async () => {
+    const onPersona = vi.fn();
+    const { link, prefs, agent } = await setup({ onPersona });
+    await agent();
+    const assistant = () => onPersona.mock.calls.map(([f]) => f as { type: string; assistant?: { agent: { offer: string } } }).filter((f) => f.type === 'persona.state').at(-1)?.assistant?.agent;
+    const chosen = () => link.bridgeConfig?.settings.find((s) => s.key === 'agent')?.value;
+    await vi.waitFor(() => expect(assistant()).toEqual({ owner: 'self', offer: 'claude' }));
+    // On its page.
+    link.sendPersona({ type: 'persona.assistant', agent: { offer: 'codex' } } as never);
+    await vi.waitFor(async () => expect(await prefs()).toMatchObject({ agent: 'codex' }));
+    await vi.waitFor(() => expect(assistant()).toEqual({ owner: 'self', offer: 'codex' }));
+    expect(chosen()).toBe('codex');
+    // A model that the agent does not offer is not kept as its model.
+    link.sendPersona({ type: 'persona.assistant', agent: { offer: 'codex', model: 'no-such-model' } } as never);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect((await prefs())?.model).toBeUndefined();
+    expect(assistant()).toEqual({ owner: 'self', offer: 'codex' });
+    // Under Bridge, Configure: the same choice, and the last agent's model goes.
+    expect(link.setBridgeSetting('agent', 'claude')).toBe(true);
+    await vi.waitFor(() => expect(assistant()).toEqual({ owner: 'self', offer: 'claude' }));
+    await vi.waitFor(async () => expect((await prefs())?.model).toBeUndefined());
+    // An agent this bridge does not have is not chosen.
+    link.sendPersona({ type: 'persona.assistant', agent: { offer: 'nothing' } } as never);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect((await prefs())?.agent).toBe('claude');
+  });
+
   it('passes the bridge’s MCP frames on to the room server, without ui_* for outside agents', async () => {
     const { bridge, link, mcp, agent } = await setup();
     await agent();
@@ -398,7 +425,7 @@ describe('the Minimal Bridge link', () => {
     const { bridge, link, agent, mcp } = await setup({ onPersona, onSay });
     await agent();
     link.sendPersona({ type: 'persona.people', self: 'me' });
-    link.sendPersona({ type: 'persona.ask', persona: assistantPersona('claude', []), for_friend: false });
+    link.sendPersona({ type: 'persona.ask', persona: assistantPersona({ offer: 'claude' }, []), for_friend: false });
     const last = () => onPersona.mock.calls.map(([f]) => f as { type: string; prompt?: { id: number } | null }).filter((f) => f.type === 'persona.prompt').at(-1)?.prompt;
     await vi.waitFor(() => expect(last()).toBeTruthy());
     link.sendPersona({ type: 'persona.answer', id: last()!.id, allow: true, session: true });

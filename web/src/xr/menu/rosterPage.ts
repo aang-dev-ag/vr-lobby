@@ -123,6 +123,8 @@ function personaRow(p: RosterPersona, y: number): Widget[] {
   const buttons: Array<[MenuTarget, string, number, ('main' | 'off')?]> = [];
   if (p.add) buttons.push([`roster:add:${p.id}`, '+ Add', 140, 'main']);
   if (!p.fixed) buttons.push([`roster:edit:${p.id}`, 'Edit', 110], [`roster_ui:ask:${p.id}`, 'Delete', 130, 'off']);
+  // The Assistant's own page: what it runs on.
+  else buttons.push([`roster:edit:${p.id}`, 'Runs on', 150]);
   return object(y, p.name, p.about, null, buttons);
 }
 

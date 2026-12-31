@@ -53,7 +53,7 @@ export function createPersonaStage({ acp, heard, lost, autoApproves, forget, gre
       );
       activeConvo = convo;
       // It says it is there when the player adds or calls it, not each time one comes back.
-      if (persona.id === ASSISTANT_ID && wish.instance === undefined && wish.refresh === undefined) {
+      if (persona.id === ASSISTANT_ID && wish.instance === undefined && wish.refresh === undefined && !wish.summoned) {
         greeting?.(convo);
         acp.prompt(ASSISTANT_GREETING, { convo });
       }
@@ -73,6 +73,7 @@ export function createPersonaStage({ acp, heard, lost, autoApproves, forget, gre
       return state === 'desktop' ? undefined : state;
     },
     rename: (convo, name) => acp.rename(convo, name),
+    retune: (convo, pick) => acp.retune(convo, pick),
     plain: () => acp.plain().map(offerId),
     adopt: (offer, persona, digest) => {
       const source = acp.plain().find((s) => offerId(s) === offer);

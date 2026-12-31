@@ -94,7 +94,7 @@ function brain(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
 }
 
 /** What it may do without asking, and what the other player may do with it. */
-function allowed(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
+export function allowed(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
   const out: UiElement[] = [];
   const mineRuns = p.agent.owner === m.me;
   const theirsRuns = m.friend !== null && p.agent.owner === m.friend.key;
@@ -128,8 +128,9 @@ function allowed(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
 }
 
 /** Its instances: those in the room, those put away, and for the other player's, talking to it. */
-function room(m: PanelModel, a: PanelActions, p: PersonaV2, removing?: string): UiElement[] {
-  const mineRuns = p.agent.owner === m.me;
+export function room(m: PanelModel, a: PanelActions, p: PersonaV2, removing?: string): UiElement[] {
+  // The Assistant is its player's own, whatever its recipe calls its owner.
+  const mineRuns = p.agent.owner === m.me || p === m.assistant;
   const theirsRuns = m.friend !== null && p.agent.owner === m.friend.key;
   const out: UiElement[] = [];
   if (theirsRuns) {

@@ -13,9 +13,12 @@ the plan's audit of `bridge/` and its research, not measured on this code.
   `adapter.ts`, `hosts.ts`, `pageOps.ts`, `bridgeConfigView.ts`, `personaStage.ts`, `lobbyCommands.ts`).
   `web/src/world/bridgeRouter.ts` loads them only for a URL with `/minimal/v1` or `?bridge=minimal`.
 - Run end to end with `web/scripts/check-minimal-bridge-e2e.mjs` (2026-12-30, Windows 11, headless Chromium: passed;
-  set `CHROME`, and `MINIMAL_BRIDGE_BIN` or `CARGO_TARGET_DIR`). Seen there: what is typed into an empty room is
-  listed and nobody takes it; the "Nobody is in the room to hear you" notice in `hosts.ts` is not reached, as
-  `control()` is null without a hosted agent. No headset.
+  set `CHROME`, and `MINIMAL_BRIDGE_BIN` or `CARGO_TARGET_DIR`). Seen there before the Assistant came by itself: what was typed or said into an empty
+  room was listed and nobody took it (the hub queues it for whichever guest asks first; the "Nobody is in the room to
+  hear you" notice in `hosts.ts` is not reached, as `control()` is null without a hosted agent). That still holds
+  for everything that is not the owner's own words (the friend, a window's text, a wake): only those call the
+  Assistant (`assistant/summon.ts`). Words the router queues while the adapter chunk still loads are sent later
+  without the own-words mark, so they call nobody. No headset.
 - Not carried over from the legacy bridge: answers are spoken when the turn ends, not sentence by sentence as they are
   written; there is no `puppet_voice`, on purpose ([AGENT-LAYERS.md](../../docs/AGENT-LAYERS.md): a voice is a persona's or
   the player's; `lobby_voice` is the one exception, an agent's own choice for as long as the page lasts); personas are offered no MCP tools (the manifest does not say which endpoint
@@ -61,6 +64,15 @@ the plan's audit of `bridge/` and its research, not measured on this code.
   through `offerId` (`personaStage.ts`). Found by the player 2026-12-29: tests used plain ids only.
 - History, panels, behaviors, pictures, approvals and instance notes (`memories`) go in IndexedDB (`vr-lobby.minimal-bridge.v1`): `localStorage`
   has about 5 MiB for the whole origin and `savedGames.ts` already uses it.
+
+- The Assistant's pick (2026-12-30): its agent, model and effort are `prefs.agent`, `prefs.model` and `prefs.effort`,
+  the fields the agent in use always had, so a page one version back reads the agent and ignores the rest.
+  `selectProvider` drops model and effort when the agent changes. A model that is kept counts as offered while the
+  agent lists none (`offerCatalog.ts` fallback), so it is checked against the offers before it is kept. The
+  Assistant's instructions are in its version: changing `ASSISTANT_INSTRUCTIONS` asks every owner again and leaves
+  their Assistant unrestored after a reload ("Needs your OK"), so reword it only for a reason.
+- The entry chunk had about 300 bytes left (2026-12-30). A window of the Personas panel that is rarely opened is
+  fetched when opened: `loadAssistantPage` in `persona/view.ts`, which the controller calls and then draws again.
 
 - Coming back after a reload (2026-12-30): the page asks for each instance again (`persona.start`, `quiet`) once the
   link is up; the record's `standing` says who was in the room, `acp/comeback.ts` puts the one in front back and holds

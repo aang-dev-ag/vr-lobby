@@ -22,6 +22,7 @@ import type {
   AdoptFrame,
   AnswerFrame,
   ApprovalPromptExt,
+  AssistantFrame,
   DeleteFrame,
   ForgetFrame,
   InstanceState,
@@ -46,7 +47,7 @@ import type { TalkStream } from '../world/agentTalk.ts';
 import type { FriendListener } from '../world/talkAim.ts';
 import { services, sharedOffers, STT_PREFIX, type Named } from '../services/store.ts';
 import { personaDefaults, readStt } from '../services/peer.ts';
-import { approvalWindow, personaPanel, type FieldId, type PanelActions, type PanelModel } from './view.ts';
+import { approvalWindow, loadAssistantPage, personaPanel, type FieldId, type PanelActions, type PanelModel } from './view.ts';
 
 /** The prompt's buttons work only after this long, so that a press that was on its way does nothing. */
 export const ARM_MS = 1200;
@@ -138,6 +139,7 @@ export function createPersonas(opts: PersonaOptions) {
     mine: null,
     theirs: null,
     assistant: null,
+    assistantUnasked: false,
     personas: store.list(),
     running: [],
     putAway: null,
@@ -473,6 +475,7 @@ export function createPersonas(opts: PersonaOptions) {
       model.notice = '';
       render();
       read();
+      if (screen.at === 'edit' && screen.id === ASSISTANT_ID) void loadAssistantPage().then(render);
     },
     create() {
       commitField();
@@ -536,6 +539,12 @@ export function createPersonas(opts: PersonaOptions) {
       );
     },
     edit(persona) {
+      // Of the Assistant only what it runs on is chosen, which its own host keeps: it is not among the personas.
+      if (persona.id === ASSISTANT_ID) {
+        const { owner: _owner, ...agent } = persona.agent;
+        const frame: AssistantFrame = { type: 'persona.assistant', agent };
+        return void opts.sendBridge(frame as unknown as PageMessage);
+      }
       const before = store.get(persona.id);
       commitField();
       const now = store.get(persona.id);
@@ -999,6 +1008,7 @@ export function createPersonas(opts: PersonaOptions) {
       else {
         model.mine = null;
         model.assistant = null;
+        model.assistantUnasked = false;
         model.running = [];
         model.putAway = null;
         model.memories = null;
@@ -1025,6 +1035,7 @@ export function createPersonas(opts: PersonaOptions) {
           model.memories = (message as InstanceState).memories ?? null;
           model.approvals = message.approvals;
           model.assistant = (message as InstanceState).assistant ?? null;
+          model.assistantUnasked = (message as InstanceState).assistant_unasked === true;
           plain = (message as InstanceState).plain ?? [];
           tellFriendState();
           takeUp();

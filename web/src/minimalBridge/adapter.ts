@@ -16,7 +16,7 @@ import {
 } from '../world/agentLink.ts';
 import type { BridgeVideoState } from '../world/bridgeVideo.ts';
 import type { WorldChange } from '../world/types.ts';
-import { actingPlayer, changeSide, peerOfSide } from '../ui/guest.ts';
+import { actingPlayer, changeSide, ownWords, peerOfSide } from '../ui/guest.ts';
 import type { PlayerMessage } from './mcp/sessions.ts';
 import { roomSoundTrial } from '../audio/lobbyOutput.ts';
 import { buildBridgeConfig, prefsChange, sttPrefsOf } from './bridgeConfigView.ts';
@@ -434,6 +434,8 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
         at_ms: Date.now(),
         source: context.source ?? 'typed',
         ...(context.to !== undefined ? { to: context.to } : {}),
+        // Stamped here, where the page's own player sends it, and nowhere else.
+        ...(player === 'mine' && ownWords() ? { own: true as const } : {}),
         ...(context.pointing_at !== undefined ? { pointing_at: context.pointing_at } : {}),
         ...(context.head ? { head: context.head } : {}),
         ...(picture ? { picture } : {}),
