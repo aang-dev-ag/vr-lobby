@@ -8,10 +8,13 @@ export interface ScreenLimits {
 }
 
 /**
- * Best first. From the seats a screen covers roughly 500-600 px of a Steam Frame eye buffer and
- * 900-1060 px on a PC headset, so 1080p already holds more detail than can be shown there.
+ * Best first. All entries stay within protocol v2 `screen_limits` bounds (`64_000..16_000_000` px,
+ * `1..120` fps), so N-1 builds accept them cleanly.
  */
 export const SHARE_TIERS: readonly ScreenLimits[] = [
+  { maxPixels: 3840 * 2160, maxFps: 60 },
+  { maxPixels: 2560 * 1440, maxFps: 60 },
+  { maxPixels: 1920 * 1080, maxFps: 60 },
   { maxPixels: 1920 * 1080, maxFps: 30 },
   { maxPixels: 1280 * 720, maxFps: 30 },
   { maxPixels: 1280 * 720, maxFps: 15 },
@@ -21,7 +24,7 @@ export const SHARE_TIERS: readonly ScreenLimits[] = [
 /** Used until the viewer says otherwise (older builds never do). */
 export const DEFAULT_SCREEN_LIMITS = SHARE_TIERS[0];
 
-/** The most we send at 1080p of a screen we capture ourselves. */
+/** The most we send at 1080p30 of a screen we capture ourselves (standard profile). */
 export const CAPTURE_BITRATE = 6_000_000;
 /**
  * The same for a picture the lobby bridge forwards. It was encoded once already (by the Moonlight
@@ -29,20 +32,37 @@ export const CAPTURE_BITRATE = 6_000_000;
  */
 export const FORWARDED_BITRATE = 12_000_000;
 
+export type ShareBitrateProfile = 'max' | 'high' | 'standard';
+
+export const SHARE_BITRATE_PROFILES: Record<
+  ShareBitrateProfile,
+  { capture: number; forwarded: number; ceiling: number }
+> = {
+  max: { capture: 14_000_000, forwarded: 20_000_000, ceiling: 50_000_000 },
+  high: { capture: 10_000_000, forwarded: 16_000_000, ceiling: 35_000_000 },
+  standard: { capture: CAPTURE_BITRATE, forwarded: FORWARDED_BITRATE, ceiling: 20_000_000 },
+};
+
+const BASE_PIXELS = 1920 * 1080;
+
 /** Sender settings that keep a `width` x `height` capture within the viewer's limits. */
 export function encodingFor(
   width: number,
   height: number,
   limits: ScreenLimits,
   fullBitrate = CAPTURE_BITRATE,
+  ceiling = 50_000_000,
 ): { scaleResolutionDownBy: number; maxFramerate: number; maxBitrate: number } {
   const scale = Math.max(1, Math.sqrt((width * height) / limits.maxPixels));
-  const share = Math.sqrt(limits.maxPixels / SHARE_TIERS[0].maxPixels);
+  const effectivePixels =
+    width > 0 && height > 0 ? Math.min(width * height, limits.maxPixels) : limits.maxPixels;
+  const share = Math.sqrt(effectivePixels / BASE_PIXELS);
+  const fpsFactor = limits.maxFps > 30 ? Math.sqrt(limits.maxFps / 30) : 1;
   return {
     scaleResolutionDownBy: Number.isFinite(scale) ? scale : 1,
     maxFramerate: limits.maxFps,
-    // Text needs its bits, so the rate falls with the width rather than the pixel count.
-    maxBitrate: Math.round(fullBitrate * share),
+    // Text needs its bits, so the rate scales with linear size and sqrt(fps) rather than pixel count.
+    maxBitrate: Math.min(ceiling, Math.round(fullBitrate * share * fpsFactor)),
   };
 }
 
@@ -77,19 +97,36 @@ export class ShareGovernor {
   private changedAt = 0;
   private triedAt = -Infinity;
   private retryMs = RETRY_MS;
+  private best: number;
   private tier: number;
+  private autoAdapt: boolean;
 
   /** `best` is the tier this machine starts at; it is never exceeded. */
-  constructor(private readonly best = 0) {
-    this.tier = best;
+  constructor(best = 0, autoAdapt = true) {
+    this.best = Math.max(0, Math.min(SHARE_TIERS.length - 1, best));
+    this.tier = this.best;
+    this.autoAdapt = autoAdapt;
   }
 
   get limits(): ScreenLimits {
     return SHARE_TIERS[this.tier];
   }
 
+  /** Updates the starting tier and auto-adapt policy. True when `limits` changed. */
+  setPolicy(best: number, autoAdapt: boolean): boolean {
+    const prev = this.limits;
+    this.best = Math.max(0, Math.min(SHARE_TIERS.length - 1, best));
+    this.autoAdapt = autoAdapt;
+    this.tier = this.best;
+    this.retryMs = RETRY_MS;
+    this.slowWindows = 0;
+    this.restart();
+    return this.limits !== prev;
+  }
+
   /** Call once per rendered frame; true when `limits` just changed. */
   frame(nowMs: number, receiving: boolean, inVR: boolean): boolean {
+    if (!this.autoAdapt) return false;
     if (inVR !== this.inVR) {
       // The page and the headset refresh at different rates.
       this.inVR = inVR;

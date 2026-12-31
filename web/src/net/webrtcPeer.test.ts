@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeBodyStates } from '../world/stateCodec.ts';
 import { WORLD_MAX_MESSAGE_BYTES } from '../world/types.ts';
 import type { SignalingTransport } from './signaling.ts';
-import { WebRTCPeer, type PeerHandoff, type WebRTCPeerCallbacks } from './webrtcPeer.ts';
+import { WebRTCPeer, sortH264Codecs, type PeerHandoff, type WebRTCPeerCallbacks } from './webrtcPeer.ts';
 
 class FakeChannel {
   readyState = 'connecting';
@@ -457,5 +457,24 @@ describe('linked', () => {
     // The friend closed their page: the channels shut before the connection notices.
     avatar.close();
     expect(peer.linked).toBe(false);
+  });
+});
+
+describe('sortH264Codecs', () => {
+  it('prefers H.264 High > Main > Baseline ahead of other codecs', () => {
+    const codecs = [
+      { mimeType: 'video/VP8' },
+      { mimeType: 'video/H264', sdpFmtpLine: 'profile-level-id=42e01f' },
+      { mimeType: 'video/AV1' },
+      { mimeType: 'video/H264', sdpFmtpLine: 'profile-level-id=4d002a' },
+      { mimeType: 'video/H264', sdpFmtpLine: 'profile-level-id=640032' },
+    ];
+    expect(sortH264Codecs(codecs)).toEqual([
+      codecs[4],
+      codecs[3],
+      codecs[1],
+      codecs[0],
+      codecs[2],
+    ]);
   });
 });

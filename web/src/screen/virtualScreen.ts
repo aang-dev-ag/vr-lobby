@@ -58,6 +58,8 @@ export function canvasUv(area: Picture['area'], width: number, height: number): 
   return { u0: x / width, v0: 1 - (y + h) / height, u1: (x + w) / width, v1: 1 - y / height };
 }
 
+export type ScreenFilterMode = 'fast' | 'rgss';
+
 export interface VirtualScreenOptions {
   label: string;
   widthM: number;
@@ -65,6 +67,18 @@ export interface VirtualScreenOptions {
   maxAnisotropy: number;
   /** Mild CAS sharpening strength (0..1) for the eye-buffer fallback shader. */
   sharpness?: number;
+  /** Video filter mode: fast 5-tap CAS (default) or 4-tap linear-light RGSS + CAS. */
+  filter?: ScreenFilterMode;
+}
+
+const MAX_QUAD_W = 3840;
+const MAX_QUAD_H = 2160;
+
+function quadPixelSize(width: number, height: number): [number, number] {
+  return [
+    Math.min(MAX_QUAD_W, Math.max(1280, width)),
+    Math.min(MAX_QUAD_H, Math.max(720, height)),
+  ];
 }
 
 const CRISP_SCREEN_VERT = /* glsl */ `
@@ -108,6 +122,54 @@ const CRISP_SCREEN_FRAG = /* glsl */ `
   }
 `;
 
+const CRISP_RGSS_FRAG = /* glsl */ `
+  precision highp float;
+  uniform sampler2D uMap;
+  uniform vec2 uTexSize;
+  uniform float uSharpness;
+  varying vec2 vUv;
+
+  vec3 toLinear(vec3 s) {
+    return mix(pow(max(s * 0.9478672986 + vec3(0.0521327014), vec3(0.0)), vec3(2.4)), s * 0.0773993808, step(s, vec3(0.04045)));
+  }
+  vec3 toSrgb(vec3 l) {
+    return mix(pow(max(l, vec3(0.0)), vec3(0.4166666667)) * 1.055 - vec3(0.055), l * 12.92, step(l, vec3(0.0031308)));
+  }
+
+  void main() {
+    vec2 dx = dFdx(vUv);
+    vec2 dy = dFdy(vUv);
+    // 4-tap rotated-grid supersampling at -1.0 mip bias in linear light so thin text strokes keep contrast.
+    vec3 lin = (
+      toLinear(texture2D(uMap, vUv + 0.375 * dx + 0.125 * dy, -1.0).rgb) +
+      toLinear(texture2D(uMap, vUv - 0.375 * dx - 0.125 * dy, -1.0).rgb) +
+      toLinear(texture2D(uMap, vUv - 0.125 * dx + 0.375 * dy, -1.0).rgb) +
+      toLinear(texture2D(uMap, vUv + 0.125 * dx - 0.375 * dy, -1.0).rgb)
+    ) * 0.25;
+    vec3 c = toSrgb(lin);
+
+    if (uSharpness > 0.001) {
+      vec2 texel = 1.0 / max(uTexSize, vec2(1.0));
+      float lx = length(dx);
+      float ly = length(dy);
+      vec2 stepX = lx > 1e-6 ? dx * max(1.0, texel.x / lx) : vec2(texel.x, 0.0);
+      vec2 stepY = ly > 1e-6 ? dy * max(1.0, texel.y / ly) : vec2(0.0, texel.y);
+      vec3 n = texture2D(uMap, vUv + stepY, -0.5).rgb;
+      vec3 s = texture2D(uMap, vUv - stepY, -0.5).rgb;
+      vec3 e = texture2D(uMap, vUv + stepX, -0.5).rgb;
+      vec3 w = texture2D(uMap, vUv - stepX, -0.5).rgb;
+      vec3 mn = min(min(min(n, s), min(e, w)), c);
+      vec3 mx = max(max(max(n, s), max(e, w)), c);
+      vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
+      float peak = -1.0 / mix(8.0, 5.0, uSharpness);
+      vec3 wgt = amp * peak;
+      c = clamp((c + (n + s + e + w) * wgt) / (1.0 + 4.0 * wgt), 0.0, 1.0);
+    }
+    // The video is uploaded as RGBA8 display sRGB, matching the WebGL/XR display output.
+    gl_FragColor = vec4(c, 1.0);
+  }
+`;
+
 /** Creates the eye-buffer video material: 5-tap zero-pow perceptual CAS sharpening. */
 export function createCrispScreenMaterial(sharpness = 0.45): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
@@ -120,6 +182,21 @@ export function createCrispScreenMaterial(sharpness = 0.45): THREE.ShaderMateria
     },
     vertexShader: CRISP_SCREEN_VERT,
     fragmentShader: CRISP_SCREEN_FRAG,
+  });
+}
+
+/** Creates the high-quality eye-buffer video material: 4-tap linear-light RGSS + perceptual CAS. */
+export function createRgssScreenMaterial(sharpness = 0.5): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    name: 'virtual-screen-rgss',
+    toneMapped: false,
+    uniforms: {
+      uMap: { value: null as THREE.Texture | null },
+      uTexSize: { value: new THREE.Vector2(1920, 1080) },
+      uSharpness: { value: Math.min(1, Math.max(0, sharpness)) },
+    },
+    vertexShader: CRISP_SCREEN_VERT,
+    fragmentShader: CRISP_RGSS_FRAG,
   });
 }
 
@@ -153,7 +230,7 @@ export class VirtualScreen {
   private canvasPainted = -1;
   private canvasW = 0;
   private canvasH = 0;
-  private readonly fallbackMat: THREE.ShaderMaterial;
+  private fallbackMat: THREE.ShaderMaterial;
   private readonly punchThroughMat: THREE.MeshBasicMaterial;
   private readonly waiting: StatusScreen;
   private readonly hint: Tag;
@@ -164,7 +241,9 @@ export class VirtualScreen {
   /** The size the video texture's storage was made for; 0 before the first upload. */
   private videoTexW = 0;
   private videoTexH = 0;
-  private readonly maxAnisotropy: number;
+  private maxAnisotropy: number;
+  private sharpness: number;
+  private filter: ScreenFilterMode;
   private label: string;
   private hasStream = false;
   private frameDirty = false;
@@ -190,12 +269,16 @@ export class VirtualScreen {
   private chrome: (ScreenChrome & { grip: Tag; mark: Tag; holder: THREE.Group }) | null = null;
   /** The size or shape changed since the layer was last placed. */
   layoutDirty = false;
+  /** The video resolution changed relative to the active XRQuadLayer texture size. */
+  layerSizeDirty = false;
 
   constructor(options: VirtualScreenOptions) {
     this.label = options.label;
     this.widthM = options.widthM;
     this.heightM = options.heightM;
     this.maxAnisotropy = Math.min(16, Math.max(1, options.maxAnisotropy));
+    this.sharpness = Math.min(1, Math.max(0, options.sharpness ?? 0.45));
+    this.filter = options.filter ?? 'fast';
 
     this.video = document.createElement('video');
     this.video.muted = true;
@@ -219,7 +302,10 @@ export class VirtualScreen {
     this.group.add(this.bezelMesh);
 
     const screenGeo = new THREE.PlaneGeometry(1, 1);
-    this.fallbackMat = createCrispScreenMaterial(options.sharpness ?? 0.45);
+    this.fallbackMat =
+      this.filter === 'rgss'
+        ? createRgssScreenMaterial(this.sharpness)
+        : createCrispScreenMaterial(this.sharpness);
     // Alpha-0 depth-writing hole material for XRQuadLayer underlay punch-through.
     this.punchThroughMat = new THREE.MeshBasicMaterial({
       color: 0x000000,
@@ -467,10 +553,56 @@ export class VirtualScreen {
     return tex;
   }
 
+  /** Updates anisotropy, sharpening, and filter mode live without rebuilding the screen mesh. */
+  setQuality(opts: { maxAnisotropy?: number; sharpness?: number; filter?: ScreenFilterMode }): void {
+    if (opts.maxAnisotropy !== undefined) {
+      const nextAniso = Math.min(16, Math.max(1, opts.maxAnisotropy));
+      if (nextAniso !== this.maxAnisotropy) {
+        this.maxAnisotropy = nextAniso;
+        if (this.videoTex && this.videoTex.anisotropy !== nextAniso) {
+          this.videoTex.anisotropy = nextAniso;
+          this.videoTex.needsUpdate = true;
+        }
+        if (this.canvasTex && this.canvasTex.anisotropy !== nextAniso) {
+          this.canvasTex.anisotropy = nextAniso;
+          this.canvasTex.needsUpdate = true;
+        }
+      }
+    }
+    if (opts.sharpness !== undefined) {
+      this.sharpness = Math.min(1, Math.max(0, opts.sharpness));
+      this.fallbackMat.uniforms.uSharpness.value = this.sharpness;
+    }
+    if (opts.filter !== undefined && opts.filter !== this.filter) {
+      this.filter = opts.filter;
+      const prev = this.fallbackMat;
+      const next =
+        this.filter === 'rgss'
+          ? createRgssScreenMaterial(this.sharpness)
+          : createCrispScreenMaterial(this.sharpness);
+      next.uniforms.uMap.value = prev.uniforms.uMap.value;
+      (next.uniforms.uTexSize.value as THREE.Vector2).copy(prev.uniforms.uTexSize.value as THREE.Vector2);
+      this.fallbackMat = next;
+      if (this.screenMesh.material === prev) {
+        this.screenMesh.material = next;
+      }
+      prev.dispose();
+    }
+  }
+
+  private checkLayerSize(width: number, height: number): void {
+    if (!this.xrLayer || !(width > 0 && height > 0)) return;
+    const [wantW, wantH] = quadPixelSize(width, height);
+    if (this.xrLayer.textureWidth !== wantW || this.xrLayer.textureHeight !== wantH) {
+      this.layerSizeDirty = true;
+    }
+  }
+
   /** Marks the video's current frame for upload; false while the video does not know its size. */
   private flagVideoUpload(): boolean {
     const { videoWidth: w, videoHeight: h } = this.video;
     if (!this.videoTex || !(w > 0 && h > 0)) return false;
+    this.checkLayerSize(w, h);
     if (w !== this.videoTexW || h !== this.videoTexH) {
       // Three.js sizes the storage from the element's width and height, which stay 0 unless set.
       this.video.width = w;
@@ -517,6 +649,7 @@ export class VirtualScreen {
           this.sourceHeight = this.video.videoHeight;
           this.fallbackMat.uniforms.uTexSize.value.set(this.sourceWidth, this.sourceHeight);
           this.setAspect(this.sourceWidth / this.sourceHeight);
+          this.checkLayerSize(this.sourceWidth, this.sourceHeight);
         }
         this.scheduleRvfc();
       });
@@ -548,11 +681,12 @@ export class VirtualScreen {
     const transform = this.layerTransform(refFromWorld);
 
     const halfExtents = quadLayerHalfExtents(this.widthM, this.heightM);
+    const [viewPixelWidth, viewPixelHeight] = quadPixelSize(this.sourceWidth, this.sourceHeight);
     try {
       const layer = ext.createQuadLayer({
         space: refSpace,
-        viewPixelWidth: Math.min(2560, Math.max(1280, this.sourceWidth)),
-        viewPixelHeight: Math.min(1440, Math.max(720, this.sourceHeight)),
+        viewPixelWidth,
+        viewPixelHeight,
         width: halfExtents.width,
         height: halfExtents.height,
         transform,
@@ -562,6 +696,7 @@ export class VirtualScreen {
       });
       this.xrLayer = layer;
       this.usingUnderlay = true;
+      this.layerSizeDirty = false;
       if (this.hasStream) {
         this.screenMesh.material = this.punchThroughMat;
       }
@@ -578,6 +713,7 @@ export class VirtualScreen {
     (this.xrLayer as { destroy?: () => void } | null)?.destroy?.();
     this.xrLayer = null;
     this.usingUnderlay = false;
+    this.layerSizeDirty = false;
     this.screenMesh.material = this.canvasMat ?? this.fallbackMat;
     // The texture was not fed while the layer showed the video, and a still picture sends no new frame.
     if (this.hasStream) this.frameDirty = true;

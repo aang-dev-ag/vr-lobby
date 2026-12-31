@@ -44,9 +44,9 @@ export async function startSteamWindowCapture(
   } = {
     video: {
       displaySurface: 'window',
-      width: { ideal: 1920, max: 2560 },
-      height: { ideal: 1080, max: 1440 },
-      frameRate: { ideal: 30, max: 60 },
+      width: { ideal: 3840, max: 3840 },
+      height: { ideal: 2160, max: 2160 },
+      frameRate: { ideal: 60, max: 60 },
     },
     audio: false,
     surfaceSwitching: 'include',

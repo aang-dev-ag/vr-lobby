@@ -29,3 +29,14 @@ sharer's browser. Reported 2026-12-28 as visibly softer than a direct capture, w
 forwarded pictures now get 12 Mbps at 1080p (`FORWARDED_BITRATE`). Read from the code, not measured: whether
 12 is enough, or what it costs a Frame's decoder, is unverified. Forwarding the H.264 without the second encode
 would need the bridge to talk to the friend.
+
+## Per-player quality-first streaming (2026-12-31)
+
+`SHARE_TIERS` now starts at `3840×2160 @ 60 fps` (down to `960×540 @ 15 fps`), within protocol v2
+`screen_limits` bounds so N-1 builds still accept them. `ShareGovernor` supports `autoAdapt = false` (default on
+PC `quality` / `max` presets so a fast PC never gets silently downgraded), and `ScreenChannel` supports
+`max` / `high` / `standard` outgoing bitrate profiles (up to `50 Mbps` ceiling, High-profile H.264 preferred).
+All three knobs (`screens.receive_quality`, `screens.auto_reduce`, `screens.send_bitrate`) are configurable per
+player in **All settings → Screens**. Bridge video presets now include `ultra` (4K60, 100 Mbps) and `max`
+(4K90, 140 Mbps), and `DEFAULT_STREAM_PREFS` is `1440p60` at `60 Mbps`. `XRQuadLayer` allows up to 4K and
+rebuilds when video dimensions change. Verified in unit tests, not yet re-checked on a worn headset.

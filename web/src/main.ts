@@ -79,6 +79,7 @@ import { createLocalScreenControls } from './screen/localScreenControls.ts';
 import { createLocalScreens, handedScreens, type LocalScreen } from './screen/localScreens.ts';
 import { type ScreenShareHandle } from './screen/screenCapture.ts';
 import { LobbyScene, type SceneHandoff } from './scene/lobbyScene.ts';
+import { DISPLAY_SETTINGS_KEY, displaySettingsStore, shareTierFor, type DisplaySettings } from './scene/displaySettings.ts';
 import { ShareGovernor } from './screen/shareQuality.ts';
 import { BACKDROPS, DEFAULT_BACKDROP_ID } from './scene/backdrops.ts';
 import { handPoseToWire, type HandPose, type Handedness } from './xr/hands.ts';
@@ -943,7 +944,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     onTalkButton: (side, down, aimed) => {
       talk.vrButton(side, down, aimed);
     },
-  });
+  }, readStored(DISPLAY_SETTINGS_KEY));
 
   // What is declared further down is asked for only when the page is shown or pressed.
   const personasPage = createPersonasPage({
@@ -1019,6 +1020,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     voiceEngine.setVolume(Number(settings.voice) / 100);
     writeStored(COMFORT_KEY, JSON.stringify(settings));
   });
+  let onDisplayChange: ((s: DisplaySettings) => void) | null = null;
+  const display = displaySettingsStore(readStored(DISPLAY_SETTINGS_KEY), lobbyScene.hardwareProfileId, (s) => {
+    lobbyScene.setDisplaySettings(s);
+    onDisplayChange?.(s);
+    writeStored(DISPLAY_SETTINGS_KEY, JSON.stringify(s));
+  });
 
   // Every setting of this player (docs/CONFIG.md): the wrist menu, the config menu and their agents read it.
   const settings = createSettings({
@@ -1027,6 +1034,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     changed: () => menuSync.poke(),
     el: $,
     comfort,
+    display,
     background: () => lobbyScene.backdropId,
     thumbnails: lobbyScene.thumbnails,
     setBackground: (id) => changeBackdrop(id),
@@ -2379,7 +2387,14 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   lobbyScene.setLocalSeat(localPeerId);
 
-  const shareGovernor = new ShareGovernor(lobbyScene.graphics.shareTier);
+  const shareGovernor = new ShareGovernor(shareTierFor(display.settings.receiveQuality), display.settings.autoReduce);
+  onDisplayChange = (s) => {
+    world.media.visuals.setProfile(lobbyScene.graphics);
+    world.view.setProfile(lobbyScene.graphics);
+    captionPanel.setProfile(lobbyScene.graphics);
+    peer?.setShareBitrateProfile(s.sendBitrate);
+    if (shareGovernor.setPolicy(shareTierFor(s.receiveQuality), s.autoReduce)) sendScreenLimits();
+  };
   const monitor: DiagnosticsMonitor = new DiagnosticsMonitor({
     scene: () => lobbyScene,
     peer: () => peer,
@@ -2870,6 +2885,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       displayName: localDisplayName,
       signaling: transport,
       iceServers: buildIceServers(),
+      shareBitrate: display.settings.sendBitrate,
       ...(adopt !== undefined ? { adopt } : {}),
       callbacks: {
         onStatus: (s) => setStatus(s),
@@ -3618,6 +3634,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     xrDiagnostics: lobbyScene.xrDiagnostics,
     baseLayerName: lobbyScene.baseLayerName,
     graphics: lobbyScene.graphics.id,
+    display: display.settings,
     render: { ...lobbyScene.renderer.info.render },
     xrRigPose: lobbyScene.xrRigPose,
     seatLocalHead: lobbyScene.getSeatLocalHead(),

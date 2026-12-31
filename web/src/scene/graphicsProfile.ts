@@ -10,6 +10,8 @@ export interface GraphicsProfile {
   readonly eyeWidthPx: number | null;
   /** Upper cap on per-eye width (px) when WebXR/SteamVR supersampling asks for more, or null for no cap. */
   readonly maxEyeWidthPx: number | null;
+  /** Optional relative WebXR framebuffer scale multiplier when eyeWidthPx and maxEyeWidthPx are null. */
+  readonly eyeScale?: number;
   /** Draw costly skies once into a cube map (still picture) instead of per pixel every frame. */
   readonly bakeSkies: boolean;
   /** Cube face width (px) when baking skies. */
@@ -20,6 +22,14 @@ export interface GraphicsProfile {
   readonly maxAnisotropy: number;
   /** Mild CAS sharpening strength (0..1) applied to virtual screens. */
   readonly screenSharpness: number;
+  /** Screen shader filter mode: fast 5-tap CAS or 4-tap linear-light RGSS + CAS. */
+  readonly screenFilter?: 'fast' | 'rgss';
+  /** Distance sharpness preference for UI mipmap LOD bias. */
+  readonly distanceSharpness?: 'high' | 'normal' | 'soft';
+  /** Anti-aliasing quality preference for grid smoothing and cutout alpha-to-coverage. */
+  readonly antiAliasing?: 'high' | 'standard' | 'off';
+  /** 3D world geometry, texture, and label detail preference. */
+  readonly worldDetail?: 'high' | 'normal' | 'low';
   /** Where the friend's shared screen starts in SHARE_TIERS; it steps down by itself if needed. */
   readonly shareTier: number;
 }
@@ -89,20 +99,24 @@ export function readGpuName(gl: Pick<WebGL2RenderingContext, 'getExtension' | 'g
 }
 
 /** WebXR framebuffer scale that turns the browser's default eye width into `targetPx`. */
-export function framebufferScaleFor(targetPx: number, defaultEyePx: number): number {
+export function framebufferScaleFor(targetPx: number, defaultEyePx: number, maxScale = 1.5): number {
   if (!(defaultEyePx > 0)) return 1;
-  return Math.min(1.5, Math.max(0.5, targetPx / defaultEyePx));
+  return Math.min(maxScale, Math.max(0.5, targetPx / defaultEyePx));
 }
 
 /** WebXR framebuffer scale for a profile given the browser's default per-eye width. */
 export function profileFramebufferScale(
-  profile: Pick<GraphicsProfile, 'eyeWidthPx' | 'maxEyeWidthPx'>,
+  profile: Pick<GraphicsProfile, 'eyeWidthPx' | 'maxEyeWidthPx' | 'eyeScale'>,
   defaultEyePx: number,
+  maxScale = 1.5,
 ): number {
   if (!(defaultEyePx > 0)) return 1;
-  if (profile.eyeWidthPx !== null) return framebufferScaleFor(profile.eyeWidthPx, defaultEyePx);
+  if (profile.eyeWidthPx !== null) return framebufferScaleFor(profile.eyeWidthPx, defaultEyePx, maxScale);
   if (profile.maxEyeWidthPx !== null && defaultEyePx > profile.maxEyeWidthPx) {
-    return framebufferScaleFor(profile.maxEyeWidthPx, defaultEyePx);
+    return framebufferScaleFor(profile.maxEyeWidthPx, defaultEyePx, maxScale);
+  }
+  if (profile.eyeScale !== undefined && Number.isFinite(profile.eyeScale) && profile.eyeScale !== 1) {
+    return Math.min(maxScale, Math.max(0.5, profile.eyeScale));
   }
   return 1;
 }

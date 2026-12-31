@@ -15,7 +15,7 @@ import type { PointerInput, VideoSourceManifest, KeyboardInput as WireKeyboardIn
 /** The key of the one record in the `prefs` store. */
 export const PREFS_KEY = 'prefs';
 
-export const DEFAULT_STREAM_PREFS: Readonly<VideoStreamPrefs> = { width: 1920, height: 1080, fps: 60, bitrate_kbps: 20000, app: 'Desktop' };
+export const DEFAULT_STREAM_PREFS: Readonly<VideoStreamPrefs> = { width: 2560, height: 1440, fps: 60, bitrate_kbps: 60000, app: 'Desktop' };
 
 const MAX_SOURCES = 16;
 /** As the bridge types or takes back by one message. */

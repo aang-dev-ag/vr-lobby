@@ -20,9 +20,18 @@ import { readTalkButton } from '../xr/talkButton.ts';
 import type { QuickSource } from '../xr/quickMenu.ts';
 import type { MenuState, MenuTarget } from '../xr/wristMenu.ts';
 import { WristMenus } from '../xr/wristMenus.ts';
+import { setUiQuality } from '../ui/canvasMaterial.ts';
 import { Backdrop } from './backdrops.ts';
+import {
+  flatPixelRatioFor,
+  parseDisplaySettings,
+  resolveGraphicsProfile,
+  sameDisplaySettings,
+  uiLodBiasFor,
+  type DisplaySettings,
+} from './displaySettings.ts';
 import { FlatInput } from './flatInput.ts';
-import { chooseGraphicsProfile, readGpuName, type GraphicsProfile } from './graphicsProfile.ts';
+import { chooseGraphicsProfile, readGpuName, type GraphicsProfile, type GraphicsProfileId } from './graphicsProfile.ts';
 import { Locomotion } from './locomotion.ts';
 import { makePointerDot } from './pointerMeshes.ts';
 import { SceneCapture, type Capture, type CaptureRequest } from './sceneCapture.ts';
@@ -83,7 +92,9 @@ export class LobbyScene {
   /** The panel of the player's agent (set by the app). */
   agentPanel: ScenePanel | null = null;
 
-  readonly graphics: GraphicsProfile;
+  private readonly hardwareProfile: GraphicsProfile;
+  private graphicsProfile: GraphicsProfile;
+  private displaySettings: DisplaySettings;
   private readonly backdrop: Backdrop;
   private readonly wristMenu: WristMenus;
   private readonly callbacks: LobbySceneCallbacks;
@@ -124,7 +135,7 @@ export class LobbyScene {
   private readonly tmpFwd = new THREE.Vector3();
   private readonly tmpMat = new THREE.Matrix4();
 
-  constructor(canvas: HTMLCanvasElement, callbacks: LobbySceneCallbacks) {
+  constructor(canvas: HTMLCanvasElement, callbacks: LobbySceneCallbacks, initialDisplayStored = '') {
     this.callbacks = callbacks;
 
     const glContext = createXRCompatibleWebGL2Context(canvas);
@@ -135,20 +146,32 @@ export class LobbyScene {
       alpha: true,
       powerPreference: 'high-performance',
     });
-    this.graphics = chooseGraphicsProfile({
+    this.hardwareProfile = chooseGraphicsProfile({
       search: window.location.search,
       userAgent: navigator.userAgent,
       gpu: readGpuName(this.renderer.getContext() as WebGL2RenderingContext),
     });
-    this.backdrop = new Backdrop(this.graphics);
+    this.displaySettings = parseDisplaySettings(initialDisplayStored, this.hardwareProfile.id);
+    this.graphicsProfile = resolveGraphicsProfile(
+      this.hardwareProfile,
+      this.displaySettings,
+      window.location.search,
+    );
+    const aniso = Math.min(this.graphicsProfile.maxAnisotropy, this.renderer.capabilities.getMaxAnisotropy());
+    setUiQuality({
+      anisotropy: aniso,
+      lodBias: uiLodBiasFor(this.displaySettings.distanceSharpness),
+      smoothCutout: this.displaySettings.antiAliasing !== 'off',
+    });
+    this.backdrop = new Backdrop(this.graphicsProfile);
     // Reading back shader logs stalls the first frame, which shows as a freeze in a live update.
     this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(flatPixelRatioFor(this.displaySettings.eyeResolution, window.devicePixelRatio || 1));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.xr.enabled = true;
     this.renderer.xr.setReferenceSpaceType('local-floor');
-    this.renderer.xr.setFoveation(this.graphics.foveation);
+    this.renderer.xr.setFoveation(this.graphicsProfile.foveation);
     // Opaque sky clear alpha=1.0 so XRProjectionLayer blendTextureSourceAlpha punch-through works cleanly.
     this.renderer.setClearColor(CLEAR_COLOR_HEX, 1);
 
@@ -163,8 +186,9 @@ export class LobbyScene {
     this.buildEnvironment();
 
     this.screens = new ScreenRoom(
-      Math.min(this.graphics.maxAnisotropy, this.renderer.capabilities.getMaxAnisotropy()),
-      this.graphics.screenSharpness,
+      aniso,
+      this.graphicsProfile.screenSharpness,
+      this.graphicsProfile.screenFilter ?? 'fast',
     );
     this.scene.add(this.screens.group);
     this.holds = new ScreenHolds(this.screens, {
@@ -208,7 +232,8 @@ export class LobbyScene {
       renderer: this.renderer,
       camera: this.camera,
       xrRig: this.xrRig,
-      graphics: this.graphics,
+      graphics: this.graphicsProfile,
+      getGraphics: () => this.graphicsProfile,
       clearColorHex: CLEAR_COLOR_HEX,
       screens: this.screens,
       callbacks: this.callbacks,
@@ -282,8 +307,44 @@ export class LobbyScene {
     this.scene.add(keyLight);
   }
 
+  get graphics(): GraphicsProfile { return this.graphicsProfile; }
+  get hardwareProfileId(): GraphicsProfileId { return this.hardwareProfile.id; }
   get backdropId(): string { return this.backdrop.id; }
   get backdropBaked(): boolean { return this.backdrop.baked; }
+
+  setDisplaySettings(settings: DisplaySettings): void {
+    if (sameDisplaySettings(settings, this.displaySettings)) return;
+    const prev = this.graphicsProfile;
+    const next = resolveGraphicsProfile(this.hardwareProfile, settings, window.location.search);
+    const eyeScaleChanged =
+      next.eyeWidthPx !== prev.eyeWidthPx ||
+      next.maxEyeWidthPx !== prev.maxEyeWidthPx ||
+      (next.eyeScale ?? 1) !== (prev.eyeScale ?? 1);
+    this.displaySettings = { ...settings };
+    this.graphicsProfile = next;
+    if (!this.inVR) {
+      this.renderer.setPixelRatio(flatPixelRatioFor(settings.eyeResolution, window.devicePixelRatio || 1));
+      this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    }
+    this.renderer.xr.setFoveation(next.foveation);
+    const aniso = Math.min(next.maxAnisotropy, this.renderer.capabilities.getMaxAnisotropy());
+    setUiQuality({
+      anisotropy: aniso,
+      lodBias: uiLodBiasFor(settings.distanceSharpness),
+      smoothCutout: settings.antiAliasing !== 'off',
+    });
+    this.screens.setQuality({
+      maxAnisotropy: aniso,
+      sharpness: next.screenSharpness,
+      filter: next.screenFilter ?? 'fast',
+    });
+    this.backdrop.setQuality({
+      bakeSkies: next.bakeSkies,
+      skyFacePx: next.skyFacePx,
+      smoothGrid: settings.antiAliasing !== 'off',
+    });
+    this.xr.applyGraphicsChange(eyeScaleChanged);
+  }
 
   /** The press that is being handled pulled the screen `id` into the room: it is carried until let go. */
   pullScreen(id: string): void {

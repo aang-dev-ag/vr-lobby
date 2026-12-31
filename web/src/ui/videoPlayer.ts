@@ -1,5 +1,6 @@
 import type { SoundLevel } from './soundOptions.ts';
 import * as THREE from 'three';
+import { getUiAnisotropy } from './canvasMaterial.ts';
 import type { Ctx2D } from './draw.ts';
 import type { Op } from './ops.ts';
 import { head } from './text.ts';
@@ -173,7 +174,7 @@ class VideoPlayer {
     // A screen is shown much smaller than it is; without mipmaps its text shimmers.
     texture.minFilter = THREE.LinearMipmapLinearFilter;
     texture.generateMipmaps = true;
-    texture.anisotropy = 4;
+    texture.anisotropy = getUiAnisotropy();
     texture.needsUpdate = true;
     this.texture = texture;
     this.mesh.material.map = texture;

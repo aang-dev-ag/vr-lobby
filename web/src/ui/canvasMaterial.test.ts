@@ -4,9 +4,11 @@ import {
   createCanvasMaterial,
   createCanvasMaterial as makeMat,
   createCanvasTexture,
+  getUiAnisotropy,
   setCanvasMaterialHover,
   setCanvasMaterialMap,
   setCanvasMaterialOpacity,
+  setUiQuality,
 } from './canvasMaterial.ts';
 
 describe('canvasMaterial', () => {
@@ -71,5 +73,39 @@ describe('canvasMaterial', () => {
 
     tex.dispose();
     mat.dispose();
+  });
+
+  it('updates managed textures and materials live via setUiQuality and stops updating after dispose', () => {
+    setUiQuality({ anisotropy: 4, lodBias: 0, smoothCutout: true });
+    const managed = createCanvasTexture({ width: 64, height: 64 } as HTMLCanvasElement);
+    const explicit = createCanvasTexture({ width: 64, height: 64 } as HTMLCanvasElement, 2);
+    const mat = createCanvasMaterial({ alphaTest: 0.5 });
+
+    expect(getUiAnisotropy()).toBe(4);
+    expect(managed.anisotropy).toBe(4);
+    expect(explicit.anisotropy).toBe(2);
+    expect(mat.uniforms.uLodBias!.value).toBe(0);
+    expect(mat.uniforms.uSmoothCutout!.value).toBe(1);
+
+    const startVersion = managed.version;
+    setUiQuality({ anisotropy: 16, lodBias: -0.65, smoothCutout: false });
+    expect(getUiAnisotropy()).toBe(16);
+    expect(managed.anisotropy).toBe(16);
+    expect(managed.version).toBe(startVersion + 1);
+    expect(explicit.anisotropy).toBe(2);
+    expect(mat.uniforms.uLodBias!.value).toBe(-0.65);
+    expect(mat.uniforms.uSmoothCutout!.value).toBe(0);
+
+    // Repeating the same anisotropy must not trigger another texture upload.
+    setUiQuality({ anisotropy: 16, lodBias: -0.25 });
+    expect(managed.version).toBe(startVersion + 1);
+    expect(mat.uniforms.uLodBias!.value).toBe(-0.25);
+
+    managed.dispose();
+    mat.dispose();
+    setUiQuality({ anisotropy: 4, lodBias: 0, smoothCutout: true });
+    expect(managed.anisotropy).toBe(16);
+    expect(mat.uniforms.uLodBias!.value).toBe(-0.25);
+    explicit.dispose();
   });
 });

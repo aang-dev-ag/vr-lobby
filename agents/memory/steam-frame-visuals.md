@@ -42,6 +42,17 @@ Already at maximum, nothing to gain: three.js requests full fixed foveation by d
 **Not yet verified on a Frame:** the GPU name Chromium reports there, frame rate at 1728, comfort.
 If it misses 72 fps, lower `eyeWidthPx` first (1440 at the least).
 
+## Per-player Display settings (2026-12-31)
+
+Quality-compromising optimizations are now optional and configurable per player in **All settings → Display**
+(`vr-lobby.display`, `web/src/scene/displaySettings.ts`, never synced). `GRAPHICS_PROFILES` remains the hardware
+reference baseline; on PC (`full`) the default preset is `quality` (native eye resolution, 16× anisotropy,
+`-0.65` UI mip bias, smooth anti-aliased `fwidth()` floor grid & cutout `alphaToCoverage` / soft panel edges,
+4-tap linear-light RGSS + CAS screen shader, high world detail, `baked-2k` sky so the headless perf gate passes,
+with `live` and `baked-4k` selectable). On `steam-frame` the default preset is `performance`. Verified in unit
+tests, typecheck, lint, dep-check, bundle build, and hygiene check (not yet run through live `check:perf` on
+this machine because no Chrome/Chromium binary is installed, and not yet re-checked on a worn headset).
+
 ## Native renderer (M2, removed 2026-12-30)
 
 The native client is gone. Kept for what it showed about the Steam Frame. It was implemented and smoke-tested on a

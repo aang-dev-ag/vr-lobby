@@ -25,19 +25,68 @@ const CANVAS_VERT = /* glsl */ `
   }
 `;
 
+export interface UiQuality {
+  anisotropy: number;
+  lodBias: number;
+  smoothCutout: boolean;
+}
+
+const uiQuality: UiQuality = { anisotropy: 4, lodBias: 0, smoothCutout: true };
+const managedTextures = new Set<THREE.CanvasTexture>();
+const managedMaterials = new Set<THREE.ShaderMaterial>();
+
+export function getUiAnisotropy(): number {
+  return uiQuality.anisotropy;
+}
+
+/** Updates anisotropy, mipmap LOD bias, and cutout border smoothing across live UI surfaces. */
+export function setUiQuality(next: Partial<UiQuality>): void {
+  const nextAniso =
+    next.anisotropy === undefined ? uiQuality.anisotropy : Math.min(16, Math.max(1, next.anisotropy));
+  const anisoChanged = nextAniso !== uiQuality.anisotropy;
+  uiQuality.anisotropy = nextAniso;
+  if (next.lodBias !== undefined) {
+    uiQuality.lodBias = Math.min(0.5, Math.max(-1.5, next.lodBias));
+  }
+  if (next.smoothCutout !== undefined) {
+    uiQuality.smoothCutout = next.smoothCutout;
+  }
+  if (anisoChanged) {
+    for (const tex of managedTextures) {
+      if (tex.anisotropy !== uiQuality.anisotropy) {
+        tex.anisotropy = uiQuality.anisotropy;
+        tex.needsUpdate = true;
+      }
+    }
+  }
+  const smooth = uiQuality.smoothCutout ? 1 : 0;
+  for (const mat of managedMaterials) {
+    if (mat.uniforms.uLodBias) mat.uniforms.uLodBias.value = uiQuality.lodBias;
+    if (mat.uniforms.uSmoothCutout) mat.uniforms.uSmoothCutout.value = smooth;
+  }
+}
+
 const CANVAS_FRAG_BASE = /* glsl */ `
-  precision mediump float;
+  precision highp float;
   uniform sampler2D uMap;
   uniform float uHasMap;
   uniform float uAlphaTest;
   uniform float uOpacity;
+  uniform float uLodBias;
+  uniform float uSmoothCutout;
   varying vec2 vUv;
 
   void main() {
     if (uHasMap < 0.5) discard;
-    vec4 c = texture2D(uMap, vUv);
+    vec4 c = texture2D(uMap, vUv, uLodBias);
     c.a *= uOpacity;
-    if (c.a < uAlphaTest) discard;
+    if (uAlphaTest > 0.0) {
+      if (uSmoothCutout > 0.5) {
+        if (c.a < 0.02) discard;
+      } else if (c.a < uAlphaTest) {
+        discard;
+      }
+    }
     // Canvas2D pixels are already display sRGB, matching WebGL canvas, XRWebGLLayer, and SceneCapture RGBA8 targets.
     gl_FragColor = c;
   }
@@ -49,6 +98,8 @@ const CANVAS_FRAG_HOVER = /* glsl */ `
   uniform float uHasMap;
   uniform float uAlphaTest;
   uniform float uOpacity;
+  uniform float uLodBias;
+  uniform float uSmoothCutout;
   uniform vec2 uCanvasSize;
   uniform vec4 uHoverRect;
   uniform vec3 uHoverStyle;
@@ -56,7 +107,7 @@ const CANVAS_FRAG_HOVER = /* glsl */ `
 
   void main() {
     if (uHasMap < 0.5) discard;
-    vec4 c = texture2D(uMap, vUv);
+    vec4 c = texture2D(uMap, vUv, uLodBias);
     if (uHoverRect.z > 0.0 && uHoverRect.w > 0.0) {
       vec2 p = vec2(vUv.x, 1.0 - vUv.y) * uCanvasSize;
       if (p.x >= uHoverStyle.z) {
@@ -76,7 +127,13 @@ const CANVAS_FRAG_HOVER = /* glsl */ `
       }
     }
     c.a *= uOpacity;
-    if (c.a < uAlphaTest) discard;
+    if (uAlphaTest > 0.0) {
+      if (uSmoothCutout > 0.5) {
+        if (c.a < 0.02) discard;
+      } else if (c.a < uAlphaTest) {
+        discard;
+      }
+    }
     // Canvas2D pixels are already display sRGB, matching WebGL canvas, XRWebGLLayer, and SceneCapture RGBA8 targets.
     gl_FragColor = c;
   }
@@ -86,10 +143,18 @@ const CANVAS_FRAG_HOVER = /* glsl */ `
  * Creates a CanvasTexture stored as `GL_RGBA8` (`THREE.NoColorSpace`) instead of `GL_SRGB8_ALPHA8`,
  * keeping Chrome/ANGLE D3D11 on its GPU-to-GPU blit fast path instead of synchronous CPU readback.
  */
-export function createCanvasTexture(canvas: HTMLCanvasElement, anisotropy = 4): THREE.CanvasTexture {
+export function createCanvasTexture(canvas: HTMLCanvasElement, anisotropy?: number): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.NoColorSpace;
-  if (anisotropy > 1) tex.anisotropy = anisotropy;
+  const managed = anisotropy === undefined;
+  const value = managed ? uiQuality.anisotropy : anisotropy;
+  if (value > 1) tex.anisotropy = value;
+  if (managed) {
+    managedTextures.add(tex);
+    tex.addEventListener('dispose', () => {
+      managedTextures.delete(tex);
+    });
+  }
   return tex;
 }
 
@@ -102,13 +167,15 @@ export function createCanvasMaterial(options: CanvasMaterialOptions = {}): THREE
     uHasMap: { value: options.map ? 1 : 0 },
     uAlphaTest: { value: options.alphaTest ?? 0 },
     uOpacity: { value: opacity },
+    uLodBias: { value: uiQuality.lodBias },
+    uSmoothCutout: { value: uiQuality.smoothCutout ? 1 : 0 },
   };
   if (hasHover) {
     uniforms.uCanvasSize = { value: new THREE.Vector2(options.hoverCanvasSize![0], options.hoverCanvasSize![1]) };
     uniforms.uHoverRect = { value: new THREE.Vector4(0, 0, 0, 0) };
     uniforms.uHoverStyle = { value: new THREE.Vector3(18, 7, 0) };
   }
-  return new THREE.ShaderMaterial({
+  const mat = new THREE.ShaderMaterial({
     name: hasHover ? 'ui-canvas-hover' : 'ui-canvas',
     transparent: true,
     toneMapped: false,
@@ -119,6 +186,11 @@ export function createCanvasMaterial(options: CanvasMaterialOptions = {}): THREE
     vertexShader: CANVAS_VERT,
     fragmentShader: hasHover ? CANVAS_FRAG_HOVER : CANVAS_FRAG_BASE,
   });
+  managedMaterials.add(mat);
+  mat.addEventListener('dispose', () => {
+    managedMaterials.delete(mat);
+  });
+  return mat;
 }
 
 export function setCanvasMaterialMap(mat: THREE.ShaderMaterial, tex: THREE.Texture | null): void {
