@@ -510,6 +510,7 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     get canControlConvo() {
       return live()?.acp.canControlConvo ?? false;
     },
+    interrupt: (key, player) => live()?.interrupt(key, player),
     cancelAgent() {
       live()?.speech.stopSpeaking();
       return sendUnlessGone((acp) => acp.cancelAgent());

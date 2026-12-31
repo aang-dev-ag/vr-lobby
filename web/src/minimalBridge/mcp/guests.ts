@@ -22,6 +22,8 @@ export const THREAD_ID_RE = /^[A-Za-z0-9:._-]{1,128}$/;
 export interface ThreadLink {
   send(thread: GuestThread, message: string): Promise<void>;
   settle(thread: GuestThread): Promise<void>;
+  /** Stops the run under way; does nothing to an idle thread. */
+  interrupt(thread: GuestThread, reason: string): Promise<void>;
   /** `over`: settled or archived, so its puppet leaves. `working`: a run of it is under way. */
   look(thread: GuestThread): Promise<'over' | 'working' | 'idle'>;
 }
@@ -48,6 +50,9 @@ export function createThreadLink(options: { endpoint: () => string | null; open:
   return {
     async send(thread, message) {
       await (await open())('t3_thread_send', { ...target(thread), message, mode: 'auto' });
+    },
+    async interrupt(thread, reason) {
+      await (await open())('t3_thread_interrupt', { ...target(thread), reason });
     },
     async settle(thread) {
       await (await open())('t3_thread_organize', { ...target(thread), action: 'settle' });

@@ -29,6 +29,8 @@ export interface VoiceShareOptions {
   hears: () => boolean;
   /** A voice of the friend's puppet `actor` is here, whole. */
   play: (actor: string, bytes: Uint8Array) => void;
+  /** The friend's `world_hush`: a puppet was slapped, this side's (`own`) or the friend's. */
+  hushed: (actor: string, own: boolean) => void;
   now?: () => number;
 }
 
@@ -95,6 +97,17 @@ export class VoiceShare {
     return true;
   }
 
+  /**
+   * That puppet is silent, this side's (`own`) or the friend's: what is on its way of its voice is given up,
+   * and the friend is told.
+   */
+  hush(actor: string, own: boolean): void {
+    if (own) {
+      for (let i = this.outgoing.length - 1; i >= 0; i--) if (this.outgoing[i].actor === actor) this.outgoing.splice(i, 1);
+    } else if (this.incoming?.actor === actor) this.incoming = null;
+    if (this.open) this.opts.send({ type: 'world_hush', actor, ...(own ? {} : { yours: true as const }) });
+  }
+
   /** Once a frame. */
   update(): void {
     if (this.open && this.now() - this.toldMs >= VOICE_HEARS_REPEAT_MS) this.tell();
@@ -110,13 +123,19 @@ export class VoiceShare {
   /** True when the message was about voices and is dealt with. */
   handleMessage(message: unknown): boolean {
     const type = (message as { type?: unknown } | null)?.type;
-    if (type !== 'world_voice' && type !== 'world_voice_hears') return false;
+    if (type !== 'world_voice' && type !== 'world_voice_hears' && type !== 'world_hush') return false;
     let m: WorldVoiceMessage;
     try {
       m = parseWorldMessage(message) as WorldVoiceMessage;
     } catch {
       // A piece that makes no sense spoils the voice it belongs to.
       if (type === 'world_voice') this.incoming = null;
+      return true;
+    }
+    if (m.type === 'world_hush') {
+      // `yours` is this side's. The sender's own is the friend's puppet here.
+      if (!m.yours && this.incoming?.actor === m.actor) this.incoming = null;
+      this.opts.hushed(m.actor, m.yours === true);
       return true;
     }
     if (m.type === 'world_voice_hears') {

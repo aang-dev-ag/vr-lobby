@@ -131,6 +131,7 @@ import { ChatShareSender } from './world/chatShare.ts';
 import { FriendChatWindows } from './world/chatWindow.ts';
 import { Actors, HAND_REACH_M, shoulders, type PuppetSpec } from './world/actors.ts';
 import { createRoomVoices } from './world/roomVoices.ts';
+import { SlapDetector, palmOf } from './world/slap.ts';
 import { VOICE_CHOICES_KEY } from './world/voices/choices.ts';
 import { createVoicePicker } from './world/voices/voicePicker.ts';
 import { facing, radiusOf, Senses, sight, type Holder, type SensedThing, type SenseQuestion, type Sight } from './world/senses.ts';
@@ -1493,8 +1494,26 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     hasPuppet: (puppet) => actors.has(puppet),
     stored: { read: () => readStored(AGENT_VOICES_KEY), write: (value) => writeStored(AGENT_VOICES_KEY, value) },
     button: btnAgentVoices,
+    slapped: (puppet, own, player) => {
+      actorView.hush(puppet, !own);
+      const key = own ? agentBodies.keyOf(puppet) : undefined;
+      if (key !== undefined) aiLink.interrupt(key, player);
+      playEarcon(voiceEngine.audioContext, 'stop');
+    },
   });
   const { agentVoice, share: voiceShare } = roomVoices;
+  const slaps = new SlapDetector();
+  /** A hand of this player's that strikes a puppet's head silences it (world/slap.ts). */
+  const watchSlaps = (nowMs: number): void => {
+    const { left, right } = lobbyScene.getSeatLocalHands();
+    if (!left && !right) return;
+    const palms = [left, right].map((hand) => {
+      const at = hand && palmOf(hand);
+      return at && (seatToRoom(localPeerId, at.pos, at.rot).pos as [number, number, number]);
+    });
+    const heads = actors.shown().map(({ actor, own }) => ({ id: actor.id, own, pos: actor.pos }));
+    for (const { id, own } of slaps.update(palms, heads, nowMs)) roomVoices.slap(id, own);
+  };
 
   /** The player's choice of what each of their agents speaks in, and the window it is made in (world/voices/voicePicker.ts). */
   const voicePicker = createVoicePicker({
@@ -2711,6 +2730,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     world.view.update(dtSec, listener.pos);
     world.media.sounds.update();
     roomVoices.update();
+    watchSlaps(worldMs);
     voicePicker.update();
     keeping.update(worldMs, lobbyScene.getListenerPose().pos);
     // The first frames of a session move the player to their seat.

@@ -81,6 +81,8 @@ interface Speaker {
 
 export class AgentVoice {
   private readonly speakers = new Map<string, Speaker>();
+  /** What is being understood now, to be said or queued once it is. A silence drops these too. */
+  private readonly coming = new Set<{ speaker: string; dropped: boolean }>();
 
   constructor(private readonly opts: AgentVoiceOptions) {}
 
@@ -93,11 +95,18 @@ export class AgentVoice {
     const ctx = this.opts.context();
     if (!ctx) throw new WorldError('unavailable', 'this page has no sound yet: the player has not started it');
     let buffer: AudioBuffer;
+    const coming = { speaker, dropped: false };
+    this.coming.add(coming);
     try {
       buffer = await ctx.decodeAudioData(bytes.slice().buffer);
     } catch {
       throw new WorldError('invalid', 'the browser cannot play this sound');
+    } finally {
+      this.coming.delete(coming);
     }
+    const seconds = Math.round(buffer.duration * 100) / 100;
+    const from = this.opts.headOf(speaker) ? 'body' : 'nowhere';
+    if (coming.dropped) return { seconds, from, waiting: 0 };
     let entry = this.speakers.get(speaker);
     if (!entry) this.speakers.set(speaker, (entry = { now: null, waiting: [] }));
     if (entry.now) {
@@ -106,7 +115,7 @@ export class AgentVoice {
     } else {
       this.begin(speaker, entry, ctx, buffer);
     }
-    return { seconds: Math.round(buffer.duration * 100) / 100, from: this.opts.headOf(speaker) ? 'body' : 'nowhere', waiting: entry.waiting.length };
+    return { seconds, from, waiting: entry.waiting.length };
   }
 
   private begin(speaker: string, entry: Speaker, ctx: AudioContext, buffer: AudioBuffer): void {
@@ -181,10 +190,12 @@ export class AgentVoice {
     return [...this.speakers].filter(([, s]) => s.now).map(([speaker]) => speaker);
   }
 
-  /** Silence: of one speaker, or of all. What waited is not said either. */
-  stop(speaker?: string): void {
+  /** Silence: of one speaker, of those that match, or of all. What waited is not said either, nor what is coming. */
+  stop(speaker?: string | ((speaker: string) => boolean)): void {
+    const matches = typeof speaker === 'function' ? speaker : (key: string): boolean => speaker === undefined || key === speaker;
+    for (const coming of this.coming) if (matches(coming.speaker)) coming.dropped = true;
     for (const [key, entry] of [...this.speakers]) {
-      if (speaker !== undefined && key !== speaker) continue;
+      if (!matches(key)) continue;
       entry.waiting = [];
       const { now } = entry;
       entry.now = null;

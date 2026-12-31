@@ -213,9 +213,11 @@ export const WORLD_VOICE_PART_CHARS = Math.ceil(WORLD_VOICE_PART_BYTES / 3) * 4;
  * `world_voice_hears`: whether the sender's player listens to puppets' voices; until it says `on`, send it none.
  * `world_voice`: a piece of the sound of what the sender's puppet `actor` just said, as base64; `say` numbers the
  * things said, and the `parts` of one come in order.
+ * `world_hush`: the puppet `actor` was slapped and is silent: the sender's, or with `yours` the receiver's.
  */
 export type WorldVoiceMessage =
   | { type: 'world_voice_hears'; on: boolean }
+  | { type: 'world_hush'; actor: string; yours?: true }
   | { type: 'world_voice'; actor: string; say: number; part: number; parts: number; data: string };
 
 export type ShapeKind = 'box' | 'sphere' | 'cylinder' | 'capsule' | 'cone' | 'torus';
