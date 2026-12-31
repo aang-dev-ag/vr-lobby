@@ -99,6 +99,8 @@ interface RuleSet {
   /** At home: the friend's page has yet to be sent the script. */
   sendDue: boolean;
   friendCopy: FriendCopyState;
+  /** It stopped with an error and was started once more after a reload of the page: a second error stays. */
+  retried: boolean;
 }
 
 interface QueuedEvent extends RuleEvent {
@@ -503,7 +505,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
     return {
       name, kind, state: 'running', vars, firstVars: new Map(vars), table: [], timers: new Map(), startDue: false, script: null,
       poses: new Map(), made: new Set(), log: [], lastLine: '', repeats: 0, loadedMs: now(), windowMs: -Infinity, calls: 0, dropped: 0,
-      shared: false, home: true, load: 0, sendDue: false, friendCopy: 'none',
+      shared: false, home: true, load: 0, sendDue: false, friendCopy: 'none', retried: false,
     };
   }
 
@@ -554,6 +556,8 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
         onFailed: (reason) => {
           log(set, `stopped: ${reason}`);
           halt(set, 'error', reason);
+          // Nobody asked for this start, so nobody is waiting to be told: the player reads it.
+          if (set.retried) options.say(`${set.name} was started again after the page reloaded, and stopped again: ${reason}`);
         },
       });
       try {
@@ -781,6 +785,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
         age_ms: now() - set.loadedMs,
         ...(set.shared ? { shared: true } : {}),
         ...(set.by ? { by: set.by } : {}),
+        ...(set.retried ? { retried: true } : {}),
       })),
       friend: [...friend],
       copies: [...copies.values()].map((copy) => ({
@@ -796,7 +801,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
       })),
     }),
 
-    restore(snapshot: RulesSnapshot) {
+    restore(snapshot: RulesSnapshot, how = {}) {
       friend = snapshot.friend.slice(0, RULES_MAX_SETS);
       for (const saved of snapshot.sets) {
         try {
@@ -810,8 +815,16 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
           if (saved.by) set.by = loadedBy(saved.by);
           set.shared = saved.shared === true && saved.kind === 'script';
           const table = saved.kind === 'table' && saved.state === 'running' ? parseRules(saved.rules, set.firstVars) : [];
+          // The page was reloaded, and the error may have been that of a slow moment: one more start, and no
+          // more than one, so that a script that really is broken does not start again with every reload.
+          const again = how.reloaded === true && saved.state === 'error' && saved.kind === 'script' && saved.retried !== true;
+          set.retried = again || saved.retried === true;
           install(set);
-          if (saved.state !== 'running') {
+          if (again) {
+            const before = saved.reason ?? 'an error';
+            log(set, `started once more after the page was reloaded; it had stopped: ${before}`);
+            launch(set, checkScript(saved.script), true).catch(() => undefined);
+          } else if (saved.state !== 'running') {
             set.state = saved.state;
             if (saved.reason !== undefined) set.reason = saved.reason;
           } else if (saved.kind === 'table') {
@@ -839,6 +852,10 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
       }
       announceDue = true;
       changed();
+    },
+
+    get disposed() {
+      return disposed;
     },
 
     dispose() {

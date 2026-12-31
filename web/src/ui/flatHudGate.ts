@@ -77,7 +77,7 @@ export interface ShelfState {
 export function gameShelfText({ wanted, helper, games, theirs, problem, undecided }: ShelfState): { gamesLabel: string; gamesStatus: string } {
   if (!wanted) return { gamesLabel: 'Load my games', gamesStatus: 'Puts your VR games on the table' };
   const status = (): string => {
-    if (helper.shelfOutdated) return 'Helper is too old: update it under PC & connection';
+    if (helper.shelfOutdated) return 'Helper is too old: update it under All settings, Setup';
     if (helper.state !== 'ready' && !games) {
       return helper.state === 'connecting' ? 'Looking for the helper…' : 'Helper not running: start it on the page';
     }

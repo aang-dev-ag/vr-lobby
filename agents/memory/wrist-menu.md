@@ -23,11 +23,11 @@ else is in one large config window. Both are made from the config map, [docs/CON
 
 | Where | Holds |
 |---|---|
-| Quick | *All settings*, and the settings marked `quick` (at most 6 switches fit) |
-| Personas | Instances and personas |
+| Home (page id `quick`) | *All settings*, *Find a setting*, and the settings marked `quick` (at most 6 switches fit) |
+| Personas | Those in the room, and the personas they are made from |
 | Clipboard | Dictated text and pictures sent to agents |
 | Status (top pill) | Numbers and what is wrong. The pill shows frame rate and round trip, or the first problem, live: keep that line, the player uses it |
-| All settings | Every setting, by section |
+| All settings | Every setting, by tab, and a search over all of them |
 
 Every page also has the mic and Talk. Do not add rows of buttons outside the pages, or side drawers.
 The settings code is a lazy chunk (`settings/lazy.ts`): the entry bundle has almost no room left.
@@ -46,3 +46,19 @@ on a headset (whether pinches still land well on release is unverified).
 
 A target must be on one page only (tested). Text a widget shows must be in `widgetKey` (`menu/widgets.ts`), or a
 change to it does not repaint.
+
+## The names and the search (2026-12-31, player's request)
+
+The first page is called **Home**; its id stays `quick`, so pulled-off panels and stored views need no migration.
+"Quick" clashed with the right wrist's *Quick keys*. The tabs, groups, labels and the one word per thing are in
+[docs/CONFIG.md](../../docs/CONFIG.md#how-it-is-arranged): keep to them in every text a player reads, also in
+captions and notes that send the player to a setting.
+
+*Find a setting* (`config_search`) opens the config menu with its search field typed into, then starts Talk, so one
+press and saying it finds a setting. A field of the config menu is dictated into because `roomField` in `main.ts`
+asks the settings first (`settings.typing()`); before, only a persona window's field was, and what was said into a
+settings field went to a persona as a request. A new window with a field of its own has to be added there, and
+to `blurRoomField`.
+
+Unverified on a headset: all of it. Checked by tests (`settings/search.test.ts` runs what a player may say against
+the real map) and by typecheck, lint, build and the performance gate.

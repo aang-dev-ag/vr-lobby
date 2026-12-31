@@ -156,6 +156,8 @@ export interface RulesSnapshot {
     shared?: boolean;
     /** Who loaded it (`RuleSet.by`): a script keeps its owner's permissions over a new session. */
     by?: OpCaller;
+    /** It stopped with an error and was started once more after a reload; it is not started a second time. */
+    retried?: true;
   }>;
   friend: string[];
   /** Copies of the friend's shared scripts that run here. */
@@ -192,6 +194,12 @@ export interface RulesHost {
   update(nowMs: number): void;
   snapshot(): RulesSnapshot;
   /** Into a new host. Sets that cannot be restored are left out. */
-  restore(snapshot: RulesSnapshot): void;
+  /**
+   * `reloaded`: the snapshot is what the browser kept over a reload of the page, not what a live update handed over.
+   * A script that had stopped with an error is then started once more; one that fails again stays stopped.
+   */
+  restore(snapshot: RulesSnapshot, how?: { reloaded?: boolean }): void;
   dispose(): void;
+  /** After `dispose`: it has no sets left, which says nothing about what ran. */
+  readonly disposed: boolean;
 }

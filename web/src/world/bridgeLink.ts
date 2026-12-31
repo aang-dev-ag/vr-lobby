@@ -164,6 +164,10 @@ export function createBridgeLink(opts: AgentLinkOptions, load: LoadMinimalBridge
     get settingNote() {
       return active?.settingNote ?? '';
     },
+    // Without it the words of the speech services (language, model, voice) could not be set.
+    get speechPrefs() {
+      return active?.speechPrefs;
+    },
     get voices() {
       return active?.voices ?? NO_VOICE_LINK;
     },

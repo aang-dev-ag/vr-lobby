@@ -87,7 +87,7 @@ comparison in §5, so a bulk delete does not come back from the friend's copy.
 
 1. Declare it with `defineKind` (above), with a `read` that checks what comes off disk, and open it with
    `await db.collection(kind)`. The store and the export need no change. A kind is **local** until step 3.
-2. Names taken: `instruction`, `launch`, `launch.secret`, `setting`, `secret`, `persona`, `placement`, `savedGame`, `room`, `sync`, `asset`, `picture`,
+2. Names taken: `instruction`, `launch`, `launch.secret`, `setting`, `secret`, `persona`, `placement`, `savedGame`, `ruleSet`, `room`, `sync`, `asset`, `picture`,
    `key`, and `mb.*`.
 3. To sync it, add a `Source` in `web/src/sync/sources.ts`, its name in `SHARED_KINDS` (`store/sharing.ts`, where a
    new one must default to off) and a switch in the Storage drawer. An older page ignores a kind it does not know.
@@ -124,6 +124,15 @@ for a shared thing, sent. Nothing is merged letter by letter, and no text CRDT (
 The stored copies are compared **when the two players join**. They can differ after time apart, or because of a
 fault. While both are there, saved changes pass to the other as they are made, as objects and placements do now.
 
+**Only joining can ask a player.** Once a kind has been compared, the two are together and the live room is what
+counts. Each page writes down what it sees there on its own, half a second behind, so when something changes
+several times a second (a rule set recolouring a screen) the two pages write down different values that did not
+see each other. That is not two players disagreeing: the host's value stands, as in the live room, both pages
+arrive at the same value and version, and nobody is asked. The same holds for the whole exchange after a live
+update renewed one of the pages while the friend was there (`again` in its `hello`): they were not apart. A
+conflict found at joining, and not yet picked, stays one. Before 2026-12-31 every such crossing was a conflict,
+which froze that object's saved copy and asked again after every burst of changes.
+
 Each field of a shared record carries a small version vector `{replica: counter}`, so the comparison tells which
 of three cases it is:
 
@@ -147,6 +156,14 @@ stays 2, and it goes on getting `persona` `def` and `placement` from the newer s
 Entities and physics are saved by **both** players and restored on load, and the assets they use are not evicted.
 Positions of things that fall and fly are saved every 10 s.
 
+**Rule sets** (games and scripts that are on) are kept by the page that runs them, one `ruleSet` record a set
+(`web/src/world/rules/keptRules.ts`), written when a set comes, goes or stops and when the page is left. A page
+that starts anew runs them again: a table goes on with its variables, a script starts from its source and is told
+`resumed`, as after a live update. One the player stopped comes back stopped. A script that had stopped with an
+error is started **once** more, because the error may have been that of a slow moment; if it stops again it stays
+stopped with its error, and no later reload starts it. They are not shared: the friend's page gets a shared script
+from its home when the two meet, as before.
+
 It is one room, stored twice. On joining, the world protocol starts from the host's as it does now; then the two
 saved copies are compared as in §5, and what is added or picked goes into the live room with ordinary world
 messages, so the world protocol needs no new version. With a friend whose page cannot compare, the host's room is
@@ -165,6 +182,21 @@ what is kept, and a guest saves nothing of it.
 - **Migration:** the old keys and databases are **copied** into `vr-lobby` and the copy is noted in `meta`. The old
   data is **left in place** and no longer written. It is removed only in a later release, after the player says so.
 
+### What a reload gives back, and what it does not
+
+A live update hands the next build what the page has only in memory (`AppHandoff` in `main.ts`). A reload has
+only what is stored, so each of those is either kept or deliberately not; `web/src/live/reloadKept.test.ts` has
+the list and fails when a field is added without a decision.
+
+| Thing | Over a reload |
+|---|---|
+| Rule sets, games and scripts that are on | kept (`ruleSet`) |
+| Microphone switched off | kept (`vr-lobby.micMuted`) |
+| Screens of the player's computer shown through the bridge; the hosted agent's panel and where it stood | kept for the tab (`sessionStorage`, `web/src/live/reloadKept.ts`): back after a reload, not in a browser opened another day, since putting a screen into the room is its owner's act |
+| A window or screen shared with the browser's own picker | not kept: the browser asks its owner each time |
+| The agent picked from the list to talk to | not kept: its id (`a1`, `a2`) belongs to the connection |
+| Where the player stood, things in flight, sounds that were playing | not kept: a reload starts at the seat, with the room as saved |
+
 ## 8. Where the code is
 
 `web/src/store/` (database, interface, migration, export, sharing), `web/src/sync/` (versions and removals,
@@ -172,7 +204,7 @@ sources, the exchange, the conflict window), `web/src/world/savedRoom.ts` (the r
 
 ## 9. Not done
 
-- Running rule sets are not saved: after a reload the objects are there, their rules are not.
+- What a set spawned (`made`) is not kept, over a reload as over a live update: a game is cleared away by its tag.
 - Saved rooms that together pass the 256-entity limit: the extra ones are left out with a console warning. Players
   are not asked which.
 - No storage window inside VR; export, import and the switches are on the flat page. The conflict window is in VR.

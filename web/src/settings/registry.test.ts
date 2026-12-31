@@ -16,8 +16,8 @@ function world() {
       set: () => (state.mic = !state.mic),
       confirm: (to) => (to === 'on' ? 'It turns your microphone on' : null),
     },
-    { key: 'comfort.turning', section: 'comfort', group: 'Turning', label: 'Turning', kind: 'choice', options: () => [{ value: 'snap', name: 'Snap' }, { value: 'off', name: 'Off' }], get: () => state.turn, set: (v) => (state.turn = v) },
-    { key: 'pc.helper_token', section: 'pc', group: 'Helper', label: 'Helper token', kind: 'text', max: 8, secret: true, get: () => state.token, set: (v) => (state.token = v), confirm: () => 'It is a key' },
+    { key: 'comfort.turning', section: 'moving', group: 'Turning', label: 'Turning', kind: 'choice', options: () => [{ value: 'snap', name: 'Snap' }, { value: 'off', name: 'Off' }], get: () => state.turn, set: (v) => (state.turn = v) },
+    { key: 'pc.helper_token', section: 'setup', group: 'Helper', label: 'Helper token', kind: 'text', max: 8, secret: true, get: () => state.token, set: (v) => (state.token = v), confirm: () => 'It is a key' },
   ];
   const registry = createRegistry([() => settings]);
   return { state, registry };

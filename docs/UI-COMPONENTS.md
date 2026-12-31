@@ -132,7 +132,7 @@ Fields of the content (`UiContent` in [elements.ts](../web/src/ui/elements.ts)),
 | Field | For |
 |---|---|
 | `subtitle` | A second line in the bar |
-| `header` | Elements that stay between the chips and the content, such as a status line |
+| `header` | Elements that stay between the chips and the content: a status line, or a field that is always at hand (the config menu's search). They can be pressed |
 | `noClose`, `dialogTone` | The close button keeps its room and is not there; the colour round the question |
 | `tag`, `hint` | Words at the right of the bar; `hint` shows while the background is pointed at |
 | `bar`, `chips` | Small buttons in the bar, or in a row under it (`{ id, label, on, tone, hint, press, style, edged, gone, right, newRow, overDialog }`); one without `press` shows as not to be pressed |

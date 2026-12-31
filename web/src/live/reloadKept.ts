@@ -1,0 +1,65 @@
+/**
+ * What a live update hands to the next build and a reload of the page would lose, kept so that a reload gives
+ * it back too. The rule sets have their own (world/rules/keptRules.ts).
+ *
+ * Kept in this browser: the microphone switched off. Kept for this tab only, so until the browser is closed:
+ * what was showing through the lobby bridge, the screens of the player's computer and the agent's panel. Putting
+ * a screen into the room is something its owner does, and a page opened another day does not do it for them.
+ */
+
+/** Where the agent's panel stood (agentUi/agentPanel.ts `PanelPlace`). */
+export interface KeptPlace {
+  head: [number, number, number];
+  forward: [number, number, number];
+}
+
+export interface Shown {
+  /** The hosted agent's panel, where it was open. */
+  panel: KeptPlace | null;
+  /** The screens of the bridge that were in the room, by the ids the bridge gives them. */
+  videos: string[];
+}
+
+export const MIC_MUTED_KEY = 'vr-lobby.micMuted';
+/** In `sessionStorage`. */
+export const SHOWN_KEY = 'vr-lobby.shown';
+const MAX_VIDEOS = 16;
+
+type Keys = Pick<Storage, 'getItem' | 'setItem'>;
+
+export interface ReloadKept {
+  micMuted(): boolean;
+  setMicMuted(muted: boolean): void;
+  shown(): Shown;
+  keepShown(shown: Shown): void;
+}
+
+const three = (v: unknown): v is [number, number, number] => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
+
+function readPlace(v: unknown): KeptPlace | null {
+  const { head, forward } = (typeof v === 'object' && v !== null ? v : {}) as Partial<KeptPlace>;
+  return three(head) && three(forward) ? { head, forward } : null;
+}
+
+/** `keys`: the settings of this browser. `session`: this tab's, asked for when used, as a browser may refuse it. */
+export function createReloadKept(keys: Keys, session: () => Keys): ReloadKept {
+  /** Storage that is full, switched off or refused costs the next reload, and nothing now. */
+  const tried = <T>(act: () => T, otherwise: T): T => {
+    try {
+      return act();
+    } catch {
+      return otherwise;
+    }
+  };
+  return {
+    micMuted: () => tried(() => keys.getItem(MIC_MUTED_KEY) === 'on', false),
+    setMicMuted: (muted) => tried(() => keys.setItem(MIC_MUTED_KEY, muted ? 'on' : 'off'), undefined),
+    shown: () =>
+      tried((): Shown => {
+        const { panel, videos } = (JSON.parse(session().getItem(SHOWN_KEY) ?? '{}') ?? {}) as { panel?: unknown; videos?: unknown };
+        const ids = Array.isArray(videos) ? videos.filter((id): id is string => typeof id === 'string' && id.length <= 200) : [];
+        return { panel: readPlace(panel), videos: [...new Set(ids)].slice(0, MAX_VIDEOS) };
+      }, { panel: null, videos: [] }),
+    keepShown: ({ panel, videos }) => tried(() => session().setItem(SHOWN_KEY, JSON.stringify({ panel, videos: [...new Set(videos)].slice(0, MAX_VIDEOS) })), undefined),
+  };
+}

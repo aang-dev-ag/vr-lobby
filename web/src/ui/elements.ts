@@ -161,7 +161,7 @@ export interface UiContent {
   bar?: readonly BarButton[];
   /** A row of buttons under the bar. */
   chips?: readonly BarButton[];
-  /** Words that stay over the content, which scrolls under them. They are read, not pressed. */
+  /** Stays over the content, which scrolls under it: words to read, or a field that is always at hand. */
   header?: readonly UiElement[];
   /** Stays under the content, which scrolls above it. */
   footer?: readonly UiElement[];

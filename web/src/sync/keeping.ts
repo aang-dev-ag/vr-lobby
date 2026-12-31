@@ -46,6 +46,8 @@ export function createKeeping(page: KeepingPage) {
   let roomCompared = false;
   /** Put off by the player until the two meet again. */
   let later = false;
+  /** The friend was there when this build took over, and has not left since: no meeting to compare at. */
+  let together = page.joined;
 
   const makeWindow = async () => {
     const { createConflictWindow } = await import('./conflictWindow.ts');
@@ -69,6 +71,8 @@ export function createKeeping(page: KeepingPage) {
         ledger,
         replica: await replicaId(),
         send: page.send,
+        stands: page.isHost,
+        together,
         onPeer: (kinds) => {
           compares = true;
           clearTimeout(oldPeer);
@@ -157,6 +161,7 @@ export function createKeeping(page: KeepingPage) {
       session = null;
       compares = false;
       roomCompared = false;
+      together = false;
       window_?.show([]);
       page.personas().compare(false);
       if (room) {

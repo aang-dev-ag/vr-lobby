@@ -35,7 +35,7 @@ import type {
   StartWish,
   StopFrame,
 } from './instances.ts';
-import type { Line } from './paced.ts';
+import { PaceError, type Line } from './paced.ts';
 import { createPersonaPeer, type PersonaChunk, type PersonaPeer } from './peer.ts';
 import { PersonaStore, type Storage } from './store.ts';
 import { shares } from '../store/sharing.ts';
@@ -484,7 +484,7 @@ export function createPersonas(opts: PersonaOptions) {
       commitField();
       if (store.full()) return note('There are as many personas as there can be. Delete one first.');
       const { agent, voice } = personaDefaults({ me: model.me, mine: model.mine, friend: model.friend?.key ?? null, theirs: model.theirs });
-      if (!agent) return note('Nothing to run it on yet: turn it on under All settings, Personas.');
+      if (!agent) return note('Nothing to run it on yet: turn AI personas on under All settings, Personas.');
       const persona: PersonaV2 = {
         id: newId(),
         rev: 0,
@@ -503,7 +503,7 @@ export function createPersonas(opts: PersonaOptions) {
       if (store.full()) return note('There are as many personas as there can be. Delete one first.');
       const chosen = personaDefaults({ me: model.me, mine: model.mine, friend: model.friend?.key ?? null, theirs: model.theirs });
       const { agent } = chosen;
-      if (!agent) return note('Nothing to run it on yet: turn it on under All settings, Personas.');
+      if (!agent) return note('Nothing to run it on yet: turn AI personas on under All settings, Personas.');
       const { roomTools, voice: guppiVoice } = guppiDefaults();
       const voice = chosen.voice ?? guppiVoice;
       const persona = createGuppiPersona({ id: newId(), agent, roomTools, ...(voice ? { voice } : {}) });
@@ -714,7 +714,8 @@ export function createPersonas(opts: PersonaOptions) {
   };
 
   const voiceOut = createVoiceSender((message, signal) => {
-    if (!peer?.proven) throw new Error('The connection to them is not ready.');
+    // Said as a dropped connection, which a recording for their persona waits out (voiceRelay.ts).
+    if (!peer?.proven) throw new PaceError('dropped');
     return peer.sendLarge(message, signal);
   });
   const voiceIn = createVoiceHearer({
@@ -862,6 +863,8 @@ export function createPersonas(opts: PersonaOptions) {
         model.friend = { key: friend.key, name: line(opts.friendName(), 40) || 'Your friend' };
         tellPeople();
         services.setBorrow((id) => voiceOut.stream(`${STT_PREFIX}${id}`, ''));
+        // Their page is new, or was renewed: what was said to their persona and did not get there goes again.
+        voiceOut.again();
         tellServices();
         sendEverything();
         render();
@@ -942,6 +945,10 @@ export function createPersonas(opts: PersonaOptions) {
       if (there !== undefined) front(there);
       else actions.callAssistant();
     },
+    /** Something the friend said to a persona here is arriving or being written down: a swap of the page would lose it. */
+    get hearing(): boolean {
+      return voiceIn.busy || peer?.receiving === true;
+    },
     /** Speaking to the friend's puppet `puppet`; null when it is no persona of theirs that can hear. */
     friendsListener(puppet: string): FriendListener | null {
       const run = model.friendRunning.find((r) => r.bodies?.includes(puppet));
@@ -952,7 +959,7 @@ export function createPersonas(opts: PersonaOptions) {
       return {
         name: run.name,
         body: puppet,
-        listen: () => voiceOut.stream(run.id, puppet),
+        listen: () => voiceOut.stream(run.id, puppet, true),
         sent: (text) => {
           addLine(run.id, `You: ${text}`);
           render();

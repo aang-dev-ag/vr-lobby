@@ -1,7 +1,9 @@
 /**
  * The two pages' comparison of what they share (docs/STORAGE.md §5): on meeting each sends what it holds,
  * takes what is newer, and answers with what the other lacks. Afterwards saved changes follow as they are
- * made. Messages go over the control channel as `sync`, in chunks. No DOM here.
+ * made. Only the meeting can find a conflict for a player to pick: once a kind has been compared, two
+ * changes that crossed on the way are settled without asking, the host's standing. Messages go over the
+ * control channel as `sync`, in chunks. No DOM here.
  */
 import { PERSONA_CHUNK_CHARS } from '../protocol/packets.ts';
 import type { Collection } from '../store/store.ts';
@@ -23,7 +25,8 @@ export interface SyncChunk {
   data: string;
 }
 
-type Message = { t: 'hello'; v: number; kinds: string[]; reply?: true } | { t: 'state'; kind: string; entries: Record<string, Entry> };
+/** `again`: sent by a build that took over the page while the two were together, which is no new meeting. */
+type Message = { t: 'hello'; v: number; kinds: string[]; reply?: true; again?: true } | { t: 'state'; kind: string; entries: Record<string, Entry> };
 
 export interface Conflict {
   kind: string;
@@ -40,6 +43,13 @@ export interface SessionOptions {
   ledger: Collection<Entry>;
   replica: string;
   send: (chunk: SyncChunk) => void;
+  /**
+   * Whether this side's value stands where two changes crossed while the two are together: the host's does,
+   * as in the live room. The two pages must answer differently. Without it every such crossing is a conflict.
+   */
+  stands?: () => boolean;
+  /** This build took over the page while the friend was there: they were not apart, so nothing is asked. */
+  together?: boolean;
   /** The friend speaks this too, and shares these kinds. */
   onPeer?: (kinds: readonly string[]) => void;
   /** What the friend holds of `kind` has been taken in. */
@@ -79,6 +89,10 @@ export function createSession(opts: SessionOptions) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** While taking the friend's things in, the writes are not this player's changes. */
   let taking = false;
+  /** The kinds compared since the two met: from then on they are together, and their changes are live. */
+  const compared = new Set<string>();
+  /** The two did not part: one of the pages was renewed by a live update. */
+  let together = opts.together === true;
 
   const key = (kind: string, id: string): string => `${kind}/${id}`;
 
@@ -142,6 +156,9 @@ export function createSession(opts: SessionOptions) {
   };
 
   const take = (source: Source, heard: Record<string, unknown>): void => {
+    const live = opts.stands && (together || compared.has(source.kind));
+    const stands = live ? (opts.stands!() ? 'mine' : 'theirs') : undefined;
+    compared.add(source.kind);
     refresh(source);
     const { items } = source.read();
     const answer: Array<[string, Entry]> = [];
@@ -149,7 +166,7 @@ export function createSession(opts: SessionOptions) {
       const remote = readRemote(raw);
       if (!remote) continue;
       const before = opts.ledger.get(key(source.kind, id));
-      const next = merge(before, remote);
+      const next = merge(before, remote, stands);
       keep(source.kind, id, next);
       put(source, id, next, items, false);
       const told = canonical(bare(remote));
@@ -162,7 +179,8 @@ export function createSession(opts: SessionOptions) {
     opts.onConflicts?.(all());
   };
 
-  const hello = (reply?: true): void => send({ t: 'hello', v: SYNC_PROTOCOL, kinds: [...sources.keys()], ...(reply ? { reply } : {}) });
+  const hello = (reply?: true): void =>
+    send({ t: 'hello', v: SYNC_PROTOCOL, kinds: [...sources.keys()], ...(reply ? { reply } : opts.together ? { again: true as const } : {}) });
 
   const handle = (message: Message): void => {
     if (message.t === 'hello') {
@@ -172,6 +190,9 @@ export function createSession(opts: SessionOptions) {
       if (!message.reply) {
         hello(true);
         sentAll = false;
+        // A page that was reloaded has been away; one that a live update renewed has not.
+        together = message.again === true;
+        compared.clear();
       }
       opts.onPeer?.(message.kinds);
       if (sentAll) return;
