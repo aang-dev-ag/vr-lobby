@@ -227,6 +227,7 @@ export class WristMenu {
     const ui = this.ui;
     if (kind === 'tab') {
       ui.page = value as MenuPage;
+      ui.settingsPage = 0;
       ui.roster = { ...ROSTER_UI };
       ui.clipboardView = null;
       ui.clipboardPage = 0;
@@ -235,6 +236,12 @@ export class WristMenu {
       this.loadDiag('menu');
     } else if (kind === 'diag_tab') {
       ui.diagTab = value as MenuUi['diagTab'];
+    } else if (kind === 'cfg_page') {
+      ui.settingsPage = Math.max(0, ui.settingsPage + (value === 'next' ? 1 : -1));
+    } else if (kind === 'cfg' || target === 'config_search') {
+      // Another page of the settings begins at its top; the press itself is the settings' business.
+      ui.settingsPage = 0;
+      return false;
     } else {
       return navigateRoster(target, ui.roster, this.state) || navigateClipboard(target, ui, this.state);
     }

@@ -10,8 +10,8 @@ three:
   anew: narrow, each control stands under its name and the tabs take two rows; wide, the groups stand side by side.
 - **The Home page of the wrist menu**: the settings marked `quick`.
 
-How the first two are arranged is each player's own: in one place or on the wrist as well, which settings are at
-hand, and in which tabs ([MENU-LAYOUT.md](MENU-LAYOUT.md)). What follows describes the arrangement the room starts with.
+How the first two are arranged is each player's own: every setting in the wrist menu itself and no window, or as
+described here; which settings are at hand, and in which tabs ([MENU-LAYOUT.md](MENU-LAYOUT.md)). What follows describes the arrangement the room starts with.
 
 - **The agents' tools** `settings_get` and `settings_set`, offered to every agent of the player through the Minimal
   Bridge.

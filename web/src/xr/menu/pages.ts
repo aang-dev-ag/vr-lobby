@@ -2,6 +2,7 @@
 import type { DiagTab } from '../../diag/diagnostics.ts';
 import { BODY_BOTTOM, BODY_Y, GAP, INNER_W, MENU_H, MENU_W, PAD, PAGE_H, PAGE_Y, TITLE_H, button, cell, note, pageCount, row } from './cells.ts';
 import { quickPage } from './quickPage.ts';
+import { settingsPage } from './settingsPage.ts';
 import { ROSTER_UI, rosterPage, type RosterUi } from './rosterPage.ts';
 import { clipboardHint, clipboardPage, type ClipboardUi } from './clipboardPage.ts';
 import {
@@ -43,11 +44,13 @@ const DIAG_ACTIONS: ReadonlyArray<{ target: MenuTarget; label: string }> = [
 /** What the menu itself keeps: which page it shows and where it is within it. */
 export interface MenuUi extends ClipboardUi {
   page: MenuPage;
+  /** Which page of a long list of settings is shown. */
+  settingsPage: number;
   diagTab: DiagTab;
   roster: RosterUi;
 }
 
-export const INITIAL_UI: Readonly<MenuUi> = { page: 'quick', diagTab: 'overview', roster: ROSTER_UI, clipboardTab: 'text', clipboardPage: 0, clipboardView: null, picturePage: 0, pictureView: null };
+export const INITIAL_UI: Readonly<MenuUi> = { page: 'quick', settingsPage: 0, diagTab: 'overview', roster: ROSTER_UI, clipboardTab: 'text', clipboardPage: 0, clipboardView: null, picturePage: 0, pictureView: null };
 
 export interface LayoutOptions {
   /** Worn on the wrist: what can be pulled off has a grip. */
@@ -75,14 +78,12 @@ function statusPage(state: MenuState, ui: MenuUi, options: LayoutOptions): Widge
   return out;
 }
 
-/** The page the menu shows: where there is no Home page, the next one stands in for it. */
-export function pageShown(ui: MenuUi, state: MenuState): MenuPage {
-  return ui.page === 'quick' && state.home === 'button' ? 'agent' : ui.page;
-}
+/** What a page is called: the first is Settings for a player who has every setting in it. */
+const titleOf = (page: MenuPage, state: MenuState): string => (page === 'quick' && state.settings ? 'Settings' : VIEW_TITLES[page]);
 
 /** The hint beside a page's title. */
 function pageHint(page: MenuPage, state: MenuState, ui: MenuUi): string {
-  if (page === 'quick') return 'the rest: All settings, or say it';
+  if (page === 'quick') return state.settings ? 'all of them are here' : 'the rest: All settings, or say it';
   if (page === 'agent') return 'yours and those shared with you';
   if (page === 'clipboard') return clipboardHint(state, ui);
   const { level, problems } = state.diagnostics;
@@ -90,7 +91,7 @@ function pageHint(page: MenuPage, state: MenuState, ui: MenuUi): string {
 }
 
 function pageBody(page: MenuPage, ui: MenuUi, state: MenuState, options: LayoutOptions): Widget[] {
-  if (page === 'quick') return quickPage(state);
+  if (page === 'quick') return state.settings ? settingsPage(state.settings, ui.settingsPage) : quickPage(state);
   if (page === 'agent') return rosterPage(state, ui.roster);
   if (page === 'clipboard') return clipboardPage(state, ui);
   return statusPage(state, ui, options);
@@ -112,19 +113,16 @@ function header(state: MenuState, ui: MenuUi, worn: boolean): Widget[] {
     detail: diagnostics.summary,
     level: diagnostics.level !== 'ok' ? diagnostics.level : friend.connected ? 'ok' : 'warn',
   });
-  const shown = pageShown(ui, state);
-  TAB_PAGES.forEach((page, i) => {
-    // Where the settings are in one place, the first tab is the way to it and not a page.
-    const opens = page === 'quick' && state.home === 'button';
+  TAB_PAGES.forEach((page, i) =>
     out.push({
       kind: 'tab',
       rect: cell(i, TAB_PAGES.length, TABS_Y, TABS_H),
-      target: opens ? 'config' : `tab:${page}`,
-      label: opens ? 'Settings' : VIEW_TITLES[page],
+      target: `tab:${page}`,
+      label: titleOf(page, state),
       icon: TAB_ICONS[page],
-      active: !opens && shown === page,
-    });
-  });
+      active: ui.page === page,
+    }),
+  );
   return out;
 }
 
@@ -158,11 +156,11 @@ function dock(state: MenuState): Widget[] {
  * wrist), which `ui` then describes the inside of.
  */
 export function layoutMenu(view: MenuView, ui: MenuUi, state: MenuState, options: LayoutOptions): Widget[] {
-  const page = view === 'menu' ? pageShown(ui, state) : view;
+  const page = view === 'menu' ? ui.page : view;
   const title: Widget = {
     kind: 'grip',
     rect: row(PAGE_Y, TITLE_H),
-    label: VIEW_TITLES[page],
+    label: titleOf(page, state),
     hint: pageHint(page, state, ui),
     ...(options.worn ? { target: `pull:${page}` as const } : {}),
   };

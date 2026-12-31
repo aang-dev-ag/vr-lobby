@@ -1,5 +1,5 @@
 import { EMPTY_VIEW } from '../../diag/diagnostics.ts';
-import type { MenuState } from './types.ts';
+import type { MenuState, SettingRow, SettingsMenu } from './types.ts';
 
 /** A lobby as the menu is told of it, with little going on; tests change what they are about. */
 export function menuState(more: Partial<MenuState> = {}): MenuState {
@@ -59,4 +59,34 @@ export function fullMenuState(): MenuState {
     },
     pictures: Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, at: `10:4${i}`, attached: i === 0 })),
   });
+}
+
+const TABS = ['Sound', 'Screens', 'Personas', 'Games', 'Moving', 'Graphics', 'Room', 'Setup', 'Network'].map((label) => ({ id: label.toLowerCase(), label }));
+
+/** One of every kind of setting, and enough of them for several pages. */
+const ROWS: readonly SettingRow[] = [
+  { kind: 'heading', text: 'Your voice' },
+  { kind: 'toggle', key: 'sound.microphone', label: 'Your microphone', on: true },
+  { kind: 'choice', key: 'speech.stt.language', label: 'Language you speak', value: 'en', options: ['English', 'Deutsch', 'Français', 'Español', 'Italiano', 'Nederlands'].map((name) => ({ value: name.slice(0, 2).toLowerCase(), name })) },
+  { kind: 'heading', text: 'What you hear' },
+  { kind: 'choice', key: 'sound.friend_volume', label: 'Your friend’s volume', value: '100', options: ['50', '100', '150'].map((v) => ({ value: v, name: `${v}%` })) },
+  { kind: 'number', key: 'comfort.height_cm', label: 'Your height', shown: '170 cm', down: '169', up: null },
+  { kind: 'text', key: 'profile.name', label: 'Your name', value: 'Alex', typing: false },
+  { kind: 'text', key: 'pc.helper_address', label: 'Helper address', value: 'ws://localhost:1', typing: true },
+  { kind: 'action', key: 'sound.restart', label: 'Restart sound', button: 'Restart' },
+  { kind: 'info', label: 'Bridge status', value: 'Connected' },
+  { kind: 'heading', text: 'Voices' },
+  { kind: 'choice', key: 'speech.tts.voice', label: 'Voice', value: 'v3', options: Array.from({ length: 23 }, (_, i) => ({ value: `v${i}`, name: `A voice with a long name ${i}` })) },
+  ...Array.from({ length: 9 }, (_, i): SettingRow => ({ kind: 'toggle', key: `screens.show.s${i}`, label: `Show screen ${i}`, on: i === 1 })),
+  { kind: 'heading', text: 'Last' },
+];
+
+/** The settings as the wrist menu has them for a player who keeps them all there: `where` says which of its pages. */
+export function settingsMenu(where: 'first' | 'tab' | 'found' | 'searching' | 'nothing'): SettingsMenu {
+  const base = { tabs: TABS, tab: null, query: '', searching: false, rows: ROWS, problem: '' };
+  if (where === 'first') return { ...base, problem: 'Not changed: it is a number from 100 to 220' };
+  if (where === 'tab') return { ...base, tab: TABS[1]! };
+  if (where === 'found') return { ...base, query: 'my friend is too quiet', rows: ROWS.filter((r) => r.kind !== 'heading').map((r) => (r.kind === 'info' ? r : { ...r, note: 'Sound › What you hear' })) };
+  if (where === 'searching') return { ...base, searching: true, rows: [] };
+  return { ...base, query: 'xyzzy', rows: [] };
 }

@@ -32,6 +32,8 @@ export type MenuNavTarget =
   | `clipboard_tab:${ClipboardTab}`
   | `picture_view:${string}`
   | 'picture_back'
+  | 'cfg_page:prev'
+  | 'cfg_page:next'
   | 'picture_page:prev'
   | 'picture_page:next'
   | `clipboard_view:${string}`
@@ -54,6 +56,8 @@ export type MenuTarget =
   | 'config'
   | 'config_search'
   | `set:${string}`
+  /** The Settings page: `tab:<id>`, `back`, `edit:<key>`, `done`, passed on to the settings (settings/configDoor.ts). */
+  | `cfg:${string}`
   // Personas
   | 'agent_picture'
   /** `<verb>:<ids>`, passed on to the personas (persona/roster.ts). */
@@ -78,6 +82,34 @@ export type QuickSetting = { key: string; label: string } & (
   | { kind: 'choice'; value: string; options: ReadonlyArray<{ value: string; name: string }> }
   | { kind: 'action' }
 );
+
+/** A setting as the Settings page shows it: every kind there is. `note`: where a found one is in the menu. */
+export type SettingRow =
+  | { kind: 'heading'; text: string }
+  | ({ key: string; label: string; note?: string } & (
+      | { kind: 'toggle'; on: boolean }
+      | { kind: 'choice'; value: string; options: ReadonlyArray<{ value: string; name: string }> }
+      /** `down`, `up`: what it becomes a step further; null where it ends. */
+      | { kind: 'number'; shown: string; down: string | null; up: string | null }
+      /** `typing`: it is being typed or dictated into. */
+      | { kind: 'text'; value: string; typing: boolean }
+      | { kind: 'action'; button: string }
+    ))
+  | { kind: 'info'; label: string; value: string };
+
+/** The whole config menu as the wrist menu shows it (settings/wristSettings.ts). */
+export interface SettingsMenu {
+  tabs: ReadonlyArray<{ id: string; label: string }>;
+  /** The tab whose page is shown; null: the first page, or what a search found. */
+  tab: { id: string; label: string } | null;
+  query: string;
+  /** The search is being typed or dictated into. */
+  searching: boolean;
+  /** Of the page shown: the settings at hand, a tab's, or those found. */
+  rows: readonly SettingRow[];
+  /** Why the last change was not made, or what a changed setting waits for. */
+  problem: string;
+}
 
 /** One instance of a persona, or a program that connected by itself and is shown as one. */
 export interface RosterInstance {
@@ -177,10 +209,10 @@ export interface MenuState {
   /** The settings on the Home page, in order. */
   quick: readonly QuickSetting[];
   /**
-   * `button`: this player has their settings in one place, the window (settings/menuLayout.ts). The menu then has
-   * no Home page: its first tab opens that window.
+   * Every setting, for a player who has them in one place (settings/menuLayout.ts): the first page is then
+   * Settings, with all of them in its own pages, and there is no other window for them.
    */
-  home?: 'settings' | 'button';
+  settings?: SettingsMenu | null;
   talkLabel: string;
   talkStatus: string;
   /** The talk control is held: the player is being listened to. */
