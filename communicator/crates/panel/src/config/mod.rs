@@ -89,6 +89,24 @@ impl Default for DictationSettings {
     }
 }
 
+/// The agent asked from the wrist: it runs on the computer the dictation bridge is on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CoachSettings {
+    /// The bridge's executable that speaks the Agent Client Protocol; empty for no button.
+    pub program: String,
+    /// What the button calls it.
+    pub name: String,
+    /// The bridge's voice endpoint that reads the answer out; empty to only show it.
+    pub tts: String,
+    pub voice: String,
+}
+
+impl Default for CoachSettings {
+    fn default() -> Self {
+        Self { program: String::new(), name: "Coach".into(), tts: String::new(), voice: "af_heart".into() }
+    }
+}
+
 /// The voice connection to VR lobby.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LobbySettings {
@@ -161,6 +179,7 @@ pub struct Config {
     pub crash_recorder: bool,
     pub lobby: LobbySettings,
     pub dictation: DictationSettings,
+    pub coach: CoachSettings,
 }
 
 impl Default for Config {
@@ -200,6 +219,7 @@ impl Default for Config {
             crash_recorder: false,
             lobby: LobbySettings::default(),
             dictation: DictationSettings::default(),
+            coach: CoachSettings::default(),
         }
     }
 }

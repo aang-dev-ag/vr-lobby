@@ -7,6 +7,7 @@ mod autostart;
 mod chat;
 mod cli;
 mod clock;
+mod coach;
 mod dictate;
 mod dump;
 mod fake;
@@ -179,6 +180,10 @@ fn main() -> ExitCode {
         Mode::DebugDump => debug_dump(),
         Mode::Mcp => mcp::bridge(),
         Mode::Type(text) => comm_dictate::type_text(text),
+        Mode::Ask(text) => {
+            let config = ConfigWatcher::new(options.config.clone()).load_initial();
+            coach::ask_once(&config, &options.config, text)
+        }
         Mode::Transcribe(file) => {
             let config = ConfigWatcher::new(options.config.clone()).load_initial();
             dictate::transcribe_file(&config, &options.config, file).map(|text| println!("{text}"))

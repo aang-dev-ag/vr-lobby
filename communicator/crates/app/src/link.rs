@@ -106,8 +106,8 @@ impl Link {
         voice.is_some_and(Voice::recording_has_sound)
     }
 
-    pub fn spawn(&self, task: impl std::future::Future<Output = ()> + Send + 'static) {
-        self.runtime.spawn(task);
+    pub fn spawn(&self, task: impl std::future::Future<Output = ()> + Send + 'static) -> tokio::task::AbortHandle {
+        self.runtime.spawn(task).abort_handle()
     }
 
     pub fn connected(&self) -> bool {

@@ -1,22 +1,13 @@
-//! One request over a minimal bridge: `hello`, then `http.request` to its speech endpoint. The bridge lets one client
-//! in at a time, so the one asked here has to be a bridge of this app's own, never the lobby page's.
+//! What goes to the bridge and what comes back: a recording to its speech endpoint, words to its voice endpoint.
 
-use std::time::Duration;
-
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{bail, Context, Result};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::tungstenite::http::header::AUTHORIZATION;
-use tokio_tungstenite::tungstenite::Message;
 
-/// The newest version we speak. `http.request` is as it was in the first, so any bridge from 2 on will do.
-const VERSION: u64 = 3;
 const BOUNDARY: &str = "frame-communicator-speech";
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Bridge {
     /// `ws://<host>:<port>/minimal/v1`
     pub url: String,
@@ -56,63 +47,43 @@ fn multipart(file: &[u8]) -> Vec<u8> {
     body
 }
 
-/// The words of an `http.response`.
-fn words(response: &Value) -> Result<String> {
+/// The `http.request` that has the speech endpoint write a recording down.
+pub(crate) fn hearing(endpoint: &str, pcm: &[u8]) -> Value {
+    json!({
+        "id": endpoint, "method": "POST",
+        "headers": [{ "name": "content-type", "value": format!("multipart/form-data; boundary={BOUNDARY}") }],
+        "body_b64": STANDARD.encode(multipart(&wav(pcm))),
+    })
+}
+
+/// The `http.request` that has a voice endpoint (OpenAI's `/v1/audio/speech`) say something.
+pub(crate) fn speaking(endpoint: &str, voice: &str, text: &str) -> Value {
+    let body = json!({ "input": text, "voice": voice });
+    json!({
+        "id": endpoint, "method": "POST",
+        "headers": [{ "name": "content-type", "value": "application/json" }],
+        "body_b64": STANDARD.encode(body.to_string()),
+    })
+}
+
+/// The body of an `http.response`.
+pub(crate) fn body(response: &Value, server: &str) -> Result<Vec<u8>> {
     if response["ok"] != true {
-        bail!("the speech server cannot be reached: {}", response["error"].as_str().unwrap_or("no answer"));
+        bail!("the {server} cannot be reached: {}", response["error"].as_str().unwrap_or("no answer"));
     }
     let status = response["status"].as_u64().unwrap_or(0);
     if !(200..300).contains(&status) {
-        bail!("the speech server answered {status}");
+        bail!("the {server} answered {status}");
     }
-    let body = STANDARD.decode(response["body_b64"].as_str().unwrap_or_default()).context("the answer's body")?;
+    STANDARD.decode(response["body_b64"].as_str().unwrap_or_default()).context("the answer's body")
+}
+
+/// The words of the speech endpoint's answer.
+pub(crate) fn words(response: &Value) -> Result<String> {
+    let body = body(response, "speech server")?;
     let answer: Value = serde_json::from_slice(&body).context("the speech server's answer is not JSON")?;
     let text = answer["text"].as_str().context("the speech server answered without a text")?;
     Ok(text.trim().to_owned())
-}
-
-/// Sends 16 kHz mono 16 bit samples and returns what was said.
-pub async fn transcribe(bridge: &Bridge, pcm: &[u8], within: Duration) -> Result<String> {
-    tokio::time::timeout(within, ask(bridge, pcm, within)).await.map_err(|_| anyhow!("no answer in time"))?
-}
-
-async fn ask(bridge: &Bridge, pcm: &[u8], within: Duration) -> Result<String> {
-    let mut request = bridge.url.as_str().into_client_request().context("the bridge's address")?;
-    let header = format!("Bearer {}", bridge.token).parse().context("the bridge's token")?;
-    request.headers_mut().insert(AUTHORIZATION, header);
-    let (mut socket, _) =
-        tokio_tungstenite::connect_async(request).await.context("the Mac's bridge does not answer")?;
-    let hello = json!({ "type": "hello", "protocol": "minimal", "version": VERSION });
-    socket.send(Message::text(hello.to_string())).await.context("saying hello")?;
-    while let Some(message) = socket.next().await {
-        let message = message.context("the bridge's line")?;
-        let Message::Text(text) = message else {
-            if let Message::Close(Some(close)) = message {
-                bail!("the bridge closed: {} {}", u16::from(close.code), close.reason);
-            }
-            continue;
-        };
-        let frame: Value = serde_json::from_str(&text).context("a frame of the bridge")?;
-        match frame["type"].as_str() {
-            Some("welcome") => {
-                let request = json!({
-                    "type": "http.request", "req_id": 1, "id": bridge.endpoint, "method": "POST",
-                    "headers": [{ "name": "content-type", "value": format!("multipart/form-data; boundary={BOUNDARY}") }],
-                    "body_b64": STANDARD.encode(multipart(&wav(pcm))),
-                    "timeout_ms": u64::try_from(within.as_millis()).unwrap_or(u64::MAX),
-                });
-                socket.send(Message::text(request.to_string())).await.context("sending the recording")?;
-            }
-            Some("http.response") if frame["req_id"] == 1 => {
-                let text = words(&frame);
-                let _ = socket.close(None).await;
-                return text;
-            }
-            Some("error") => bail!("the bridge refused: {}", frame["message"].as_str().unwrap_or("?")),
-            _ => {}
-        }
-    }
-    bail!("the bridge closed the line")
 }
 
 #[cfg(test)]
@@ -133,25 +104,5 @@ mod tests {
         assert_eq!(words(&json!({ "ok": true, "status": 200, "body_b64": body })).unwrap(), "Hello there.");
         assert!(words(&json!({ "ok": true, "status": 400 })).is_err());
         assert!(words(&json!({ "ok": false, "error": "refused" })).is_err());
-    }
-
-    #[tokio::test]
-    async fn asks_a_bridge_and_reads_the_words() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("ws://{}/minimal/v1", listener.local_addr().unwrap());
-        tokio::spawn(async move {
-            let (stream, _) = listener.accept().await.unwrap();
-            let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
-            socket.next().await.unwrap().unwrap();
-            let welcome = json!({ "type": "welcome", "protocol": "minimal", "version": 3 });
-            socket.send(Message::text(welcome.to_string())).await.unwrap();
-            let asked = socket.next().await.unwrap().unwrap().into_text().unwrap();
-            assert!(asked.contains("\"id\":\"stt\""), "{asked}");
-            let body = STANDARD.encode(r#"{"text":"heard"}"#);
-            let answer = json!({ "type": "http.response", "req_id": 1, "ok": true, "status": 200, "body_b64": body });
-            socket.send(Message::text(answer.to_string())).await.unwrap();
-        });
-        let bridge = Bridge { url, token: "t".into(), endpoint: "stt".into() };
-        assert_eq!(transcribe(&bridge, &[0; 320], Duration::from_secs(5)).await.unwrap(), "heard");
     }
 }

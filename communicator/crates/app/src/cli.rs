@@ -25,6 +25,8 @@ pub const USAGE: &str = "Usage: frame-communicator [options]
   --mcp                     talk MCP on stdio with the running copy (to troubleshoot and configure it)
   --type TEXT               type TEXT into the app in front, to check that typing works
   --transcribe FILE         write down a 16 kHz mono WAV file through the dictation bridge
+  --ask TEXT                ask the coach, print its answer and fetch the spoken one (this takes the bridge's line
+                            from a running copy, which opens it again when next used)
   --contrast-report         print the contrast of every text and background colour pair
   --config PATH             the config file (default ~/.config/frame-communicator/config.json)
   --version                 print the version
@@ -42,6 +44,7 @@ pub enum Mode {
     Mcp,
     Type(String),
     Transcribe(PathBuf),
+    Ask(String),
     ContrastReport,
     Help,
     Version,
@@ -83,6 +86,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
             "--mcp" => options.mode = Mode::Mcp,
             "--type" => options.mode = Mode::Type(value()?),
             "--transcribe" => options.mode = Mode::Transcribe(value()?.into()),
+            "--ask" => options.mode = Mode::Ask(value()?),
             "--contrast-report" => options.mode = Mode::ContrastReport,
             "--help" | "-h" => options.mode = Mode::Help,
             "--version" => options.mode = Mode::Version,

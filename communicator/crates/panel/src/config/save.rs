@@ -112,6 +112,16 @@ pub fn to_json(config: &Config) -> String {
             string(&dictation.endpoint)
         ));
     }
+    let coach = &config.coach;
+    if !coach.program.is_empty() {
+        out.push(format!(
+            "  \"coach\": {{ \"program\": {}, \"name\": {}, \"tts\": {}, \"voice\": {} }}",
+            string(&coach.program),
+            string(&coach.name),
+            string(&coach.tts),
+            string(&coach.voice)
+        ));
+    }
     out.push(format!("  \"active_profile\": {}", string(&config.active_profile)));
     out.push(format!("  \"layout\": {}", config.layout.to_json(2)));
     format!("{{\n{}\n}}\n", out.join(",\n"))

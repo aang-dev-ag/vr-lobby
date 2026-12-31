@@ -74,6 +74,7 @@ impl App {
                 "recording": self.recording.is_some(),
             },
             "dictation": { "bridge": self.config.dictation.url, "state": self.dictation.name() },
+            "coach": self.config.coach.program,
             "lobby": {
                 "enabled": self.config.lobby.enabled,
                 "muted": self.config.lobby.muted,

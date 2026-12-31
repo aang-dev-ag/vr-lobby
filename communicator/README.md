@@ -42,9 +42,23 @@ entry, icons, and a Steam Library non-Steam shortcut with custom artwork when St
 - **Dictation:** **Dictate** on the wrist records, the Mac writes it down, and **Type it** puts it into the app in
   front (through Gamescope's input method, as [frame-yap](https://github.com/baketnk/frame-yap) does); **Enter**
   submits. It asks a minimal bridge of its own, set as `dictation.url` (`ws://<host>:<port>/minimal/v1`) with its token
-  in `dictation.token` beside the config. Give it a separate bridge (its own `--config` folder with only the speech
-  endpoint): a bridge takes one client at a time, so the lobby page's would be pushed off, and the token then reaches
-  speech to text only. Works out of the lobby too; in the lobby your friend does not hear what you dictate.
+  in `dictation.token` beside the config. Give it a separate bridge (its own `--config` folder): a bridge takes one
+  client at a time, so the lobby page's would be pushed off, and the token then reaches only what that folder's config
+  offers. Works out of the lobby too; in the lobby your friend does not hear what you dictate.
+- **Ask Coach:** an agent of your own, with no browser and no lobby. Press it, talk, press **Send**: your words go to
+  an agent the same bridge runs, over the Agent Client Protocol; its answer shows on the wrist and is read out on the
+  headset. The conversation goes on while the app's line to the bridge holds. **Cancel** stops it, **Close** puts the
+  answer away and stops the voice. The app's side:
+
+  ```json
+  "coach": { "program": "coach", "name": "Coach", "tts": "kokoro-tts", "voice": "af_heart" }
+  ```
+
+  `program` is a `stdio-lines` executable in that bridge's config (`opencode acp`, say) and `tts` an endpoint that
+  answers OpenAI's `/v1/audio/speech` with a WAV file (empty: text only). What the agent is, its instructions, tools and
+  permissions are set where it runs. **Whoever holds the token can then drive that agent**, so allow it only the tools
+  the coach needs, with no shell and no files; permissions it asks for on the headset are refused. `--ask "…"` tries
+  the whole way from a terminal.
 - **Agents:** those your friend's lobby runs and lets you speak to have an **Ask** button above the row (up to three).
   Press it, talk, and press **Send**; your friend does not hear that part. What was heard and the answer show as text,
   with a sound when the answer arrives. Agents of your own lobby page are not there: that page is not in this lobby.

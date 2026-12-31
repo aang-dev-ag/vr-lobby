@@ -9,7 +9,7 @@ pub struct Parsed {
     pub warnings: Vec<String>,
 }
 
-const KEYS: [&str; 30] = [
+const KEYS: [&str; 31] = [
     "visible",
     "update_check",
     "attachment",
@@ -39,6 +39,7 @@ const KEYS: [&str; 30] = [
     "crash_recorder",
     "lobby",
     "dictation",
+    "coach",
     "$comment",
 ];
 
@@ -217,6 +218,13 @@ pub fn parse(source: &str) -> Result<Parsed, String> {
         r.unknown(&["url", "endpoint"]);
         r.text("url", &mut config.dictation.url);
         r.text("endpoint", &mut config.dictation.endpoint);
+    });
+    r.object("coach", "coach.", |r| {
+        r.unknown(&["program", "name", "tts", "voice"]);
+        r.text("program", &mut config.coach.program);
+        r.text("name", &mut config.coach.name);
+        r.text("tts", &mut config.coach.tts);
+        r.text("voice", &mut config.coach.voice);
     });
     // A broken layout falls back to the default; the rest of the file still counts.
     if let Some(layout) = object.get("layout") {
