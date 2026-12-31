@@ -195,7 +195,8 @@ The script opens T3 Code's own approval page, and what the token may do is what 
 which the script is run again. Where the bridge only forwards to the computer T3 Code runs on, the endpoint and the
 token go on that computer's bridge. Leave `t3` off under **Bridge, Configure** as a tool for personas.
 
-**Thread puppets** (docs/AGENT-LAYERS.md, "Guests"): a thread that takes a puppet is sent what a player says to it
+**Thread puppets** (docs/AGENT-LAYERS.md, "Guests"): a thread that takes a puppet with its `thread_id` is called by
+its title, also after a retitle (any token that reads threads is enough for that), is sent what a player says to it
 (`t3_thread_send`), and putting the puppet away settles the thread (`t3_thread_organize`). T3 Code lets a token write
 only to threads within its own access, so for threads that run in full access, approve **Full access**. Whoever controls
 the paired lobby page can then instruct agents on that computer: approve less, and the puppets only speak and are read.

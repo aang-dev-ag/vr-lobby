@@ -582,6 +582,9 @@ function parseMessageBody(m: Obj): WorldMessage {
     case 'world_voice_hears':
       if (typeof m.on !== 'boolean') fail('on', `must be true or false, got ${show(m.on)}`);
       return { type: 'world_voice_hears', on: m.on as boolean };
+    case 'world_speaking':
+      if (typeof m.on !== 'boolean') fail('on', `must be true or false, got ${show(m.on)}`);
+      return { type: 'world_speaking', on: m.on as boolean };
     case 'world_hush':
       if (m.yours !== undefined && m.yours !== true) fail('yours', `must be true or absent, got ${show(m.yours)}`);
       return { type: 'world_hush', actor: parseId(m.actor, 'actor'), ...(m.yours === true ? { yours: true as const } : {}) };

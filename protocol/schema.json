@@ -579,6 +579,7 @@
         { "$ref": "#/$defs/WorldMsgActor" },
         { "$ref": "#/$defs/WorldMsgActorGone" },
         { "$ref": "#/$defs/WorldMsgVoiceHears" },
+        { "$ref": "#/$defs/WorldMsgSpeaking" },
         { "$ref": "#/$defs/WorldMsgVoice" },
         { "$ref": "#/$defs/WorldMsgHush" }
       ]
@@ -767,6 +768,13 @@
       "additionalProperties": false,
       "required": ["type", "on"],
       "properties": { "type": { "const": "world_voice_hears" }, "on": { "type": "boolean" } }
+    },
+    "WorldMsgSpeaking": {
+      "description": "The sender's player is speaking, or no longer: the receiver holds agents' voices meanwhile. Said again about every second while it lasts.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "on"],
+      "properties": { "type": { "const": "world_speaking" }, "on": { "type": "boolean" } }
     },
     "WorldMsgVoice": {
       "description": "One part of the sound (WAV, MP3 or Ogg) of what the sender's puppet just said, for the receiver to play from that puppet's head. The parts of one thing said come in order; at most 2 MiB in all.",

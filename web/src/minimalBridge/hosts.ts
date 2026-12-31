@@ -562,6 +562,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       // Personas first: they let go of their conversations, which the agent host then leaves to the next page.
       provideAgentSetup(null);
       personas?.dispose();
+      catalog.dispose();
       agentUi.dispose();
       hosted.dispose();
       speech.dispose();

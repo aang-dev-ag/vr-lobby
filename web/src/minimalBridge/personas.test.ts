@@ -240,6 +240,17 @@ describe('the frames of the page', () => {
 const theirs = persona({ agent: { owner: ANN.key, offer: 'x' }, voice: { owner: ME, offer: 'kokoro', voice: 'af_heart' } });
 const speak: LendCall = { kind: 'speak', offer: 'kokoro', voice: 'af_heart', text: 'Hello' };
 
+describe('a tool source whose program is closed', () => {
+  it('can be allowed all the same, and says so', async () => {
+    const closed = () => ({ ...offers(), mcp: [{ id: 'home', name: 'Home', tools: [], error: 'did not answer' }] });
+    const t = setup({ over: { offers: closed } });
+    await t.join();
+    await t.send({ type: 'persona.start', persona: persona() });
+    expect(t.last('persona.prompt')!.prompt).toMatchObject({ kind: 'persona' });
+    expect(JSON.stringify(t.last('persona.prompt'))).toContain('Home does not answer now (did not answer)');
+  });
+});
+
 describe('lending to the friend’s persona', () => {
   it('lends a voice only with approval', async () => {
     const t = setup();

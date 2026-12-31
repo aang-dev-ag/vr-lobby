@@ -10,6 +10,9 @@
  *
  * The pieces go a few a frame, so that a voice does not hold up the world behind it. The channel
  * drops a message it cannot take; a voice with a piece missing is not played.
+ *
+ * Each page also says while its own player speaks (`world_speaking`), so that both hold their agents'
+ * voices for the same while.
  */
 import { parseWorldMessage } from './messages.ts';
 import { WORLD_VOICE_MAX_BYTES, WORLD_VOICE_PART_BYTES, type WorldVoiceMessage } from './types.ts';
@@ -22,6 +25,9 @@ export const VOICE_SEND_WAITING = 3;
 export const VOICE_PART_TIMEOUT_MS = 10_000;
 /** Whether this player listens is said again this often, for a friend whose page has forgotten it. */
 export const VOICE_HEARS_REPEAT_MS = 5_000;
+/** While this player speaks it is said again this often; a friend of whom nothing more comes is done after the timeout. */
+export const SPEAKING_REPEAT_MS = 1_000;
+export const SPEAKING_TIMEOUT_MS = 3_000;
 
 export interface VoiceShareOptions {
   send: (message: WorldVoiceMessage) => void;
@@ -31,6 +37,8 @@ export interface VoiceShareOptions {
   play: (actor: string, bytes: Uint8Array) => void;
   /** The friend's `world_hush`: a puppet was slapped, this side's (`own`) or the friend's. */
   hushed: (actor: string, own: boolean) => void;
+  /** The friend's player began, or stopped, speaking. */
+  friendSpoke?: () => void;
   now?: () => number;
 }
 
@@ -45,6 +53,10 @@ export class VoiceShare {
   private open = false;
   private said = 0;
   private toldMs = 0;
+  /** When the friend was last told that this player speaks. Null: they were told of no speaking. */
+  private spokeMs: number | null = null;
+  /** When the friend last said that they speak. */
+  private friendSpokeMs = -Infinity;
   private readonly outgoing: Array<{ actor: string; say: number; bytes: Uint8Array; part: number; parts: number }> = [];
   private incoming: { actor: string; say: number; parts: number; pieces: Uint8Array[]; bytes: number; atMs: number } | null = null;
   private readonly now: () => number;
@@ -59,6 +71,7 @@ export class VoiceShare {
    */
   peerJoined(): void {
     this.open = true;
+    this.spokeMs = null;
     this.tell();
   }
 
@@ -70,6 +83,8 @@ export class VoiceShare {
   peerClosed(): void {
     this.open = false;
     this.friendHears = false;
+    this.spokeMs = null;
+    this.friendSpokeMs = -Infinity;
     this.outgoing.length = 0;
     this.incoming = null;
   }
@@ -78,6 +93,19 @@ export class VoiceShare {
   hearsChanged(): void {
     if (!this.opts.hears()) this.incoming = null;
     if (this.open) this.tell();
+  }
+
+  /** Whether the friend's player is speaking. */
+  get friendSpeaks(): boolean {
+    return this.now() - this.friendSpokeMs < SPEAKING_TIMEOUT_MS;
+  }
+
+  /** Whether this player is speaking now. The friend is told when that changes, and again while it lasts. */
+  speaking(on: boolean): void {
+    const toldLately = this.spokeMs !== null && this.now() - this.spokeMs < SPEAKING_REPEAT_MS;
+    if (!this.open || (on ? toldLately : this.spokeMs === null)) return;
+    this.spokeMs = on ? this.now() : null;
+    this.opts.send({ type: 'world_speaking', on });
   }
 
   /** Whether the friend would hear a voice now. */
@@ -123,7 +151,7 @@ export class VoiceShare {
   /** True when the message was about voices and is dealt with. */
   handleMessage(message: unknown): boolean {
     const type = (message as { type?: unknown } | null)?.type;
-    if (type !== 'world_voice' && type !== 'world_voice_hears' && type !== 'world_hush') return false;
+    if (type !== 'world_voice' && type !== 'world_voice_hears' && type !== 'world_hush' && type !== 'world_speaking') return false;
     let m: WorldVoiceMessage;
     try {
       m = parseWorldMessage(message) as WorldVoiceMessage;
@@ -136,6 +164,12 @@ export class VoiceShare {
       // `yours` is this side's. The sender's own is the friend's puppet here.
       if (!m.yours && this.incoming?.actor === m.actor) this.incoming = null;
       this.opts.hushed(m.actor, m.yours === true);
+      return true;
+    }
+    if (m.type === 'world_speaking') {
+      const before = this.friendSpeaks;
+      this.friendSpokeMs = m.on ? this.now() : -Infinity;
+      if (m.on !== before) this.opts.friendSpoke?.();
       return true;
     }
     if (m.type === 'world_voice_hears') {

@@ -46,6 +46,7 @@ agent or its own rules; everything else arrives as a message.
 | `world_voice_hears` | `on` (`true` or `false`) | Whether the sender's player listens to puppets' voices (§8). Optional |
 | `world_voice` | `actor`, `say` (`0..4294967295`), `part` (`0..parts-1`), `parts` (`1..234`), `data` (base64, at most 12000 characters) | One part of the sound of what the sender's puppet `actor` just said (§8). Optional |
 | `world_hush` | `actor`, `yours` (only `true`, or absent) | A puppet was slapped: the sender's `actor`, or with `yours` the receiver's (§8). Optional |
+| `world_speaking` | `on` (`true` or `false`) | The sender's player is speaking, or no longer: hold agents' voices meanwhile (§8). Optional |
 
 `rev` (`1..4294967295`) says when a change was made; §5 says which change stands when two cross. The
 `nid` in `world_update` and `world_own` says which entity is meant when an `id` has been used again.
@@ -80,6 +81,7 @@ One of each, as sent:
   { "type": "world_actor", "id": "c1", "name": "Builder", "pos": [0.4, 1.4, 1.1], "rot": [0, 0, 0, 1], "state": "idle" },
   { "type": "world_actor_gone", "id": "c1" },
   { "type": "world_voice_hears", "on": true },
+  { "type": "world_speaking", "on": true },
   { "type": "world_voice", "actor": "c1", "say": 4, "part": 0, "parts": 1, "data": "UklGRiQAAABXQVZF" }
 ]
 ```
@@ -571,6 +573,12 @@ Both players can hear it, each from where the puppet's head is, and each only if
   it has of a voice under way. For the other side's, with `yours`: the receiver stops playing it, sends no more of
   what is on its way, stops the agent's turn where it can, and answers with a `world_hush` without `yours`. A side
   that does not know the message drops it: an older friend goes on hearing what was already sent to them.
+- While either player speaks, both pages hold the agents' voices, and let them go on together. A page sends
+  `world_speaking` with `on: true` when its player begins (the talk control is held, or the microphone hears them),
+  again about every second while it goes on, and `on: false` once they have been quiet for about a second. A
+  receiver takes `on: true` to last 3 seconds at most unless it is said again. The page cuts a voice short and
+  afterwards goes on a little before the cut. A side that does not know the message drops it, and holds its voices
+  for its own player only.
 - A message that is out of range is dropped whole, as every other. The name is text: a receiver must not interpret it.
 
 ## 9. Writing another client

@@ -42,6 +42,10 @@ const HOSTED_DESCRIPTIONS: Record<string, string> = {
 /** The hosted agent is shown under the name it was started by, and its state is its turn's; it leads without saying so. */
 export const NOT_HOSTED: readonly string[] = ['lobby_set_name', 'lobby_task', 'lobby_lead'];
 
+/** Added, once, to what a tool answers an agent whose puppet still goes by a number. */
+export const NAME_YOURSELF =
+  'Your puppet is still called by a number, which tells the player nothing. Call lobby_set_name now: a T3 Code thread with its thread_id, so that the puppet is called by the thread title; anything else with a short name for what you are here to do.';
+
 /** Added to what a tool answers a task whose player has spoken to it. */
 export const SPOKEN_TO =
   'Your player faced your puppet and spoke to you. Call lobby_next_request with timeout_s 0 now to hear what they said, and answer with lobby_say: you may speak for 5 minutes from then. What you do not take within a minute of their saying it goes to the agent that started you instead.';
@@ -238,9 +242,9 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
     return json(convo === undefined ? result : { ...(isObject(result) ? result : {}), next: `Said. Your written answer is now optional: ${ONLY_NEW}. With nothing new, write no text at all.` });
   };
 
-  const setName = (call: Call): McpToolResult => {
-    const name = (str(call.args.name) ?? '').trim();
-    if (!name || name.length > MAX_AGENT_NAME_CHARS || /\p{C}/u.test(name)) {
+  const setName = async (call: Call): Promise<McpToolResult> => {
+    const name = str(call.args.name)?.trim();
+    if (name !== undefined && (!name || name.length > MAX_AGENT_NAME_CHARS || /\p{C}/u.test(name))) {
       throw invalid('name has no control characters and is not empty');
     }
     const threadId = str(call.args.thread_id);
@@ -249,9 +253,10 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
       throw invalid('give thread_id and environment_id as T3 Code names them');
     }
     const thread = threadId === undefined ? undefined : { thread_id: threadId, ...(environmentId !== undefined ? { environment_id: environmentId } : {}) };
-    hub.rename(call.session, name, thread);
+    if (name === undefined && !thread) throw invalid('give a name, or your thread_id if you are a T3 Code thread');
+    const called = await hub.rename(call.session, name, thread);
     // The id may be that of the puppet the thread had before.
-    return json({ id: hub.caller(call.session).id, name });
+    return json({ id: hub.caller(call.session).id, name: called });
   };
 
   const fileData = async (call: Call, path: string): Promise<{ mime: string; data_b64: string }> => {
@@ -402,7 +407,9 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
         const result = await run();
         // A task does not wait for its player: it is told with whatever it called.
         const told = call.caller.convo === undefined && name !== 'lobby_next_request' && hub.spokenTo(call.caller.id);
-        return told ? { ...result, content: [...result.content, { type: 'text', text: SPOKEN_TO }] } : result;
+        const unnamed = call.caller.convo === undefined && name !== 'lobby_set_name' && name !== 'lobby_next_request' && hub.askName(hub.caller(session).id);
+        const added = [...(told ? [SPOKEN_TO] : []), ...(unnamed ? [NAME_YOURSELF] : [])];
+        return added.length ? { ...result, content: [...result.content, ...added.map((text) => ({ type: 'text' as const, text }))] } : result;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         return { content: [{ type: 'text', text: `internal: ${message}` }], isError: true };

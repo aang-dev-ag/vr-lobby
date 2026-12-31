@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createRoomVoices, type RoomVoicesOptions } from './roomVoices.ts';
 import type { WorldVoiceMessage } from './types.ts';
 import { TALK_RELEASE_MS } from './voiceFloor.ts';
+import { SPEAKING_REPEAT_MS, SPEAKING_TIMEOUT_MS } from './voiceShare.ts';
 
 /** As much of an audio context as a voice needs: every sound is two seconds long. */
 function fakeAudio() {
@@ -84,6 +85,62 @@ describe('the voices of the room', () => {
     expect(voices.agentVoice.speaking).toEqual([]);
     state.time = TALK_RELEASE_MS;
     voices.update({ held: false, heard: false });
+    expect(voices.agentVoice.speaking).toEqual(['a1']);
+    voices.dispose();
+  });
+
+  it('holds the agent’s voice on both pages while either player talks, and lets it go on on both', async () => {
+    const mine = room();
+    const theirs = room();
+    mine.voices.share.peerJoined();
+    theirs.voices.share.peerJoined();
+    /** What each page sent reaches the other. */
+    const deliver = () => {
+      for (const message of mine.sent.splice(0)) theirs.voices.share.handleMessage(message);
+      for (const message of theirs.sent.splice(0)) mine.voices.share.handleMessage(message);
+    };
+    deliver();
+    await mine.voices.speakOp({ audio_b64: 'UklGRg==' });
+    mine.voices.update();
+    deliver();
+    await vi.waitFor(() => expect(theirs.voices.agentVoice.speaking).toEqual(['their:p1']));
+
+    // Either of them: the one whose agent it is, then the friend.
+    for (const talker of [mine, theirs]) {
+      talker.voices.update({ held: true, heard: false });
+      deliver();
+      expect(mine.voices.agentVoice.speaking).toEqual([]);
+      expect(theirs.voices.agentVoice.speaking).toEqual([]);
+      talker.state.time += TALK_RELEASE_MS;
+      talker.voices.update({ held: false, heard: false });
+      deliver();
+      expect(mine.voices.agentVoice.speaking).toEqual(['a1']);
+      expect(theirs.voices.agentVoice.speaking).toEqual(['their:p1']);
+    }
+    mine.voices.dispose();
+    theirs.voices.dispose();
+  });
+
+  it('says again that its player talks, and waits no longer for a friend of whom nothing more comes', async () => {
+    const { voices, sent, state } = room();
+    voices.share.peerJoined();
+    const said = () => sent.flatMap((m) => (m.type === 'world_speaking' ? [m.on] : []));
+    voices.update({ held: true, heard: false });
+    voices.update({ held: true, heard: false });
+    expect(said()).toEqual([true]);
+    state.time = SPEAKING_REPEAT_MS;
+    voices.update({ held: true, heard: false });
+    expect(said()).toEqual([true, true]);
+    state.time += TALK_RELEASE_MS;
+    voices.update({ held: false, heard: false });
+    voices.update({ held: false, heard: false });
+    expect(said()).toEqual([true, true, false]);
+
+    await voices.speakOp({ audio_b64: 'UklGRg==' });
+    voices.share.handleMessage({ type: 'world_speaking', on: true });
+    expect(voices.agentVoice.speaking).toEqual([]);
+    state.time += SPEAKING_TIMEOUT_MS;
+    voices.update();
     expect(voices.agentVoice.speaking).toEqual(['a1']);
     voices.dispose();
   });

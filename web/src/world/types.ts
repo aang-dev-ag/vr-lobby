@@ -214,9 +214,12 @@ export const WORLD_VOICE_PART_CHARS = Math.ceil(WORLD_VOICE_PART_BYTES / 3) * 4;
  * `world_voice`: a piece of the sound of what the sender's puppet `actor` just said, as base64; `say` numbers the
  * things said, and the `parts` of one come in order.
  * `world_hush`: the puppet `actor` was slapped and is silent: the sender's, or with `yours` the receiver's.
+ * `world_speaking`: the sender's player is speaking, or no longer: both pages hold their agents' voices meanwhile.
+ * Said again while it lasts (world/voiceShare.ts).
  */
 export type WorldVoiceMessage =
   | { type: 'world_voice_hears'; on: boolean }
+  | { type: 'world_speaking'; on: boolean }
   | { type: 'world_hush'; actor: string; yours?: true }
   | { type: 'world_voice'; actor: string; say: number; part: number; parts: number; data: string };
 
