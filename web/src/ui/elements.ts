@@ -45,6 +45,8 @@ type ElementKind =
       padding: number;
       justify: 'start' | 'center' | 'between' | 'end';
       align: 'start' | 'center' | 'end' | 'stretch';
+      /** A row whose children do not fit side by side goes on in further lines under it, as words do. */
+      wrap?: boolean;
     }
   | { type: 'Card'; title: string; children: readonly UiElement[] }
   /** `font`: a size of the theme other than the element's own; `lines`: at most so many. */

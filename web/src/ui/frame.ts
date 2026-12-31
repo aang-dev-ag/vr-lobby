@@ -32,6 +32,8 @@ export interface FrameSpec {
   /** The friend sees it: the bar says so. */
   shared?: boolean;
   resizable: boolean;
+  /** Chips that do not fit side by side go on in a further row, where without it they are made narrower. */
+  wrapChips?: boolean;
   bar: readonly BarButton[];
   chips: readonly BarButton[];
   measure: Measure;
@@ -89,8 +91,14 @@ export function frameOf(spec: FrameSpec): Frame {
 
   const chips: FrameButton[] = [];
   const rows: BarButton[][] = [];
+  let taken = 0;
   for (const button of spec.chips) {
-    if (rows.length === 0 || button.newRow) rows.push([]);
+    const w = widthOf(button);
+    const full = spec.wrapChips === true && taken + BUTTON_GAP + w > width - 2 * SPACE.pad;
+    if (rows.length === 0 || button.newRow || full) {
+      rows.push([]);
+      taken = w;
+    } else taken += BUTTON_GAP + w;
     rows.at(-1)!.push(button);
   }
   rows.forEach((row, n) => {

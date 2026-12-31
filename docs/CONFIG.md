@@ -6,6 +6,8 @@ three:
 
 - **The config menu**: one big window in the room (*All settings* on the wrist menu, *Settings* on the page), with a
   search field at its top. It is the player's alone: the friend does not see it, and no agent's window op reaches it.
+  Pulled by its corner it gets more or less room, as a window on a desktop does, and what is in it finds its places
+  anew: narrow, each control stands under its name and the tabs take two rows; wide, the groups stand side by side.
 - **The Home page of the wrist menu**: the settings marked `quick`.
 - **The agents' tools** `settings_get` and `settings_set`, offered to every agent of the player through the Minimal
   Bridge.

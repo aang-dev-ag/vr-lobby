@@ -336,6 +336,8 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
       closeGone: this.content.noClose === true,
       shared: (this.drawnShared = this.shared),
       resizable: this.options.resizable !== false,
+      // What gives its content more room has its chips find theirs too.
+      wrapChips: this.options.resizable === 'reflow',
       bar: this.content.bar ?? [],
       chips: this.content.chips ?? [],
       measure: this.measure,

@@ -5,7 +5,7 @@ import type { UiContent } from './elements.ts';
 import { windowMovable, type Movable } from './movable.ts';
 import type { Measure } from './text.ts';
 import type { VideoOptions } from './videoPlayer.ts';
-import { UiWindow, type Anchor } from './window.ts';
+import { UiWindow, type Anchor, type UiWindowOptions } from './window.ts';
 
 /** The windows open in the room, and where new ones go. To the scene they are one panel. */
 
@@ -57,7 +57,7 @@ export class UiWindows implements ScenePanel {
      * For sets that stay with the player: their own questions, pickers and settings, with a size of their own
      * where one is given. `approval` for a question only they may answer.
      */
-    private readonly own?: { frame?: 'approval'; widthPx?: number; viewPx?: number; fixedHeight?: boolean; metresPerPx?: number },
+    private readonly own?: { frame?: 'approval'; widthPx?: number; viewPx?: number; fixedHeight?: boolean; metresPerPx?: number; resizable?: 'scale' | 'reflow' | false; limits?: NonNullable<UiWindowOptions['limits']> },
     private readonly onLink?: (href: string, label: string) => void,
     private readonly guestWaits?: () => boolean,
   ) {
