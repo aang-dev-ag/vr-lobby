@@ -28,6 +28,7 @@ function fakeAudio() {
     },
     createPanner: node,
     createGain: gainNode,
+    createWaveShaper: node,
   };
   return { sources, gains, context, audio: { audioContext: context as unknown as AudioContext, ensureContext: () => Promise.resolve() } };
 }
@@ -57,7 +58,8 @@ function room(stored: string | null = '1', more: Partial<RoomVoicesOptions> = {}
   const voices = createRoomVoices(options);
   const voiceParts = (): number => sent.filter((m) => m.type === 'world_voice' && m.part === 0).length;
   /** Where the fade of the n-th voice was last sent: null while it has not moved. */
-  const fadeOf = (n: number): number | null => gains[n * 2 + 1]?.target ?? null;
+  // After the first voice's two comes the gain before the limiter, made once.
+  const fadeOf = (n: number): number | null => gains[n === 0 ? 1 : n * 2 + 2]?.target ?? null;
   return { voices, sources, sent, state, voiceParts, fadeOf, context };
 }
 
