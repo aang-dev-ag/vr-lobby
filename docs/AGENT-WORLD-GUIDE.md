@@ -608,7 +608,7 @@ as a character in what you build.
 - For a puppet that has to react by itself, steer it from a [script](#rules-that-run-in-the-room) with `world.puppet`:
   a call from you takes seconds, a script runs every tick.
 
-One puppet is **your body**. You do not ask for it: the room makes it when you join, beside your player, with your
+One puppet is **your body**. You do not ask for it: the room makes it when you join, in the area for agents to your player's side, with your
 name over its head (so call `lobby_set_name` early: until your first tool call you have none), and takes it away when you leave. `puppet_list` names it under
 `yours`. The puppet tools mean it when you give no `id`; `lobby_screenshot` with `view: "puppet"` and no `puppet` sees
 from it; what you say with `lobby_say` appears over its head and is heard from there; and your player talks to you by

@@ -36,7 +36,7 @@ that leaves every body where it was for both, the same with the friend on the bu
 build before updating themselves to this one in the room. No sound was listened to: the run shows which body a voice
 is played from, not how it sounds.
 **Nobody has seen it in a headset:** whether turning the head chooses the right puppet there, whether the cone is too
-wide or too narrow, and whether the places beside the player are good ones is untried.
+wide or too narrow, and whether the places for new bodies are good ones is untried.
 
 How steps 1 to 3 were checked: unit tests in `web/` and the bridge; `web/scripts/check-rules-sandbox.mjs` after the
 script API changed; and runs in headless Chromium (software rendering, flat page, one player) against the real bridge

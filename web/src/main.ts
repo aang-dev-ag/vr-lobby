@@ -1425,7 +1425,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const agentBodies = new AgentBodies({ actors, around: bodySurroundings, seat: () => localPeerId, update: handoff ? { handed: handoff.state.aiAgent, send: sendActor, receive: (m: unknown) => actors.handleMessage(m) } : undefined });
   const talkableNow = (): Talkable[] => talkables(aiLink.agentList, aiLink.sessions, aiLink.hostedAgent?.status);
 
-  /** The room as a new body finds it: it stands beside its player, on the side away from the friend's seat. */
+  /** The room as a new body finds it: its place is in the agents' area, to its player's side away from the friend. */
   function bodySurroundings(): Surroundings {
     const players = describePlayers() as { local: { head: AgentPose }; remote: { head: AgentPose } | null };
     const inRoom = (seat: number, pos: [number, number, number]): number[] => spatialTemplate.toWorldPose(seat, pos, [0, 0, 0, 1]).position;
