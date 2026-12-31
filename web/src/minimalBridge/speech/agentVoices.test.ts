@@ -74,4 +74,28 @@ describe('the voice of an agent', () => {
     failing.voices.aloud('Hi.', agent, 'c1');
     await vi.waitFor(() => expect(failing.speech.speak).toHaveBeenCalledWith('Hi.', { agent, convo: 'c1' }));
   });
+  it('shows the player why a persona’s own voice is not heard, once for the same reason', async () => {
+    const speak = vi.fn(async () => Promise.reject(new Error('the program of "glados-tts" could not be started: the program "glados-wyoming.exe" was not found')));
+    const tell = vi.fn();
+    const { voices, speech } = setup({ personas: () => ({ speak, voiceOffer: () => 'glados-tts' }), tell });
+    voices.aloud('Hi.', agent, 'c1');
+    voices.aloud('Still here.', agent, 'c1');
+    await vi.waitFor(() => expect(speech.speak).toHaveBeenCalledTimes(2));
+    expect(tell).toHaveBeenCalledTimes(1);
+    expect(tell).toHaveBeenCalledWith(
+      '(My own voice is not working, so you hear the usual one: the program of "glados-tts" could not be started: the program "glados-wyoming.exe" was not found)',
+      agent,
+      'c1',
+    );
+  });
+
+  it('shows the player why the usual voice is not heard', () => {
+    const tell = vi.fn();
+    const { voices } = setup({ tell });
+    voices.failed(new Error('the program of "piper-tts" did not answer within 30 s'), { agent });
+    expect(tell).toHaveBeenCalledWith('(You cannot hear me: the program of "piper-tts" did not answer within 30 s)', agent, undefined);
+    // What nobody in the room said has nobody to say why.
+    voices.failed(new Error('no'), {});
+    expect(tell).toHaveBeenCalledTimes(1);
+  });
 });

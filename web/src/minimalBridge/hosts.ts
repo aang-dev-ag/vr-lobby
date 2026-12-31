@@ -31,6 +31,8 @@ import type { PlayerMessage, Wake } from './mcp/sessions.ts';
 import { pictureOwner } from './mcp/tools.ts';
 import { moverOf, type Mover, type MoveTarget } from './moveGate.ts';
 import type { PageOpsRunner } from './pageOps.ts';
+import { debugEvent } from '../diag/debugLog.ts';
+import { createEndpointServers } from './endpointServers.ts';
 import { createOfferCatalog } from './offerCatalog.ts';
 import { createPersonaLender, createPersonaStage, offerId, personaOffers } from './personaStage.ts';
 import { createPersonaHost, hasRoomTool, type MinimalPersonaHost } from './personas.ts';
@@ -154,7 +156,14 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     return (await speak({ ...args, ...(agent ? { by: agent.id } : {}) })) as { seconds: number; from: 'body' | 'nowhere'; waiting: number };
   };
 
-  const speech = createSpeechHost({ transport: federated, prefs, play, dsp });
+  // Voice engines and other servers that run only while they are used; the catalog's looking starts none.
+  const servers = createEndpointServers(federated, {
+    onStarted: (id, ms) => {
+      debugEvent('server.started', { id, ms });
+      void catalog.refresh({ voices: true, mcp: false });
+    },
+  });
+  const speech = createSpeechHost({ transport: servers.transport, prefs, play, dsp, onVoiceFailed: (error, about) => voices.failed(error, about) });
   const catalog = createOfferCatalog({
     transport: federated,
     storage,
@@ -162,7 +171,9 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     onChange: () => personas?.refresh(),
   });
 
-  const voices = createAgentVoices({ speech, catalog, prefs, play, personas: () => personas });
+  const voices = createAgentVoices({ speech, catalog, prefs, play, personas: () => personas,
+    tell: (text, agent, convo) => void mcp.hub.chat.add({ from: 'agent', text, agent, ...(convo !== undefined ? { convo } : {}) }),
+  });
   const aloud = voices.aloud;
 
   const isAssistant = (convo: string | null | undefined): boolean => convo != null && personas?.of(convo)?.persona.id === ASSISTANT_ID;
@@ -498,7 +509,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
             convo,
           ),
       }),
-      lender: createPersonaLender({ transport: federated, dsp, prefs, catalog }),
+      lender: createPersonaLender({ transport: servers.transport, dsp, prefs, catalog }),
     });
   }
 
@@ -566,6 +577,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       agentUi.dispose();
       hosted.dispose();
       speech.dispose();
+      servers.dispose();
       links.dispose();
       video.reset();
       federated.dispose();

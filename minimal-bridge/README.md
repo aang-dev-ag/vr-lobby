@@ -136,6 +136,66 @@ interface and no updater.
 Update Now installs the newest signed `minimal-bridge-v*` release over the folder it is in and starts again, which
 ends running agent turns. Releases are built for Windows and ARM Linux, not macOS: there, `cargo bundle` again.
 
+## Voices that run only while they are used
+
+A voice engine is a server behind an endpoint (Wyoming over `tcp`, or an OpenAI-compatible one over `http`). It need
+not run all day: give the bridge the program that serves the endpoint, as a `stdio-bytes` executable **with the same
+`id` as the endpoint**, and the page starts it when something is to be said and nothing answers there.
+
+```toml
+# GLaDOS voices
+[[features.endpoints]]
+id = "glados-tts"
+protocol = "tcp"
+url = "tcp://127.0.0.1:10201"
+
+[[features.executables]]
+id = "glados-tts"
+kind = "stdio-bytes"
+command = 'D:/VRLobby/glados-tts/dist/glados-wyoming.exe --uri tcp://127.0.0.1:10201'
+cwd = "D:/VRLobby/glados-tts/dist"
+
+# Piper
+[[features.endpoints]]
+id = "piper-tts"
+protocol = "tcp"
+url = "tcp://127.0.0.1:10200"
+
+[[features.executables]]
+id = "piper-tts"
+kind = "stdio-bytes"
+command = 'D:/VRLobby/tts/piper/Scripts/python.exe -u D:/VRLobby/tts/piper-engine.py'
+cwd = "D:/VRLobby/tts"
+```
+
+Restart the bridge after adding them (tray icon, **Restart**). Nothing new is asked of the bridge: a bridge that
+has `stdio-bytes` (0.1.4 does) is enough, and the page decides when ([endpointServers.ts](../web/src/minimalBridge/endpointServers.ts)).
+
+- **Started** when an agent or persona with that voice speaks and nothing answers on the endpoint. What it says waits
+  for the engine instead of being lost. A server that already answers, however it was started, is used as it is and is
+  never ended by the page.
+- **Ended** when the endpoint was not used for 5 minutes; when the page is closed,
+  after the program's `grace_ttl_s` (60 s unless set); and with the bridge, at once, with everything it started
+  (a job object on Windows, a process group elsewhere). A reloaded page takes the running engine up again.
+- **Started again** on the next use, also when it died by itself.
+- **When it cannot be started** (the program is not found, it ends at once, it does not answer within 30 s), the
+  agent's chat says why, with the end of what the program wrote, and a persona is heard in the usual voice meanwhile.
+- The program has no window, and its command comes from `config.toml` alone: the page can only ask for an `id`.
+- Looking up which voices a source has (the Bridge menu) starts nothing: a stopped engine shows the voices it had
+  when it last ran.
+
+Measured on Windows 11 with bridge 0.1.4 and `glados-wyoming` (2026-12-30): a line said to a running engine came back
+after 0.03 s; to one the page had stopped, after 0.55 s (start and voice load, about 0.5 s); the first line of all
+after 2.6 s, of which 2 s is Windows saying that nothing listens on the port. Piper was not measured.
+
+**Once this is in use, take the engines out of Windows start-up**, or they run all day as before and the page never
+needs to start them. For the set-up above, in PowerShell, then sign out and in again (or end the two engines in Task
+Manager):
+
+```powershell
+Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name VRLobbyGlados, VRLobbyPiper
+```
+
 ## Ideas repository
 
 The page can show the Markdown files of a private Git repository cloned on one of the players' computers

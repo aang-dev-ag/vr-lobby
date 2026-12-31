@@ -173,6 +173,8 @@ export interface SpeakerOptions extends SpeechCallbacks {
   transport: MinimalTransport;
   dsp: SpeechDsp;
   prefs: () => MinimalBridgePrefs;
+  /** Something could not be turned into sound, and so was not heard. */
+  onFailed?: (error: unknown, about: About) => void;
 }
 
 export interface Speaker {
@@ -239,6 +241,7 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
         }
       } catch (err) {
         console.warn('[vr-lobby] it could not be spoken', err);
+        options.onFailed?.(err, said.about);
       }
       said.done();
     }

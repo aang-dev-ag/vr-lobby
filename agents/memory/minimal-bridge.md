@@ -65,6 +65,15 @@ the plan's audit of `bridge/` and its research, not measured on this code.
   instance away, and a storage write that is chained behind another is lost (ask for it at once). `exec.list` answers
   come out of order.
 
+- Servers that run only while used (2026-12-30, `endpointServers.ts`): a `stdio-bytes` executable with an endpoint's
+  id is that endpoint's program. The page starts it when the bridge answers "could not connect to the endpoint" (a
+  fixed text of the bridge's: keep it), ends it after 5 unused minutes, and takes it up again after a reload
+  (`exec.list`, `exec.attach`). No bridge change: it was at 7,811 of 7,850 lines. Tried with the page's code in Node
+  against bridge 0.1.4 and a copy of `glados-wyoming` on Windows 11: 0.5 s from start to answer; a connect to a port
+  nothing listens on takes Windows 2 s, so it is skipped where the page knows the program is stopped. Not seen in a
+  headset; Piper and an `http` engine not tried. The speech hosts get `servers.transport`; the offer catalog keeps the
+  plain one, so that listing voices starts nothing.
+
 ## Bridge
 
 - A reload must not kill a running agent turn: `stdio-lines` processes outlive the socket for a grace time and are
