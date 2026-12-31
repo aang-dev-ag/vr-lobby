@@ -1,6 +1,6 @@
 /**
  * Each player's own arrangement of their menu: a small document (docs/MENU-LAYOUT.md) that says whether the
- * settings are in one place or on the wrist as well, which of them are at hand, and in which tabs and groups
+ * settings are all in the wrist menu or in a window beside it, which of them are at hand, and in which tabs and groups
  * they stand. It is kept in this browser's store (store/kept.ts), so the two players each have theirs, and
  * it only arranges: every setting stays in the config map with its key, for agents and the search.
  */
@@ -21,10 +21,11 @@ export interface LayoutTab {
 export interface MenuLayout {
   version: 1;
   /**
-   * `settings`: the wrist menu's Home page has the settings at hand, and the window has all of them.
-   * `button`: the settings are in the window only, which the wrist menu opens, with those at hand as its first tab.
+   * `quick`: the wrist menu's Home page has the settings at hand, and a window of its own has all of them.
+   * `all`: every setting is in the wrist menu itself, on pages of its Settings page (xr/menu/settingsPage.ts),
+   * and it opens no other window.
    */
-  wrist: 'settings' | 'button';
+  wrist: 'quick' | 'all';
   /** The settings at hand. Without it: those the room marks so. */
   home?: readonly string[];
   /** The tabs of the window. Without it: the room's own. What they leave out is under a last tab, so nothing is lost. */
@@ -40,8 +41,8 @@ export const ARRANGEMENTS = [
 export type ArrangementId = (typeof ARRANGEMENTS)[number]['id'];
 
 const BUILT_IN: Readonly<Record<Exclude<ArrangementId, 'mine'>, MenuLayout>> = {
-  split: { version: 1, wrist: 'settings' },
-  one: { version: 1, wrist: 'button' },
+  split: { version: 1, wrist: 'quick' },
+  one: { version: 1, wrist: 'all' },
 };
 
 /** So much a document may hold: it is laid out again whenever the menu is looked over. */
@@ -75,8 +76,10 @@ export function parseLayout(text: string): { layout: MenuLayout } | { error: str
   }
   if (!isObject(raw)) return { error: 'it must be a JSON object' };
   if (raw.version !== 1) return { error: '"version" must be 1' };
-  if (raw.wrist !== 'settings' && raw.wrist !== 'button') return { error: '"wrist" must be "settings" (settings at hand on the wrist) or "button" (all in one window)' };
-  const layout: { version: 1; wrist: MenuLayout['wrist']; home?: readonly string[]; tabs?: LayoutTab[] } = { version: 1, wrist: raw.wrist };
+  // The words of the first day of the format are still read.
+  const wrist = raw.wrist === 'settings' ? 'quick' : raw.wrist === 'button' ? 'all' : raw.wrist;
+  if (wrist !== 'quick' && wrist !== 'all') return { error: '"wrist" must be "all" (every setting in the wrist menu itself) or "quick" (those at hand on the wrist, all of them in a window)' };
+  const layout: { version: 1; wrist: MenuLayout['wrist']; home?: readonly string[]; tabs?: LayoutTab[] } = { version: 1, wrist };
   if (raw.home !== undefined) {
     const home = keysOf(raw.home, '"home"');
     if (typeof home === 'string') return { error: home };
@@ -169,7 +172,7 @@ export interface MenuTab {
   groups: Array<[group: string, settings: Setting[]]>;
 }
 
-/** The first tab of a menu that is in one place: the settings at hand. */
+/** The window's first tab for a player who has every setting on the wrist: the settings at hand. The wrist has them on its first page. */
 export const HOME_TAB = 'home';
 /** What a player's own tabs leave out. */
 export const MORE_TAB = 'more';
@@ -186,7 +189,7 @@ function named(settings: readonly Setting[], keys: readonly string[]): Setting[]
 /** What can stand in a tab: not what is for agents only, beside another, or on a service's page. */
 const placeable = (s: Setting): boolean => !s.hidden && s.beside === undefined && s.service === undefined;
 
-/** The settings at hand, in their order: on the wrist menu's Home page, or the first tab of a menu in one place. */
+/** The settings at hand, in their order: on the first page of the wrist menu, and the window's first tab where all are on the wrist. */
 export function atHand(settings: readonly Setting[], layout: MenuLayout): Setting[] {
   const usable = settings.filter(placeable);
   if (layout.home) return named(usable, layout.home);
@@ -200,7 +203,7 @@ export function atHand(settings: readonly Setting[], layout: MenuLayout): Settin
 export function arrange(settings: readonly Setting[], layout: MenuLayout): MenuTab[] {
   const usable = settings.filter(placeable);
   const tabs: MenuTab[] = [];
-  if (layout.wrist === 'button') {
+  if (layout.wrist === 'all') {
     const home = atHand(settings, layout);
     if (home.length > 0) tabs.push({ id: HOME_TAB, label: 'Home', words: 'Home quick at hand favourites favorites', groups: [['At hand', home]] });
   }

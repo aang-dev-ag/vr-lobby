@@ -14,7 +14,7 @@ and the search work the same whatever a player's menu looks like.
 | Value | Name | What it is |
 |---|---|---|
 | `split` | Wrist and window | The wrist menu's Home page has the settings at hand; *All settings* opens the window with all of them. As the room starts out |
-| `one` | One place | Every setting is in the window and none on the wrist. The wrist menu has no Home page: its first tab, *Settings*, opens the window, whose first tab, *Home*, has the settings at hand |
+| `one` | One place | Every setting is in the wrist menu itself, and it opens no other window. Its first page is *Settings*: *Find a setting*, the tabs, and the settings at hand. A tab is a page of the same menu, with *‹ All settings* back, and one longer than the menu goes on with *Next*. What a search finds shows there too. Pulled off the wrist by its title, the page stands in the room |
 | `mine` | My own | The player's document, below. Offered once there is one |
 
 ## The document (version 1)
@@ -24,7 +24,7 @@ One JSON object, at most 20 000 characters:
 ```json
 {
   "version": 1,
-  "wrist": "button",
+  "wrist": "all",
   "home": ["sound.microphone", "screens.show.*", "comfort.recentre"],
   "tabs": [
     { "label": "Often", "groups": [
@@ -39,9 +39,9 @@ One JSON object, at most 20 000 characters:
 | Field | Means |
 |---|---|
 | `version` | `1` |
-| `wrist` | `"settings"`: those at hand are on the wrist menu's Home page. `"button"`: all in the one window, as *One place* |
-| `home` | Optional. The keys at hand, in their order. Without it: those the room marks (`quick`). The wrist shows switches, choices and actions only; the window shows any |
-| `tabs` | Optional. The window's tabs (at most 12), each with groups (at most 12) of keys (at most 60). Without it: the room's own tabs |
+| `wrist` | `"all"`: every setting in the wrist menu itself, as *One place*. `"quick"`: those at hand on the wrist menu's Home page, and all of them in a window, as *Wrist and window*. (`"button"` and `"settings"`, the words of the format's first day, are read as these) |
+| `home` | Optional. The keys at hand, in their order. Without it: those the room marks (`quick`). With `"quick"` the wrist's Home page shows switches, choices and actions only |
+| `tabs` | Optional. The tabs (at most 12), each with groups (at most 12) of keys (at most 60). Without it: the room's own tabs |
 
 - A key that ends in `*` takes every setting that begins so, as they come and go (screens, sounds, games).
 - A key that names nothing now is skipped; a group with nothing in it is not shown.
@@ -61,3 +61,11 @@ menu by it at once; setting it empty takes it away. `settings_get` has every key
 
 A new field is optional and has a meaning when absent, so that documents kept in browsers go on. What an older page
 would misread gets `"version": 2`, and the page reads both.
+
+## How the wrist shows every setting
+
+For `"wrist": "all"` the settings give the wrist menu plain data ([wristSettings.ts](../web/src/settings/wristSettings.ts)):
+the tabs, and the rows of the page on show, one for each setting. The wrist menu lays them out with its own parts
+([settingsPage.ts](../web/src/xr/menu/settingsPage.ts)): a switch, a row of options, − and + for a number, a row
+that is typed or dictated into for a text, a button for an action. A setting added to the config map is there
+without anything more. The window is still what the page's *Settings* button opens on a flat screen.

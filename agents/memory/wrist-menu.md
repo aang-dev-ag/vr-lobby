@@ -79,13 +79,25 @@ opens with) on a changed setting costs a frame. Checked by tests and by pictures
 
 ## Each player arranges their own menu (2026-12-31, player's request)
 
-The player found the settings on the wrist and in the window "too much" and wants them in one place; the friend may
-want it otherwise. So the arrangement is a document per player in the browser's store
-([docs/MENU-LAYOUT.md](../../docs/MENU-LAYOUT.md), `settings/menuLayout.ts`), chosen with `menu.arrangement`:
-`split` (as before, the default), `one` (no Home page on the wrist; its first tab opens the window, which starts
-with a Home tab), or `mine` (their document, written by an agent to `menu.document`).
+The player does not want settings on the wrist and then other settings in a window that pops up beside it: "it
+should just be one menu that has all the settings… it doesn't need to be a second window that's separate"; sub-pages
+within the wrist menu are fine. The friend may want it otherwise. So the arrangement is a document per player in the
+browser's store ([docs/MENU-LAYOUT.md](../../docs/MENU-LAYOUT.md), `settings/menuLayout.ts`), chosen with
+`menu.arrangement`: `split` (Home page plus the window; still the default, see below), `one` (every setting inside
+the wrist menu, `wrist: 'all'`), or `mine` (their document, written by an agent to `menu.document`).
 
-- A new setting needs nothing for it: it is in the room's tabs, and under *More* in a player's own.
-- The window's tabs are no longer `SECTIONS` but `arrange()`; `ConfigModel.section` is a tab id.
-- "One place" was my reading of "in one place that I can pop out": the window, opened from the wrist. Not confirmed
-  by the player, and unverified on a headset.
+- With `one`, `MenuState.settings` is set and the first page is *Settings* (`menu/settingsPage.ts`): search, tabs as
+  pages of the same menu (`cfg:tab:<id>`, `cfg:back`), paged with `cfg_page:*`. The data is `settings/wristSettings.ts`,
+  kept by the door (`configDoor.ts` `wrist`), which also holds the search and the field being typed into, so
+  dictation reaches them as it does the window's (`settings.typing()`).
+- *Find a setting* is the same target, `config_search`: `settings.search()` starts the wrist's search for such a
+  player and opens the window for the other.
+- A new setting needs nothing: it is in the room's tabs, under *More* in a player's own, and a row on the wrist.
+- The window's tabs are `arrange()`, not `SECTIONS`; `ConfigModel.section` is a tab id (`settings/menuModel.ts`).
+- I first read "one place" as the window opened from the wrist; that was wrong and was on `main` for a short time.
+- The default is still `split` because none of this is tried on a headset. The player who asked has to choose
+  *One place* (Room, Your menu), or tell their Assistant. Ask before making `one` the default for both.
+- `main.ts` is two code lines under its limit (3279): the wrist's settings cost one line there.
+
+Unverified on a headset: all of it. Checked by tests (every Settings page for overlap and overflow) and by pictures
+of the wrist menu's canvas in headless Chromium.
