@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Vec3Tuple } from '../protocol/packets.ts';
+import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
 import { NearMessages } from '../ui/nearMessages.ts';
 import { Notices } from '../ui/notices.ts';
 import type { Program } from '../ui/openui/program.ts';
@@ -34,6 +34,13 @@ interface AgentWindow {
 }
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
+
+/** Horizontal facing (radians about +Y) of an entity's local +Z front; null when pitched vertically. */
+function entityYaw([x, y, z, w]: Readonly<QuatTuple>): number | null {
+  const fx = 2 * (x * z + w * y);
+  const fz = 1 - 2 * (x * x + y * y);
+  return Math.hypot(fx, fz) > 1e-3 ? Math.atan2(fx, fz) : null;
+}
 
 /** The room's windows, ready-made objects and notices themselves; `roomUi.ts` loads this when first needed. */
 export function createRoomUiImpl(
@@ -126,12 +133,12 @@ export function createRoomUiImpl(
       if (!entity) return false;
       const up = entity.shape ? shapeHalfExtents(entity.shape, entity.scale ?? 1, half)[1] : 0;
       out.set(entity.pos[0], entity.pos[1] + up + (entity.label ? 0.15 : 0), entity.pos[2]);
-      return true;
+      return entityYaw(entity.rot) ?? true;
     };
   };
 
   /** Draws what the program of `id` evaluates to now. Returns what of it was left out. */
-  const draw = (l: Lang, id: string, root: Parameters<Lang['toContent']>[1], place?: { place?: Place; anchor?: Anchor }): string[] => {
+  const draw = (l: Lang, id: string, root: Parameters<Lang['toContent']>[1], place?: { place?: Place; anchor?: Anchor; billboard?: boolean }): string[] => {
     const open = programs.get(id)!;
     const { content, problems } = l.toContent(open.program, root);
     const { pos, forward } = stage.getListenerPose();
@@ -175,6 +182,8 @@ export function createRoomUiImpl(
         if (on !== undefined && !store().get(on)) throw new WorldError('not_found', `there is no entity "${on}" to put the window on`);
         const place = str(args.place);
         if (place !== undefined && !PLACES.includes(place as Place)) throw new WorldError('invalid', `place is one of ${PLACES.join(', ')}`);
+        if (args.billboard !== undefined && typeof args.billboard !== 'boolean') throw new WorldError('invalid', 'billboard must be true or false');
+        const billboard = args.billboard;
         const before = programs.get(id);
         if (!before && programs.size >= MAX_WINDOWS) throw new WorldError('limit', `there are ${MAX_WINDOWS} windows open already; close one first`);
         const next = open(l, id, str(args.by) ?? before?.by);
@@ -188,7 +197,7 @@ export function createRoomUiImpl(
         // A new window of an agent the player is away from opens at its puppet, not in the player's face.
         const spot = !before && on === undefined && next.by !== undefined ? presence?.agentSpot(next.by) : null;
         const anchor: Anchor | undefined = on ? anchorTo(on) : spot ? (out) => (out.set(...spot), true) : undefined;
-        const dropped = draw(l, id, rendered.root, { ...(place ? { place: place as Place } : {}), ...(anchor ? { anchor } : {}) });
+        const dropped = draw(l, id, rendered.root, { ...(place ? { place: place as Place } : {}), ...(anchor ? { anchor } : {}), ...(billboard !== undefined ? { billboard } : {}) });
         return { id, problems: [...rendered.problems, ...dropped] };
       }),
     window_patch: (args) =>

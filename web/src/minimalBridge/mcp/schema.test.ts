@@ -35,5 +35,9 @@ describe('the tool schemas', () => {
     expect(validate(update, {})).not.toEqual([]);
     expect(validate(schemaOf('lobby_set_name'), { name: 'a\u0007' })).not.toEqual([]);
     expect(validate(schemaOf('world_events'), { max: 1.5 })).not.toEqual([]);
+    const show = schemaOf('window_show');
+    expect(validate(show, { id: 'board', code: 'root = Window("B", [])', on: 'lane', billboard: false })).toEqual([]);
+    expect(validate(show, { id: 'board', code: 'root = Window("B", [])', billboard: true })).toEqual([]);
+    expect(validate(show, { id: 'board', code: 'root = Window("B", [])', billboard: 'yes' })[0]).toContain('/billboard');
   });
 });

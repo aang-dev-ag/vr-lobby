@@ -237,10 +237,11 @@
     }),
     /**
      * Windows of this set, for its own player: they close when it ends. `code` is a program as for the tool `window_show`;
-     * an EventButton in it reaches `world.on`. `on`: the thing the window stands above.
+     * an EventButton in it reaches `world.on`. `on`: the thing the window stands above and follows (matching its +Z facing
+     * by default; pass `billboard: true` only to face each viewer every frame).
      */
     window: Object.freeze({
-      show: (id, code, { on, place } = {}) => call('window_show', { id, code, on, place }),
+      show: (id, code, { on, place, billboard } = {}) => call('window_show', { id, code, on, place, billboard }),
       /** Only the statements that change. Fails with `not_found` once the player has closed it. */
       patch: (id, code) => call('window_patch', { id, code }),
       close: (id) => call('window_close', { id }),

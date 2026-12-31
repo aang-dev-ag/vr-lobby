@@ -146,7 +146,7 @@ Options of a `UiWindow` ([window.ts](../web/src/ui/window.ts)):
 | `onSelect`, `onScroll`, `onResize`, `onLink` | It was pressed where no control is, scrolled, pulled to another size, or a link was pressed |
 
 Where it stands: `placeAt`, `openIn` (in front of the player, where nothing else is), `setPose`, `follow` (above a
-thing), `beside` and `goAlong` (beside a body), `standAt` (on two posts on the floor).
+thing, following its horizontal facing by default; pass `billboard: true` to turn toward the viewer every frame), `beside` and `goAlong` (beside a body), `standAt` (on two posts on the floor). `setBillboard` toggles billboarding on an open window.
 
 #### The parts under a window
 
