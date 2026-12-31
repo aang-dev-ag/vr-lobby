@@ -324,6 +324,17 @@ agent wrote: it gets the same sandbox, made in the same way, and nothing else.
 | No access to page, storage, token or microphone | How much processor time or memory it uses before it is stopped |
 | A script that does not answer for 2 s is stopped; one that floods the port is cut off | That it stops by itself. The player's **Stop** button does it at once |
 
+**The watchdog blames only the script** (`pageWatch.ts`, `scriptSet.ts`). Every 500 ms the page asks each script a
+question that only a worker whose event loop turns can answer. The 2 s are not wall-clock time: a look counts only
+when the page's own timer came on time (one that is a second late is a stall of the page, and noted) and when a
+*control*, a sandbox with no script in it that is asked down the same path, has answered; and they count from the
+script's last message, which the shim also sends between the events of a long batch. So a blocked or paused page, a
+hidden tab, a computer that slept or is too busy to run any worker, and a backlog of events stop no script. Three
+bounds keep an endless loop from running on: 2 s of counted silence; 20 s without an answer for a script that keeps
+sending; and a control that is silent for 30 s is given up, after which the timer alone counts. A script the watchdog
+stops while a stall is on record, or together with another, is started again once (not again within 60 s), and
+`rules_list` gives the stalls as `page_stalls`.
+
 The policy is what guards, and browsers implement it. It was tested in Chromium 159 only
 ([`check-rules-sandbox.mjs`](../web/scripts/check-rules-sandbox.mjs)): every attempt to send a request, evaluate text,
 open storage or reach the page failed, while the same attempts under an open policy got out. Other browsers, a
@@ -462,7 +473,7 @@ plain HTTP:
 | Phases 1 and 2 | Pairing, a ball falling and resting at the same place on both pages, the live swap to `rapier`, drag and throw, a typed request, captions, a grab in emulated VR, reloads of either side, a live update with objects in flight. The bridge also with a real MCP SDK client and a fake page | |
 | Assets | Upload of a generated GLB, PNG and WAV; transfer to the other page, with exactly the files' bytes crossing and nothing before an entity needed them; model and texture in screenshots; the cache reused after a reload; a live update in mid-transfer; GPU memory back to its start after a clear | Models from real authoring tools; JPEG, WebP, MP3 and OGG in a browser; transparent textures; what a sound is like to hear |
 | Started by the helper | With a stand-in for the helper, written in Node, that starts the real bridge from a real link: paired without a link, an op, reload, live update, the helper restarting for an update, a crashed bridge, a second tab, off; nothing linked, an old helper, a wrong `--origin`, Node missing; no contact for a player who never used the helper | Historical (retired in 2026-12-29 along with the Node bridge and helper launcher). Originally run on one Windows 11 PC with Windows PowerShell 5.1 (`tools/desktop-agent/TESTING-bridge.md`, removed): start in 0.8 s, quoting, every way of stopping, a hand-started bridge left alone, damaged links refused |
-| Rule sets | A label changed by a table on both pages 54 to 152 ms after the `enter`, at frames of about 100 ms; a script's motion on both pages; an endless loop stopped after about 2.5 s; the Stop button; a live update. The sandbox as in §8 | Browsers other than Chromium |
+| Rule sets | A label changed by a table on both pages 54 to 152 ms after the `enter`, at frames of about 100 ms; a script's motion on both pages; an endless loop stopped after about 2.5 s, and a healthy script not stopped by a page that stands still or by a backlog of events (2026-12-31); the Stop button; a live update. The sandbox as in §8 | Browsers other than Chromium |
 | Speech | With a stand-in for the transcriber: every hold arrived as a spoken request; an analyser on the friend's page read exactly 0 during each hold and normal levels before and after, for the button, the V key and the emulated VR button; muted; the 30 s limit; no recording left over | A real speech model; real controllers; tracked hands; touch; a `--stt-url` other than a local stub |
 | Screenshots | A model, a texture and a label, in all three views, in flat mode and emulated VR | Shared screens and videos in a picture, except in a unit test; what a picture costs on a real GPU |
 | All together | All eight examples in sequence; a rule and a script playing an uploaded sound and spawning a model on both pages; `setPose` moving a model; screenshots with a model, a texture, a label and a script's mover in them, also during a hold and a transfer; a spoken request that names the model pointed at, while a world sound plays on; live updates with a transfer in flight; reloads from the cache; a clear; emulated VR; a friend who reloads hearing a loop that was started by hand | The player with the agent reloading as host, which the two-tab transport cannot do |

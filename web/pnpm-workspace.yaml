@@ -7,3 +7,5 @@ blockExoticSubdeps: true
 allowBuilds:
   # Its postinstall only sends install telemetry. Named so that it is refused without failing the install.
   '@openuidev/lang-core': false
+  # Comes with onnxruntime-web (the neural face driver). Its postinstall only checks a version scheme.
+  protobufjs: false

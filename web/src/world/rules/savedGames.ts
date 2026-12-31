@@ -72,7 +72,7 @@ export interface SavedGameInfo {
 export interface SavedGamesOptions {
   storage: Pick<Storage, 'getItem' | 'setItem'>;
   /** The host of the moment: it is replaced by a live update. */
-  rules: () => Pick<RulesHost, 'load' | 'unload' | 'list' | 'friendSets'>;
+  rules: () => Pick<RulesHost, 'load' | 'unload' | 'list' | 'friendSets'> & Partial<Pick<RulesHost, 'pageStalls'>>;
   store: { entities(): Iterable<WorldEntity>; remove(id: string): boolean };
   assets: {
     put(bytes: Uint8Array, declaredMime?: string): Promise<unknown>;
@@ -338,6 +338,7 @@ export function createSavedGames(opts: SavedGamesOptions): SavedGames {
       unload: (name) => opts.rules().unload(name),
       list: () => opts.rules().list(),
       friendSets: () => opts.rules().friendSets(),
+      pageStalls: () => opts.rules().pageStalls?.() ?? [],
       forget: (name) => savedGames.forget(name),
       async saved() {
         await opts.folder?.refresh();

@@ -1,5 +1,5 @@
 import { FRAME_HTML, LINES_BEFORE_SCRIPT } from './scriptSource.ts';
-import type { Sandbox, SandboxEvents } from './types.ts';
+import type { RulesHostOptions, Sandbox, SandboxEvents } from './types.ts';
 
 /**
  * Runs a script's program in a worker inside a sandboxed frame. The frame has an origin of its own
@@ -41,6 +41,16 @@ export function createFrameSandbox(source: string, events: SandboxEvents): Sandb
     },
   };
 }
+
+/**
+ * What a page gives its rules host to run scripts with: the sandbox for each script, the same one with no script
+ * in it for the watchdog to compare against (pageWatch.ts), and whether the browser slows this page's timers.
+ */
+export const frameSandboxes: Pick<RulesHostOptions, 'createSandbox' | 'createControl' | 'hidden'> = {
+  createSandbox: createFrameSandbox,
+  createControl: createFrameSandbox,
+  hidden: () => document.hidden,
+};
 
 function describeFailure(data: unknown): string {
   const { failed, line } = (data ?? {}) as { failed?: unknown; line?: unknown };

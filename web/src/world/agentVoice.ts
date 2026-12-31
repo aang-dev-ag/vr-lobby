@@ -13,6 +13,7 @@
  * A player can hold a speaker (the pause button over a puppet, world/voicePause.ts): its voice stops where
  * it is, what else it says waits behind that, and it goes on from the same place when it is let go.
  */
+import { voiceBus } from '../audio/voiceLimiter.ts';
 import { WorldError } from './types.ts';
 import { fadeTimeConstant, mayStart, TURN_LINGER_MS, VOICE_FADE, type Turn } from './voiceFloor.ts';
 
@@ -34,7 +35,11 @@ export const HOLD_FADE_S = 0.04;
 export const ANSWER_GAP_MS = 4000;
 /** How often it is looked whether somebody may go on, where no frames are drawn. */
 const TURN_CHECK_MS = 200;
-/** A voice at arm's length is as loud as recorded; further off it falls away, as things in the room do. */
+/**
+ * A voice at arm's length is as loud as recorded; further off it falls away, as things in the room do (at 3 m it is
+ * half as loud). Nearer than this it is not louder: the `inverse` model takes a distance under the reference for the
+ * reference. What else could bring it over full scale ends at the limiter (audio/voiceLimiter.ts).
+ */
 const REF_DISTANCE_M = 1.5;
 
 /** A voice within this angle of where the head points is heard in full. */
@@ -287,10 +292,10 @@ export class AgentVoice {
       panner.positionZ.value = head.z;
       // What begins while the player looks elsewhere begins quietly.
       said.level *= gazeGain(this.opts.gaze(), head);
-      source.connect(gain).connect(fade).connect(panner).connect(ctx.destination);
+      source.connect(gain).connect(fade).connect(panner).connect(voiceBus(ctx));
       said.panner = panner;
     } else {
-      source.connect(gain).connect(fade).connect(ctx.destination);
+      source.connect(gain).connect(fade).connect(voiceBus(ctx));
     }
     if (said.from > 0) {
       // It goes on in the middle of a sound: it comes in over a moment, so that nothing clicks.

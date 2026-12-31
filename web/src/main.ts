@@ -5,6 +5,7 @@ import {
   SpatialTemplate,
   avatarRegistry,
   createNeutralFaceFrame,
+  remoteFace,
   type AvatarRenderer,
   type FaceDriver,
 } from './avatar/index.ts';
@@ -156,7 +157,7 @@ import { agentLinkText } from './world/agentLinkText.ts';
 import { listPhysicsEngines } from './world/physics/registry.ts';
 import { encodeBodyStatePackets } from './world/stateCodec.ts';
 import { WorldError, type EntitySpec, type WorldActor, type WorldActorMessage, type WorldChange, type WorldStore } from './world/types.ts';
-import { createFrameSandbox } from './world/rules/frameSandbox.ts';
+import { frameSandboxes } from './world/rules/frameSandbox.ts';
 import { keepRules, readKeptRules } from './world/rules/keptRules.ts';
 import { createRulesHost } from './world/rules/rulesHost.ts';
 import { createReloadKept } from './live/reloadKept.ts';
@@ -1796,7 +1797,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       wake: wakeAgent,
       window: (op, args) => roomUi.ops[op](args),
       say: (text, about) => (about ? roomUi.near(text, about, () => showCaption(text)) : showCaption(text)),
-      createSandbox: createFrameSandbox,
+      ...frameSandboxes,
       requireAssets: (change) => media.assets.requireKnown(change),
       peerReady: () => peerEngines(store) !== null,
       send: (msg) => peer?.sendWorld(msg),
@@ -2497,7 +2498,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     actors.setPeerAway(!friendLinked);
     // Sample remote avatar pose + face + hands from jitter buffer.
     const sampled = friendLinked ? remoteJitter.sample(performance.now()) : null;
-    if (sampled) latestRemoteFace = sampled.face;
+    // A friend whose page sends no face still has a mouth that moves, from their voice.
+    if (sampled) latestRemoteFace = remoteFace.from(sampled.face, voiceEngine, `peer-${remotePeerId}`, dtSec);
     // Hands freeze briefly on packet loss like the head does, and disappear once the peer is silent.
     const handsActive = sampled !== null && performance.now() - lastAvatarRxMs < 1000;
     for (const side of ['left', 'right'] as const) {
