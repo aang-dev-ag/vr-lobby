@@ -152,4 +152,15 @@ describe('createSetWindows', () => {
     await turn();
     expect(open.size).toBe(0);
   });
+
+  it('forwards billboard when given and omits it otherwise', async () => {
+    const { open, window } = room();
+    const windows = createSetWindows(window, () => 0);
+    const mine = set('mine');
+    await windows.act(mine, 'window_show', { id: 'fixed', code: 'x', on: 'bench' });
+    expect(open.get('fixed')).toEqual({ id: 'fixed', code: 'x', on: 'bench' });
+    expect('billboard' in open.get('fixed')!).toBe(false);
+    await windows.act(mine, 'window_show', { id: 'turn', code: 'x', on: 'bench', billboard: true });
+    expect(open.get('turn')).toEqual({ id: 'turn', code: 'x', on: 'bench', billboard: true });
+  });
 });

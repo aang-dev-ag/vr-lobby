@@ -195,4 +195,54 @@ describe('what a window can have besides', () => {
     drag(window, [500, HEADER_PX + 88], [1500, 10]);
     expect(set).toHaveBeenLastCalledWith(10);
   });
+
+  it('stays at an anchor yaw by default and rotates only when the anchor turns', () => {
+    let yaw = 0.4;
+    const window = new UiWindow({ measure: roughMeasure });
+    window.setContent(Window('Board', []));
+    window.follow((out) => (out.set(0, 1, -2), yaw), head);
+    window.update(new THREE.Vector3(3, 1.5, 1));
+    expect(window.group.rotation.y).toBeCloseTo(0.4);
+    yaw = -0.7;
+    window.update(new THREE.Vector3(-2, 1.5, 2));
+    expect(window.group.rotation.y).toBeCloseTo(-0.7);
+  });
+
+  it('faces the viewer once when an anchor returns true, and follows them only with billboard', () => {
+    const fixed = new UiWindow({ measure: roughMeasure });
+    fixed.setContent(Window('Fixed', []));
+    fixed.follow((out) => (out.set(0, 1, -2), true), new THREE.Vector3(0, 1.4, 0));
+    const initial = fixed.group.quaternion.clone();
+    fixed.update(new THREE.Vector3(3, 1.4, 0));
+    expect(fixed.group.quaternion.angleTo(initial)).toBeCloseTo(0);
+
+    const turning = new UiWindow({ measure: roughMeasure });
+    turning.setContent(Window('Turn', []));
+    turning.follow((out) => (out.set(0, 1, -2), 0), new THREE.Vector3(0, 1.4, 0), true);
+    const before = turning.group.quaternion.clone();
+    turning.update(new THREE.Vector3(3, 1.4, 0));
+    expect(turning.group.quaternion.angleTo(before)).toBeGreaterThan(0.5);
+  });
+
+  it('keeps openIn fixed by default, turns with billboard, and stops turning after take', () => {
+    const forward = new THREE.Vector3(0, 0, -1);
+    const fixed = new UiWindow({ measure: roughMeasure });
+    fixed.setContent(Window('Fixed', []));
+    fixed.openIn(head, forward, 0);
+    const fixedTurn = fixed.group.quaternion.clone();
+    fixed.update(new THREE.Vector3(2, 1.4, 1));
+    expect(fixed.group.quaternion.angleTo(fixedTurn)).toBeCloseTo(0);
+
+    const turning = new UiWindow({ measure: roughMeasure });
+    turning.setContent(Window('Turn', []));
+    turning.openIn(head, forward, 0, { billboard: true });
+    const startTurn = turning.group.quaternion.clone();
+    turning.update(new THREE.Vector3(2, 1.4, 1));
+    expect(turning.group.quaternion.angleTo(startTurn)).toBeGreaterThan(0.5);
+    const takenTurn = turning.group.quaternion.clone();
+    turning.take();
+    turning.putDown();
+    turning.update(new THREE.Vector3(-2, 1.4, 1));
+    expect(turning.group.quaternion.angleTo(takenTurn)).toBeCloseTo(0);
+  });
 });

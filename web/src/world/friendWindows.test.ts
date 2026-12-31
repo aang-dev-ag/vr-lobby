@@ -19,18 +19,20 @@ afterEach(() => {
 });
 
 /** One player's room with its rule sets, and what the friend is shown of it. */
-async function room(woken: string[] = []) {
+async function room(woken: string[] = [], opts: { head?: THREE.Vector3; agentSpot?: () => readonly [number, number, number] | null } = {}) {
   const store = createWorldStore({ localPeerId: 0, engines: () => ['none'], send: () => undefined });
   const said: string[] = [];
+  const head = opts.head ?? new THREE.Vector3(0, 1.6, 0);
   const stage = {
     scene: new THREE.Scene(),
-    getListenerPose: () => ({ pos: new THREE.Vector3(0, 1.6, 0), forward: new THREE.Vector3(0, 0, -1) }),
+    getListenerPose: () => ({ pos: head, forward: new THREE.Vector3(0, 0, -1) }),
     inVR: true,
     screens: { videoNames: () => ['my-screen', 'friend-screen'], videoNamed: () => null },
   };
+  const presence = opts.agentSpot ? { holds: () => false, agentSpot: opts.agentSpot } : undefined;
   const made = createRoomUiImpl(stage, new THREE.Group(), () => store, (text) => (said.push(text), true), undefined, undefined, (name, data, player) => {
     store.emit(checkEmit({ name, peer_id: peerOfSide(player, store.localPeerId), ...(data == null ? {} : { data }) }), true);
-  });
+  }, presence);
   ui = made;
   let clock = 0;
   const host = createRulesHost({
@@ -149,5 +151,48 @@ describe('the friend at a window of this player’s side', () => {
     await made.ops.window_show({ id: 'theirs', code: code('friend-screen') });
     await live();
     expect(shared.screens).toHaveLength(1);
+  });
+
+  it('anchors a window to an entity facing without billboarding by default', async () => {
+    const head = new THREE.Vector3(0, 1.6, 0);
+    const { store, made, shared, live } = await room([], { head });
+    store.spawn({ id: 'header', pos: [-3, 0.84, -2.5], rot: [0, 0, 0, 1], shape: { kind: 'box', size: [1, 0.2, 0.2] } });
+    await made.ops.window_show({ id: 'board', on: 'header', code: 'root = Window("Board", [a])\na = Text("0")' });
+    await live();
+    expect(shared.screens[0]!.placement.yaw).toBeCloseTo(0);
+    head.set(4, 1.6, 2);
+    made.update(0.016);
+    await live();
+    expect(shared.screens[0]!.placement.yaw).toBeCloseTo(0);
+    store.update('header', { rot: [0, Math.SQRT1_2, 0, Math.SQRT1_2] });
+    made.update(0.016);
+    await live();
+    expect(shared.screens[0]!.placement.yaw).toBeCloseTo(Math.PI / 2);
+  });
+
+  it('billboards an anchored window only when billboard is true, and rejects non-booleans', async () => {
+    const head = new THREE.Vector3(0, 1.6, 0);
+    const { store, made, shared, live } = await room([], { head });
+    store.spawn({ id: 'header', pos: [0, 1, -2], rot: [0, 0, 0, 1], shape: { kind: 'box', size: [1, 0.2, 0.2] } });
+    await expect(made.ops.window_show({ id: 'bad', on: 'header', billboard: 'yes', code: 'root = Window("Bad", [])' })).rejects.toMatchObject({ code: 'invalid' });
+    await made.ops.window_show({ id: 'board', on: 'header', billboard: true, code: 'root = Window("Board", [a])\na = Text("0")' });
+    await live();
+    expect(shared.screens[0]!.placement.yaw).toBeCloseTo(0);
+    head.set(3, 1.6, 0);
+    made.update(0.016);
+    await live();
+    expect(Math.abs(shared.screens[0]!.placement.yaw)).toBeGreaterThan(0.5);
+  });
+
+  it('faces a distant agent spot window once on open and stays fixed afterwards', async () => {
+    const head = new THREE.Vector3(0, 1.6, 0);
+    const { made, shared, live } = await room([], { head, agentSpot: () => [0, 1.5, -3] });
+    await made.ops.window_show({ id: 'spot', by: 'a1', code: 'root = Window("Spot", [a])\na = Text("hi")' });
+    await live();
+    const initial = shared.screens[0]!.placement.yaw;
+    head.set(4, 1.6, -1);
+    made.update(0.016);
+    await live();
+    expect(shared.screens[0]!.placement.yaw).toBeCloseTo(initial);
   });
 });

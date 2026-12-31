@@ -24,6 +24,8 @@ export interface ShowOptions {
   place?: Place;
   /** Stands above a thing and goes with it. */
   anchor?: Anchor;
+  /** Turn to face each viewer every frame. Default false: windows stay fixed (following an anchor's yaw when given). */
+  billboard?: boolean;
   /** Whether the friend sees it while its player has said nothing about that; left out: as it was, at first not. */
   shared?: boolean;
   /** It shows something of this player's that it did not before: their press to share it no longer counts. */
@@ -117,13 +119,15 @@ export class UiWindows implements ScenePanel {
     this.head.copy(options.head);
     if (options.anchor) {
       entry.turn = null;
-      entry.window.follow(options.anchor, options.head);
+      entry.window.follow(options.anchor, options.head, options.billboard === true);
     } else if (fresh || options.place) {
       const taken = new Set([...this.open.values()].filter((o) => o !== entry).map((o) => o.turn));
       entry.turn = options.place ? TURNS[options.place] : (FREE.find((t) => !taken.has(t)) ?? 0);
       // A tall window hangs no lower than clear of what stands on the game table.
       // An approval is drawn over everything, so it goes where it is asked for and dodges nothing.
-      entry.window.openIn(options.head, options.forward, entry.turn, { dodge: this.own?.frame !== 'approval' });
+      entry.window.openIn(options.head, options.forward, entry.turn, { dodge: this.own?.frame !== 'approval', billboard: options.billboard === true });
+    } else if (options.billboard !== undefined) {
+      entry.window.setBillboard(options.billboard, options.head);
     }
     entry.window.update(options.head);
     return true;

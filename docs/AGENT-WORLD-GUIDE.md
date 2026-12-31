@@ -352,7 +352,7 @@ the last few lines of the page's connection log. It holds no names or addresses.
 | `lobby_screenshot` | `screenshot` | `{}`, or `{"view":"overview","width":1024}`: [look at the room](#looking-at-the-room) |
 | `lobby_get_picture` | none | `{}` for the latest picture, `{"list":true}`, or `{"id":"pic-1","include_data":true}`: download URL or bytes for a recent player picture or screenshot |
 | `window_help` | MCP only | `{}`: how to [write a window](#windows-and-ready-made-objects) |
-| `window_show` | MCP only | `{"id":"build","code":"root = Window(…)"}`, with `"on":"ball"` to stand it above a thing, or `"place":"left"` |
+| `window_show` | MCP only | `{"id":"build","code":"root = Window(…)"}`, with `"on":"ball"` to stand it above a thing (matching its `+Z` facing without billboarding unless `"billboard":true`), or `"place":"left"` |
 | `window_patch` | MCP only | `{"id":"build","code":"state = Status(\"success\")"}`: only the statements that change |
 | `window_close` | MCP only | `{"id":"build"}`, or `{}` for every agent window |
 | `window_list` | MCP only | `{}` |
@@ -560,7 +560,7 @@ more = Button("Show failures", @ToAssistant("show the failing tests"), "primary"
 ```
 
 A press on an `@ToAssistant` button reaches you as your player's request. `window_patch` changes some statements and
-leaves the window where it is. `window_show` returns `problems`: what was left out and why. Both players see your
+leaves the window where it is. `window_show` returns `problems`: what was left out and why. Windows stay fixed by default rather than billboarding to your head: pass `on` (recommended for mini-game scoreboards and controls) to follow an entity's position and horizontal `+Z` facing, and pass `billboard: true` only when you explicitly want it to face each viewer every frame. Both players see your
 windows and use them alike: a press by the friend does what your player's does. Your player can switch one to **Private**
 in the menu of its handle; you cannot. A window with your player's own computer screen in it starts private. Windows are gone when the page is reloaded. These are not the hosted agent's panel (`ui_*`).
 
@@ -879,7 +879,7 @@ wants to hear, and stays alive. Everything goes through one object, `world`:
 | `world.puppet.sense(id, { radius, tag, max })` | What the puppet perceives, as the tool `puppet_sense`: `{ things, more, players, puppets, pos, facing, holding }`. Each has `dist` and `bearing` (degrees: 0 ahead, 90 to its right, -90 to its left). A thing has `in_reach`, `held_by`, `vel` and `speed` while it moves, and `nearest: { in_s, at, dist, in_reach }` while it flies. Ask every tick to steer by it; the first answer takes two frames |
 | `world.puppet.grab(id, entity, hand)`, `.release(id, { hand, at })`, `.throw(id, at, { hand, speed })`, `.reach(id, at, hand)` | A puppet's hands, as the tools `puppet_grab`, `puppet_release`, `puppet_throw` and `puppet_reach`. `grab`, and `release` with `at`, keep their promise when the hand has got there, which takes time; do not start another every tick meanwhile |
 | `world.puppet.spawn(spec)`, `.move(id, pos, speed)`, `.look(id, at)`, `.pose(id, pos, rot)`, `.remove(id)` | Makes and steers puppets. `move` sets one gliding and answers at once; `pose` puts it somewhere now, for steering it every tick. Each is a call, of which a set has 200 a second |
-| `world.window.show(id, code, { on, place })`, `.patch(id, code)`, `.close(id)` | Windows of the set's own, as the tools `window_show`, `window_patch` and `window_close`; both players see and press them. An `EventButton` in one reaches `world.on`. They close when the set ends, and a saved game brings them back. `patch` fails with `not_found` once the player has closed the window. At most 10 of these calls a second: change a window when something changed, not every tick. In the friend's copy of a [shared script](#shared-scripts) these calls do nothing |
+| `world.window.show(id, code, { on, place, billboard })`, `.patch(id, code)`, `.close(id)` | Windows of the set's own, as the tools `window_show`, `window_patch` and `window_close`; both players see and press them. Windows stay fixed by default: `on` follows that entity's position and horizontal `+Z` facing (recommended for mini-game scoreboards and controls), and `billboard: true` opts into turning toward each viewer every frame. An `EventButton` in one reaches `world.on`. They close when the set ends, and a saved game brings them back. `patch` fails with `not_found` once the player has closed the window. At most 10 of these calls a second: change a window when something changed, not every tick. In the friend's copy of a [shared script](#shared-scripts) these calls do nothing |
 | `world.physics` | A copy of the physics settings |
 | `world.peerId` | Your player: 0 or 1. In the friend's copy of a shared script, the friend |
 | `world.shared` | `true` in both copies of a [shared script](#shared-scripts), otherwise `false` |

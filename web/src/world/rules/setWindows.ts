@@ -54,9 +54,9 @@ export function createSetWindows<S extends WindowSet>(
       }
       owners.set(id, set);
       try {
-        const { code, on, place } = args;
+        const { code, on, place, billboard } = args;
         const by = set.by?.by;
-        const shown = await carryOut(op, { id, code, ...(on === undefined ? {} : { on }), ...(place === undefined ? {} : { place }), ...(by === undefined ? {} : { by }) });
+        const shown = await carryOut(op, { id, code, ...(on === undefined ? {} : { on }), ...(place === undefined ? {} : { place }), ...(billboard === undefined ? {} : { billboard }), ...(by === undefined ? {} : { by }) });
         // The first window has to be fetched, and the set may have ended meanwhile.
         if (set.state !== 'running' && !owners.has(id)) close(id);
         return shown;

@@ -53,6 +53,7 @@ const RULES = [
   'A button that should tell you something: `Button("Stop", @ToAssistant("stop the tests"))`. You then receive that sentence as the player\'s request.',
   'A button that only works the room, such as a reset or a next step, is an EventButton with a rule set that reacts to its event (rules_load): it acts within a frame. Keep @ToAssistant for what needs your thought.',
   'Title, Text and the other text components show text as it is. For a formatted document use Markdown; for a layout or a drawing of your own, Html. There are no queries, tools or loops.',
+  'Windows do not billboard by default. For mini-games, mount scoreboards and control boards on a game entity with `on` (it follows the entity\'s position and horizontal +Z facing); pass `billboard: true` only when you explicitly want a billboarded window.',
   'To change a window that is open, send only the statements that change, with the same names (window_patch). `name = null` removes one.',
 ];
 
