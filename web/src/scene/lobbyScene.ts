@@ -177,7 +177,7 @@ export class LobbyScene {
     this.scene.add(this.pointerDot, this.localPointerDot);
 
     this.hands = new XRHands(this.xrRig);
-    this.wristMenu = new WristMenus(this.backdrop.id, this.backdrop.thumbnails, (target) =>
+    this.wristMenu = new WristMenus((target) =>
       this.callbacks.onWristMenu?.(target),
     );
     this.xrRig.add(this.wristMenu.object, this.locomotion.veil);
@@ -304,7 +304,6 @@ export class LobbyScene {
   /** Changes the room's surroundings; false when this build does not know `id`. */
   setBackdrop(id: string): boolean {
     if (!this.backdrop.set(id)) return false;
-    this.wristMenu.menu.setSelected(id);
     return true;
   }
 

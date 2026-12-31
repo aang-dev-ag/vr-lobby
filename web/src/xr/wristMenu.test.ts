@@ -14,7 +14,7 @@ import { WristMenu, backTurnedToFace } from './wristMenu.ts';
 const VIEWS: readonly MenuView[] = ['menu', ...TAB_PAGES, 'status'];
 
 const layout = (view: MenuView, state: MenuState = menuState(), ui: Partial<MenuUi> = {}, worn = true): Widget[] =>
-  layoutMenu(view, { ...INITIAL_UI, ...ui }, state, DEFAULT_BACKDROP_ID, { worn, diagReady: true });
+  layoutMenu(view, { ...INITIAL_UI, ...ui }, state, { worn, diagReady: true });
 const targets = (widgets: readonly Widget[]): MenuTarget[] => widgets.flatMap((w) => (w.target ? [w.target] : []));
 
 describe('backdrops', () => {
@@ -36,18 +36,11 @@ function everyLayout(): Array<{ name: string; view: MenuView; widgets: Widget[] 
     { roster: { ...INITIAL_UI.roster, tab: 'personas' } },
     { roster: { ...INITIAL_UI.roster, tab: 'personas', picked: [] } },
     { roster: { ...INITIAL_UI.roster, tab: 'new' } },
-    { screenPage: 1 },
     { clipboardPage: 1 },
     { clipboardView: 'h0' },
     { clipboardTab: 'pictures' },
     { clipboardTab: 'pictures', picturePage: 1 },
     { clipboardTab: 'pictures', pictureView: 's0' },
-    { settingsTab: 'comfort' },
-    { settingsTab: 'sound' },
-    { bridgeTab: 'configure' },
-    { bridgeTab: 'configure', bridgePage: 1 },
-    { bridgeTab: 'configure', bridgePick: 'k0' },
-    { bridgePage: 1 },
     { diagTab: 'fix' },
   ];
   for (const inside of insides) {
@@ -94,7 +87,7 @@ describe('wrist menu layout', () => {
   it('has the tabs, the status line, the mic and the talk button on every page', () => {
     for (const page of [...TAB_PAGES, 'status'] as const) {
       const found = targets(layout('menu', menuState(), { page }));
-      for (const target of ['tab:play', 'tab:screens', 'tab:room', 'tab:agent', 'tab:clipboard', 'tab:bridge', 'tab:settings', 'tab:status', 'mic', 'talk_to_agent', 'pull:menu', `pull:${page}`] as const) {
+      for (const target of ['tab:quick', 'tab:agent', 'tab:clipboard', 'tab:status', 'mic', 'talk_to_agent', 'pull:menu', `pull:${page}`] as const) {
         expect(found, page).toContain(target);
       }
     }
@@ -108,32 +101,23 @@ describe('wrist menu layout', () => {
         seen.set(target, page);
       }
     }
-    expect(seen.get('game_table')).toBe('play');
-    expect(seen.get('mouse_control')).toBe('screens');
-    expect(seen.get('comfort_recenter')).toBe('room');
-    expect(seen.get('setting:voice:150')).toBe('room');
-    expect(seen.get('layout:conversational')).toBe('room');
-    expect(seen.get('agent_power')).toBe('bridge');
-    expect(seen.get('agent_voices')).toBe('room');
+    expect(seen.get('config')).toBe('quick');
+    expect(seen.get('set:comfort.recentre=run')).toBe('quick');
+    expect(seen.get('set:sound.friend_volume=150')).toBe('quick');
     expect(seen.get('agent_picture')).toBe('agent');
     expect(seen.get('diag_tab:fix')).toBe('status');
   });
 
-  it('shows the games the agent saved, and says so when there are none', () => {
-    expect(targets(layout('play')).filter((t) => t.startsWith('saved_game:'))).toEqual([]);
-    expect(layout('play').some((w) => w.kind === 'text' && w.text.includes('ask a persona'))).toBe(true);
-    expect(targets(layout('play', fullMenuState())).filter((t) => t.startsWith('saved_game:'))).toHaveLength(6);
-  });
-
-  it('pages through the screens of the bridge', () => {
-    const state = fullMenuState();
-    expect(targets(layout('screens', state))).toContain('screen_source:s4');
-    expect(targets(layout('screens', state))).not.toContain('screen_source:s5');
-    expect(targets(layout('screens', state))).not.toContain('screen_page:prev');
-    const second = targets(layout('screens', state, { screenPage: 1 }));
-    expect(second).toContain('screen_source:s6');
-    expect(second).toContain('screen_page:prev');
-    expect(second).not.toContain('screen_page:next');
+  it('offers the big menu first, and each quick setting as a press that changes it', () => {
+    const found = targets(layout('quick', fullMenuState()));
+    expect(found).toContain('config');
+    expect(found).toContain('set:room.seats=conversational');
+    // A switch is pressed to the other side of where it stands.
+    expect(found).toContain('set:screens.show.s0=on');
+    expect(found).toContain('set:screens.show.s1=off');
+    // What does not fit is left to the big menu, and said so.
+    expect(found).not.toContain('set:screens.show.s6=on');
+    expect(layout('quick', fullMenuState()).some((w) => w.kind === 'text' && w.text === '3 more under All settings')).toBe(true);
   });
 
   it('has Undo and Clear beside the talk button once something was dictated', () => {
@@ -167,9 +151,9 @@ describe('wrist menu layout', () => {
   });
 
   it('gives a page that stands by itself no grip, and no tabs', () => {
-    const found = targets(layout('play', menuState(), {}, false));
+    const found = targets(layout('quick', fullMenuState(), {}, false));
     expect(found.some((t) => t.startsWith('pull:') || t.startsWith('tab:'))).toBe(false);
-    expect(found).toContain('game_table');
+    expect(found).toContain('config');
   });
 
   it('pages through clipboard history and falls back to the list if the viewed item is deleted', () => {
@@ -201,19 +185,19 @@ describe('what a press on the menu does', () => {
   it('goes to the app by its kind', () => {
     const calls: string[] = [];
     const actions = new Proxy({}, { get: (_, key) => (value?: string) => calls.push(`${String(key)} ${value ?? ''}`.trim()) }) as MenuActions;
-    for (const target of ['mic', 'saved_game:2', 'screen_source:a:b', 'setting:turn:off', 'background:void', 'pull:play'] as const) pressMenu(target, actions);
-    expect(calls).toEqual(['mic', 'saved_game 2', 'screen_source a:b', 'setting setting:turn:off', 'background void', 'pull play']);
+    for (const target of ['mic', 'config', 'set:games.saved.a:b=on', 'pull:quick'] as const) pressMenu(target, actions);
+    expect(calls).toEqual(['mic', 'config', 'set games.saved.a:b=on', 'pull quick']);
   });
 
   it('knows the panels an older build left standing by their new names', () => {
     expect(JSON.parse(migratePinnedViews('["menu","games","try","backgrounds","screen","diagnostics","settings","agent","hosted"]'))).toEqual(
-      ['menu', 'play', 'room', 'screens', 'status', 'settings', 'agent', 'hosted'],
+      ['menu', 'quick', 'status', 'agent', 'hosted'],
     );
     for (const odd of ['', 'x', '{}']) expect(migratePinnedViews(odd)).toBe(odd);
   });
 
   it('has no panel for a name it does not know', () => {
-    const deps = { backdrop: () => 'void', thumbnails: new Map<string, HTMLCanvasElement>(), state: () => null, press: () => {} };
+    const deps = { state: () => null, press: () => {} };
     expect(menuPanel('games', deps)).toBeNull();
     expect(menuPanel('constructor', deps)).toBeNull();
   });
@@ -307,7 +291,7 @@ describe('wrist menu in use', () => {
 
   function open(state: MenuState, pressed: MenuTarget[] = []) {
     const { clearRect } = stubCanvas();
-    const menu = new WristMenu(DEFAULT_BACKDROP_ID, new Map(), (t) => pressed.push(t));
+    const menu = new WristMenu((t) => pressed.push(t));
     menu.setState(state);
     menu.update(0.25, hands, head, idle);
     const aimAt = (target: MenuTarget): number | null => {
@@ -329,12 +313,9 @@ describe('wrist menu in use', () => {
     const pressed: MenuTarget[] = [];
     const { menu, press } = open(fullMenuState(), pressed);
     expect(menu.side).toBe('left');
-    expect(menu.page).toBe('play');
-    expect(menu.targetPosition('mouse_control')).toBeNull();
-    press('tab:screens');
-    expect(menu.page).toBe('screens');
-    press('screen_page:next');
-    press('screen_source:s6');
+    expect(menu.page).toBe('quick');
+    press('config');
+    press('set:screens.show.s0=on');
     press('tab:agent');
     press('roster:talk:c2');
     // What only changes the page stays with the menu.
@@ -346,7 +327,7 @@ describe('wrist menu in use', () => {
     expect(menu.targetPosition('roster:open:c1')).not.toBeNull();
     press('mic');
     press('pull:agent');
-    expect(pressed).toEqual(['screen_source:s6', 'roster:talk:c2', 'roster:delete:c1,c5', 'mic', 'pull:agent']);
+    expect(pressed).toEqual(['config', 'set:screens.show.s0=on', 'roster:talk:c2', 'roster:delete:c1,c5', 'mic', 'pull:agent']);
     menu.dispose();
   });
 
@@ -388,7 +369,7 @@ describe('wrist menu in use', () => {
   it('runs the clipboard page standalone when pulled off the wrist', () => {
     stubCanvas();
     const pressed: MenuTarget[] = [];
-    const menu = new WristMenu(DEFAULT_BACKDROP_ID, new Map(), (t) => pressed.push(t), false);
+    const menu = new WristMenu((t) => pressed.push(t), false);
     menu.setState(fullMenuState());
     menu.renderView('clipboard');
     const found = layout('clipboard', fullMenuState(), {}, false);
@@ -407,13 +388,13 @@ describe('wrist menu in use', () => {
 
   it('opens again on the page it was on', () => {
     const { menu, press } = open(menuState());
-    press('tab:room');
+    press('tab:clipboard');
     menu.hide();
     expect(menu.side).toBeNull();
-    expect(menu.targetPosition('layout:co-watch')).toBeNull();
+    expect(menu.targetPosition('clipboard_tab:text')).toBeNull();
     menu.update(0.25, hands, head, idle);
-    expect(menu.page).toBe('room');
-    expect(menu.targetPosition('layout:co-watch')).not.toBeNull();
+    expect(menu.page).toBe('clipboard');
+    expect(menu.targetPosition('clipboard_tab:text')).not.toBeNull();
     menu.dispose();
   });
 
@@ -422,7 +403,7 @@ describe('wrist menu in use', () => {
     expect(clearRect).toHaveBeenCalledTimes(1);
     expect((mat.uniforms.uMap!.value as { colorSpace: string }).colorSpace).toBe(NoColorSpace);
     const hoverRect = mat.uniforms.uHoverRect!.value as Vector4;
-    for (const target of ['game_table', 'load_games', 'mic', 'tab:room'] as const) {
+    for (const target of ['config', 'mic', 'tab:clipboard'] as const) {
       expect(aimAt(target)).not.toBeNull();
       expect(hoverRect.z).toBeGreaterThan(0);
       menu.update(0.016, hands, head, idle);
@@ -456,7 +437,7 @@ describe('wrist menu in use', () => {
     expect(pressed).toEqual([]);
     // Let go by the hand that wears the menu, or away from the button, nothing happens.
     menu.release('left');
-    aimAt('game_table');
+    aimAt('config');
     menu.release('right');
     expect(pressed).toEqual([]);
     aimAt('mic');
@@ -479,7 +460,7 @@ describe('wrist menu in use', () => {
     const { clearRect } = stubCanvas();
     for (const view of TAB_PAGES) {
       clearRect.mockClear();
-      const menu = new WristMenu(DEFAULT_BACKDROP_ID, new Map(), () => {}, false);
+      const menu = new WristMenu(() => {}, false);
       menu.setState(menuState());
       expect(menu.renderView(view)).toBe(true);
       expect(clearRect).toHaveBeenCalledTimes(1);
@@ -487,7 +468,7 @@ describe('wrist menu in use', () => {
       expect(menu.renderView(view), view).toBe(false);
       menu.dispose();
     }
-    const status = new WristMenu(DEFAULT_BACKDROP_ID, new Map(), () => {}, false);
+    const status = new WristMenu(() => {}, false);
     status.setState(menuState());
     expect(status.renderView('status')).toBe(true);
     status.setState(menuState({ diagnostics: { ...EMPTY_VIEW, revision: 2 } }));
@@ -498,20 +479,22 @@ describe('wrist menu in use', () => {
   it('is worked inside a panel that stands in the room, which is not pulled from there', () => {
     stubCanvas();
     const pressed: MenuTarget[] = [];
-    const menu = new WristMenu(DEFAULT_BACKDROP_ID, new Map(), (t) => pressed.push(t), false);
+    const menu = new WristMenu((t) => pressed.push(t), false);
     menu.setState(menuState());
     menu.renderView('menu');
     const press = (target: MenuTarget) => {
-      const w = layout('menu', menuState(), { page: menu.page }, false).find((x) => x.target === target)!;
+      const w = layout('menu', menuState(), { page: menu.page, clipboardTab: 'text' }, false).find((x) => x.target === target)!;
       menu.pointAtView('menu', { u: (w.rect.x + w.rect.w / 2) / MENU_W, v: (w.rect.y + w.rect.h / 2) / MENU_H });
       menu.press();
       menu.release();
     };
-    press('tab:room');
-    expect(menu.page).toBe('room');
+    press('tab:clipboard');
+    expect(menu.page).toBe('clipboard');
     expect(menu.renderView('menu')).toBe(true);
-    press('layout:conversational');
-    expect(pressed).toEqual(['layout:conversational']);
+    press('clipboard_tab:pictures');
+    press('tab:quick');
+    press('config');
+    expect(pressed).toEqual(['config']);
     menu.dispose();
   });
 });

@@ -83,6 +83,10 @@ export function parseComfort(stored: string): ComfortSettings {
 
 /** `value` of `key` chosen on the menu; `height` steps `up`, `down` or back to `zero`. Unknown ones change nothing. */
 export function changeComfort(settings: Readonly<ComfortSettings>, key: string, value: string): ComfortSettings {
+  if (key === 'heightCm') {
+    const cm = Number(value);
+    return Number.isFinite(cm) ? { ...settings, heightCm: clampHeight(cm) } : { ...settings };
+  }
   if (key === 'height') {
     const heightCm = value === 'zero' ? 0 : settings.heightCm + (value === 'up' ? HEIGHT_STEP_CM : -HEIGHT_STEP_CM);
     return { ...settings, heightCm: clampHeight(heightCm) };

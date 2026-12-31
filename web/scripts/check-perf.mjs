@@ -303,7 +303,7 @@ const PROBE_SCRIPT = `(() => {
   if (location.protocol === 'http:' && !sessionStorage.getItem('__perfSeeded')) {
     sessionStorage.setItem('__perfSeeded', '1');
     localStorage.setItem('vr-lobby.backdrop', 'synthwave');
-    localStorage.setItem('vr-lobby.pinnedPanels', JSON.stringify(['menu', 'play', 'room']));
+    localStorage.setItem('vr-lobby.pinnedPanels', JSON.stringify(['menu', 'agent', 'clipboard']));
   }
   const probe = (window.__perfProbe = { texUploads: 0, canvasDraws: 0, shaderCompiles: 0 });
   if (typeof WebGL2RenderingContext !== 'undefined') {

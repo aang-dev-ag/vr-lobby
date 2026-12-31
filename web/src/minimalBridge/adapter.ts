@@ -238,12 +238,7 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
       transportOf: (bridge) => federation.transport(bridge),
       storage,
       prefs: () => prefs,
-      settings: {
-        menu: () => bridgeConfig()?.settings ?? [],
-        choose: (key, value) => setBridgeSetting(key, value),
-        speech: () => ({ stt: prefs.stt, tts: prefs.tts }),
-        setSpeech: (change) => savePrefs((before) => ({ ...before, ...change({ stt: before.stt, tts: before.tts }) }) as MinimalBridgePrefs),
-      },
+      settings: opts.settings,
       onAgents,
       onChat: (next) => {
         chat = next;
@@ -536,6 +531,19 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     answerScript: () => false,
     mayMove: (caller, target) => live()?.mayMove(caller, target) ?? false,
 
+    speechPrefs: {
+      get: () => ({ stt: prefs.stt, tts: prefs.tts }),
+      setWord(kind, field, value) {
+        savePrefs((before) => {
+          const chosen = before[kind];
+          if (!chosen) return before;
+          const next: Record<string, unknown> = { ...chosen };
+          if (value.trim() === '') delete next[field];
+          else next[field] = value.trim();
+          return { ...before, [kind]: next } as MinimalBridgePrefs;
+        });
+      },
+    },
     get hasSettings() {
       return connected();
     },

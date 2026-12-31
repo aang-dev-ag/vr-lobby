@@ -13,8 +13,8 @@ export class WristMenus {
   readonly menu: WristMenu;
   readonly quick = new QuickMenu();
 
-  constructor(selectedId: string, thumbnails: ReadonlyMap<string, HTMLCanvasElement>, onPress: (target: MenuTarget) => void) {
-    this.menu = new WristMenu(selectedId, thumbnails, onPress);
+  constructor(onPress: (target: MenuTarget) => void) {
+    this.menu = new WristMenu(onPress);
     this.object.add(this.menu.object, this.quick.object);
   }
 

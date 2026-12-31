@@ -189,7 +189,7 @@ export function createRequestPicture(lobby: {
     history: new PictureHistory(),
     several: () => lobby.link().canSendSeveralPictures,
     unavailable: () => {
-      if (!lobby.on()) return 'Personas are off. Turn them on under Bridge on the wrist menu.';
+      if (!lobby.on()) return 'Personas are off. Turn them on under All settings, Agents.';
       if (lobby.link().state !== 'connected') return 'No picture: the lobby bridge is not connected.';
       if (!lobby.link().canSendPictures) return 'No picture: your lobby bridge is too old to send one. Update it.';
       return null;

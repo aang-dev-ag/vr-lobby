@@ -97,6 +97,8 @@ function place(p: Pass, el: UiElement, x: number, y: number, w: number, h?: numb
       return item(p, el, x, y, w);
     case 'Button':
       return button(p, el, x, y, w, h);
+    case 'Tile':
+      return tile(p, el, x, y, w, h);
     case 'Toggle':
       return toggle(p, el, x, y, w, h);
     case 'Slider':
@@ -114,6 +116,15 @@ function place(p: Pass, el: UiElement, x: number, y: number, w: number, h?: numb
     case 'Transcript':
       return layoutTranscript(p, el, x, y, w);
   }
+}
+
+const TILE_H = 210;
+
+function tile(p: Pass, el: Extract<UiElement, { type: 'Tile' }>, x: number, y: number, w: number, h = TILE_H): number {
+  const { label, selected, picture, swatch, press, key } = el;
+  const at = hit(p, { x, y, w, h, ...(press ? { press } : {}), ...(key === undefined ? {} : { key }) });
+  p.ops.push({ op: 'tile', x, y, w, h, label, selected, swatch, ...(picture ? { picture } : {}), hit: at });
+  return h;
 }
 
 function stack(p: Pass, children: readonly UiElement[], x: number, y: number, w: number, gap: number): number {

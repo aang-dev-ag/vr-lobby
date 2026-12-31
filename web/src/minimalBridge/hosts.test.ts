@@ -31,7 +31,6 @@ describe('hosts proactive wake wiring', () => {
       transportOf: (id) => federation.transport(id),
       storage,
       prefs: () => prefs,
-      settings: { menu: () => [], choose: () => false, speech: () => ({ stt: undefined, tts: undefined }), setSpeech: () => {} },
       onAgents: vi.fn(),
       onChat: vi.fn(),
       onHostedChange: vi.fn(),

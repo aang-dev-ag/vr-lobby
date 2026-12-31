@@ -17,6 +17,7 @@ same ones in OpenUI Lang (`window_show`; [windowLibrary.ts](../web/src/ui/openui
 | `Column`, `Row`, `Card`, `List`, `Divider`, `Spacer` | Layout |
 | `Title`, `Text`, `Label`, `Badge`, `Value`, `Progress` | Text shown as it is, numbers, bars |
 | `Item`, `Button`, `Toggle`, `Slider` | Pressing and setting |
+| `Tile` | One choice of several that is known by how it looks: colours, a picture once there is one, and its name ([elements.ts](../web/src/ui/elements.ts)). The game's own code only |
 | `Field` | Text the player types or dictates, with drag-to-select and inline `Clear`/`Done` controls ([field.ts](../web/src/ui/field.ts)); the page puts a real text field behind it ([persona/field.ts](../web/src/persona/field.ts)). The game's own code only |
 | `Status` | What somebody or something is doing |
 | `Flex` | A row or column that says where things stand: gaps, padding, alignment, spare room by `sizing.grow`, sizes of its own ([flex.ts](../web/src/ui/flex.ts)). The lobby's own code only |

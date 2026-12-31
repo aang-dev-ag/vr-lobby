@@ -20,7 +20,6 @@ export type Widget = { rect: Rect; target?: MenuTarget } & (
   | { kind: 'button'; label: string; status?: string; tone?: Tone; dim?: boolean; arrow?: boolean; center?: boolean }
   | { kind: 'toggle'; label: string; status?: string; on: boolean }
   | { kind: 'choice'; label: string; selected: boolean }
-  | { kind: 'tile'; label: string; selected: boolean; picture: string; swatch: readonly string[] }
   | { kind: 'tab'; label: string; icon: IconName; active: boolean; }
   /** A picture the player took: a tile to open it by, or (`whole`) all of it. */
   | { kind: 'shot'; label: string; shot: PictureEntry; whole?: boolean }
@@ -35,7 +34,6 @@ export type Widget = { rect: Rect; target?: MenuTarget } & (
 export type ButtonWidget = Extract<Widget, { kind: 'button' }>;
 
 export interface Painters {
-  thumbnail: (id: string) => HTMLCanvasElement | undefined;
   diag: ((ctx: CanvasRenderingContext2D, area: Rect, view: DiagView, tab: DiagTab) => void) | null;
 }
 
@@ -54,8 +52,6 @@ export function widgetKey(w: Widget): string {
       return `${at},${w.label},${w.status ?? ''},${w.on ? 1 : 0}`;
     case 'choice':
       return `${at},${w.label},${w.selected ? 1 : 0}`;
-    case 'tile':
-      return `${at},${w.label},${w.selected ? 1 : 0},${w.picture}`;
     case 'tab':
       return `${at},${w.active ? 1 : 0}`;
     case 'chip':
@@ -97,8 +93,6 @@ function paintOne(ctx: CanvasRenderingContext2D, w: Widget, painters: Painters, 
       return paintSwitchRow(ctx, r, w.label, w.on, { ...look, status: w.status });
     case 'choice':
       return paintTab(ctx, r, w.label, { ...look, active: w.selected, font: DENSE_TYPE.choice, edge: PALETTE.accent });
-    case 'tile':
-      return paintTile(ctx, r, w.label, { ...look, selected: w.selected, picture: painters.thumbnail(w.picture), swatch: w.swatch });
     case 'tab':
       return paintTab(ctx, r, w.label, { ...look, active: w.active, font: DENSE_TYPE.strong, icon: (c, x, y, color) => paintIcon(c, w.icon, x, y, color) });
     case 'shot':

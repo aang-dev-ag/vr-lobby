@@ -53,8 +53,11 @@ export class UiWindows implements ScenePanel {
   constructor(
     private readonly measure?: Measure,
     private readonly videos?: VideoOptions,
-    /** For sets that stay with the player: their own questions and pickers. `approval` for a question only they may answer. */
-    private readonly own?: { frame?: 'approval' },
+    /**
+     * For sets that stay with the player: their own questions, pickers and settings, with a size of their own
+     * where one is given. `approval` for a question only they may answer.
+     */
+    private readonly own?: { frame?: 'approval'; widthPx?: number; viewPx?: number; fixedHeight?: boolean; metresPerPx?: number },
     private readonly onLink?: (href: string, label: string) => void,
     private readonly guestWaits?: () => boolean,
   ) {

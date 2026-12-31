@@ -58,7 +58,7 @@ const BUDGETS: PerfBudgets = perfBudgets;
 
 /** What the wrist menu does every frame while it is open: lay the view out and tell whether it changed. */
 function wristMenuKey(view: MenuView, state: MenuState): string {
-  return layoutMenu(view, INITIAL_UI, state, 'synthwave', { worn: true, diagReady: true }).map(widgetKey).join('|');
+  return layoutMenu(view, INITIAL_UI, state, { worn: true, diagReady: true }).map(widgetKey).join('|');
 }
 
 /**
@@ -365,7 +365,7 @@ describe('performance gate: zero idle churn invariants', () => {
       createElement: () => ({ width: 0, height: 0, getContext: () => ctx }),
     });
 
-    const menu = new WristMenu('synthwave', new Map(), () => {});
+    const menu = new WristMenu(() => {});
     const base = fullMenuState();
     menu.setState({ ...base, diagnostics: { ...base.diagnostics, summary: '72 fps · all good' } });
     menu.renderView('menu');

@@ -25,9 +25,9 @@ How to work
   have is entered by them on the computer itself.
 
 Settings of the lobby page
-- Call settings_get to see them and settings_set to change one. Do not edit files for these.
-- Which agent is used, auto-approve, lending to the friend and linking another computer's bridge are theirs to
-  press: tell them it is under Bridge, Configure on the wrist menu.
+- Call settings_get to see all of them and settings_set to change one. Do not edit files for these.
+- A change that opens up their computer or what is theirs waits for them to press Allow: tell them so, in a
+  few words, before you make it. The same settings are under All settings on their wrist menu.
 
 Everything else (the bridge's config.toml, programs, speech servers, their computer)
 - You have the T3 Code tools. Start a coding thread on their computer (t3_thread_launch) and give it the whole

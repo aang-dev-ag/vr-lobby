@@ -74,7 +74,7 @@ import {
   probeHelper,
 } from './screen/desktopAgent.ts';
 import { createHelperUpkeep } from './screen/helperUpkeep.ts';
-import { createFlatHudGate, createMenuSyncGate, gameShelfLabel } from './ui/flatHudGate.ts';
+import { createFlatHudGate, createMenuSyncGate, gameShelfLabel, gameShelfText } from './ui/flatHudGate.ts';
 import { knowPlayers, peerOfSide, type PlayerSide } from './ui/guest.ts';
 import { createLocalScreenControls } from './screen/localScreenControls.ts';
 import { createLocalScreens, handedScreens, type LocalScreen } from './screen/localScreens.ts';
@@ -88,6 +88,7 @@ import { ConnectionLog } from './diag/connectionLog.ts';
 import { createJoinWatch } from './diag/joinWatch.ts';
 import { createSignalingSink } from './net/signalingSink.ts';
 import { readStored, writeStored } from './storedSettings.ts';
+import { createSettings } from './settings/lazy.ts';
 import { adoptOldSettings, bootKept, browserKeys } from './store/kept.ts';
 import { createKeeping } from './sync/keeping.ts';
 import { DiagnosticsMonitor } from './diag/monitor.ts';
@@ -119,7 +120,6 @@ import {
   type Screenshot,
   type UiScreenshot,
 } from './world/agentLink.ts';
-import { bridgeMenu } from './world/bridgeSettings.ts';
 import { createBridgeLink } from './world/bridgeRouter.ts';
 import { createAssetCache, indexedDbStorage, type AssetMeta } from './world/assets/assetCache.ts';
 import { createAssetOps } from './world/assets/assetOps.ts';
@@ -699,7 +699,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     helperUpkeep.connected();
     if (!gamesWanted) return;
     if (agent.shelfOutdated) {
-      setStatus('Game shelf needs the newer helper — press Game Shelf: update helper, or Update helper under Bridge on your wrist');
+      setStatus('Game shelf needs the newer helper — press Game Shelf: update helper, or Desktop helper under All settings, PC & connection');
       return;
     }
     coverRequested.clear();
@@ -847,25 +847,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     hud.text(btnGames, gameShelfLabel(gamesWanted, localGames?.length ?? null, shelfNeedsHelperUpdate(), agent.state === 'ready'));
   }
 
-  /** The wrist menu's "Load my games" button: its label and a line saying where things stand. */
-  function gamesMenuText(): { gamesLabel: string; gamesStatus: string } {
-    if (!gamesWanted) return { gamesLabel: 'Load my games', gamesStatus: 'Puts your VR games on the table' };
-    const status = (): string => {
-      if (agent.shelfOutdated) return 'Helper is too old: press Update helper';
-      if (agent.state !== 'ready' && !localGames) {
-        return agent.state === 'connecting' ? 'Looking for the helper…' : 'Helper not running: start it on the page';
-      }
-      if (shelfProblem && !localGames?.length) return shelfProblem;
-      if (!localGames) return 'Reading your Steam games…';
-      // Nothing is offered without the player's tick, and the tick list is on the page.
-      const waiting = shelfCandidates ? splitByChoice(shelfCandidates, shelfChoices).undecided.length : 0;
-      if (waiting > 0) return `${waiting} waiting for your OK on the page`;
-      if (localGames.length === 0) return 'No games to offer';
-      const both = localGames.filter((g) => remoteGames?.some((r) => r.appId === g.appId)).length;
-      return `${localGames.length} on the table` + (remoteGames ? `, ${both} you both have` : '');
-    };
-    return { gamesLabel: localGames ? 'Reload my games' : 'Load my games', gamesStatus: status() };
-  }
+  /** What the settings say of the shelf. */
+  const gamesMenuText = () => gameShelfText({ wanted: gamesWanted, helper: agent, games: localGames, theirs: remoteGames, problem: shelfProblem, undecided: () => (shelfCandidates ? splitByChoice(shelfCandidates, shelfChoices).undecided.length : 0) });
 
   const sameCart = (a: ConsoleCart | null, b: ConsoleCart): boolean =>
     a !== null && a.owner === b.owner && a.appId === b.appId;
@@ -893,7 +876,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     scene: () => lobbyScene,
     controls: () => screenControls,
     pinned: () => pinned,
-    field: () => personas.field,
+    field: () => settings.field ?? personas.field,
     blurRoomField: () => personas.blur(),
     screenTouched: () => talk.dictation.screenTouched(),
   });
@@ -976,7 +959,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     link: () => aiLink,
     on: () => aiOn,
     paired: () => Boolean(aiPairing) || getHelperPlan().connect,
-    power: () => btnAiToggle.click(),
     talkable: () => talkableNow(),
     talkKey: () => talkKey(),
     talkTo: (key) => void talkTo(key),
@@ -985,7 +967,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     target: () => aiTarget,
     setTarget: (target) => setAiTarget(target),
     dismiss: (key) => agentWindows.putAway(key),
-    voices: () => roomVoices,
     personas: () => personas,
   });
 
@@ -996,26 +977,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     talk_to_agent: () => talk.toggle(),
     dictation_undo: () => talk.dictation.undo(),
     dictation_clear: () => talk.dictation.clear(),
-    game_table: () => toggleGameTable(),
-    load_games: () => void loadGames(),
-    update_helper: () => void helperUpkeep.update(),
-    bridge_set: (change) => {
+    config: () => settings.toggle(),
+    set: (change) => {
       const at = change.indexOf('=');
-      aiLink.setBridgeSetting(change.slice(0, at), change.slice(at + 1));
+      settings.write(change.slice(0, at), change.slice(at + 1));
     },
-    bridge_reload: () => aiLink.reloadBridge(),
-    assistant_call: () => personas.callAssistant((convo) => void aiLink.frontConvo(convo)),
-    saved_game: (slot) => toggleSavedGame(Number(slot)),
-    mouse_control: () => forwarded.toggleMouse(),
-    screen_source: (id) => forwarded.toggleSource(id),
-    layout: (name) => {
-      if (name !== layout) btnLayout.click();
-    },
-    background: (id) => changeBackdrop(id),
-    comfort_recenter: () => btnRecenter.click(),
-    ideas: () => readers.openIdeas(),
-    comfort_reset: () => comfort.choose('comfort_reset'),
-    setting: (target) => comfort.choose(target),
     ...personasPage.actions,
     ...pictureActions(() => requestPicture),
     clipboard_paste: (id) => talk.dictation.pasteEntry(id),
@@ -1039,7 +1005,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     source: (view) =>
       view === 'hosted'
         ? hostedPanelSource(aiPanel)
-        : menuPanel(view, { backdrop: () => lobbyScene.backdropId, thumbnails: lobbyScene.thumbnails, state: () => menuState, press: pressWristMenu }),
+        : menuPanel(view, { state: () => menuState, press: pressWristMenu }),
     needsKeepalive: (id) => peer?.connectionState === 'connected' && localScreens.prefs(id).shared,
     read: () => migratePinnedViews(readStored(PINNED_KEY)),
     store: (value) => writeStored(PINNED_KEY, value),
@@ -1062,6 +1028,41 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     voiceEngine.setVolume(Number(settings.voice) / 100);
     writeStored(COMFORT_KEY, JSON.stringify(settings));
   });
+
+  // Every setting of this player (docs/CONFIG.md): the wrist menu, the config menu and their agents read it.
+  const settings = createSettings({
+    stage: lobbyScene,
+    ask: (question) => questions.askSetting(question),
+    changed: () => menuSync.poke(),
+    el: $,
+    comfort,
+    layout: () => layout,
+    background: () => lobbyScene.backdropId,
+    thumbnails: lobbyScene.thumbnails,
+    setBackground: (id) => changeBackdrop(id),
+    gameTable: () => gameTableOn,
+    shelf: () => gamesWanted,
+    shelfText: () => gamesMenuText(),
+    loadGames: () => void loadGames(),
+    savedGames: () => savedGamesMenu(),
+    toggleSavedGame: (slot) => toggleSavedGame(slot),
+    ideas: () => (aiLink.ideas?.available ? () => readers.openIdeas() : null),
+    micOn: () => !micMuted && !gameVoice.paused,
+    flipMic: () => btnMute.click(),
+    get voices() { return roomVoices; },
+    movables: () => ownMovables(),
+    forwarded,
+    screens: localScreens,
+    screenControls,
+    link: () => aiLink,
+    on: () => aiOn,
+    talkPick: () => talkPick,
+    setTalkPick: (pick) => writeStored(TALK_PICK_KEY, (talkPick = pick)),
+    get personas() { return personas; },
+    paired: () => Boolean(aiPairing),
+    helper: helperUpkeep,
+  });
+  $<HTMLButtonElement>('btn-config').onclick = () => settings.toggle();
 
   for (const def of BACKDROPS) backdropSelect.append(new Option(def.name, def.id));
 
@@ -1332,7 +1333,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       open: (place) => openAiPanel(place),
       close: () => closeAiPanel(),
     },
-    personas,
+    get personas() { return personas; },
     status: (text) => setStatus(text),
     onLink: readers.openOwnLink,
   });
@@ -1528,7 +1529,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     storage: { read: () => readStored(VOICE_CHOICES_KEY), write: (value) => writeStored(VOICE_CHOICES_KEY, value) },
   });
   $<HTMLButtonElement>('btn-agent-voice').onclick = () => voicePicker.toggle();
-  cleanups.push(() => { voicePicker.dispose(); roomVoices.dispose(); keeping.dispose(); });
+  cleanups.push(() => { voicePicker.dispose(); roomVoices.dispose(); keeping.dispose(); settings.dispose(); });
   listen('pagehide', () => keeping.save());
   // Fetched apart: it is the flat page's Storage drawer only, and the entry chunk has no room.
   void import('./store/controls.ts').then((m) => m.wireStorageControls(showCaption));
@@ -1736,12 +1737,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     announce: { settings: () => ({ on: comfort.settings.announce === 'on', volume: Number(comfort.settings.announceVolume) / 100 }), audio: () => (gameVoice.paused ? null : voiceEngine.audioContext), caption: (text) => showCaption(text) },
   }, () => room.apply());
   lobbyScene.screens.elements = screenLink.shared;
-  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, ...readers.panels, actorView, ...changes.panels(), roomUi.panel, personas.panel, voicePicker.panel, keeping.panel], questions.question, (panel) => {
+  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, ...readers.panels, actorView, ...changes.panels(), roomUi.panel, personas.panel, voicePicker.panel, keeping.panel, settings.panel], questions.question, (panel) => {
     if (panel !== personas.panel) personas.blur();
   });
   if (aiPanel.flatCanvas) $('ai-panel').replaceChildren(aiPanel.flatCanvas);
   cleanups.push(aiPanel.bindFlatPointer());
-  ownMovables = () => [...screenControls.movables(), ...roomUi.movables(), ...readers.movables(), ...personas.movables(), ...voicePicker.movables(), ...keeping.movables(), ...roomVoices.movables(), ...chatPanel.movables(), ...aiPanel.movables(), ...agentWindows.movables()];
+  ownMovables = () => [...screenControls.movables(), ...roomUi.movables(), ...readers.movables(), ...personas.movables(), ...voicePicker.movables(), ...keeping.movables(), ...settings.movables(), ...roomVoices.movables(), ...chatPanel.movables(), ...aiPanel.movables(), ...agentWindows.movables()];
 
   /** Stands the agent's panel where it floats, as a screen of the room that stays there across reloads. */
   function keepAiPanel(): void {
@@ -1922,6 +1923,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   function createAiLink(): AgentLink {
     return createBridgeLink({
       store: world.store,
+      settings: settings.agents,
       getPlayers: describePlayers,
       listEngines: listPhysicsEngines,
       asyncOps: { ...createAssetOps(world.store, world.media.assets), ...agentWindows.logged(puppetOps, (args) => agentBodies.keyOf(bodyOf(args) ?? '')), ...roomVoices.ops, ...bodyOp(syncBodies, bodyOf, () => agentBodies), ...targetOp(puppetOf, { actors, bodies: agentBodies, front: frontKey }), ...roomUi.ops },
@@ -2382,7 +2384,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       width,
       ...(self ? { eye: { pos: self.pos, rot: self.rot } } : {}),
       // Put there for the player to read, and in front of everything else; and the head the picture is taken from.
-      hide: [captionPanel.group, chatPanel.group, friendChats.group, aiPanel.group, talk.group, roomUi.hidden, ...questions.groups(), ...voicePicker.groups(), ...keeping.groups(), ...own],
+      hide: [captionPanel.group, chatPanel.group, friendChats.group, aiPanel.group, talk.group, roomUi.hidden, ...questions.groups(), ...voicePicker.groups(), ...keeping.groups(), ...settings.groups(), ...own],
       faceLabels: (eye) => {
         world.view.update(0, eye);
         actorView.update(actors.shown(), eye, performance.now());
@@ -2532,18 +2534,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     menuState = {
       mic: { muted: micMuted, paused: gameVoice.paused },
       friend: { connected: peer?.connectionState === 'connected', name: remoteDisplayName },
-      layout,
-      settings: comfort.settings,
-      gameTable: gameTableOn,
-      ideas: aiLink.ideas?.available ?? false,
-      voices: roomVoices.on,
-      ...gamesMenuText(),
-      ...helperUpkeep.menuText(),
-      bridge: { ...bridgeMenu(aiOn ? aiLink : null), assistant: personas.assistant() },
+      quick: settings.quick(),
       ...talkMenuText(),
       clipboard: talk.dictation.clipboard(),
-      savedGames: savedGamesMenu(),
-      screen: forwarded.menu(),
       diagnostics: monitor.view,
     };
     lobbyScene.setWristMenuState(menuState);
@@ -2734,6 +2727,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     roomVoices.update({ held: talk.holding, heard: localFace.speaking && voiceOn() });
     watchSlaps(worldMs);
     voicePicker.update();
+    settings.update(lobbyScene.getListenerPose().pos, nowMs);
     keeping.update(worldMs, lobbyScene.getListenerPose().pos);
     // The first frames of a session move the player to their seat.
     if (aiAskToShow !== null && lobbyScene.inVR && lobbyScene.xrFramesRendered > 5) {
