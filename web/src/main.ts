@@ -1540,7 +1540,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     agentBodies.sync(aiLink.state === 'connected' ? talkableNow() : null, performance.now());
     // The one that would be addressed if the talk control were pressed now is lit, so that the player knows before.
     const choice = lobbyScene.inVR && talk.idle ? talkChoice() : null;
-    actorView.setHeard(...litBody(talk, choice, (key) => agentBodies.bodyOf(key), personas.friendsListener));
+    actorView.setHeard(...litBody(talk, choice, (key) => agentBodies.bodyOf(key), personas.friendsListener, personas.spokenTo()));
   }
 
   const puppets = createPuppetActions({

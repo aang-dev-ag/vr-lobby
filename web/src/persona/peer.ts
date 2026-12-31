@@ -3,7 +3,7 @@
  * control message `persona`, and nothing of the other side's is taken before it proved its key.
  */
 import { PERSONA_CHUNK_CHARS } from '../protocol/packets.ts';
-import { sendPaced, type Line, type Pace } from './paced.ts';
+import { createPacer, PaceError, type Line, type Pace, type Pacer } from './paced.ts';
 import { proofText, personId, verifyProof, base64url, type PersonKey } from './identity.ts';
 import { isObject, type PeerMessage } from './types.ts';
 
@@ -34,6 +34,12 @@ export interface Friend {
   key: string;
   /** The negotiated persona protocol version (1 or 2). */
   version: number;
+}
+
+/** A way for what is sent while it is made (`sendLive`). */
+export interface LiveLine {
+  /** Resolves when it was handed over. Rejects when it was not, and then nothing after it is either. */
+  send(message: PeerMessage): Promise<void>;
 }
 
 export interface PersonaPeerOptions {
@@ -75,37 +81,67 @@ export function createPersonaPeer(opts: PersonaPeerOptions) {
   /** One large message at a time: a receiver keeps only MAX_PENDING that are not whole. */
   let large: Promise<void> = Promise.resolve();
 
-  const sendNow = async (message: PeerMessage, signal?: AbortSignal): Promise<void> => {
+  /** The control channel as what is paced sees it. */
+  const pacedLine: Line = {
+    // Not proven: their page is gone or was renewed, and would not take the rest.
+    queued: () => (proven ? (opts.line ? opts.line.queued() : 0) : null),
+    drained: () => opts.line?.drained() ?? new Promise<void>(() => undefined),
+  };
+
+  const sendWith = async (pacer: Pacer, message: PeerMessage): Promise<void> => {
     const text = JSON.stringify(message);
     if (text.length > MAX_MESSAGE_CHARS) throw new Error('That is too large to send.');
     const id = ++serial;
     const parts = Math.max(1, Math.ceil(text.length / PACED_CHUNK_CHARS));
     let sent = 0;
     const chunk = (part: number, data: string): void => opts.send({ type: 'persona', id, part, parts, data });
-    const line: Line = {
-      // Not proven: their page is gone or was renewed, and would not take the rest.
-      queued: () => (proven ? (opts.line ? opts.line.queued() : 0) : null),
-      drained: () => opts.line?.drained() ?? new Promise<void>(() => undefined),
-    };
     try {
-      await sendPaced(
-        parts,
-        (part) => {
-          const data = text.slice(part * PACED_CHUNK_CHARS, (part + 1) * PACED_CHUNK_CHARS);
-          chunk(part, data);
-          sent = part + 1;
-          return data.length;
-        },
-        line,
-        signal,
-        opts.pace,
-      );
+      for (let part = 0; part < parts; part++) {
+        const wait = pacer.turn();
+        if (wait) await wait;
+        const data = text.slice(part * PACED_CHUNK_CHARS, (part + 1) * PACED_CHUNK_CHARS);
+        chunk(part, data);
+        sent = part + 1;
+        pacer.sent(data.length);
+      }
     } catch (err) {
       // Empty pieces for the rest: a receiver of any build then has all it was told of, finds that it
       // cannot be read, and lets go of it.
       if (sent > 0) for (let part = sent; part < parts; part++) chunk(part, '');
       throw err;
     }
+  };
+
+  const sendNow = (message: PeerMessage, signal?: AbortSignal): Promise<void> => sendWith(createPacer(pacedLine, signal, opts.pace), message);
+
+  /**
+   * For what is made while it is sent, as speech is while it is spoken: its messages leave in their order and at
+   * the one pace, each in its turn among what else is large.
+   */
+  const sendLive = (signal: AbortSignal): LiveLine => {
+    let pacer: Pacer | null = null;
+    let failed: unknown;
+    return {
+      send(message) {
+        const run = large.then(async () => {
+          try {
+            // A message after one that did not leave would be a part without the one before it.
+            if (failed !== undefined) throw failed;
+            if (signal.aborted) throw new PaceError('cancelled');
+            pacer ??= createPacer(pacedLine, signal, opts.pace);
+            await sendWith(pacer, message);
+          } catch (err) {
+            failed ??= err;
+            throw err;
+          } finally {
+            // Until the next one's turn the wait is for more to be said, or for something else that is large.
+            pacer?.rest();
+          }
+        });
+        large = run.catch(() => undefined);
+        return run;
+      },
+    };
   };
 
   const hello = (): void => {
@@ -166,6 +202,7 @@ export function createPersonaPeer(opts: PersonaPeerOptions) {
       large = run.catch(() => undefined);
       return run;
     },
+    sendLive,
     receive(chunk: PersonaChunk): Promise<void> {
       const { id, part, parts, data } = chunk;
       if (!(parts >= 1 && parts <= MAX_PARTS && part >= 0 && part < parts) || data.length > CHUNK_CHARS) return queue;

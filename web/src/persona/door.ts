@@ -122,6 +122,8 @@ export function createPersonaDoor(page: PersonaPage) {
       return impl?.hearing === true;
     },
     /** Speaking to the friend's puppet `puppet` (controller.ts). */
+    /** The body here that the friend is speaking to at this moment. */
+    spokenTo: (): string | null => impl?.spokenTo ?? null,
     friendsListener: (puppet: string): FriendListener | null => impl?.friendsListener(puppet) ?? null,
     /** Its windows, for showing those the player shares to the friend (ui/share.ts). */
     elements: (): Iterable<Shareable> => impl?.panel.elements() ?? [],

@@ -250,6 +250,38 @@ describe('what is large goes in paced pieces', () => {
     await vi.waitFor(() => expect(t.got[1]).toEqual([{ t: 'say', id: 'a', text: 'still here' }]));
   });
 
+  it('sends what is made while it is sent in its order, in turn with what else is large, and nothing after a part that did not leave', async () => {
+    let room = true;
+    let open = true;
+    const { t, sender, sent } = await proven(() => (!open ? null : room ? 0 : 1e9));
+    const live = sender.sendLive(new AbortController().signal);
+    const part = (n: number): PeerMessage => ({ t: 'voice-part', req: 'v1', id: 'a', body: 'b', n, audio: 'A'.repeat(10_668) });
+    const first = [live.send(part(0)), live.send(part(1))];
+    const whole = sender.sendLarge({ t: 'voice', req: 'v2', id: 'a', body: 'b', audio: 'A'.repeat(50_000) });
+    const next = live.send(part(2));
+    await Promise.all([...first, whole, next]);
+    await vi.waitFor(() => expect(t.got[1]).toHaveLength(4));
+    expect(t.got[1].map((m) => (m.t === 'voice-part' ? m.n : m.t))).toEqual([0, 1, 'voice', 2]);
+    // Each part is one small message of the control channel.
+    expect(sent.filter((chunk) => chunk.parts === 1)).toHaveLength(3);
+
+    // The channel is full: a part waits here, and other messages are not behind it.
+    room = false;
+    sent.length = 0;
+    const held = live.send(part(3));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sent).toEqual([]);
+    sender.send({ t: 'say', id: 'a', text: 'still here' });
+    expect(sent).toHaveLength(1);
+    open = false;
+    await expect(held).rejects.toThrow('dropped');
+    open = room = true;
+    await expect(live.send(part(4))).rejects.toThrow('dropped');
+    expect(sent).toHaveLength(1);
+    // What is large and comes after it is not held up.
+    await sender.sendLarge({ t: 'say', id: 'a', text: 'after' });
+  });
+
   it('is refused before a friend has proven who they are', async () => {
     const t = await twoPages();
     await expect(t.peers[0]!.sendLarge(longest())).rejects.toThrow('dropped');

@@ -66,39 +66,83 @@ export class PaceError extends Error {
   }
 }
 
-/**
- * Calls `send` for the pieces `0` to `count - 1` in order, as `line` takes them; `send` says how many
- * bytes the piece was. Throws a PaceError, with the pieces from then on not sent.
- */
-export async function sendPaced(count: number, send: (piece: number) => number, line: Line, signal?: AbortSignal, pace: Pace = currentPace()): Promise<void> {
-  const started = Date.now();
+/** The pace of what leaves by one line, kept from one piece to the next. */
+export interface Pacer {
+  /**
+   * Nothing when the next piece may be handed over at once; else resolves when it may. Throws a PaceError, or
+   * rejects with one.
+   */
+  turn(): Promise<void> | undefined;
+  /** A piece of so many bytes was handed over. */
+  sent(bytes: number): void;
+  /** There is nothing to hand over yet, as when speech is sent while it is spoken: the wait for more is not the link's. */
+  rest(): void;
+}
+
+export function createPacer(line: Line, signal?: AbortSignal, pace: Pace = currentPace()): Pacer {
+  let started = Date.now();
   let moved = started;
   let due = started;
   let last = Infinity;
   let rate = pace.bytesPerSec;
   let backedOff = started;
-  for (let piece = 0; piece < count; ) {
-    if (signal?.aborted) throw new PaceError('cancelled');
-    const queued = line.queued();
-    if (queued === null) throw new PaceError('dropped');
-    const now = Date.now();
-    if (queued < last) moved = now;
-    last = queued;
-    if (now - started > pace.maxMs || now - moved > pace.stallMs) throw new PaceError('slow');
-    if (queued > pace.highWaterBytes && now >= due && now - backedOff >= BACK_OFF_MS) {
-      rate = Math.max(pace.minBytesPerSec, rate / 2);
-      backedOff = now;
-    }
-    if (queued <= pace.highWaterBytes && now >= due) {
-      const bytes = send(piece++);
+  let rested: number | null = null;
+  return {
+    turn() {
+      if (rested !== null) {
+        const now = Date.now();
+        started += now - rested;
+        moved = now;
+        rested = null;
+      }
+      /** How long until it is worth looking again; null when the piece may go. */
+      const look = (): { ms: number; full: boolean } | null => {
+        if (signal?.aborted) throw new PaceError('cancelled');
+        const queued = line.queued();
+        if (queued === null) throw new PaceError('dropped');
+        const now = Date.now();
+        if (queued < last) moved = now;
+        last = queued;
+        if (now - started > pace.maxMs || now - moved > pace.stallMs) throw new PaceError('slow');
+        if (queued > pace.highWaterBytes && now >= due && now - backedOff >= BACK_OFF_MS) {
+          rate = Math.max(pace.minBytesPerSec, rate / 2);
+          backedOff = now;
+        }
+        if (queued <= pace.highWaterBytes && now >= due) return null;
+        return queued > pace.highWaterBytes ? { ms: TICK_MS, full: true } : { ms: Math.min(TICK_MS, due - now), full: false };
+      };
+      let wait = look();
+      if (!wait) return undefined;
+      return (async () => {
+        for (; wait; wait = look()) {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const tick = new Promise<void>((resolve) => (timer = setTimeout(resolve, wait!.ms)));
+          await (wait.full ? Promise.race([tick, line.drained()]) : tick);
+          clearTimeout(timer);
+        }
+      })();
+    },
+    sent(bytes) {
+      const now = Date.now();
       due = Math.max(due, now - CATCH_UP_MS) + (bytes * 1000) / rate;
       moved = now;
       last = line.queued() ?? 0;
-      continue;
-    }
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const tick = new Promise<void>((resolve) => (timer = setTimeout(resolve, queued > pace.highWaterBytes ? TICK_MS : Math.min(TICK_MS, due - now))));
-    await (queued > pace.highWaterBytes ? Promise.race([tick, line.drained()]) : tick);
-    clearTimeout(timer);
+    },
+    rest() {
+      rested ??= Date.now();
+    },
+  };
+}
+
+/**
+ * Calls `send` for the pieces `0` to `count - 1` in order, as `line` takes them; `send` says how many
+ * bytes the piece was. Throws a PaceError, with the pieces from then on not sent.
+ */
+export async function sendPaced(count: number, send: (piece: number) => number, line: Line, signal?: AbortSignal, pace: Pace = currentPace()): Promise<void> {
+  const pacer = createPacer(line, signal, pace);
+  for (let piece = 0; piece < count; piece++) {
+    const wait = pacer.turn();
+    if (wait) await wait;
+    pacer.sent(send(piece));
   }
 }

@@ -325,6 +325,7 @@ export function createPersonas(opts: PersonaOptions) {
         .flatMap((r) => [...new Set([r.rev, store.get(r.id)?.rev ?? r.rev])].map((rev) => ({ id: r.id, rev })))
         .concat(threads.granted),
       ...yoursThere(),
+      parts: true,
     });
   };
 
@@ -713,11 +714,13 @@ export function createPersonas(opts: PersonaOptions) {
     },
   };
 
+  /** Their page takes what is said to its personas while it is spoken; one that does not gets it whole. */
+  let theyTakeParts = false;
   const voiceOut = createVoiceSender((message, signal) => {
     // Said as a dropped connection, which a recording for their persona waits out (voiceRelay.ts).
     if (!peer?.proven) throw new PaceError('dropped');
     return peer.sendLarge(message, signal);
-  });
+  }, (signal) => (peer?.proven && theyTakeParts ? peer.sendLive(signal) : null));
   const voiceIn = createVoiceHearer({
     allowed: (id) => {
       if (id.startsWith(STT_PREFIX)) return model.friend !== null && services.isShared('stt', id.slice(STT_PREFIX.length));
@@ -777,6 +780,7 @@ export function createPersonas(opts: PersonaOptions) {
           ? message.granted.slice(0, 200).map((g) => ({ id: String(g?.id), rev: Number(g?.rev) }))
           : [];
         guests.listed(message.yours);
+        theyTakeParts = message.parts === true;
         break;
       case 'instance':
         return guests.wished(message);
@@ -794,6 +798,9 @@ export function createPersonas(opts: PersonaOptions) {
         return passOnSaid(message);
       case 'voice':
         void voiceIn.hear(message);
+        return;
+      case 'voice-part':
+        voiceIn.part(message);
         return;
       case 'heard':
         voiceOut.answered(message);
@@ -829,6 +836,7 @@ export function createPersonas(opts: PersonaOptions) {
     peer = null;
     voiceOut.drop();
     voiceIn.drop();
+    theyTakeParts = false;
     services.setBorrow(null);
     theirStt = [];
     model.friend = null;
@@ -863,7 +871,10 @@ export function createPersonas(opts: PersonaOptions) {
         model.friend = { key: friend.key, name: line(opts.friendName(), 40) || 'Your friend' };
         tellPeople();
         services.setBorrow((id) => voiceOut.stream(`${STT_PREFIX}${id}`, ''));
-        // Their page is new, or was renewed: what was said to their persona and did not get there goes again.
+        // Their page is new, or was renewed: what was said to their persona and did not get there goes again,
+        // and what its old one was saying to a persona here will not be ended.
+        theyTakeParts = false;
+        voiceIn.renewed();
         voiceOut.again();
         tellServices();
         sendEverything();
@@ -949,6 +960,10 @@ export function createPersonas(opts: PersonaOptions) {
     get hearing(): boolean {
       return voiceIn.busy || peer?.receiving === true;
     },
+    /** The body here that the friend is speaking to at this moment; null when to none. Asked every frame. */
+    get spokenTo(): string | null {
+      return voiceIn.spokenTo;
+    },
     /** Speaking to the friend's puppet `puppet`; null when it is no persona of theirs that can hear. */
     friendsListener(puppet: string): FriendListener | null {
       const run = model.friendRunning.find((r) => r.bodies?.includes(puppet));
@@ -968,10 +983,11 @@ export function createPersonas(opts: PersonaOptions) {
     },
     /**
      * For diagnostics and scripts/check-two-peers.mjs: `seconds` of silence spoken at no persona of theirs.
-     * Their page takes it whole and then refuses, so what comes back says that it arrived.
+     * Their page takes it whole and then refuses, so what comes back says that it arrived. `parts`: sent as it
+     * would be while it is spoken, in real time, where their page takes that.
      */
     probeVoice(seconds: number): Promise<string> {
-      const stream = voiceOut.stream('probe', 'probe');
+      const stream = voiceOut.stream('probe', 'probe', false, true);
       stream.push(new Float32Array(Math.round(Math.min(seconds, MAX_VOICE_SEC) * CLIP_RATE)));
       return stream.finish().catch((err: unknown) => (err instanceof Error ? err.message : String(err)));
     },

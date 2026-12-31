@@ -148,15 +148,19 @@ export function friendsListenerOf(choice: TalkChoice, shown: readonly Shown[], f
 
 /**
  * The body to light, whether it is being spoken to now, and whether it is the friend's: the one that hears what
- * is held, or before a press (`choice`) the one that would.
+ * is held, else the one of this player's that the friend is speaking to (`friendSpeaksTo`), or before a press
+ * (`choice`) the one that would.
  */
 export function litBody(
   held: { heardBody: string | null; heardTheirs: boolean },
   choice: TalkChoice | null,
   bodyOf: (key: string) => string | undefined,
   persona: (puppet: string) => FriendListener | null,
+  friendSpeaksTo: string | null = null,
 ): [body: string | null, live: boolean, theirs: boolean] {
   if (held.heardBody !== null) return [held.heardBody, true, held.heardTheirs];
+  // The friend holds their control to one of this player's: it shows that it hears, as it does for its owner.
+  if (friendSpeaksTo !== null) return [friendSpeaksTo, true, false];
   if (choice?.kind === 'faced') return [bodyOf(choice.key) ?? null, false, false];
   if (choice?.kind === 'friends' && 'listen' in (persona(choice.puppet) ?? {})) return [choice.puppet, false, true];
   return [null, false, false];

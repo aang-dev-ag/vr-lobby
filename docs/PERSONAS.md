@@ -100,11 +100,12 @@ version number.
 | | | Everything below is ignored until the proof holds |
 | `offers` | `offers` | What the sender's bridge offers (null: none) |
 | `def` | `persona` | A persona, or its tombstone (`deleted`); the higher `rev` wins |
-| `state` | `running`, `granted`, `yours?` | What the sender's bridge runs, which `(persona, digest)` the receiver may use, and which instances there are the receiver's own |
+| `state` | `running`, `granted`, `yours?`, `parts?` | What the sender's bridge runs, which `(persona, digest)` the receiver may use, and which instances there are the receiver's own. `parts`: the sender takes `voice-part` |
 | `ask` | `persona` | "May I talk to this?" The receiver's bridge prompts its player |
 | `say` | `id`, `text`, `own?`, `instance?` | Words for a persona that runs on the receiver's bridge. They are the sender's, unless `own`: the receiver pressed **Send** themselves, on their picture of the sender's window. A build without it takes them for the sender's |
 | `voice` | `req`, `id`, `body`, `audio` | The same, spoken: 16 kHz mono 16-bit sound, base64, at most 2 minutes, said to the puppet `body` |
-| `heard` | `req`, `text` or `error` | What the receiver's bridge wrote it down as and gave to the persona, or why not. A `voice` that did not get there (the connection dropped, or a live update renewed the receiver's page) is sent again under the same `req` once the receiver's page is there again, for three minutes at most; a `req` that was answered with a text is answered the same again and not given to the persona twice. The receiver's page puts off a live update while a `voice` arrives or is written down |
+| `voice-part` | `req`, `id`, `body`, `n`, `audio`, `end?` | The same while it is spoken: part `n` (from 0) of the recording `req`, a quarter of a second, one small message. `end`: `said` with the last part, which may be empty; `dropped` when the rest will not come. Sent only to a page whose `state` said `parts` |
+| `heard` | `req`, `text` or `error`, `again?` | What the receiver's bridge wrote it down as and gave to the persona, or why not. A `voice` that did not get there (the connection dropped, or a live update renewed the receiver's page) is sent again under the same `req` once the receiver's page is there again, for three minutes at most; a `req` that was answered with a text is answered the same again and not given to the persona twice. The receiver's page puts off a live update while a `voice` or the parts of one arrive or are written down. `again`: the parts did not all arrive, and the sender sends the whole as a `voice` under the same `req` |
 | `line` | `id`, `name`, `text` | An answer of the persona, for the other player |
 | `borrow` | `req`, `persona`, `call` | Use the receiver's voice or tool for one sentence or call |
 | `lent` | `req`, `ok`, `audio`, `mime`, `text`, `error` | The answer to `borrow`, sent in paced pieces |
@@ -124,6 +125,19 @@ speaker after 150 s, when nothing moves for 15 s, or when the connection goes. T
 can change under Settings, Network. The wire format is the same as before,
 so no number changes: a receiver of any build joins the pieces, and an older sender's burst is still taken. Who gives
 up sends the remaining parts with empty `data`, so that the receiver reads nothing and keeps nothing.
+
+**Sending it while it is spoken.** A recording sent only after the control is let go reaches the persona late: at
+64 KiB a second a recording takes about two thirds of its own length to get there, and only then is it written down.
+So where the owner's page said `parts` in `state`, the speaker's page sends `voice-part` messages while the control is
+held ([voiceRelay.ts](../web/src/persona/voiceRelay.ts)), through the same pace as a whole recording and in turn with
+what else is large, so the limits above hold for it too; speech makes about 43 KB a second, less than the default rate.
+The owner's page hands each part to its speech to text as it comes, as it does with its owner's own speech, lights the
+puppet that is spoken to, and gives nothing to the persona before the last part. Letting go leaves the last part and
+the writing down. A part out of order, missing or unreadable, a page on either side that was renewed, or parts that
+stop for 20 s make the owner's page throw away what it has; the speaker's page has the whole recording and sends it
+as a `voice` when it is told `again`, when the way for its parts failed, or when the owner's page is there again. A
+cancelled one is ended with `dropped`. A page that knows no `parts` is sent none and ignores the field, and one that
+knows no `voice-part` ignores the message, so the number stays.
 
 ## 6. Inside the page
 

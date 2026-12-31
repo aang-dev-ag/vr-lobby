@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentInfo } from './agentChat.ts';
-import { TALK_CONE_DEG, TALK_RANGE_M, chooseTalk, facedPuppet, friendsAgentText, heardOf, listenerName, nextTalkPick, readTalkPick, talkChoiceOf, type AimCandidate } from './talkAim.ts';
+import { TALK_CONE_DEG, TALK_RANGE_M, chooseTalk, facedPuppet, friendsAgentText, heardOf, listenerName, litBody, nextTalkPick, readTalkPick, talkChoiceOf, type AimCandidate } from './talkAim.ts';
 import type { Vec3Tuple } from '../protocol/packets.ts';
 
 const HEAD: Vec3Tuple = [0, 1.5, 0];
@@ -157,5 +157,17 @@ describe('a press of the talk control', () => {
     expect(listenerName('Builder', 'last', true)).toBe('No puppet faced: Builder');
     expect(listenerName('Builder', 'last', false)).toBe('Builder');
     expect(listenerName('Builder', 'list', true)).toBe('Builder');
+  });
+});
+
+describe('litBody', () => {
+  const idle = { heardBody: null, heardTheirs: false };
+  const none = (): null => null;
+  it('lights this player’s puppet that the friend is speaking to, unless this player is speaking themselves', () => {
+    expect(litBody(idle, null, () => undefined, none, 'p1')).toEqual(['p1', true, false]);
+    expect(litBody(idle, { kind: 'faced', key: 'a' }, () => 'p2', none, 'p1')).toEqual(['p1', true, false]);
+    expect(litBody({ heardBody: 'p2', heardTheirs: false }, null, () => undefined, none, 'p1')).toEqual(['p2', true, false]);
+    expect(litBody(idle, { kind: 'faced', key: 'a' }, () => 'p2', none, null)).toEqual(['p2', false, false]);
+    expect(litBody(idle, null, () => undefined, none)).toEqual([null, false, false]);
   });
 });

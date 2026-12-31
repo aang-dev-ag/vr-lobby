@@ -29,8 +29,12 @@ export type PeerMessage =
   /** The speech to text the sender shares. A build without it drops the message. */
   | { t: 'services'; stt: Array<{ id: string; name: string }> }
   | { t: 'def'; persona: Entry }
-  /** `yours`: the receiver's instances on the sender's computer; a build that sends none cannot act on `instance`. */
-  | { t: 'state'; running: Array<{ id: string; name: string; rev: number; bodies?: string[] }>; granted: Array<{ id: string; rev: number }>; yours?: GuestInstance[] }
+  /**
+   * `yours`: the receiver's instances on the sender's computer; a build that sends none cannot act on `instance`.
+   * `parts`: the sender takes what is said to its personas while it is spoken (`voice-part`); a build that says
+   * nothing of it takes a recording only whole (`voice`).
+   */
+  | { t: 'state'; running: Array<{ id: string; name: string; rev: number; bodies?: string[] }>; granted: Array<{ id: string; rev: number }>; yours?: GuestInstance[]; parts?: true }
   /** What the sender wants done with their instances on the receiver's computer. */
   | { t: 'instance'; op: GuestOp; persona?: PersonaV2; convo?: string }
   | ({ t: 'chat' } & GuestChat)
@@ -40,7 +44,13 @@ export type PeerMessage =
   /** What was said to one of its bodies, as sound for the owner's bridge to write down (voiceRelay.ts). */
   | { t: 'voice'; req: string; id: string; body: string; audio: string }
   /** What it was written down as, or why not. */
-  | { t: 'heard'; req: string; text?: string; error?: string }
+  /**
+   * The same while it is spoken: part `n` of the recording `req`, from 0 on. `end`: `said` with the last part, which
+   * may be empty; `dropped` when the rest will not come, and no part is in it.
+   */
+  | { t: 'voice-part'; req: string; id: string; body: string; n: number; audio: string; end?: 'said' | 'dropped' }
+  /** What it was written down as, or why not. `again`: its parts did not all arrive, and it is wanted whole. */
+  | { t: 'heard'; req: string; text?: string; error?: string; again?: true }
   | { t: 'line'; id: string; name: string; text: string }
   | { t: 'borrow'; req: string; persona: PersonaV2; call: LendCall }
   | ({ t: 'lent' } & Lent);

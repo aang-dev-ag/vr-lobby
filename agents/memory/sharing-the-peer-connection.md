@@ -11,3 +11,6 @@ limits the rate and drops what overflows its queue), not on a headset or a real 
 - At 64 KiB/s: about 0.3 to 0.5 s from 768 kbit/s up; 4 to 11 s still at 320 kbit/s.
 - `sync` (`web/src/sync/session.ts`) still sends all of its pieces at once. World assets are paced by `bufferedAmount`
   alone, with no rate limit (`web/src/world/assets/assetTransfer.ts`).
+- Speech for the friend's persona goes while it is spoken (`voice-part`, 2026-12-31), through the same pacer as a whole
+  recording (`createPacer`; `sendLive` in `web/src/persona/peer.ts`), one part at a time in turn with other large
+  messages. Not measured on a slow link: `scripts/check-two-peers.mjs` still probes the whole recording only.

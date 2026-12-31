@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { currentPace, sendPaced, type Line } from './paced.ts';
+import { createPacer, currentPace, sendPaced, type Line } from './paced.ts';
 
 /** A channel whose queue empties at `bytesPerSec`; null once it is closed. */
 function channel(bytesPerSec: number) {
@@ -105,5 +105,43 @@ describe('sending in paced pieces', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(await cancelled).toBe('cancelled');
     expect(unwanted.sent.length).toBe(after);
+  });
+
+  it('paces what comes as it is made alike: a wait for more is not the link’s, and a slow link is not kept full', async () => {
+    // Speech: a quarter of a second at a time, 10.7 KB each, for longer than a whole may take.
+    const PART = 10_700;
+    const good = channel(10_000_000);
+    const pacer = createPacer(good.line);
+    const send = good.send(PART);
+    let failed: unknown;
+    for (let part = 0; part < 800 && failed === undefined; part++) {
+      try {
+        await pacer.turn();
+        pacer.sent(send(part));
+      } catch (err) {
+        failed = err;
+      }
+      pacer.rest();
+      await vi.advanceTimersByTimeAsync(250);
+    }
+    expect(failed).toBeUndefined();
+    expect(good.sent).toHaveLength(800);
+    expect(good.most).toBeLessThanOrEqual(PART);
+
+    // A link slower than speech: what was said waits here and not in the channel, where it would hold up the rest.
+    const slow = channel(30_000);
+    const behind = createPacer(slow.line);
+    const run = (async () => {
+      for (let part = 0; part < 120; part++) {
+        await behind.turn();
+        behind.sent(slow.send(PART)(part));
+      }
+    })();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(slow.sent.length).toBeLessThan(60);
+    await vi.advanceTimersByTimeAsync(60_000);
+    await run;
+    expect(slow.sent).toEqual(Array.from({ length: 120 }, (_, i) => i));
+    expect(slow.most).toBeLessThanOrEqual(currentPace().highWaterBytes + PART);
   });
 });
