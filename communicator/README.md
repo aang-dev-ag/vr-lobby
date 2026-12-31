@@ -19,11 +19,14 @@ On the Frame, in an empty folder:
     tar -xzf frame-communicator-aarch64-unknown-linux-gnu.tar.gz
     ./install.sh                 # or --no-autostart, or --uninstall
 
-It installs for your user only (`~/.local/share/frame-communicator/`, a systemd user unit, a menu entry and icons).
+It installs for your user only (`~/.local/share/frame-communicator/`, a systemd user unit, a launcher wrapper, a menu
+entry, icons, and a Steam Library non-Steam shortcut with custom artwork when Steam is running).
 
 ## Using it
 
-- **Start:** with SteamVR, or from the dashboard's **+** button. Starting it again shows or hides the panel.
+- **Start:** with SteamVR, from **Steam Library → Non-Steam → Frame Communicator**, or from the dashboard's **+**
+  button. Launching it via the shortcut strips Steam's runtime overrides and runs it as `frame-communicator.service`
+  outside Steam's reaper; starting it again shows or hides the panel.
 - **Settings:** the *Communicator* tab in the SteamVR dashboard: Lobby, Placement, Layout, Profiles, Logs. Also
   `~/.config/frame-communicator/config.json`, read again when it changes.
 - **Lobby:** with an invite link typed in (or in `lobby.invite`) it joins that lobby; without one it hosts its own and
