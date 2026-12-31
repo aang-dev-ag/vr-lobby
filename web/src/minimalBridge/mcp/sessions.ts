@@ -216,7 +216,8 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
   const { chat, now = Date.now } = options;
   const agents = new Map<string, Agent>();
   const seen = new Map<string, Seen>();
-  let serial = 0;
+  // Not a number that stored lines name: a new agent's window would show an earlier one's.
+  let serial = chat.highestGuest;
   let hosted: AgentInfo | null = null;
   let announced = '[]';
   let queue: Delivery[] = [];

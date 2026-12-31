@@ -209,6 +209,17 @@ describe('the lines of one agent', () => {
     expect(ids(chatOfAgent(chat, { id: 'a2' }, true, null))).toEqual([2, 3, 4]);
   });
 
+  it('leaves what another agent said or was told out of a conversation’s window', () => {
+    const line = (id: number, more: object): ChatMessage => readChatMessage({ id, from: 'agent', text: 'x', convo: 'c1', ...more })!;
+    const stored = [
+      line(1, { agent: { id: 'acp', name: 'Watch Check' } }),
+      line(2, { agent: { id: 'a2', name: 'Bowling Builder' } }),
+      line(3, { from: 'player', taken_by: { id: 'a2', name: 'Bowling Builder' } }),
+      line(4, { from: 'player' }),
+    ];
+    expect(ids(chatOfAgent(stored, { id: 'acp', convo: 'c1' }, true, 'c1'))).toEqual([1, 4]);
+  });
+
   it('are its conversation’s for the hosted agent', () => {
     expect(ids(chatOfAgent(chat, { id: 'acp', convo: 'c2' }, false, 'c1'))).toEqual([5]);
     expect(ids(chatOfAgent(chat, { id: 'acp' }, true, null))).toEqual([4, 5]);
