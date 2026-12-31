@@ -104,7 +104,7 @@ version number.
 | `ask` | `persona` | "May I talk to this?" The receiver's bridge prompts its player |
 | `say` | `id`, `text`, `own?`, `instance?` | Words for a persona that runs on the receiver's bridge. They are the sender's, unless `own`: the receiver pressed **Send** themselves, on their picture of the sender's window. A build without it takes them for the sender's |
 | `voice` | `req`, `id`, `body`, `audio` | The same, spoken: 16 kHz mono 16-bit sound, base64, at most 2 minutes, said to the puppet `body` |
-| `heard` | `req`, `text` or `error` | What the receiver's bridge wrote it down as and gave to the persona, or why not |
+| `heard` | `req`, `text` or `error` | What the receiver's bridge wrote it down as and gave to the persona, or why not. A `voice` that did not get there (the connection dropped, or a live update renewed the receiver's page) is sent again under the same `req` once the receiver's page is there again, for three minutes at most; a `req` that was answered with a text is answered the same again and not given to the persona twice. The receiver's page puts off a live update while a `voice` arrives or is written down |
 | `line` | `id`, `name`, `text` | An answer of the persona, for the other player |
 | `borrow` | `req`, `persona`, `call` | Use the receiver's voice or tool for one sentence or call |
 | `lent` | `req`, `ok`, `audio`, `mime`, `text`, `error` | The answer to `borrow`, sent in paced pieces |
