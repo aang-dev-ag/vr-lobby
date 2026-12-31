@@ -105,6 +105,8 @@ are there only while their thing is: a screen, a bridge, a persona in front.
 | Room | You | `profile.name`, `room.invite` | |
 | | Your menu | `menu.arrangement` | |
 | | Look | `room.background` | |
+| | Faces | `avatar.head`, `avatar.neural_face_state` (while it is on), `avatar.forget_model` | |
+| | | `avatar.neural_face` (on: a 404 MB download, and the graphics card in use while speaking) | yes |
 | | Shared with your friend | `share.room`, `share.placement`, `share.persona` | |
 | | Ideas | `room.ideas` | |
 | | Leaving | `room.leave_vr` (in VR) | |

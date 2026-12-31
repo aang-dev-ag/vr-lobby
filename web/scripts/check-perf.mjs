@@ -30,7 +30,7 @@ const DIST_DIR = join(WEB_DIR, 'dist');
 const BUDGETS = JSON.parse(readFileSync(join(WEB_DIR, 'perf-budgets.json'), 'utf8'));
 const FAKE_WEBXR = readFileSync(join(HERE, 'fake-webxr.js'), 'utf8');
 
-const MIME = {
+export const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -163,7 +163,7 @@ function whichBinary(name) {
   }
 }
 
-function findChromium() {
+export function findChromium() {
   if (process.env.CHROME && existsSync(process.env.CHROME)) return process.env.CHROME;
 
   const cacheDirs = [
@@ -225,7 +225,7 @@ function findChromium() {
   return null;
 }
 
-class CdpClient {
+export class CdpClient {
   constructor(wsUrl) {
     this.ws = new WebSocket(wsUrl);
     this.nextId = 1;
@@ -402,7 +402,7 @@ async function launchChromium(chromePath, userDataDir) {
   return { proc, ...wsEndpoint };
 }
 
-async function getPageTargetWsUrl(port) {
+export async function getPageTargetWsUrl(port) {
   const listRes = await fetch(`http://127.0.0.1:${port}/json/list`);
   const targets = await listRes.json();
   const page = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl);
@@ -413,7 +413,7 @@ async function getPageTargetWsUrl(port) {
   return target.webSocketDebuggerUrl;
 }
 
-async function waitFor(fn, label, timeoutMs = 45_000, intervalMs = 150) {
+export async function waitFor(fn, label, timeoutMs = 45_000, intervalMs = 150) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const val = await fn();

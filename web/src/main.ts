@@ -5,6 +5,7 @@ import {
   SpatialTemplate,
   avatarRegistry,
   createNeutralFaceFrame,
+  remoteFace,
   type AvatarRenderer,
   type FaceDriver,
 } from './avatar/index.ts';
@@ -2497,7 +2498,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     actors.setPeerAway(!friendLinked);
     // Sample remote avatar pose + face + hands from jitter buffer.
     const sampled = friendLinked ? remoteJitter.sample(performance.now()) : null;
-    if (sampled) latestRemoteFace = sampled.face;
+    // A friend whose page sends no face still has a mouth that moves, from their voice.
+    if (sampled) latestRemoteFace = remoteFace.from(sampled.face, voiceEngine, `peer-${remotePeerId}`, dtSec);
     // Hands freeze briefly on packet loss like the head does, and disappear once the peer is silent.
     const handsActive = sampled !== null && performance.now() - lastAvatarRxMs < 1000;
     for (const side of ['left', 'right'] as const) {
