@@ -149,6 +149,12 @@ export class ActorView implements ScenePanel {
     return true;
   }
 
+  /** Takes away what that puppet says. */
+  hush(id: string, theirs = false): void {
+    const figure = this.figures.get(`${theirs ? 'their' : 'own'}:${id}`);
+    if (figure) this.unsay(figure);
+  }
+
   /**
    * This player's puppet that hears them: lit softly while it is the one the talk control would address (it is
    * faced), and brightly (`live`) for as long as the control is held to it. Null: none.

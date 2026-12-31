@@ -45,6 +45,7 @@ agent or its own rules; everything else arrives as a message.
 | `world_actor_gone` | `id` | The sender no longer has it. Optional |
 | `world_voice_hears` | `on` (`true` or `false`) | Whether the sender's player listens to puppets' voices (§8). Optional |
 | `world_voice` | `actor`, `say` (`0..4294967295`), `part` (`0..parts-1`), `parts` (`1..234`), `data` (base64, at most 12000 characters) | One part of the sound of what the sender's puppet `actor` just said (§8). Optional |
+| `world_hush` | `actor`, `yours` (only `true`, or absent) | A puppet was slapped: the sender's `actor`, or with `yours` the receiver's (§8). Optional |
 
 `rev` (`1..4294967295`) says when a change was made; §5 says which change stands when two cross. The
 `nid` in `world_update` and `world_own` says which entity is meant when an `id` has been used again.
@@ -565,6 +566,11 @@ Both players can hear it, each from where the puppet's head is, and each only if
 - A sender spreads the parts over frames (the page: two a frame), so that a voice does not hold up the world behind
   it on the same channel. Nothing is acknowledged or sent again.
 - Only the voice of a puppet is sent. What an agent without a body says stays with its own player.
+- A player who **slaps a puppet's head** silences it for both. Their page stops playing it at once and sends
+  `world_hush`. For one of its own puppets, without `yours`: the receiver stops what it plays of it and gives up what
+  it has of a voice under way. For the other side's, with `yours`: the receiver stops playing it, sends no more of
+  what is on its way, stops the agent's turn where it can, and answers with a `world_hush` without `yours`. A side
+  that does not know the message drops it: an older friend goes on hearing what was already sent to them.
 - A message that is out of range is dropped whole, as every other. The name is text: a receiver must not interpret it.
 
 ## 9. Writing another client

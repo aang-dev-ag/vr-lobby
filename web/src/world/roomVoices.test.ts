@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createRoomVoices, type RoomVoicesOptions } from './roomVoices.ts';
 import type { WorldVoiceMessage } from './types.ts';
+import { TALK_RELEASE_MS } from './voiceFloor.ts';
 
 /** As much of an audio context as a voice needs: every sound is two seconds long. */
 function fakeAudio() {
@@ -24,7 +25,7 @@ function fakeAudio() {
 function room(stored: string | null = '1') {
   const { sources, audio } = fakeAudio();
   const sent: WorldVoiceMessage[] = [];
-  const state = { stored, time: 0, heads: [] as string[] };
+  const state = { stored, time: 0, heads: [] as string[], slaps: [] as unknown[] };
   const options: RoomVoicesOptions = {
     audio,
     headOf: ({ kind, id }) => {
@@ -37,6 +38,7 @@ function room(stored: string | null = '1') {
     callerOf: () => ({ by: 'a1' }),
     bodyOf: () => 'p1',
     hasPuppet: (puppet) => puppet === 'p1',
+    slapped: (puppet, own) => state.slaps.push([puppet, own]),
     stored: { read: () => state.stored, write: (value) => (state.stored = value) },
     button: { classList: { toggle: () => {} }, textContent: '', onclick: null } as unknown as HTMLButtonElement,
     now: () => state.time,
@@ -49,6 +51,43 @@ function room(stored: string | null = '1') {
 const SOUND = Uint8Array.from([82, 73, 70, 70]);
 
 describe('the voices of the room', () => {
+  it('falls silent at a slap, also what is still being understood, and stops that puppet’s agent', async () => {
+    const { voices, sources, state } = room();
+    await voices.speakOp({ audio_b64: 'UklGRg==' });
+    await voices.speakOp({ audio_b64: 'UklGRg==' });
+    const coming = voices.speakOp({ audio_b64: 'UklGRg==' });
+    voices.slap('p1', true);
+    await coming;
+    expect(sources.map((s) => s.stopped)).toEqual([true]);
+    expect(voices.agentVoice.speaking).toEqual([]);
+    expect(state.slaps).toEqual([['p1', true]]);
+  });
+
+  it('takes the friend’s slap on one of this side’s as one of its own, and says so back', async () => {
+    const { voices, sources, sent, state } = room();
+    voices.share.peerJoined();
+    await voices.speakOp({ audio_b64: 'UklGRg==' });
+    voices.share.handleMessage({ type: 'world_hush', actor: 'p1', yours: true });
+    expect(sources[0].stopped).toBe(true);
+    expect(state.slaps).toEqual([['p1', true]]);
+    expect(sent).toContainEqual({ type: 'world_hush', actor: 'p1' });
+  });
+
+  it('has this side’s agent wait while its player holds the talk control, and a moment after', async () => {
+    const { voices, sources, state } = room();
+    await voices.speakOp({ audio_b64: 'UklGRg==' });
+    voices.update({ held: true, heard: false });
+    expect(sources[0].stopped).toBe(true);
+    expect(voices.agentVoice.speaking).toEqual([]);
+    state.time = TALK_RELEASE_MS - 1;
+    voices.update({ held: false, heard: false });
+    expect(voices.agentVoice.speaking).toEqual([]);
+    state.time = TALK_RELEASE_MS;
+    voices.update({ held: false, heard: false });
+    expect(voices.agentVoice.speaking).toEqual(['a1']);
+    voices.dispose();
+  });
+
   it('plays a sample from the puppet’s head and cuts off the one before', async () => {
     const { voices, sources, state } = room();
     expect(await voices.sample('p1', SOUND)).toBe(2);

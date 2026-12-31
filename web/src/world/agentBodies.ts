@@ -52,6 +52,9 @@ export function calledTo({ pos: head, forward }: { pos: { x: number; y: number; 
   return { place, face: [head.x, place[1], head.z] };
 }
 
+/** What the bridge calls one that has not said its name yet. */
+const PLACEHOLDER_NAME = /^Agent \d+$/;
+
 /**
  * Who the player can talk to now. Each agent that connected by itself is one; the hosted agent is one for each of
  * its open conversations, which have an agent process each, and one in all where it has no such thing.
@@ -64,7 +67,7 @@ export function talkables(agents: readonly AgentInfo[], sessions: AgentSessions 
       // What it said of its task counts. Else, not waiting for a request and heard from lately: it is at work.
       const finished = agent.task?.status === 'finished';
       const state = agent.working ? 'working' : agent.task ? (finished ? 'idle' : 'working') : agent.listening || agent.silent ? 'idle' : 'working';
-      list.push({ key: agent.id, name: agent.name, state, to: { id: agent.id, name: agent.name }, home: `agent:${agent.name}`, ...(finished ? { finished: true as const } : {}), ...(agent.thread ? { thread: true as const } : {}), ...(agent.working ? { busy: true as const } : {}) });
+      list.push({ key: agent.id, name: agent.name, state, to: { id: agent.id, name: agent.name }, ...(PLACEHOLDER_NAME.test(agent.name) ? {} : { home: `agent:${agent.name}` }), ...(finished ? { finished: true as const } : {}), ...(agent.thread ? { thread: true as const } : {}), ...(agent.working ? { busy: true as const } : {}) });
       continue;
     }
     if (!sessions || frontOf(sessions) === '') {
@@ -87,10 +90,12 @@ export const MAX_BODIES = 12;
 
 // --- Where a new body stands.
 
-/** From the player, metres. */
-const RINGS_M = [1.1, 1.7, 2.3];
-/** From straight ahead towards the outer side, degrees: beside the player first, never between them and the screens. */
-const ANGLES_DEG = [60, 90, 120, 35];
+/**
+ * The agents' area: beside their owner's seat on the side away from the friend, well clear of where the player is.
+ * Metres from the seat, to that side and towards the screens. The places are taken in this order.
+ */
+const AREA_SIDE_M = [3.2, 3.8, 4.4];
+const AREA_AHEAD_M = [1.6, 1.0, 0.4, -0.2];
 /** As near as a new body comes to a puppet and to a player's head, on the floor plan. */
 export const CLEAR_OF_PUPPET_M = 0.45;
 export const CLEAR_OF_PLAYER_M = 0.6;
@@ -99,6 +104,8 @@ const HEIGHT_M = { min: 1.0, max: 1.7 };
 export interface Surroundings {
   /** The owner's head. */
   head: Vec3Tuple;
+  /** The owner's seat, on the floor: it stays where it is when they walk. */
+  seat: Vec3Tuple;
   /** Where the room faces from the owner's seat (towards the screens), on the floor plan. */
   forward: readonly [number, number];
   /** 1: the friend's seat is to the owner's left, so bodies stand to the right; -1 the other way. */
@@ -110,8 +117,8 @@ export interface Surroundings {
 }
 
 /**
- * A free place for a new body: on an arc beside its owner, on the side away from the friend, at the height of the
- * owner's eyes. The first place that is clear of players and puppets; the last one tried when none is.
+ * A free place for a new body: in the agents' area, at the height of the owner's eyes. The first place that is clear
+ * of players and puppets; the last one tried when none is.
  */
 export function freeSpot(around: Surroundings): Vec3Tuple {
   const [fx, fz] = around.forward;
@@ -121,11 +128,10 @@ export function freeSpot(around: Surroundings): Vec3Tuple {
   const r = [-f[1] * around.outward, f[0] * around.outward];
   const y = Math.min(HEIGHT_M.max, Math.max(HEIGHT_M.min, around.head[1]));
   const clear = (at: Vec3Tuple, of: readonly Vec3Tuple[], by: number): boolean => of.every((p) => Math.hypot(p[0] - at[0], p[2] - at[2]) >= by);
-  let spot: Vec3Tuple = [around.head[0], y, around.head[2]];
-  for (const ring of RINGS_M) {
-    for (const deg of ANGLES_DEG) {
-      const a = (deg * Math.PI) / 180;
-      spot = [around.head[0] + ring * (Math.cos(a) * f[0] + Math.sin(a) * r[0]), y, around.head[2] + ring * (Math.cos(a) * f[1] + Math.sin(a) * r[1])];
+  let spot: Vec3Tuple = [around.seat[0], y, around.seat[2]];
+  for (const side of AREA_SIDE_M) {
+    for (const ahead of AREA_AHEAD_M) {
+      spot = [around.seat[0] + side * r[0] + ahead * f[0], y, around.seat[2] + side * r[1] + ahead * f[1]];
       if (clear(spot, around.puppets, CLEAR_OF_PUPPET_M) && clear(spot, around.players, CLEAR_OF_PLAYER_M)) return spot;
     }
   }
@@ -144,7 +150,7 @@ export function surroundingsOf(seat: number, inRoom: (seat: number, pos: Vec3Tup
   const forward: [number, number] = [ahead[0] - own[0], ahead[2] - own[2]];
   // To the right of forward on the floor plan is (-z, x).
   const right = (own[0] - other[0]) * -forward[1] + (own[2] - other[2]) * forward[0];
-  return { head: tuple(heads[0]), forward, outward: right < 0 ? -1 : 1, players: heads.map(tuple), puppets };
+  return { head: tuple(heads[0]), seat: tuple(own), forward, outward: right < 0 ? -1 : 1, players: heads.map(tuple), puppets };
 }
 
 // --- Whom a call or a press means.

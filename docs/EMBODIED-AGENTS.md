@@ -36,7 +36,7 @@ that leaves every body where it was for both, the same with the friend on the bu
 build before updating themselves to this one in the room. No sound was listened to: the run shows which body a voice
 is played from, not how it sounds.
 **Nobody has seen it in a headset:** whether turning the head chooses the right puppet there, whether the cone is too
-wide or too narrow, and whether the places beside the player are good ones is untried.
+wide or too narrow, and whether the places for new bodies are good ones is untried.
 
 How steps 1 to 3 were checked: unit tests in `web/` and the bridge; `web/scripts/check-rules-sandbox.mjs` after the
 script API changed; and runs in headless Chromium (software rendering, flat page, one player) against the real bridge
@@ -457,6 +457,19 @@ points, eases down from there to 100°, and beyond that is at 0.15 of its loudne
 behind the player is still noticed. It rises in about 0.15 s and falls in about 0.5 s. Each page works it out from
 its own head; nothing is sent. A voice without a body is not changed, nor is the players' own voice chat. The angles
 and the floor are not yet tuned on a headset.
+
+**Voices take turns** ([`voiceFloor.ts`](../web/src/world/voiceFloor.ts)). Each page decides it for what its own player
+hears, so nothing of it is sent and the two players' queues are independent.
+
+- **The player comes first.** While they talk (the talk control is held, or the microphone hears them for 0.35 s) none
+  of their own agents speaks. One cut off mid-sentence goes on, from 0.3 s earlier, once they have been quiet for 1.2 s.
+  The friend's agents are not held by it.
+- **Agents within 3 m of each other speak one at a time**, the friend's included. One keeps its turn for 1.2 s after its
+  last sound, so that the next sentence of its answer is not talked over. Further apart, they speak at once.
+- A sample from the Voices window was asked for, and takes no turn.
+
+The distance and the times are not yet tuned on a headset. A microphone that picks up the agents from loudspeakers would
+make them wait for themselves; the browser's echo cancellation is relied on for that.
 
 Under Minimal Bridge there is no `puppet_voice`: a voice is a persona's or the player's ([AGENT-LAYERS.md](AGENT-LAYERS.md)).
 With the legacy bridge, a puppet can have a voice of its own (`puppet_voice`), if the player's voice program has more than one. The bridge

@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentVoice, GAZE_AWAY_DEG, GAZE_AWAY_GAIN, GAZE_DOWN_S, GAZE_FULL_DEG, GAZE_UP_S, gazeGain, VOICE_MAX_BYTES, VOICE_MAX_WAITING } from './agentVoice.ts';
+import { TURN_LINGER_MS, TURN_RANGE_M } from './voiceFloor.ts';
 
 class FakeParam {
   value = 0;
@@ -30,8 +31,11 @@ class FakeNode {
   disconnect(): void {
     this.to = null;
   }
-  start(): void {
+  /** Where in the sound it was started. */
+  offset = 0;
+  start(_when?: number, offset = 0): void {
     this.started = true;
+    this.offset = offset;
   }
   stop(): void {
     this.stopped = true;
@@ -120,11 +124,12 @@ describe("an agent's voice", () => {
       ctx.seconds = i + 1;
       await voice.speak('c1', sound);
     }
-    // One sounds, three wait: the second thing said was dropped.
+    // One sounds, as many as may wait do: the second thing said was dropped.
     expect(ctx.sources).toHaveLength(1);
     ctx.sources[0].end();
     expect(ctx.sources.map((s) => s.buffer?.duration)).toEqual([1, 3]);
-    // Another speaker does not wait for this one.
+    // Another speaker, across the room, does not wait for this one.
+    heads.c2 = { x: 1 + TURN_RANGE_M + 1, y: 1.4, z: -2 };
     await voice.speak('c2', sound);
     expect(ctx.sources).toHaveLength(3);
     expect(voice.speaking).toEqual(['c1', 'c2']);
@@ -192,6 +197,132 @@ describe("an agent's voice", () => {
     gaze.forward = { x: 0, y: 0, z: 1 };
     ctx.sources[0].end();
     expect(ctx.gains[1].gain.value).toBeCloseTo(GAZE_AWAY_GAIN);
+  });
+});
+
+describe('taking turns', () => {
+  let time: number;
+  let talking: boolean;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    time = 0;
+    talking = false;
+    heads = { c1: { x: 0, y: 1.4, z: -2 }, c2: { x: 1, y: 1.4, z: -2 }, 'their:p': { x: -4, y: 1.4, z: -2 } };
+    voice = new AgentVoice({
+      context: () => ctx as unknown as AudioContext,
+      headOf: (speaker) => heads[speaker] ?? null,
+      gaze: () => gaze,
+      hrtf: false,
+      talking: () => talking,
+      sideOf: (speaker) => (speaker.startsWith('their:') ? 'theirs' : speaker.startsWith('puppet:') ? 'sample' : 'mine'),
+      now: () => time,
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** So long goes by, with a frame at its end. */
+  const later = (ms: number): void => {
+    time += ms;
+    voice.update();
+  };
+
+  it('lets one of two that stand close speak, and the other once it is done', async () => {
+    await voice.speak('c1', sound);
+    expect(await voice.speak('c2', sound)).toMatchObject({ waiting: 1 });
+    expect(voice.speaking).toEqual(['c1']);
+    ctx.sources[0].end();
+    // The next sentence of the same answer may be on its way.
+    later(TURN_LINGER_MS - 1);
+    expect(voice.speaking).toEqual([]);
+    later(1);
+    expect(voice.speaking).toEqual(['c2']);
+  });
+
+  it('keeps the turn for the next sentence of the same agent', async () => {
+    await voice.speak('c1', sound);
+    await voice.speak('c2', sound);
+    ctx.sources[0].end();
+    later(500);
+    await voice.speak('c1', sound);
+    expect(voice.speaking).toEqual(['c1']);
+    ctx.sources[1].end();
+    later(TURN_LINGER_MS);
+    expect(voice.speaking).toEqual(['c2']);
+  });
+
+  it('keeps an agent quiet while the player talks, and goes on a little before where it was cut', async () => {
+    await voice.speak('c1', sound);
+    ctx.currentTime = 1;
+    talking = true;
+    voice.update();
+    expect(ctx.sources[0].stopped).toBe(true);
+    expect(voice.speaking).toEqual([]);
+    ctx.currentTime = 9;
+    later(5000);
+    expect(ctx.sources).toHaveLength(1);
+    talking = false;
+    voice.update();
+    expect(voice.speaking).toEqual(['c1']);
+    expect(ctx.sources[1].offset).toBeCloseTo(0.7);
+    // Cut again, it counts on from where it went on.
+    ctx.currentTime = 9.5;
+    talking = true;
+    voice.update();
+    talking = false;
+    voice.update();
+    expect(ctx.sources[2].offset).toBeCloseTo(0.9);
+  });
+
+  it('begins nothing of the player’s own while they talk, and leaves the friend’s and a sample alone', async () => {
+    talking = true;
+    heads['puppet:p'] = heads.c1;
+    await voice.speak('c1', sound);
+    await voice.speak('their:p', sound);
+    await voice.speak('puppet:p', sound);
+    expect(voice.speaking).toEqual(['their:p', 'puppet:p']);
+  });
+
+  it('makes the friend’s agent and one’s own that stand close take turns too', async () => {
+    heads['their:p'] = heads.c2;
+    await voice.speak('their:p', sound);
+    await voice.speak('c1', sound);
+    expect(voice.speaking).toEqual(['their:p']);
+    ctx.sources[0].end();
+    later(TURN_LINGER_MS);
+    expect(voice.speaking).toEqual(['c1']);
+  });
+
+  it('gives the turn back to the one cut short before one that waited', async () => {
+    await voice.speak('c1', sound);
+    await voice.speak('c2', sound);
+    ctx.currentTime = 1;
+    talking = true;
+    voice.update();
+    later(10_000);
+    talking = false;
+    voice.update();
+    expect(voice.speaking).toEqual(['c1']);
+  });
+
+  it('goes on where no frames are drawn', async () => {
+    await voice.speak('c1', sound);
+    await voice.speak('c2', sound);
+    ctx.sources[0].end();
+    time += TURN_LINGER_MS;
+    vi.advanceTimersByTime(TURN_LINGER_MS);
+    expect(voice.speaking).toEqual(['c2']);
+    voice.stop();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('lets the one that waits in at once when the other is cut off', async () => {
+    await voice.speak('c1', sound);
+    await voice.speak('c2', sound);
+    voice.stop('c1');
+    expect(voice.speaking).toEqual(['c2']);
   });
 });
 

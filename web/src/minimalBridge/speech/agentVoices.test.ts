@@ -6,7 +6,7 @@ import { createAgentVoices, type AgentVoicesOptions } from './agentVoices.ts';
 const agent = { id: 'a1', name: 'Guppi' };
 
 function setup(over: Partial<AgentVoicesOptions> = {}) {
-  const speech = { speak: vi.fn(async () => {}) };
+  const speech = { speak: vi.fn(async () => {}), stopSpeaking: vi.fn() };
   const catalog = {
     offers: () => ({ agents: [], mcp: [], voices: [{ id: offerId('kokoro'), name: 'kokoro', voices: ['af_heart', 'am_onyx'] }] }),
     refresh: vi.fn(async () => {}),
@@ -29,6 +29,24 @@ describe('the voice of an agent', () => {
     voices.aloud('Hi.', { id: 'a2', name: 'Scout' });
     expect(speech.speak).toHaveBeenLastCalledWith('Hi.', expect.anything(), undefined);
     expect((await voices.choose(agent, '')).voice).toBeNull();
+  });
+
+  it('is cut off by a slap: what is being made is not played, and nothing more until its next turn', async () => {
+    let made = (): void => {};
+    const speak = vi.fn(() => new Promise<{ audio_b64: string; mime: string; req: string; ok: true }>((resolve) => (made = () => resolve({ audio_b64: 'AAAA', mime: 'audio/wav', req: '', ok: true }))));
+    const { voices, play, speech } = setup({ personas: () => ({ speak, voiceOffer: () => offerId('kokoro') }) });
+    voices.aloud('A long story.', agent, 'c1');
+    voices.hush('c1', true);
+    expect(speech.stopSpeaking).toHaveBeenCalledWith('c1');
+    made();
+    await Promise.resolve();
+    expect(play).not.toHaveBeenCalled();
+    voices.aloud('And then.', agent, 'c1');
+    expect(speak).toHaveBeenCalledTimes(1);
+    voices.unhush('c1');
+    voices.aloud('Yes, of course.', agent, 'c1');
+    made();
+    await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(1));
   });
 
   it('is one of those listed', async () => {

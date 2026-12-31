@@ -360,7 +360,8 @@ export interface SpeechHost extends Pick<AgentLink, 'canListen'> {
   listen(onText?: (text: string) => void): ListenStream | null;
   /** Says what an agent said, sentence by sentence, through `play`; in `voice`, else in the player's usual one. */
   speak(text: string, about?: { agent?: AgentRef; convo?: string }, voice?: string): Promise<void>;
-  stopSpeaking(): void;
+  /** Of one speaker (its conversation's key, or else its agent's id), or of all. */
+  stopSpeaking(speaker?: string): void;
   dispose(): void;
 }
 

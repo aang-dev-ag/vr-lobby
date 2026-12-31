@@ -8,6 +8,7 @@
 import type { Vec3Tuple } from '../protocol/packets.ts';
 import { AgentVoice, VOICE_MAX_BYTES, type Gaze } from './agentVoice.ts';
 import { WorldError, type WorldVoiceMessage } from './types.ts';
+import { PlayerTalking, type TalkSigns } from './voiceFloor.ts';
 import { VoiceShare } from './voiceShare.ts';
 
 /** Who speaks: one of this side's agents (its conversation's key or its id), a puppet of this side by its id, or a puppet of the friend's. */
@@ -33,6 +34,8 @@ export interface RoomVoicesOptions {
   hasPuppet: (puppet: string) => boolean;
   /** '1': the player hears puppets' voices. Anything else, and at first: muted. */
   stored: { read: () => string | null; write: (value: string) => void };
+  /** A puppet was slapped, this side's (`own`) or the friend's: take its words away, and quiet its agent where it is this side's. */
+  slapped: (puppet: string, own: boolean) => void;
   /** The page's button for the switch. */
   button: HTMLButtonElement;
   now?: () => number;
@@ -47,6 +50,8 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
         ? { kind: 'puppet', id: speaker.slice(PUPPET_VOICE.length) }
         : { kind: 'agent', id: speaker };
 
+  /** Whether this player talks: their agents wait for them. */
+  const talking = new PlayerTalking();
   /** What agents say, aloud: the bridge makes the sound, and it comes from the agent's body. */
   const agentVoice = new AgentVoice({
     context: () => opts.audio.audioContext,
@@ -56,6 +61,9 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
     },
     gaze: opts.gaze,
     hrtf: opts.hrtf,
+    talking: () => talking.now(now()),
+    sideOf: (speaker) => (speaker.startsWith(THEIR_VOICE) ? 'theirs' : speaker.startsWith(PUPPET_VOICE) ? 'sample' : 'mine'),
+    now,
   });
 
   /** Whether this player hears puppets' voices: their own agents' and the friend's. Muted until they turn it on. */
@@ -69,7 +77,28 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
       // A sound the browser cannot play is the friend's bridge's to put right.
       void agentVoice.speak(`${THEIR_VOICE}${actor}`, bytes).catch(() => undefined);
     },
+    hushed: (actor, own) => {
+      hush(actor, own);
+      // The friend slapped one of this side's: they are told it is silent, and what was still on its way stops.
+      if (own) share.hush(actor, true);
+    },
   });
+
+  /** Cuts off what comes from that puppet, and what waits or is coming. */
+  const silence = (puppet: string, own: boolean): void => {
+    if (!own) return agentVoice.stop(`${THEIR_VOICE}${puppet}`);
+    if (friendNext?.puppet === puppet) friendNext = null;
+    agentVoice.stop((speaker) => {
+      const { kind, id } = whoOf(speaker);
+      return kind !== 'their' && (kind === 'puppet' ? id : opts.bodyOf({ convo: id, by: id })) === puppet;
+    });
+  };
+
+  /** A slap on a puppet: silent for both, and the side it belongs to tells its agent's link. */
+  function hush(puppet: string, own: boolean): void {
+    silence(puppet, own);
+    opts.slapped(puppet, own);
+  }
 
   function set(next: boolean): void {
     on = next;
@@ -149,8 +178,15 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
       return seconds;
     },
 
-    /** Once a frame, after the poses. */
-    update(): void {
+    /** This player slapped that puppet. */
+    slap(puppet: string, own: boolean): void {
+      hush(puppet, own);
+      share.hush(puppet, own);
+    },
+
+    /** Once a frame, after the poses, with what shows of this player talking. */
+    update(signs?: TalkSigns): void {
+      if (signs) talking.hear(signs, now());
       agentVoice.update();
       share.update();
     },

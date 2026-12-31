@@ -178,24 +178,29 @@ export interface SpeakerOptions extends SpeechCallbacks {
 export interface Speaker {
   /** Resolves once it has been given to the page, or dropped. */
   speak(text: string, about?: About, voice?: string): Promise<void>;
-  stop(): void;
+  /** Of one speaker (`convo`, or else its agent's id), or of all: what waits or is being made is not played. */
+  stop(speaker?: string): void;
 }
+
+const speakerOf = ({ convo, agent }: About): string => convo ?? agent?.id ?? '';
 
 export function createSpeaker(options: SpeakerOptions): Speaker {
   let waiting: Said[] = [];
   let busy = false;
-  /** Grows with every `stop`: what was being made then is not played. */
+  /** Grow with a `stop` of all, or of one speaker: what was being made then is not played. */
   let generation = 0;
+  const stops = new Map<string, number>();
+  const stampOf = (about: About): string => `${generation}:${stops.get(speakerOf(about)) ?? 0}`;
   let wake: (() => void) | null = null;
   /** The sound the page has last: the next of the same answer is made shortly before it ends. */
   let playing: { answer: number; until: number; lead: number } | null = null;
 
   /** How many seconds the page was given to play; null when nothing came of it. */
-  const say = async (said: Said, mine: number): Promise<number | null> => {
+  const say = async (said: Said, mine: string): Promise<number | null> => {
     const prefs = options.prefs().tts;
     if (!prefs || options.transport.state !== 'connected') return null;
     const sound = await synthesize({ transport: options.transport, dsp: options.dsp, prefs, text: said.words, voice: said.voice ?? prefs.voice });
-    if (mine !== generation) return null;
+    if (mine !== stampOf(said.about)) return null;
     const played = await options.play({ ...sound, ...said.about });
     const seconds = played?.seconds;
     return typeof seconds === 'number' && seconds >= 0 && seconds < 600 ? seconds : said.words.length / CHARS_PER_SECOND;
@@ -223,11 +228,11 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
       if (wait > 0) await pause(wait);
       const said = waiting.shift();
       if (!said) break;
-      const mine = generation;
+      const mine = stampOf(said.about);
       const asked = Date.now();
       try {
         const seconds = await say(said, mine);
-        if (seconds !== null && mine === generation) {
+        if (seconds !== null && mine === stampOf(said.about)) {
           const now = Date.now();
           const from = playing?.answer === said.answer ? Math.max(playing.until, now) : now;
           playing = { answer: said.answer, until: from + seconds * 1000, lead: (now - asked) * 1.5 + 500 };
@@ -257,11 +262,13 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
       if (!busy) void sayAll();
       return Promise.all(all).then(() => {});
     },
-    stop() {
-      generation++;
+    stop(speaker) {
+      if (speaker === undefined) generation++;
+      else stops.set(speaker, (stops.get(speaker) ?? 0) + 1);
+      const goes = (said: Said): boolean => speaker === undefined || speakerOf(said.about) === speaker;
       playing = null;
-      for (const said of waiting) said.done();
-      waiting = [];
+      for (const said of waiting) if (goes(said)) said.done();
+      waiting = waiting.filter((said) => !goes(said));
       wake?.();
     },
   };

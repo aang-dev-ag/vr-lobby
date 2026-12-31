@@ -5,6 +5,17 @@ import { jsonOf, memoryStorage, setup, textOf } from './mcp.testhelper.ts';
 import { openPictureStore, MAX_PICTURES, PICTURE_TTL_MS } from './pictures.ts';
 
 describe('chat', () => {
+  it('does not file another agent’s line under the conversation in front, and remembers its number', async () => {
+    const storage = memoryStorage();
+    const chat = await openChatStore({ storage });
+    chat.setFront('c1');
+    chat.add({ from: 'agent', text: 'mine', agent: { id: 'acp', name: 'Watch Check' } });
+    chat.add({ from: 'agent', text: 'theirs', agent: { id: 'a7', name: 'Bowling Builder' } });
+    expect(chat.history().map((m) => m.convo)).toEqual(['c1', undefined]);
+    await chat.flush();
+    expect((await openChatStore({ storage })).highestGuest).toBe(7);
+  });
+
   it('keeps the last 1,000 lines across a reload', async () => {
     const storage = memoryStorage();
     const chat = await openChatStore({ storage });

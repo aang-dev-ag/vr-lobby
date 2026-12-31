@@ -10,7 +10,7 @@ import type { MinimalPersonaHost } from '../personas.ts';
 import { spokenText } from './spokenText.ts';
 
 export interface AgentVoicesOptions {
-  speech: Pick<SpeechHost, 'speak'>;
+  speech: Pick<SpeechHost, 'speak' | 'stopSpeaking'>;
   catalog: Pick<OfferCatalog, 'offers' | 'refresh'>;
   prefs: () => MinimalBridgePrefs;
   play: SpeechCallbacks['play'];
@@ -20,6 +20,12 @@ export interface AgentVoicesOptions {
 
 export interface AgentVoices {
   aloud: (text: string, agent: AgentRef, convo?: string) => void;
+  /**
+   * Cuts it off (`key`: its conversation, or else its agent): what waits or is being made is not said. With
+   * `untilTurn`, nor is anything further, until `unhush`: for a turn that is still winding down.
+   */
+  hush(key: string, untilTurn: boolean): void;
+  unhush(key: string): void;
   /** Chooses `voice` for the caller ("": its usual one again; none: nothing changes) and says how it stands. */
   choose(caller: { id: string; convo?: string }, voice?: string): Promise<{ voice: string | null; voices: string[] }>;
 }
@@ -31,6 +37,9 @@ const keyOf = (id: string, convo?: string): string => convo ?? id;
 
 export function createAgentVoices({ speech, catalog, prefs, play, personas }: AgentVoicesOptions): AgentVoices {
   const chosen = new Map<string, string>();
+  const hushed = new Set<string>();
+  /** How often each was cut off: a sound asked for before the last time is not played. */
+  const cuts = new Map<string, number>();
 
   /** The voices of the source that speaks for this conversation; empty where the source lists none. */
   const listed = async (convo?: string): Promise<string[]> => {
@@ -45,7 +54,17 @@ export function createAgentVoices({ speech, catalog, prefs, play, personas }: Ag
   };
 
   return {
+    hush(key, untilTurn) {
+      if (untilTurn) hushed.add(key);
+      cuts.set(key, (cuts.get(key) ?? 0) + 1);
+      speech.stopSpeaking(key);
+    },
+    unhush: (key) => void hushed.delete(key),
+
     aloud: (text, agent, convo) => {
+      const key = keyOf(agent.id, convo);
+      if (hushed.has(key)) return;
+      const cut = cuts.get(key);
       const voice = chosen.get(keyOf(agent.id, convo));
       const about = { agent, ...(convo !== undefined ? { convo } : {}) };
       const usually = (): void => void speech.speak(text, about, voice).catch(warn('it could not be spoken'));
@@ -57,11 +76,13 @@ export function createAgentVoices({ speech, catalog, prefs, play, personas }: Ag
       if (!own) return usually();
       void own.then(
         async (sound) => {
+          if (cuts.get(key) !== cut) return;
           if (sound.audio_b64 && sound.mime) await play({ audio_b64: sound.audio_b64, mime: sound.mime, agent, convo }).catch(warn('a persona could not be heard'));
         },
         // Its voice's source is gone or does not speak: heard in the usual voice rather than not at all.
         (error: unknown) => {
           warn('a persona’s own voice failed')(error);
+          if (cuts.get(key) !== cut) return;
           void speech.speak(text, about).catch(warn('it could not be spoken'));
         },
       );

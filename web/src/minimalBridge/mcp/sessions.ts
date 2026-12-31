@@ -132,7 +132,6 @@ export interface LobbyHub extends McpLifecycle {
   agents(): AgentInfo[];
   /** What the player typed or said: into the conversation, and on to the agent it is for. */
   playerRequest(request: PlayerMessage): void;
-  /** A rule set asks an agent to take a turn. */
   wake(wake: { text: string; rules: string; peer_id: number; player?: PlayerSide; at_ms: number; to?: string; convo?: string }): void;
   /** The next request for `agent`, or null after `timeoutMs` or once `signal` aborts. */
   nextRequest(agent: string, timeoutMs: number, signal: AbortSignal): Promise<Delivery | null>;
@@ -214,7 +213,8 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
   const { chat, now = Date.now } = options;
   const agents = new Map<string, Agent>();
   const seen = new Map<string, Seen>();
-  let serial = 0;
+  // Not a number that stored lines name: a new agent's window would show an earlier one's.
+  let serial = chat.highestGuest;
   let hosted: AgentInfo | null = null;
   let announced = '[]';
   let queue: Delivery[] = [];

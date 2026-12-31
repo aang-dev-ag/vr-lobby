@@ -87,6 +87,12 @@ export interface Hosts {
   wakeHub: ProactiveWakeHub;
   /** What the player typed or said: a command for the lobby, or on to the agent it is for. */
   request(request: PlayerMessage): void;
+  /**
+   * A player slapped a puppet (`key`: its conversation, or else its agent): it falls silent, and the turn of one
+   * the page hosts is stopped, which then goes on with what was asked of it meanwhile. A T3 Code thread is never
+   * stopped: its puppet is only silenced.
+   */
+  interrupt(key: string): void;
   /** Whether a rule script of `caller`'s may move another agent's body now; a false answer asks the player. */
   mayMove(caller: OpCaller, target: MoveTarget): boolean;
   /** Re-probes configured voice sources and opted-in MCP endpoints. */
@@ -324,6 +330,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     },
     onAnswer: (convo, { text, agent }) => chat.add({ from: 'agent', text, agent, convo }),
     onTurn: (convo, phase, player) => {
+      voices.unhush(convo);
       if (phase === 'begin') {
         personas?.setTurnBy(convo, player);
         said.delete(convo);
@@ -528,6 +535,10 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     video,
     wakeHub: activeWakeHub,
     request: takeRequest,
+    interrupt(key) {
+      voices.hush(key, hosted.busy(key));
+      if (hosted.instanceOf(key)) hosted.cancelConvo(key);
+    },
     mayMove(caller, target) {
       const who = mover(caller);
       return who !== null && personas !== null && personas.moves.now(who, target);

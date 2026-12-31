@@ -22,7 +22,6 @@ export const THREAD_ID_RE = /^[A-Za-z0-9:._-]{1,128}$/;
 export interface ThreadLink {
   send(thread: GuestThread, message: string): Promise<void>;
   settle(thread: GuestThread): Promise<void>;
-  /** `over`: settled or archived, so its puppet leaves. `working`: a run of it is under way. */
   look(thread: GuestThread): Promise<'over' | 'working' | 'idle'>;
 }
 

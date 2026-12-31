@@ -26,7 +26,7 @@ const FRIEND: Vec3Tuple = [-0.6, 1.5, 1.9];
 function room(more: Partial<Surroundings> = {}) {
   const sent: WorldActorMessage[] = [];
   const actors = new Actors({ send: (m) => sent.push(m) });
-  const around = (): Surroundings => ({ head: HEAD, forward: [0, -1], outward: 1, players: [HEAD, FRIEND], puppets: actors.list().map((a) => a.pos), ...more });
+  const around = (): Surroundings => ({ head: HEAD, seat: [HEAD[0], 0, HEAD[2]], forward: [0, -1], outward: 1, players: [HEAD, FRIEND], puppets: actors.list().map((a) => a.pos), ...more });
   const bodies = new AgentBodies({ actors, around });
   return { actors, bodies, sent, around };
 }
@@ -38,7 +38,8 @@ describe('talkables', () => {
   it('is every agent that connected by itself, by its id and name', () => {
     expect(talkables([agent('a1', 'Builder'), agent('a2', 'Agent 2', { listening: false })], null)).toEqual([
       { key: 'a1', name: 'Builder', state: 'idle', to: { id: 'a1', name: 'Builder' }, home: 'agent:Builder' },
-      { key: 'a2', name: 'Agent 2', state: 'working', to: { id: 'a2', name: 'Agent 2' }, home: 'agent:Agent 2' },
+      // A placeholder name is another agent's after a restart: no place is kept by it.
+      { key: 'a2', name: 'Agent 2', state: 'working', to: { id: 'a2', name: 'Agent 2' } },
     ]);
   });
 
@@ -77,18 +78,19 @@ describe('talkables', () => {
 });
 
 describe('freeSpot', () => {
-  const base: Surroundings = { head: HEAD, forward: [0, -1], outward: 1, players: [HEAD, FRIEND], puppets: [] };
+  const base: Surroundings = { head: HEAD, seat: [HEAD[0], 0, HEAD[2]], forward: [0, -1], outward: 1, players: [HEAD, FRIEND], puppets: [] };
 
-  it('is beside the player, on the side away from the friend, at the height of their eyes', () => {
+  it("is in the area to the player's side away from the friend, at the height of their eyes", () => {
     const spot = freeSpot(base);
-    expect(spot[0]).toBeGreaterThan(HEAD[0] + 0.5);
+    expect(spot[0] - HEAD[0]).toBeCloseTo(3.2, 5);
     expect(spot[1]).toBe(1.5);
-    expect(flat(spot, HEAD)).toBeCloseTo(1.1, 5);
-    // Not between the player and the screens, which are near z = -0.4.
-    expect(spot[2]).toBeGreaterThan(1);
-    const mirrored = freeSpot({ ...base, head: FRIEND, outward: -1, players: [FRIEND, HEAD] });
+    const mirrored = freeSpot({ ...base, head: FRIEND, seat: [FRIEND[0], 0, FRIEND[2]], outward: -1, players: [FRIEND, HEAD] });
     expect(mirrored[0]).toBeCloseTo(-spot[0], 5);
     expect(mirrored[2]).toBeCloseTo(spot[2], 5);
+  });
+
+  it('stays where it is when the player walks', () => {
+    expect(freeSpot({ ...base, head: [-2, 1.5, 0] })).toEqual(freeSpot(base));
   });
 
   it('gives a dozen bodies a place each, clear of each other and of both players', () => {
@@ -109,7 +111,7 @@ describe('freeSpot', () => {
   });
 
   it('follows the seat when it is turned, and keeps the height within reason', () => {
-    const spot = freeSpot({ ...base, head: [0, 0.2, 0], forward: [2, 0], players: [] });
+    const spot = freeSpot({ ...base, head: [0, 0.2, 0], seat: [0, 0, 0], forward: [2, 0], players: [] });
     // Forward is +X, so the right of it is +Z.
     expect(spot[2]).toBeGreaterThan(0.5);
     expect(spot[1]).toBe(1);
@@ -473,7 +475,7 @@ describe('where a body was left', () => {
   function load(kept: { value: string | null }, seat = () => 0) {
     const actors = new Actors({ send: () => undefined });
     const places = bodyPlaces({ read: () => kept.value, write: (v) => (kept.value = v) });
-    const around = (): Surroundings => ({ head: HEAD, forward: [0, -1], outward: 1, players: [HEAD], puppets: actors.list().map((a) => a.pos) });
+    const around = (): Surroundings => ({ head: HEAD, seat: [HEAD[0], 0, HEAD[2]], forward: [0, -1], outward: 1, players: [HEAD], puppets: actors.list().map((a) => a.pos) });
     const bodies = new AgentBodies({ actors, around, places, seat });
     const at = (key: string): Vec3Tuple => actors.get(bodies.bodyOf(key)!)!.pos;
     const put = (key: string, pos: Vec3Tuple): unknown => actors.setPose(bodies.bodyOf(key)!, pos);

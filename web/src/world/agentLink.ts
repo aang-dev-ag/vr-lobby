@@ -31,6 +31,7 @@ import {
   readChatHistory,
   readChatMessage,
   PERSONA_CHOICE,
+  HOSTED_AGENT_ID,
   readSessions,
   type AgentSessions,
   type AgentInfo,
@@ -393,6 +394,11 @@ export interface AgentLink {
   readonly canControlConvo: boolean;
   /** Stops the hosted agent's turn. */
   cancelAgent(): boolean;
+  /**
+   * A player slapped a puppet (`key`: its conversation or its agent): stops what a hosted one is generating.
+   * A T3 Code thread is left at work.
+   */
+  interrupt(key: string): void;
   /** Starts the hosted agent again after it has ended. */
   restartAgent(): boolean;
   /** Stops a conversation (cancels its active turn and pauses queued prompts/wakes). Falls back on older bridges. */
@@ -1061,6 +1067,11 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
       return state === 'connected' && capabilities.includes('convo_control');
     },
     cancelAgent: () => sendNow({ type: 'acp.cancel' }),
+    // This bridge's other agents are programs of their own, which it cannot stop.
+    interrupt(key) {
+      if (key === HOSTED_AGENT_ID) sendNow({ type: 'acp.cancel' });
+      else if (capabilities.includes('convo_control') && sessions?.open.some((o) => o.key === key)) sendNow({ type: 'acp.cancel', key });
+    },
     restartAgent: () => sendNow({ type: 'acp.restart' }),
     stopConvo(key) {
       if (state !== 'connected' || ws?.readyState !== OPEN) return false;

@@ -377,12 +377,19 @@ export function chatLine(message: ChatMessage): ChatLine {
   return { who, text: message.text, status: said + by, failed: false };
 }
 
+/** Whether a line was said by, or to, another than the hosted agent: it is of none of its conversations. */
+export function ofAnotherAgent(line: Pick<ChatMessage, 'agent' | 'taken_by'>): boolean {
+  const named = [line.agent, line.taken_by].filter((a) => a !== undefined);
+  return named.length > 0 && named.every((a) => a.id !== HOSTED_AGENT_ID);
+}
+
 /**
  * The lines of what one agent's window shows. `convo`: its conversation of the hosted agent. Otherwise `id` is the
  * agent's; a request nobody has taken yet and that names nobody shows with the one that is talked to (`selected`).
  */
 export function chatOfAgent(chat: readonly ChatMessage[], who: { convo?: string | undefined; id: string }, selected: boolean, front: string | null): readonly ChatMessage[] {
-  if (who.convo !== undefined) return chatOf(chat, who.convo, front);
+  // Another agent's lines are not this one's, also where they were once filed under its conversation.
+  if (who.convo !== undefined) return chatOf(chat, who.convo, front).filter((m) => !ofAnotherAgent(m));
   return chat.filter((m) => {
     // The hosted agent without conversations of its own: its lines carry a key all the same.
     if (who.id === HOSTED_AGENT_ID && m.convo !== undefined) return true;
