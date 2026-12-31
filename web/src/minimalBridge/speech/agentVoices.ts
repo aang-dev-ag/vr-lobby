@@ -55,11 +55,16 @@ export function createAgentVoices({ speech, catalog, prefs, play, personas }: Ag
       if (!spoken) return;
       const own = host.speak(convo, spoken, voice);
       if (!own) return usually();
-      void own
-        .then(async (sound) => {
-          if (sound.audio_b64 && sound.mime) await play({ audio_b64: sound.audio_b64, mime: sound.mime, agent, convo });
-        })
-        .catch(warn('a persona could not be heard'));
+      void own.then(
+        async (sound) => {
+          if (sound.audio_b64 && sound.mime) await play({ audio_b64: sound.audio_b64, mime: sound.mime, agent, convo }).catch(warn('a persona could not be heard'));
+        },
+        // Its voice's source is gone or does not speak: heard in the usual voice rather than not at all.
+        (error: unknown) => {
+          warn('a persona’s own voice failed')(error);
+          void speech.speak(text, about).catch(warn('it could not be spoken'));
+        },
+      );
     },
 
     async choose(caller, voice) {

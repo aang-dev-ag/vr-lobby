@@ -90,7 +90,6 @@ import { createSignalingSink } from './net/signalingSink.ts';
 import { readStored, writeStored } from './storedSettings.ts';
 import { adoptOldSettings, bootKept, browserKeys } from './store/kept.ts';
 import { createKeeping } from './sync/keeping.ts';
-import { wireStorageControls } from './store/controls.ts';
 import { DiagnosticsMonitor } from './diag/monitor.ts';
 import { DeferredChangeBoard } from './changes/deferredBoard.ts';
 import { createRoomPlacements } from './place/room.ts';
@@ -1310,7 +1309,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const roomUi = createRoomUi(lobbyScene, () => world.store, (text, to) => aiLink.sendRequest(text, to ? { to } : {}), readers.openOwnLink, (name, data, player) => world.store.emit(checkEmit({ name, peer_id: peerOfSide(player, world.store.localPeerId), ...(data === undefined || data === null ? {} : { data }) }), true), roomPresence({ actors: () => actors, chat: () => aiLink.chat, bodyOf: (by) => bodyOf({ by }), head: () => lobbyScene.getListenerPose().pos, isHeld: (id) => world.runtime.isHeld(id) }));
   roomNote = roomUi.note;
   // Personas (docs/PERSONAS.md): custom agents the two players set up together. With them, the questions only the player answers.
-  const { personas, questions } = createOwnerQuestions({ stage: lobbyScene, peer: () => peer, link: () => aiLink, storage: browserKeys, friendName: () => remoteDisplayName, say: (text) => showCaption(text), bodyOf: (convo) => agentBodies.bodyOf(convo), bubble: (body, text) => actorView.say(body, text, performance.now()), threads: { list: () => talkableNow().flatMap((t) => { const body = t.to ? agentBodies.bodyOf(t.key) : undefined; return body === undefined ? [] : [{ agent: t.key, name: t.name, body, thread: t.thread === true }]; }), say: (agent, text) => void aiLink.sendRequest(text, { to: agent }) } });
+  const { personas, questions } = createOwnerQuestions({ stage: lobbyScene, peer: () => peer, link: () => aiLink, storage: browserKeys, friendName: () => remoteDisplayName, say: (text) => showCaption(text), bodyOf: (convo) => agentBodies.bodyOf(convo), friendAgentSays: (body, text, named) => { if (body === undefined || !actorView.say(body, text, performance.now(), true)) captionOnPage(named); }, threads: { list: () => talkableNow().flatMap((t) => { const body = t.to ? agentBodies.bodyOf(t.key) : undefined; return body === undefined ? [] : [{ agent: t.key, name: t.name, body, thread: t.thread === true }]; }), say: (agent, text) => void aiLink.sendRequest(text, { to: agent }) } });
   /** The one agent the player talks to; null for whichever agent asks first. The name is for when it has left. */
   let aiTarget: AgentRef | null = handoff?.state.aiAgent?.target ?? null;
   // The conversations' windows, each owned by its agent's body (world/agentWindows.ts).
@@ -1511,7 +1510,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   $<HTMLButtonElement>('btn-agent-voice').onclick = () => voicePicker.toggle();
   cleanups.push(() => { voicePicker.dispose(); roomVoices.dispose(); keeping.dispose(); });
   listen('pagehide', () => keeping.save());
-  wireStorageControls(showCaption);
+  // Fetched apart: it is the flat page's Storage drawer only, and the entry chunk has no room.
+  void import('./store/controls.ts').then((m) => m.wireStorageControls(showCaption));
 
   /** The puppet an op is about: the one it names, or else its agent's own body. */
   function puppetOf(args: Record<string, unknown>, named: unknown = args.id): string {
@@ -1907,7 +1907,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       asyncOps: { ...createAssetOps(world.store, world.media.assets), ...agentWindows.logged(puppetOps, (args) => agentBodies.keyOf(bodyOf(args) ?? '')), speak: (args) => roomVoices.speakOp(args), ...bodyOp(syncBodies, bodyOf, () => agentBodies), ...targetOp(puppetOf, { actors, bodies: agentBodies, front: frontKey }), ...roomUi.ops },
       onTrace: (convo, pieces, reset) => agentWindows.trace(convo, pieces, reset),
       requireAssets: (change) => world.media.assets.requireKnown(change),
-      onSay: personas.hears(showCaption),
+      onSay: personas.hears(agentSays),
       ...questions.link,
       takeScreenshot,
       onVideo: (video) => screenControls.onBridgeVideo(video),
@@ -2204,40 +2204,35 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     aiCaption.classList.add('hidden');
   }
 
-  /**
-   * Shows what an agent says on the page and, in VR, where the page cannot be seen, in the room. The answer of a turn
-   * of the hosted agent is in its conversation, whole: of that there is only a notice, and none while the player has
-   * that conversation before their eyes.
-   */
-  function showCaption(said: string, agent?: AgentRef, about?: { convo: string; reply: boolean }): void {
-    // An agent with a body says it from there. In VR that is enough; on the page it is written down as well.
-    const body = agent ? bodyOf({ convo: about?.convo, by: agent.id }) : undefined;
-    if (body !== undefined && actorView.say(body, said, performance.now()) && lobbyScene.inVR) return;
-    if (agent) agentWindows.said(agent, said);
-    let text = agent ? `${agent.name}: ${said}` : said;
-    if (about?.reply) {
-      const all = aiLink.sessions;
-      const { pos, forward } = lobbyScene.getListenerPose();
-      if (lobbyScene.inVR ? chatPanel.looksAt(chatPanel.isOpen(about.convo) ? about.convo : HOSTED_AGENT_ID, pos, forward) : about.convo === all?.front && !aiDrawer.classList.contains('hidden')) return;
-      const title = all?.open.find((o) => o.key === about.convo)?.title;
-      text = `${agent?.name ?? 'Your agent'} replied${title ? ` in “${title}”` : all && all.open.length > 1 ? ' in a new conversation' : ''}`;
-      window.clearTimeout(captionTimer);
-      aiCaption.textContent = text;
-      aiCaption.classList.remove('hidden');
-      captionTimer = window.setTimeout(hideCaption, CAPTION_MS);
-      if (lobbyScene.inVR) captionPanel.show(text, pos, forward, performance.now(), aiPanel.obstacle);
-      return;
-    }
+  function captionOnPage(text: string): void {
     window.clearTimeout(captionTimer);
     aiCaption.textContent = text;
     aiCaption.classList.remove('hidden');
     captionTimer = window.setTimeout(hideCaption, CAPTION_MS);
-    // With the conversation open in the room, what an agent says is already there to read.
-    if (!lobbyScene.inVR || (agent && chatPanel.isOpen(about?.convo ?? agent.id))) return;
+  }
+
+  /** A line of the page's own: on the page and, in VR, where the page cannot be seen, in front of the player. */
+  function showCaption(text: string): void {
+    captionOnPage(text);
+    if (!lobbyScene.inVR) return;
     const { pos, forward } = lobbyScene.getListenerPose();
-    // Nor is an answer that the hosted agent's panel shows in full, right in front of the player.
-    if (agent?.id === HOSTED_AGENT_ID && aiPanel.showsReply(said, pos, forward)) return captionPanel.hide();
     captionPanel.show(text, pos, forward, performance.now(), aiPanel.obstacle);
+  }
+
+  /**
+   * What an agent says never comes up in front of the player in VR: its puppet says it from where it is, and its
+   * conversation has it. The page writes it down. Of an answer of the hosted agent, which is in its conversation
+   * whole, there is only a notice, and none while the player has that conversation open.
+   */
+  function agentSays(said: string, agent?: AgentRef, about?: { convo: string; reply: boolean }): void {
+    const body = agent ? bodyOf({ convo: about?.convo, by: agent.id }) : undefined;
+    if (body !== undefined && actorView.say(body, said, performance.now()) && lobbyScene.inVR) return;
+    if (agent) agentWindows.said(agent, said);
+    if (!about?.reply) return captionOnPage(agent ? `${agent.name}: ${said}` : said);
+    const all = aiLink.sessions;
+    if (about.convo === all?.front && !aiDrawer.classList.contains('hidden')) return;
+    const title = all?.open.find((o) => o.key === about.convo)?.title;
+    captionOnPage(`${agent?.name ?? 'Your agent'} replied${title ? ` in “${title}”` : all && all.open.length > 1 ? ' in a new conversation' : ''}`);
   }
   cleanups.push(() => window.clearTimeout(captionTimer));
   const requestPicture = createRequestPicture({

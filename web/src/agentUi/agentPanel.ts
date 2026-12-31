@@ -16,9 +16,6 @@ const BELOW_EYES_M = 0.06;
 const LOWEST_BELOW_EYES_M = 0.75;
 export const METRES_PER_PX = WIDTH_M / PANEL_PX;
 
-/** From further away, or this far off to a side (30°), the small print of the header is not counted on. */
-const READABLE_M = 1.6;
-const READABLE_COS = Math.cos(Math.PI / 6);
 
 /** Whether a control has something to do shows on it, so it is part of what was shown; what it does is not. */
 const presence = (_key: string, value: unknown): unknown => (typeof value === 'function' ? true : value);
@@ -78,9 +75,6 @@ export class AgentPanel {
   private from: PanelPlace | null = null;
   private readonly keep: (() => void) | undefined;
   private moving: Movable | null = null;
-
-  private readonly tmpNormal = new THREE.Vector3();
-  private readonly tmpPos = new THREE.Vector3();
 
   constructor(callbacks: Partial<PanelCallbacks> = {}, options: AgentPanelOptions = {}) {
     this.callbacks = callbacks;
@@ -187,20 +181,6 @@ export class AgentPanel {
     if (!this.group.visible || !this.window) return null;
     const { position } = this.window.group;
     return { position, width: this.window.widthM, top: position.y + this.window.heightM / 2 };
-  }
-
-  /**
-   * Whether all of `text`, an answer of the agent, is in front of the player on the panel: they stand
-   * where they can read it and look its way.
-   */
-  showsReply(text: string, head: THREE.Vector3, forward: THREE.Vector3): boolean {
-    if (!this.group.visible || !this.window) return false;
-    const { position, quaternion } = this.window.group;
-    const to = this.tmpPos.copy(position).sub(head).setY(0);
-    const dist = to.length();
-    const ahead = to.dot(forward) / (dist * Math.hypot(forward.x, forward.z) || 1);
-    const facing = -to.dot(this.tmpNormal.set(0, 0, 1).applyQuaternion(quaternion)) / (dist || 1);
-    return dist <= READABLE_M && ahead >= READABLE_COS && facing >= READABLE_COS && this.model.showsReply(text);
   }
 
   /** Opens the panel in front of the player. `head` and `forward` in the frame of the group's parent, with +Y up. */

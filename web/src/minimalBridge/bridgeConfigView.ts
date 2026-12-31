@@ -66,6 +66,21 @@ function ttsChoices(manifest: Manifest): TtsChoice[] {
   ];
 }
 
+/**
+ * The sources worth offering as a voice. The manifest does not say what a program or an endpoint does, so only
+ * what is known to be something else is left out: an MCP server (T3 Code's, or one whose tools are offered) and
+ * the program that writes down speech. What was chosen as a voice before stays.
+ */
+function voiceChoices(manifest: Manifest, prefs: MinimalBridgePrefs): TtsChoice[] {
+  const chosenBefore = new Set([prefs.tts, ...(prefs.voice_offers ?? [])].map((v) => v && choiceValue(v)));
+  const tools = new Set(prefs.mcp_offers ?? []);
+  return ttsChoices(manifest).filter((c) => {
+    if (chosenBefore.has(choiceValue(c))) return true;
+    if (c.protocol === 'oneshot-file') return !(prefs.stt?.protocol === 'oneshot-file' && prefs.stt.source === c.source);
+    return !(c.protocol === 'openai-http' && (tools.has(c.source) || c.source === 't3' || c.source.endsWith('/t3')));
+  });
+}
+
 const speechOptions = (choices: readonly SpeechChoice[]): SettingOption[] => [
   { value: OFF, name: 'Off' },
   ...choices.map((c) => ({ value: choiceValue(c), name: `${c.source} (${c.protocol})` })),
@@ -128,14 +143,14 @@ export function buildBridgeConfig({ manifest, primary, remotes, prefs, agents, a
   }
   const stt = sttChoices(manifest, prefs.remotes);
   if (stt.length > 0) settings.push({ key: 'stt', label: 'Speech to text', value: choiceValue(prefs.stt), options: speechOptions(stt) });
-  const tts = ttsChoices(manifest);
+  const tts = voiceChoices(manifest, prefs);
   if (tts.length > 0) settings.push({ key: 'tts', label: 'Agent voice', value: choiceValue(prefs.tts), options: speechOptions(tts) });
   if (tts.length > 1) {
     const extraVoices = new Set((prefs.voice_offers ?? []).map((v) => `${v.protocol}:${v.source}`));
     for (const choice of tts) {
       const id = choiceValue(choice);
       if (prefs.tts && choiceValue(prefs.tts) === id) continue;
-      settings.push({ key: `${VOICE_OFFER_KEY}${id}`, label: `Persona voice: ${choice.source}`, value: extraVoices.has(id) ? ON : OFF, options: SWITCH });
+      settings.push({ key: `${VOICE_OFFER_KEY}${id}`, label: `Persona voice: ${choice.source} (${choice.protocol})`, value: extraVoices.has(id) ? ON : OFF, options: SWITCH });
     }
   }
   const speechEndpoints = new Set([prefs.stt?.source, prefs.tts?.source].filter(Boolean));

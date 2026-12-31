@@ -211,7 +211,6 @@ describe('chat windows', () => {
     expect([windows.isOpen('c1'), windows.visible, windows.sharedNow()]).toEqual([true, true, [expect.objectContaining({ key: 'c1' })]]);
     const [x, y, z] = windows.poseOf('c1')!.pos;
     expect([x, y, z].map((n) => Math.round(n * 100) / 100)).toEqual([0, 1.48, -1.3]);
-    expect(windows.looksAt('c1', place().head, place().forward)).toBe(true);
     const [moving] = windows.movables();
     expect(moving!.key).toBe('chat:c1');
     expect(moving!.floor).toBeUndefined();

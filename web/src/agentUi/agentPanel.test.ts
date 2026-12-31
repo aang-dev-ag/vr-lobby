@@ -192,21 +192,6 @@ describe('AgentPanel', () => {
     expect([sharing.shared(), ui.elements()]).toEqual([false, []]);
   });
 
-  it('shows an answer only to a player who stands before it and looks its way', async () => {
-    const h = await opened();
-    const { ui } = h;
-    const ahead = new THREE.Vector3(0, 0, -1);
-    h.model.agentReply({ turn: 1, text: 'Done.', done: true });
-    expect(ui.showsReply('Done.', head, ahead)).toBe(true);
-    expect(ui.showsReply('Another.', head, ahead)).toBe(false);
-    expect(ui.showsReply('Done.', head, new THREE.Vector3(1, 0, 0))).toBe(false);
-    expect(ui.showsReply('Done.', head.clone().setZ(3), ahead)).toBe(false);
-    expect(ui.showsReply('Done.', new THREE.Vector3(1, 1.6, 0), new THREE.Vector3(0, 0, 1))).toBe(false);
-    ui.close();
-    expect(ui.showsReply('Done.', head, ahead)).toBe(false);
-    expect(ui.obstacle).toBeNull();
-  });
-
   it('can be measured with a second ray without losing the first one', async () => {
     const h = await opened();
     const { ui } = h;

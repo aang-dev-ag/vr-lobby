@@ -7,7 +7,7 @@ import type { ScenePanel } from '../ui/scenePanel.ts';
 import type { TalkStream } from '../world/agentTalk.ts';
 import type { BridgeMessage, PageMessage } from '../world/bridgeV2.ts';
 import type { FriendListener } from '../world/talkAim.ts';
-import type { Personas } from './controller.ts';
+import type { Personas, PersonaOptions } from './controller.ts';
 import type { RosterVerb } from './roster.ts';
 import type { Roster } from '../xr/menu/types.ts';
 import type { Shareable } from '../ui/share.ts';
@@ -29,7 +29,7 @@ export interface PersonaPage {
   link: () => { sendPersona(frame: PageMessage): boolean; listen(): TalkStream | null };
   /** The puppet that is the body of this conversation. */
   bodyOf: (convo: string) => string | undefined;
-  bubble?: (body: string, text: string) => boolean;
+  friendAgentSays: PersonaOptions['friendAgentSays'];
   threads?: ThreadPuppets;
   storage: Storage;
   friendName: () => string;
@@ -66,7 +66,7 @@ export function createPersonaDoor(page: PersonaPage) {
           bodyOf: page.bodyOf,
           listen: () => page.link().listen(),
           say: page.say,
-          ...(page.bubble ? { bubble: page.bubble } : {}),
+          friendAgentSays: page.friendAgentSays,
           ...(page.threads ? { threads: page.threads } : {}),
           ...(page.onQuestion ? { onQuestion: page.onQuestion } : {}),
         });

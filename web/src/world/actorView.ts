@@ -136,9 +136,9 @@ export class ActorView implements ScenePanel {
     return at ? [at.x, at.y, at.z] : null;
   }
 
-  /** What one of this player's puppets says, over its head for a while. False when it is not drawn. */
-  say(id: string, text: string, nowMs: number): boolean {
-    const figure = this.figures.get(`own:${id}`);
+  /** What a puppet says, over its head for a while: this player's, or one of the friend's (`theirs`). False when it is not drawn. */
+  say(id: string, text: string, nowMs: number, theirs = false): boolean {
+    const figure = this.figures.get(`${theirs ? 'their' : 'own'}:${id}`);
     if (!figure) return false;
     this.unsay(figure);
     const tag = new Tag(SAID);

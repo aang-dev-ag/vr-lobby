@@ -27,6 +27,7 @@ async function page() {
     friendName: () => 'Ann',
     sendBridge: (frame) => sent.push(frame) > 0,
     say: () => {},
+    friendAgentSays: () => {},
     onQuestion: (up) => questions.push(up),
     now: () => time,
   });
