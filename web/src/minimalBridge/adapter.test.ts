@@ -862,6 +862,53 @@ describe('the agents and voices of a second bridge', () => {
       expect(voices).toContain('am_onyx');
     });
   });
+
+  it('auto-offers extra federated tts endpoints without toggling voice.*', async () => {
+    const personaFrames: BridgeFrame[] = [];
+    const withVoice: MinimalBridgePrefs = {
+      ...chosen,
+      tts: { protocol: 'openai-http', source: 'mac-bridge/kokoro-tts' },
+    };
+    const { idle } = await twoBridges(
+      MSI,
+      withVoice,
+      { onPersona: (frame) => personaFrames.push(frame as unknown as BridgeFrame) },
+      (remote) => {
+        remote.manifest = {
+          ...MAC,
+          endpoints: [
+            { id: 'fluidvoice-stt', protocol: 'http', provides: ['stt'] },
+            { id: 'kokoro-tts', protocol: 'http', provides: ['tts'] },
+            { id: 'guppi-tts', protocol: 'http', provides: ['tts'] },
+          ],
+        };
+        const base = remote.request.bind(remote);
+        remote.request = <T extends RequestType>(frame: RequestBody<T>) => {
+          const asked = frame as unknown as { type: string; id?: string; path_suffix?: string };
+          if (asked.type === 'http.request' && asked.path_suffix === 'voices') {
+            const voices = asked.id === 'guppi-tts' ? ['guppi'] : ['bm_lewis'];
+            return Promise.resolve({
+              type: 'http.response',
+              req_id: 0,
+              ok: true,
+              status: 200,
+              body_b64: btoa(JSON.stringify({ voices })),
+            } as never);
+          }
+          return base(frame);
+        };
+      },
+    );
+    await idle('mac-bridge/pi');
+    await vi.waitFor(() => {
+      const offerFrames = personaFrames.filter((f) => (f as unknown as { type: string }).type === 'persona.offers') as unknown as Array<{
+        offers: { voices: Array<{ id: string; name: string; voices: string[] }> };
+      }>;
+      const latest = offerFrames.at(-1);
+      const found = latest?.offers.voices.find((v) => v.name === 'mac-bridge/guppi-tts');
+      expect(found?.voices).toEqual(['guppi']);
+    });
+  });
 });
 
 describe('T3 Code threads', () => {

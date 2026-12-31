@@ -99,6 +99,11 @@ function speechSources<T extends SpeechChoice>(choices: readonly T[], kind: 'tts
   });
 }
 
+/** Every voice source the manifest offers, for the player's own personas to pick among. */
+export function ttsSources(manifest: Manifest, prefs: MinimalBridgePrefs): TextToSpeechPrefs[] {
+  return speechSources(ttsChoices(manifest), 'tts', manifest, prefs);
+}
+
 /** The speech to text known by `id` (services/store.ts `offerId`); the player's own words for it where it is theirs. */
 export function sttPrefsOf(manifest: Manifest, prefs: MinimalBridgePrefs, id: string): SpeechToTextPrefs | null {
   if (prefs.stt && offerId(prefs.stt.source) === id) return prefs.stt;

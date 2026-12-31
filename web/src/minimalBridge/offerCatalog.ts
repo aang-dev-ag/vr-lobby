@@ -8,6 +8,7 @@ import type { McpOffer, ToolOffer } from '../world/linkFrames.ts';
 import type { AgentOfferV2, OffersV2 } from '../persona/instances.ts';
 import { isEffort } from '../persona/types.ts';
 import type { MinimalBridgePrefs, MinimalStorage, MinimalTransport, TextToSpeechPrefs } from './contracts.ts';
+import { ttsSources } from './bridgeConfigView.ts';
 import { createHttpMcpClient, type HttpMcpClient } from './mcpClient.ts';
 import { fromBase64 } from './speech/bytes.ts';
 import { WyomingDecoder, encodeWyoming } from './speech/wyoming.ts';
@@ -60,7 +61,7 @@ function parseWyomingVoices(data: Record<string, unknown>): string[] {
 }
 
 export interface OfferCatalogOptions {
-  transport: Pick<MinimalTransport, 'request' | 'openStream'>;
+  transport: Pick<MinimalTransport, 'request' | 'openStream'> & Partial<Pick<MinimalTransport, 'manifest'>>;
   storage: MinimalStorage;
   prefs: () => MinimalBridgePrefs;
   onChange: () => void;
@@ -116,6 +117,10 @@ export function createOfferCatalog(opts: OfferCatalogOptions): OfferCatalog {
     add(prefs.tts);
     for (const extra of prefs.voice_offers ?? []) {
       add({ ...extra, ...(prefs.tts?.source === extra.source && prefs.tts.voice ? { voice: prefs.tts.voice } : {}) });
+    }
+    const manifest = opts.transport.manifest;
+    if (manifest) {
+      for (const choice of ttsSources(manifest, prefs)) add(choice);
     }
     return list;
   };
