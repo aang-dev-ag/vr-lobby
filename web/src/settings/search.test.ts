@@ -109,6 +109,9 @@ describe('searching for a setting', () => {
   it.each([
     // By their names.
     ['game table', 'room.game_table'],
+    ['menu arrangement', 'menu.arrangement'],
+    ['I want my settings in one place', 'menu.arrangement'],
+    ['wrist menu layout', 'menu.arrangement'],
     ['recentre', 'comfort.recentre'],
     ['screen sound', 'screens.sound'],
     ['graphics quality', 'display.preset'],

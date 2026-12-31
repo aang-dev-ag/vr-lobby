@@ -35,7 +35,7 @@ export const GROUPS: Readonly<Record<SectionId, readonly string[]>> = {
   games: ['Table and shelf', 'Games your personas made', 'Games in your games folder'],
   moving: ['Where you are', 'Turning', 'Walking', 'Comfort', 'Hands', 'Start over'],
   graphics: ['Overall', 'Sharpness', 'Screens in the room', 'Room detail', 'Slower headsets', 'Start over'],
-  room: ['You', 'Look', 'Shared with your friend', 'Ideas', 'Leaving'],
+  room: ['You', 'Your menu', 'Look', 'Shared with your friend', 'Ideas', 'Leaving'],
   setup: ['Bridge', 'Helper', 'Advanced'],
 };
 
@@ -81,8 +81,8 @@ export type Control =
   | { kind: 'toggle'; get: () => boolean; set: (on: boolean) => void }
   | { kind: 'choice'; options: () => readonly Option[]; get: () => string; set: (value: string) => void }
   | { kind: 'number'; min: number; max: number; step: number; unit: string; get: () => number; set: (value: number) => void }
-  /** `secret`: it can be set, and is never shown or told. */
-  | { kind: 'text'; max: number; secret?: true; get: () => string; set: (value: string) => void }
+  /** `secret`: it can be set, and is never shown or told. `check`: why a text is not one it takes, or null. */
+  | { kind: 'text'; max: number; secret?: true; check?: (value: string) => string | null; get: () => string; set: (value: string) => void }
   /** `button`: what the button that runs it says. */
   | { kind: 'action'; button: () => string; run: () => void; /** It takes something away for good. */ danger?: true }
   | { kind: 'info'; get: () => string };
@@ -154,7 +154,7 @@ export function refusal(setting: Setting, value: string): string | null {
       return value.trim() !== '' && Number.isFinite(n) && n >= setting.min && n <= setting.max ? null : `it is a number from ${setting.min} to ${setting.max}`;
     }
     case 'text':
-      return value.length > setting.max || /\p{Cc}/u.test(value) ? `it is at most ${setting.max} characters on one line` : null;
+      return value.length > setting.max || /\p{Cc}/u.test(value) ? `it is at most ${setting.max} characters on one line` : (setting.check?.(value) ?? null);
     case 'action':
       return value === 'run' ? null : 'it is an action: "run"';
     default:

@@ -2434,6 +2434,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       mic: { muted: micMuted, paused: gameVoice.paused },
       friend: { connected: peer?.connectionState === 'connected', name: remoteDisplayName },
       quick: settings.quick(),
+      home: settings.home(),
       ...talkMenuText(),
       clipboard: talk.dictation.clipboard(),
       diagnostics: monitor.view,

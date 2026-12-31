@@ -176,6 +176,11 @@ export interface MenuState {
   friend: { connected: boolean; name: string };
   /** The settings on the Home page, in order. */
   quick: readonly QuickSetting[];
+  /**
+   * `button`: this player has their settings in one place, the window (settings/menuLayout.ts). The menu then has
+   * no Home page: its first tab opens that window.
+   */
+  home?: 'settings' | 'button';
   talkLabel: string;
   talkStatus: string;
   /** The talk control is held: the player is being listened to. */

@@ -75,6 +75,11 @@ function statusPage(state: MenuState, ui: MenuUi, options: LayoutOptions): Widge
   return out;
 }
 
+/** The page the menu shows: where there is no Home page, the next one stands in for it. */
+export function pageShown(ui: MenuUi, state: MenuState): MenuPage {
+  return ui.page === 'quick' && state.home === 'button' ? 'agent' : ui.page;
+}
+
 /** The hint beside a page's title. */
 function pageHint(page: MenuPage, state: MenuState, ui: MenuUi): string {
   if (page === 'quick') return 'the rest: All settings, or say it';
@@ -107,16 +112,19 @@ function header(state: MenuState, ui: MenuUi, worn: boolean): Widget[] {
     detail: diagnostics.summary,
     level: diagnostics.level !== 'ok' ? diagnostics.level : friend.connected ? 'ok' : 'warn',
   });
-  TAB_PAGES.forEach((page, i) =>
+  const shown = pageShown(ui, state);
+  TAB_PAGES.forEach((page, i) => {
+    // Where the settings are in one place, the first tab is the way to it and not a page.
+    const opens = page === 'quick' && state.home === 'button';
     out.push({
       kind: 'tab',
       rect: cell(i, TAB_PAGES.length, TABS_Y, TABS_H),
-      target: `tab:${page}`,
-      label: VIEW_TITLES[page],
+      target: opens ? 'config' : `tab:${page}`,
+      label: opens ? 'Settings' : VIEW_TITLES[page],
       icon: TAB_ICONS[page],
-      active: ui.page === page,
-    }),
-  );
+      active: !opens && shown === page,
+    });
+  });
   return out;
 }
 
@@ -150,7 +158,7 @@ function dock(state: MenuState): Widget[] {
  * wrist), which `ui` then describes the inside of.
  */
 export function layoutMenu(view: MenuView, ui: MenuUi, state: MenuState, options: LayoutOptions): Widget[] {
-  const page = view === 'menu' ? ui.page : view;
+  const page = view === 'menu' ? pageShown(ui, state) : view;
   const title: Widget = {
     kind: 'grip',
     rect: row(PAGE_Y, TITLE_H),

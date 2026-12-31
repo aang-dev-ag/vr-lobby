@@ -3,6 +3,7 @@ import { createRegistry, type Registry } from './registry.ts';
 import { bridgeSettings } from './sections/bridge.ts';
 import { gameSettings, type GamesAccess } from './sections/games.ts';
 import { graphicsSettings, type DisplayAccess } from './sections/graphics.ts';
+import { menuSettings } from './sections/menu.ts';
 import { movingSettings, type ComfortAccess } from './sections/moving.ts';
 import { personaSettings, type AgentsAccess } from './sections/personas.ts';
 import { roomSettings, type RoomAccess } from './sections/room.ts';
@@ -30,6 +31,7 @@ export function createPageSettings(page: PageAccess, changed?: () => void): Regi
       () => movingSettings(page.comfort, () => page.el('btn-recenter').click()),
       () => graphicsSettings(page.display),
       () => roomSettings(page),
+      menuSettings,
       () => setupSettings(page),
       () => bridgeSettings(() => page.link()),
       () => serviceSettings(serviceCatalog(page.link().bridgeConfig), () => page.link()),

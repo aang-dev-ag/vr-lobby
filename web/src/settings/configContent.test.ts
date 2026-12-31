@@ -14,7 +14,7 @@ const SETTINGS: Setting[] = [
 ];
 
 const actions = (): ConfigActions => ({ section: vi.fn(), write: vi.fn(), edit: vi.fn(), search: vi.fn(), select: vi.fn(), clear: vi.fn(), done: vi.fn(), service: vi.fn() });
-const model = (more: Partial<ConfigModel> = {}): ConfigModel => ({ services: { list: [], open: null, friend: null }, section: 'sound', settings: SETTINGS, editing: null, problem: '', note: '', query: '', ...more });
+const model = (more: Partial<ConfigModel> = {}): ConfigModel => ({ services: { list: [], open: null, friend: null }, layout: { version: 1, wrist: 'settings' }, section: 'sound', settings: SETTINGS, editing: null, problem: '', note: '', query: '', ...more });
 
 /** Every text in the content, in order. */
 function words(elements: readonly UiElement[]): string[] {

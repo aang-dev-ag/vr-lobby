@@ -121,6 +121,24 @@ describe('wrist menu layout', () => {
     expect(layout('quick', fullMenuState()).some((w) => w.kind === 'text' && w.text === '3 more under All settings')).toBe(true);
   });
 
+  it('has one button for the settings, and no Home page, where the player has them in one place', () => {
+    const state = { ...fullMenuState(), quick: [], home: 'button' as const };
+    const menu = layout('menu', state);
+    const first = menu.find((w) => w.kind === 'tab')!;
+    expect(first).toMatchObject({ target: 'config', label: 'Settings', active: false });
+    // The page that stands in for Home is the next one, and its tab is lit.
+    expect(menu.find((w) => w.kind === 'tab' && w.target === 'tab:agent')).toMatchObject({ active: true });
+    expect(menu.find((w) => w.kind === 'grip' && w.target === 'pull:agent')).toBeDefined();
+    const found = targets(menu);
+    expect(found).not.toContain('tab:quick');
+    expect(found).not.toContain('config_search');
+    expect(found.filter((t) => t === 'config')).toHaveLength(1);
+    expect(found.some((t) => t.startsWith('set:'))).toBe(false);
+    // The other pages are as they were.
+    expect(targets(layout('menu', state, { page: 'clipboard' }))).toContain('pull:clipboard');
+    expect(layout('menu', fullMenuState()).find((w) => w.kind === 'tab')).toMatchObject({ target: 'tab:quick', label: 'Home' });
+  });
+
   it('says nothing of agents', () => {
     // As the app words them (world/talkControl.ts), over the helper's made-up entries.
     const full = fullMenuState();

@@ -10,6 +10,7 @@ import type { ServicesModel } from '../services/view.ts';
 import type { ConfigActions, ConfigModel, Editing } from './configContent.ts';
 import { SEARCH } from './search.ts';
 import type { ConfigWindow } from './configWindow.ts';
+import type { MenuLayout } from './menuLayout.ts';
 import type { Registry, SectionId, Setting } from './registry.ts';
 
 /** How often an open menu is looked over for what changed elsewhere. */
@@ -20,8 +21,10 @@ const QUERY_MAX = 80;
 export interface ConfigDoorPage {
   stage: { scene: THREE.Scene; getListenerPose(): { pos: THREE.Vector3; forward: THREE.Vector3 } };
   registry: Registry;
-  /** That section is on show: told whenever the open menu is looked over. */
-  shown?: (section: SectionId) => void;
+  /** Settings of these sections are on show: told whenever the open menu is looked over. */
+  shown?: (sections: readonly SectionId[]) => void;
+  /** How this player has their menu arranged. */
+  layout: () => MenuLayout;
   /** Why a setting of the bridge's was not made or kept, and what is being done or waited for so that one holds. */
   notes?: () => { problem: string; note: string };
   /** What the Services tab lists. */
@@ -33,7 +36,8 @@ export function createConfigDoor(page: ConfigDoorPage) {
   let window: ConfigWindow | null = null;
   let content: typeof import('./configContent.ts') | null = null;
   let disposed = false;
-  let section: SectionId = 'sound';
+  /** The tab on show; none yet shows the first. */
+  let section = '';
   let query = '';
   let editing: Editing | null = null;
   let problem = '';
@@ -43,13 +47,13 @@ export function createConfigDoor(page: ConfigDoorPage) {
 
   const model = (): ConfigModel => {
     const notes = page.notes?.();
-    return { services: { ...page.services(), open: service }, section, settings: page.registry.list(), editing, problem: problem || notes?.problem || '', note: notes?.note ?? '', query };
+    return { services: { ...page.services(), open: service }, layout: page.layout(), section, settings: page.registry.list(), editing, problem: problem || notes?.problem || '', note: notes?.note ?? '', query };
   };
 
   const render = (fresh = false): void => {
     if (!window || !content || (!fresh && !window.open)) return;
-    page.shown?.(section);
     const next = model();
+    page.shown?.(content.sectionsShown(next));
     const key = content.configKey(next);
     if (!fresh && key === drawn) return;
     drawn = key;

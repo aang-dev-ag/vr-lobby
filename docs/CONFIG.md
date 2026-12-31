@@ -9,6 +9,10 @@ three:
   Pulled by its corner it gets more or less room, as a window on a desktop does, and what is in it finds its places
   anew: narrow, each control stands under its name and the tabs take two rows; wide, the groups stand side by side.
 - **The Home page of the wrist menu**: the settings marked `quick`.
+
+How the first two are arranged is each player's own: in one place or on the wrist as well, which settings are at
+hand, and in which tabs ([MENU-LAYOUT.md](MENU-LAYOUT.md)). What follows describes the arrangement the room starts with.
+
 - **The agents' tools** `settings_get` and `settings_set`, offered to every agent of the player through the Minimal
   Bridge.
 
@@ -99,6 +103,7 @@ are there only while their thing is: a screen, a bridge, a persona in front.
 | | Slower headsets | `display.foveation` | |
 | | Start over | `display.reset` | |
 | Room | You | `profile.name`, `room.invite` | |
+| | Your menu | `menu.arrangement` | |
 | | Look | `room.background` | |
 | | Shared with your friend | `share.room`, `share.placement`, `share.persona` | |
 | | Ideas | `room.ideas` | |
@@ -111,6 +116,7 @@ are there only while their thing is: a screen, a bridge, a persona in front.
 | | Services ([SERVICES.md](SERVICES.md)), a page each | `services.<side>.<kind>.<id>.share`, `.default`, `.model`, `.voice`, `.runs_mine`, `.runs_friend`, `.name` | yes |
 | | | `speech.stt.language`, `speech.stt.model`, `speech.tts.voice`, `speech.tts.model` | |
 | for agents only | | `speech.stt`, `speech.tts`, `speech.voice.<name>`, `agents.agent`, `agents.tools.<name>`, `agents.voices` | yes |
+| | | `menu.document` | |
 
 \* also on the wrist menu's Home page.
 
