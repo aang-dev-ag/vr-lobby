@@ -10,7 +10,7 @@
  */
 import { HOSTED_AGENT_ID, type AgentInfo, type AgentRef, type AgentTask } from '../../world/agentChat.ts';
 import type { PlayerRequest } from '../../world/agentLink.ts';
-import type { McpSession } from '../contracts.ts';
+import type { McpSession, StoredAgentName } from '../contracts.ts';
 import type { ChatStore } from './chat.ts';
 import { AWAIT_REPLY_MS, GUEST_CHECK_MS, RUN_START_MS, TITLE_WAIT_MS, UNTITLED_GUEST, guestMessage, sendFailure, type GuestOptions, type GuestThread, type StoredGuest } from './guests.ts';
 import {
@@ -105,7 +105,12 @@ export interface LobbyHubOptions {
   onClosed?: (session: McpSession) => void;
   /** Without it, a thread's puppet is one like any other. */
   guests?: GuestOptions;
+  /** The names the agents gave themselves, kept so that a session that outlives the page is who it was. */
+  names?: { stored: readonly StoredAgentName[]; save: (names: StoredAgentName[]) => void };
 }
+
+/** So many names are kept, the ones given last: a session whose bridge was closed never says that it ended. */
+export const MAX_KEPT_NAMES = 32;
 
 export interface LobbyHub extends McpLifecycle {
   readonly chat: ChatStore;
@@ -175,6 +180,8 @@ interface Agent {
   maySpeakUntil?: number;
   /** It has asked what the player says (`lobby_next_request`). */
   asked?: true;
+  /** Its bridge was lost: it is nobody in the room until its session is heard from again. */
+  away?: true;
 }
 
 interface Seen {
@@ -246,6 +253,15 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
     agents.set(session, { id: `a${serial}`, name, shown: true, thread });
   }
 
+  /** What each session called itself, the last named last. */
+  const known = new Map<string, string>((options.names?.stored ?? []).map((n) => [n.session, n.name]));
+  const keepName = (key: string, name: string | null): void => {
+    if (name === null && !known.has(key)) return;
+    known.delete(key);
+    if (name !== null) known.set(key, name);
+    options.names?.save([...known].slice(-MAX_KEPT_NAMES).map(([session, kept]) => ({ session, name: kept })));
+  };
+
   const storedGuests = (): StoredGuest[] => [...agents].flatMap(([session, a]) => (a.thread ? [{ ...a.thread, name: a.name, session }] : []));
   const saveGuests = (): void => options.guests?.save(storedGuests());
 
@@ -271,7 +287,7 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
       const activity = seen.get(key);
       const open = activity?.open ?? 0;
       const idle = now() - (activity?.at ?? now());
-      if (open === 0 && idle >= AGENT_QUIET_MS) continue;
+      if (agent.away || (open === 0 && idle >= AGENT_QUIET_MS)) continue;
       const listening = waiting.some((w) => w.agent === agent.id);
       out.push({
         id: agent.id,
@@ -297,16 +313,24 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
   const handingOver = setInterval(() => handOverLate(), HAND_OVER_CHECK_MS);
 
   const isHosted = (session: McpSession): boolean => !!options.hosted?.(session);
+  /**
+   * A process the page started (its session has a `tag`). It is a conversation of the hosted agent or nobody: while
+   * that conversation is not in the room (put away, or not back yet after a reload), never a guest with a number.
+   */
+  const isOwn = (session: McpSession): boolean => session.tag !== undefined;
 
   const admit = (session: McpSession, client?: string): Agent => {
     const key = sessionKey(session);
     let agent = agents.get(key);
     if (!agent) {
       serial++;
-      agent = { id: `a${serial}`, name: `Agent ${serial}`, shown: false, ...(client ? { client: cut(client, 40) } : {}) };
+      // A session from before the page was loaded again is called what it called itself.
+      agent = { id: `a${serial}`, name: known.get(key) ?? `Agent ${serial}`, shown: false, ...(client ? { client: cut(client, 40) } : {}) };
       agents.set(key, agent);
       if (!seen.has(key)) seen.set(key, { open: 0, at: now() });
     }
+    // Heard from again.
+    delete agent.away;
     return agent;
   };
 
@@ -520,6 +544,7 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
         const name = identity.name ?? hosted?.name ?? 'Agent';
         return { id: HOSTED_AGENT_ID, name, convo: identity.convo };
       }
+      if (isOwn(session)) return { id: HOSTED_AGENT_ID, name: hosted?.name ?? 'Agent' };
       const agent = admit(session);
       if (joins && !agent.shown) {
         agent.shown = true;
@@ -528,7 +553,7 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
       return { id: agent.id, name: agent.name };
     },
     initialized(session, client) {
-      if (!isHosted(session)) admit(session, client);
+      if (!isHosted(session) && !isOwn(session)) admit(session, client);
     },
     activity(session, delta) {
       const key = sessionKey(session);
@@ -541,6 +566,7 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
       const agent = agents.get(key);
       agents.delete(key);
       seen.delete(key);
+      keepName(key, null);
       // A thread's puppet outlives the session: the thread comes back under another.
       if (agent?.thread) {
         agents.set(`thread:${agent.thread.environment_id ?? ''}:${agent.thread.thread_id}`, agent);
@@ -556,14 +582,26 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
       }
       options.onClosed?.(session);
     },
+    away(session) {
+      const key = sessionKey(session);
+      const agent = agents.get(key);
+      if (!agent) return;
+      // What it had asked was given up with the connection.
+      seen.set(key, { open: 0, at: now() });
+      // A thread's puppet stays, as when its session ends.
+      if (!agent.thread) agent.away = true;
+      announce();
+    },
     async rename(session, name, thread) {
-      if (isHosted(session)) return name ?? UNTITLED_GUEST;
+      if (isHosted(session) || isOwn(session)) return name ?? UNTITLED_GUEST;
       const agent = thread ? joinThread(session, thread) : admit(session);
       // A thread that comes back keeps its title over what it says now.
       if (!thread) agent.name = name ?? agent.name;
       else if (!agent.titled) agent.name = name ?? (agent.shown ? agent.name : UNTITLED_GUEST);
       agent.shown = true;
       if (agent.thread) saveGuests();
+      // A thread is kept as a guest, by its thread.
+      keepName(sessionKey(session), agent.thread ? null : agent.name);
       announce();
       if (thread && options.guests) {
         let timer: ReturnType<typeof setTimeout> | undefined;
