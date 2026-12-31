@@ -60,4 +60,46 @@ describe('ShareGovernor', () => {
     expect(run(g, { ms: 0 }, 60, 30, true)).toBe(SHARE_TIERS.length - 1);
     expect(run(new ShareGovernor(), { ms: 0 }, 60, 30, true, false)).toBe(0);
   });
+
+  it('takes the full video back after a passing slowdown', () => {
+    const g = new ShareGovernor();
+    const clock = { ms: 0 };
+    run(g, clock, 7, 72, false);
+    expect(run(g, clock, 7, 45, true)).toBe(1);
+    expect(run(g, clock, 70, 72, true)).toBe(1);
+    expect(g.limits).toBe(SHARE_TIERS[0]);
+  });
+
+  it('climbs back when smaller video did not help, so the video was not the cause', () => {
+    const g = new ShareGovernor();
+    const clock = { ms: 0 };
+    run(g, clock, 7, 90, false);
+    run(g, clock, 30, 60, true);
+    expect(g.limits).toBe(SHARE_TIERS[3]);
+    run(g, clock, 200, 60, true);
+    expect(g.limits).toBe(SHARE_TIERS[0]);
+  });
+
+  it('tries less and less often while the larger video really is too much', () => {
+    const g = new ShareGovernor();
+    const clock = { ms: 0 };
+    run(g, clock, 7, 72, false);
+    let tries = 0;
+    for (let s = 0; s < 1800; s++) {
+      const before = g.limits;
+      run(g, clock, 1, before === SHARE_TIERS[0] ? 45 : 72, true);
+      if (g.limits === SHARE_TIERS[0] && before !== SHARE_TIERS[0]) tries++;
+    }
+    // After 60, 120 and 240 s, then every 300 s; one a minute would be nearly 30.
+    expect(tries).toBeGreaterThanOrEqual(5);
+    expect(tries).toBeLessThanOrEqual(8);
+  });
+
+  it('never asks for more than the tier it started at', () => {
+    const g = new ShareGovernor(1);
+    const clock = { ms: 0 };
+    run(g, clock, 7, 72, false);
+    expect(run(g, clock, 600, 72, true)).toBe(0);
+    expect(g.limits).toBe(SHARE_TIERS[1]);
+  });
 });

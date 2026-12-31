@@ -2562,7 +2562,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   function tick(dtSec: number, nowMs: number): void {
     if (shareGovernor.frame(nowMs, remoteSharing && lobbyScene.screens.remotePlaying, lobbyScene.inVR)) {
       const { maxPixels, maxFps } = shareGovernor.limits;
-      console.info(`[vr-lobby] Frame rate dropped during the share; asking for at most ${maxPixels} px at ${maxFps} fps`);
+      console.info(`[vr-lobby] Shared screen: now asking for at most ${maxPixels} px at ${maxFps} fps`);
       sendScreenLimits();
     }
     const localFace = faceDriver.update(dtSec * 1000, nowMs);

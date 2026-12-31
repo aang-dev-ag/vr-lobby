@@ -11,7 +11,13 @@ Reported 2026-12-27: sharing a PC screen makes the friend's Steam Frame drop fra
 
 So the viewer sets the limit (`web/src/screen/shareQuality.ts`): it sends `screen_limits`, the sharer
 scales its encoder. `ShareGovernor` steps down when the viewer's frame rate falls more than 15% below
-normal, and never back up until the page reloads. **Both** players need a build with this; an old
+normal, and tries a step back up after 60 s (5 min at most after failed tries).
+
+Until 2026-12-30 it never stepped up, so quality fell the longer a player stayed. Seen on a PC headset in
+the page's console: page updates and other slowdowns took the friend's share from 1080p30 to 540p15
+(3 Mbps ceiling) within 4 and 8 minutes of a page update, with no packet loss and 0.5 ms hardware
+decode. To check a live page: `__vrLobbyDiag().screenLimits`, and `pc.getStats()` for the real size (the
+HUD's video numbers mix in the dead streams of earlier shares). **Both** players need a build with this; an old
 sharer ignores the message.
 
 Not yet verified on a Frame. The viewer's page shows `Video: H264 1280x720 30fps ... dec N ms`.
