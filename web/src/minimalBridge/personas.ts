@@ -1,11 +1,11 @@
 /**
  * Personas for the Minimal Bridge (docs/PERSONAS.md, docs/MINIMAL-BRIDGE-PLAN.md §4.3 W6). The bridge
- * only forwards, so this page does what `bridge/crates/vr-lobby-bridge/src/persona/` did: it keeps the
+ * only forwards, so this page is the persona host: it keeps the
  * owner's approvals of what runs on their computer and what they lend, stands instances of personas on the stage and
  * relays what one player's persona borrows from the other.
  *
- * It speaks the legacy `persona.*` frames with `persona/controller.ts`, so the panel, the peer messages
- * and the approval windows stay as they are. What it cannot do by itself (run an agent, make a voice,
+ * It speaks the `persona.*` frames (world/linkFrames.ts) with `persona/controller.ts`, which the panel,
+ * the peer messages and the approval windows are built on. What it cannot do by itself (run an agent, make a voice,
  * call a tool) is handed in as `PersonaStage` and `PersonaLender`.
  */
 import { ASSISTANT_ID } from '../persona/instances.ts';
@@ -32,7 +32,7 @@ import type {
 } from '../persona/instances.ts';
 import { normalizePersonaColor } from '../persona/colors.ts';
 import { isEffort, line, MAX_INSTRUCTIONS, MAX_NAME } from '../persona/types.ts';
-import type { BridgeMessage, Grant, LendCall, Lent, PageMessage, Persona, Person, Prompt, ToolGroup, ToolOffer } from '../world/bridgeV2.ts';
+import type { BridgeMessage, Grant, LendCall, Lent, PageMessage, Persona, Person, Prompt, ToolGroup, ToolOffer } from '../world/linkFrames.ts';
 import type { McpToolDefinition, McpToolResult, MinimalStorage, PersonaCallbacks, PersonaHost, StoredApproval } from './contracts.ts';
 import type { MemoryStore } from './mcp/memory.ts';
 import { createMoveGate, type MoveGate } from './moveGate.ts';
@@ -727,7 +727,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
 
   const handle = async (frame: PageMessage): Promise<void> => {
     if (disposed) return;
-    // Only this page's own window sends it, which the legacy protocol knows nothing of.
+    // Only this page's own window sends it: it is not among the `persona.*` frames of linkFrames.ts.
     const raw = frame as unknown as ForgetFrame | SetAutoApproveFrame;
     if (raw.type === 'persona.forget') {
       // Gone already is as good: the notes' change tells the page.

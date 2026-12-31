@@ -3,7 +3,7 @@
  * and, while its process lives, to go on with it after the page was loaded again. Each is an instance
  * (docs/AGENT-LAYERS.md): of the persona it names, or else of the plain persona of its agent.
  */
-import type { Persona } from '../../world/bridgeV2.ts';
+import type { Persona } from '../../world/linkFrames.ts';
 import type { MinimalStorage, StoredSession } from '../contracts.ts';
 import type { LiveState } from './session.ts';
 import type { PlayerSide } from '../../ui/guest.ts';

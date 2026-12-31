@@ -1,0 +1,15 @@
+[package]
+name = "vr-lobby-voice"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "PipeWire capture, NEON libopus, OpenAL Soft HRTF, AEC check, and per-game voice handoff for Steam Frame"
+
+[dependencies]
+anyhow = "1"
+libc = "0.2"
+log = "0.4"
+pipewire = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1.2"

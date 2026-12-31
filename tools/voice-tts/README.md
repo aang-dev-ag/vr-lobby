@@ -1,6 +1,6 @@
 # A voice for agents (Apple Silicon)
 
-A local server for the [bridge's](../../bridge/README.md#voices) `openai` voice protocol, running
+A local server that speaks the OpenAI speech protocol (`/v1/audio/speech`), running
 a text-to-speech model on MLX. Needs [uv](https://docs.astral.sh/uv/).
 
 ```sh
@@ -9,19 +9,19 @@ tools/voice-tts/server.py --engine qwen         # Qwen3-TTS: takes directions, m
 tools/voice-tts/server.py --engine chatterbox   # Chatterbox Turbo: laughs, sighs, voice cloning
 ```
 
-In the `config.toml` of the bridge on the same Mac, then restart the bridge:
+In the `config.toml` of the [Minimal Bridge](../../minimal-bridge/README.md) on the same Mac, then restart the
+bridge:
 
 ```toml
-[tts]
-protocol = "openai"
+[[features.endpoints]]
+id = "kokoro-tts"
+protocol = "http"
 url = "http://127.0.0.1:47791/v1/audio/speech"
-voice = "af_heart"
-voices = ["af_heart", "af_bella", "am_michael", "bf_emma", "bm_george"]
 ```
 
-A node on another computer reaches it through this Mac's
-[endpoint](../../bridge/README.md#agents-and-speech-on-another-computer). The server has to be
-running; the bridge does not start it.
+The bridge only forwards to it; which voice speaks is chosen in the lobby. The server has to be running, unless the
+bridge is given the program that serves it
+([Voices that run only while they are used](../../minimal-bridge/README.md#voices-that-run-only-while-they-are-used)).
 
 Kokoro's voices are named for accent and sex: `af_` American woman, `am_` American man, `bf_` British
 woman, `bm_` British man. It has no directions, and takes tags out. A voice an engine does not have is

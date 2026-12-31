@@ -1,7 +1,7 @@
 # Agents, personas and puppets: clean layers (proposal)
 
 *2026-12-29. Design agreed with the player; steps 1 to 7 of §8 are built. It describes the
-[Minimal Bridge](MINIMAL-BRIDGE-PLAN.md) page code; legacy `bridge/` is left as it is.*
+[Minimal Bridge](MINIMAL-BRIDGE-PLAN.md) page code. The legacy bridge it is compared with was removed on 2026-12-30.*
 
 ## 1. Short answer
 
@@ -130,15 +130,15 @@ One exception (user's decision, 2026-12-30): an agent may choose its own voice w
 session), takes the place of the persona's voice, changes no persona or approval, and is gone when the page reloads.
 A persona's voice borrowed from the friend cannot be swapped there, so the choice is made from the player's own.
 
-The Voices window (2026-12-29, [EMBODIED-AGENTS.md §5](EMBODIED-AGENTS.md)) chooses a voice per agent body with the
-legacy bridge only. Here it says that a voice is a persona's. Its parts are the page's
+The Voices window (2026-12-29, [EMBODIED-AGENTS.md §5](EMBODIED-AGENTS.md)) chose a voice per agent body with the
+legacy bridge. Here it says that a voice is a persona's. Its parts are the page's
 ([`voices/`](../web/src/world/voices/voicePicker.ts)): the list by accent and gender, the samples from the puppet
 and the kept choices ask only a `VoiceLink` of the bridge's link, so a persona's or an instance's voice can be
 chosen and sampled with them once the adapter gives one.
 
 ## 5. Moving another puppet
 
-Before step 5 any agent could move or remove any of its player's puppets, bodies too. The legacy bridge's still can.
+Before step 5 any agent could move or remove any of its player's puppets, bodies too.
 
 | What an instance moves | Needs |
 |---|---|
@@ -236,8 +236,6 @@ Each step ships alone. New product code goes in `web/`, per [AGENTS.md](../AGENT
 
 Step 7 uses persona protocol 2 because v1 readers drop unknown fields ([types.ts](../web/src/persona/types.ts)), which
 would produce different digests between players ([versioning](../protocol/README.md#versioning)). Connections negotiate
-down to `min(local, peer)` (`1` with a v1 page, stripping `agent.effort`, `color`, and `offers.agents[].efforts`). The
-same downgrade applies when talking to a legacy bridge. `slots.ts` was split with
+down to `min(local, peer)` (`1` with a v1 page, stripping `agent.effort`, `color`, and `offers.agents[].efforts`).
+`slots.ts` was split with
 [slotLifecycle.ts](../web/src/minimalBridge/acp/slotLifecycle.ts) to stay comfortably under the file length limit.
-
-The legacy bridge keeps its current persona behavior until it is removed.

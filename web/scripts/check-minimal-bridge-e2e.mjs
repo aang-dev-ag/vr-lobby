@@ -101,7 +101,7 @@ function harnessSource() {
   const src = (path) => JSON.stringify(join(WEB, 'src', path));
   return `
 import { parseAgentFragment } from ${src('world/agentLink.ts')};
-import { createBridgeLink } from ${src('world/bridgeRouter.ts')};
+import { createBridgeLink } from ${src('world/bridgeLink.ts')};
 import { createWorldStore } from ${src('world/worldStore.ts')};
 
 const store = createWorldStore({ localPeerId: 0, engines: () => ['simple'], send: () => {} });
@@ -338,9 +338,6 @@ roots = [${JSON.stringify(root)}]
     assert.equal(facts['MCP address'], `http://127.0.0.1:${port}/mcp`);
     assert.equal(facts['Also allowed'], 'reading web pages, reading files');
     passed(`bridgeConfig.facts come from the bridge's manifest: ${JSON.stringify(facts)}`);
-    assert.equal(await browser.run(() => window.e2e.link.desktopConvo('c1')), false);
-    assert.equal(await browser.run(() => window.e2e.link.answerScript({ id: 'x', allow: true })), false);
-    passed('desktopConvo() and answerScript() are false');
 
     // 2. /mcp: HTTP -> Rust -> WebSocket -> the page -> back.
     await until(() => existsSync(mcpFile), 'the hosted agent to be given the room’s MCP server');

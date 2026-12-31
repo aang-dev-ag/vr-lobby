@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { BridgeMessage, LendCall, PageMessage, Persona } from '../world/bridgeV2.ts';
+import type { BridgeMessage, LendCall, PageMessage, Persona } from '../world/linkFrames.ts';
 import type { StartFrame, StartWish, StopFrame } from '../persona/instances.ts';
 import type { MinimalBridgePrefs, MinimalStorage } from './contracts.ts';
 import { checkPersona, createPersonaHost, hasRoomTool, personaDigest, type PersonaHostOptions } from './personas.ts';
@@ -131,7 +131,6 @@ describe('the frames of the page', () => {
     expect(t.bridge).toHaveBeenCalledWith(true);
     expect(t.last('persona.offers')!.offers.room_tools.map((g) => g.id)).toContain('screenshot');
     expect(t.last('persona.state')).toMatchObject({ running: [], approvals: [] });
-    expect(t.host.sendPersona({ type: 'link.open', url: 'https://example.com' })).toBe(false);
   });
 
   it('asks before it starts, then starts and names the conversation', async () => {

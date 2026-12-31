@@ -5,7 +5,7 @@
  */
 export type CaptureView = 'player' | 'overview' | 'top' | 'puppet';
 
-// Repeated in bridge/crates/vr-lobby-bridge/assets/tools.json, for the agent to see.
+// Repeated in the room tools (minimalBridge/mcp/), for the agent to see.
 export const CAPTURE_VIEWS: readonly CaptureView[] = ['player', 'overview', 'top', 'puppet'];
 export const CAPTURE_MIN_WIDTH = 256;
 export const CAPTURE_MAX_WIDTH = 1024;

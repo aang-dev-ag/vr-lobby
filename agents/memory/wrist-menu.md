@@ -9,7 +9,7 @@ Since 2026-12-30 (player's request): the **lobby menu is on the left wrist only*
 - A new key is page-only: `KEY_NAMES` and its virtual-key code in `protocol/keys.ts`. The helper, the bridge
   and the sidecar take any code going down and up and release what is held; keep them that way (the player's
   decision, 2026-12-30: no lists of keys or actions in programs that need their own update).
-- Keys on screens need helper 10 or bridge protocol 3; the legacy bridge presses none (Backspace and "Delete
+- Keys on screens need helper 10 or the bridge (Backspace and "Delete
   sentence" work everywhere). A screen cannot be read, so "Delete sentence" there erases only what was dictated
   there since the last click.
 
@@ -26,7 +26,7 @@ The menu is sorted by what the player is trying to do, one page at a time:
 | Room | The shared place and the other person: seats, background, friend's volume, recentre |
 | Agent | Everything about your own agent |
 | Clipboard | Two lists. Text: everything you dictated, with one-click Paste into any active panel/page field or open controllable shared screen (or browser clipboard fallback). Pictures: every Show agent picture (IndexedDB, `world/pictureHistory.ts`), to attach again, up to 4 a message |
-| Bridge | The program on your PC: updating the PC helper, what the bridge runs with, and what may be changed there (the bridge words and allows it: `bridge/crates/vr-lobby-bridge/src/settings.rs`) |
+| Bridge | The program on your PC: updating the PC helper, what the bridge runs with, and what may be changed there (the page words it, and the choices are kept in the browser: `web/src/minimalBridge/bridgeConfigView.ts`) |
 | Settings | Set once, only for you: moving, comfort, announcements |
 | Status (top pill) | Numbers and what is wrong. The pill itself shows frame rate and round trip, or the first problem, live: keep that line, the player uses it (lost once in the 2026-12-29 reorganization) |
 

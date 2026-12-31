@@ -1,13 +1,13 @@
 /**
- * Speech written down while it is spoken: a client of the Rust bridge's `/v1/listen`
- * (bridge/README.md).
+ * Speech written down while it is spoken: the recording, sent to a speech
+ * server through a socket its caller opens (`minimalBridge/speech/sttClient.ts`).
  *
  * The recording is kept here until the bridge has written all of it down. When the link drops, or
  * the bridge reports a failure, all of it is sent again on a new connection, so nothing that was
  * said is lost. There is no limit on its length.
  * Free of the DOM.
  */
-import type { ListenControl, ListenEvent } from '../world/bridgeV2.ts';
+import type { ListenControl, ListenEvent } from '../world/linkFrames.ts';
 import { CLIP_RATE } from './clip.ts';
 
 /** Audio is sent in pieces of at least this many samples (100 ms). */
@@ -35,7 +35,7 @@ export interface ListenSocket {
 }
 
 export interface ListenOptions {
-  /** `ws://127.0.0.1:47810/v1/listen` */
+  /** The socket's address; whoever makes the socket (`connect`) decides what it means. */
   url: string;
   /** The pairing token. */
   token: string;

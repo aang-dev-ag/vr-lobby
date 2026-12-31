@@ -1,8 +1,7 @@
 /**
  * The conversation between the player and their agents, and the list of agents to choose from. Both
- * are kept by the lobby bridge and sent to the page (`acp.agents`, `acp.convo_message` and
- * `acp.chat_history`; the source of truth is bridge/crates/bridge-proto, see bridgeV2.ts).
- * Here: reading them, and putting them into words for the page and for the panel in VR.
+ * are kept by the page's agent link (minimalBridge/mcp/chat.ts and sessions.ts).
+ * Here: their shapes, and putting them into words for the page and for the panel in VR.
  */
 
 export const MAX_AGENT_NAME_CHARS = 24;
@@ -11,7 +10,6 @@ export const MAX_CHAT_MESSAGES = 1000;
 /** The id of the agent the bridge hosts itself: it refuses a request while it is busy, others queue theirs. */
 export const HOSTED_AGENT_ID = 'acp';
 const MAX_ID_CHARS = 64;
-const MAX_CLIENT_CHARS = 40;
 const MAX_TEXT_CHARS = 4000;
 
 /** An agent session, as the bridge names it. */
@@ -41,14 +39,6 @@ export interface AgentInfo extends AgentRef {
 export interface AgentTask {
   status: 'working' | 'finished';
   thread?: string;
-}
-
-const MAX_THREAD_CHARS = 80;
-
-function readTask(raw: unknown): AgentTask | null {
-  if (!isObject(raw) || (raw.status !== 'working' && raw.status !== 'finished')) return null;
-  const thread = typeof raw.thread === 'string' ? oneLine(raw.thread, MAX_THREAD_CHARS) : '';
-  return { status: raw.status, ...(thread ? { thread } : {}) };
 }
 
 export interface ChatMessage {
@@ -91,31 +81,6 @@ export function readAgentRef(raw: unknown): AgentRef | null {
   return { id: raw.id, name: name || raw.id };
 }
 
-/** The `agents` of an `agents` event. Anything else, as from a bridge that does not name them, is an empty list. */
-export function readAgents(raw: unknown): AgentInfo[] {
-  if (!Array.isArray(raw)) return [];
-  const seen = new Set<string>();
-  const list: AgentInfo[] = [];
-  for (const item of raw.slice(0, 64)) {
-    const ref = readAgentRef(item);
-    if (!ref || seen.has(ref.id)) continue;
-    seen.add(ref.id);
-    const { client, listening } = item as Record<string, unknown>;
-    const program = typeof client === 'string' ? oneLine(client, MAX_CLIENT_CHARS) : '';
-    const task = readTask((item as Record<string, unknown>).task);
-    list.push({
-      ...ref,
-      ...(program ? { client: program } : {}),
-      ...((item as Record<string, unknown>).thread === true ? { thread: true as const } : {}),
-      ...((item as Record<string, unknown>).working === true ? { working: true as const } : {}),
-      listening: listening === true,
-      ...((item as Record<string, unknown>).silent === true ? { silent: true as const } : {}),
-      ...(task ? { task } : {}),
-    });
-  }
-  return list;
-}
-
 export function readChatMessage(raw: unknown): ChatMessage | null {
   if (!isObject(raw) || typeof raw.id !== 'number' || !Number.isFinite(raw.id)) return null;
   if (raw.from !== 'player' && raw.from !== 'agent') return null;
@@ -145,24 +110,6 @@ export function readChatMessage(raw: unknown): ChatMessage | null {
   return message;
 }
 
-/** The `messages` of a `chat_history` event: the latest `MAX_CHAT_MESSAGES`, oldest first. */
-export function readChatHistory(raw: unknown): ChatMessage[] {
-  if (!Array.isArray(raw)) return [];
-  const list: ChatMessage[] = [];
-  for (const item of raw.slice(-MAX_CHAT_MESSAGES)) {
-    const message = readChatMessage(item);
-    if (message) list.push(message);
-  }
-  return list;
-}
-
-/** `chat` with `message` added, or put in the place of the one it replaces (same `id`). */
-export function mergeChat(chat: readonly ChatMessage[], message: ChatMessage): ChatMessage[] {
-  const at = chat.findIndex((m) => m.id === message.id);
-  if (at >= 0) return chat.map((m, i) => (i === at ? message : m));
-  return [...chat, message].slice(-MAX_CHAT_MESSAGES);
-}
-
 /** For a list to choose from: the name, and the program when the name does not say it. */
 export function agentLabel(agent: AgentInfo): string {
   return agent.client && !agent.name.includes(agent.client) ? `${agent.name} (${agent.client})` : agent.name;
@@ -181,7 +128,6 @@ export function agentActivity(agent: AgentInfo, hosted?: string): string {
 // --- The conversations of the hosted agent (bridge: `sessions`), to choose which one to go on with.
 
 export const MAX_SESSIONS = 9;
-const MAX_SESSION_TITLE_CHARS = 80;
 
 /** One conversation the hosted agent has kept. `title` is the agent's own word for it: text, never HTML. */
 export interface SessionInfo {
@@ -193,14 +139,12 @@ export interface SessionInfo {
   state?: SessionState;
 }
 
-/** `desktop`: it was handed to the Claude desktop app, and takes nothing here until that lets it go. */
-export type SessionState = 'working' | 'asking' | 'starting' | 'ready' | 'error' | 'desktop';
-const SESSION_STATES: readonly string[] = ['working', 'asking', 'starting', 'ready', 'error', 'desktop'];
+export type SessionState = 'working' | 'asking' | 'starting' | 'ready' | 'error';
 
 /** What an open conversation is doing, in a word or two; empty for one that is not open. */
 export function sessionStateWord(state: SessionState | undefined): string {
   if (state === undefined) return '';
-  return { working: 'working', asking: 'asks you', starting: 'starting', ready: 'open', error: 'stopped', desktop: 'on desktop' }[state];
+  return { working: 'working', asking: 'asks you', starting: 'starting', ready: 'open', error: 'stopped' }[state];
 }
 
 /** How the bridge names a conversation while it is open. */
@@ -215,8 +159,6 @@ export interface OpenConvo {
   id: string | null;
   title: string;
   state: SessionState;
-  /** It can be handed to the Claude desktop app. */
-  canDesktop: boolean;
   /** A persona's: it is not among the agent's own conversations. */
   persona?: boolean;
   /** Optional `#rrggbb` body colour for this instance's puppet. */
@@ -272,43 +214,6 @@ export function panelSessions(heard: AgentSessions | null) {
     archived: all.archived.map((s) => ({ id: s.id, title: s.title })),
     canArchive: all.canArchive,
   };
-}
-
-/** A `sessions` event of the bridge. What is not usable in it is left out. */
-export function readSessions(raw: Record<string, unknown>): AgentSessions {
-  const rowsOf = (list: unknown): SessionInfo[] => {
-    const out: SessionInfo[] = [];
-    for (const item of Array.isArray(list) ? list : []) {
-      if (out.length >= MAX_SESSIONS) break;
-      if (!isObject(item) || typeof item.id !== 'string' || !item.id || item.id.length > 512) continue;
-      const title = typeof item.title === 'string' ? item.title.replace(/\s+/g, ' ').trim().slice(0, MAX_SESSION_TITLE_CHARS) : '';
-      const changed = typeof item.changed_ms === 'number' && Number.isFinite(item.changed_ms) ? item.changed_ms : 0;
-      const state = typeof item.state === 'string' && SESSION_STATES.includes(item.state) ? (item.state as SessionState) : undefined;
-      out.push({ id: item.id, title, changedMs: changed, ...(state ? { state } : {}) });
-    }
-    return out;
-  };
-  const sessions = rowsOf(raw.sessions);
-  const current = typeof raw.current === 'string' && sessions.some((s) => s.id === raw.current) ? raw.current : null;
-  const open: OpenConvo[] = [];
-  for (const item of Array.isArray(raw.open) ? raw.open : []) {
-    if (open.length >= MAX_SESSIONS) break;
-    if (!isObject(item) || typeof item.key !== 'string' || !CONVO_KEY.test(item.key) || open.some((o) => o.key === item.key)) continue;
-    const title = typeof item.title === 'string' ? item.title.replace(/\s+/g, ' ').trim().slice(0, MAX_SESSION_TITLE_CHARS) : '';
-    const state = typeof item.state === 'string' && SESSION_STATES.includes(item.state) ? (item.state as SessionState) : 'ready';
-    open.push({
-      key: item.key,
-      id: typeof item.id === 'string' && item.id.length <= 512 ? item.id : null,
-      title,
-      state,
-      canDesktop: item.can_desktop === true,
-      ...(item.persona === true ? { persona: true } : {}),
-      ...(typeof item.color === 'string' && /^#[0-9a-f]{6}$/i.test(item.color) ? { color: item.color.toLowerCase() } : {}),
-      ...(item.paused === true ? { paused: true as const } : {}),
-    });
-  }
-  const front = typeof raw.front === 'string' && open.some((o) => o.key === raw.front) ? raw.front : null;
-  return { sessions, current, can: raw.can === true, open, front, archived: rowsOf(raw.archived).filter((a) => !sessions.some((s) => s.id === a.id)), canArchive: Array.isArray(raw.archived) };
 }
 
 /** What to call a conversation. */

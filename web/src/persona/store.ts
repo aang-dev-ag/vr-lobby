@@ -1,5 +1,5 @@
 import { isDeleted, MAX_PERSONAS, readEntry, type Entry } from './types.ts';
-import type { Persona } from '../world/bridgeV2.ts';
+import type { Persona } from '../world/linkFrames.ts';
 
 /** This browser's copy of the shared personas. Of two copies of one, the higher revision wins. */
 

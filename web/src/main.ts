@@ -120,7 +120,7 @@ import {
   type UiScreenshot,
 } from './world/agentLink.ts';
 import { bridgeMenu } from './world/bridgeSettings.ts';
-import { createBridgeLink } from './world/bridgeRouter.ts';
+import { createBridgeLink } from './world/bridgeLink.ts';
 import { createAssetCache, indexedDbStorage, type AssetMeta } from './world/assets/assetCache.ts';
 import { createAssetOps } from './world/assets/assetOps.ts';
 import type { WorldSoundsSnapshot } from './world/assets/worldSounds.ts';
@@ -149,7 +149,7 @@ import { LiveReply, PanelNews, askKey, canRestart, type AutoApproveWish } from '
 import { blobToBase64 } from './world/base64.ts';
 import { CAPTION_MS, CaptionPanel } from './world/captionPanel.ts';
 import { createRoomUi } from './world/roomUi.ts';
-import { createOwnerQuestions } from './approval/ownerQuestions.ts';
+import { createPersonaDoor } from './persona/door.ts';
 import { agentLinkText } from './world/agentLinkText.ts';
 import { listPhysicsEngines } from './world/physics/registry.ts';
 import { encodeBodyStatePackets } from './world/stateCodec.ts';
@@ -399,7 +399,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const aiSessionNew = $<HTMLButtonElement>('ai-session-new');
   const aiSessionArchive = $<HTMLButtonElement>('ai-session-archive');
   const aiSessionArchived = $<HTMLSelectElement>('ai-session-archived');
-  const aiSessionDesktop = $<HTMLButtonElement>('ai-session-desktop');
   const aiChat = $<HTMLDivElement>('ai-chat');
   const btnAiPanel = $<HTMLButtonElement>('btn-ai-panel');
   const btnAiSend = $<HTMLButtonElement>('btn-ai-send');
@@ -1309,8 +1308,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   lobbyScene.scene.add(readers.group);
   const roomUi = createRoomUi(lobbyScene, () => world.store, (text, to) => aiLink.sendRequest(text, to ? { to } : {}), readers.openOwnLink, (name, data, player) => world.store.emit(checkEmit({ name, peer_id: peerOfSide(player, world.store.localPeerId), ...(data === undefined || data === null ? {} : { data }) }), true), roomPresence({ actors: () => actors, chat: () => aiLink.chat, bodyOf: (by) => bodyOf({ by }), head: () => lobbyScene.getListenerPose().pos, isHeld: (id) => world.runtime.isHeld(id) }));
   roomNote = roomUi.note;
-  // Personas (docs/PERSONAS.md): custom agents the two players set up together. With them, the questions only the player answers.
-  const { personas, questions } = createOwnerQuestions({ stage: lobbyScene, peer: () => peer, link: () => aiLink, storage: browserKeys, friendName: () => remoteDisplayName, say: (text) => showCaption(text), bodyOf: (convo) => agentBodies.bodyOf(convo), friendAgentSays: (body, text, named) => { if (body === undefined || !actorView.say(body, text, performance.now(), true)) captionOnPage(named); }, threads: { list: () => talkableNow().flatMap((t) => { const body = t.to ? agentBodies.bodyOf(t.key) : undefined; return body === undefined ? [] : [{ agent: t.key, name: t.name, body, thread: t.thread === true }]; }), say: (agent, text) => void aiLink.sendRequest(text, { to: agent }) } });
+  // Personas (docs/PERSONAS.md): custom agents the two players set up together, and the approvals only the player answers.
+  const personas = createPersonaDoor({ stage: lobbyScene, peer: () => peer, link: () => aiLink, storage: browserKeys, friendName: () => remoteDisplayName, say: (text) => showCaption(text), bodyOf: (convo) => agentBodies.bodyOf(convo), friendAgentSays: (body, text, named) => { if (body === undefined || !actorView.say(body, text, performance.now(), true)) captionOnPage(named); }, threads: { list: () => talkableNow().flatMap((t) => { const body = t.to ? agentBodies.bodyOf(t.key) : undefined; return body === undefined ? [] : [{ agent: t.key, name: t.name, body, thread: t.thread === true }]; }), say: (agent, text) => void aiLink.sendRequest(text, { to: agent }) } });
   /** The one agent the player talks to; null for whichever agent asks first. The name is for when it has left. */
   let aiTarget: AgentRef | null = handoff?.state.aiAgent?.target ?? null;
   // The conversations' windows, each owned by its agent's body (world/agentWindows.ts).
@@ -1736,7 +1735,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     announce: { settings: () => ({ on: comfort.settings.announce === 'on', volume: Number(comfort.settings.announceVolume) / 100 }), audio: () => (gameVoice.paused ? null : voiceEngine.audioContext), caption: (text) => showCaption(text) },
   }, () => room.apply());
   lobbyScene.screens.elements = screenLink.shared;
-  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, ...readers.panels, actorView, ...changes.panels(), roomUi.panel, personas.panel, voicePicker.panel, keeping.panel], questions.question, (panel) => {
+  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, ...readers.panels, actorView, ...changes.panels(), roomUi.panel, personas.panel, voicePicker.panel, keeping.panel], personas.question, (panel) => {
     if (panel !== personas.panel) personas.blur();
   });
   if (aiPanel.flatCanvas) $('ai-panel').replaceChildren(aiPanel.flatCanvas);
@@ -1928,7 +1927,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       onTrace: (convo, pieces, reset) => agentWindows.trace(convo, pieces, reset),
       requireAssets: (change) => world.media.assets.requireKnown(change),
       onSay: personas.hears(agentSays),
-      ...questions.link,
+      ...personas.link,
       takeScreenshot,
       onVideo: (video) => screenControls.onBridgeVideo(video),
       lobbyAudio: () => voiceEngine.ensureContext(),
@@ -2069,11 +2068,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     aiSessionArchive.title = all.canArchive
       ? 'Puts the conversation you are in away: it is kept, but no longer listed. You can bring it back.'
       : 'The lobby bridge on this PC is from before archiving. Restart it to archive conversations.';
-    // Only a conversation the Claude desktop app can go on with has the button.
-    const inFront = all.open.find((o) => o.key === all.front);
-    aiSessionDesktop.classList.toggle('hidden', !inFront?.canDesktop);
-    aiSessionDesktop.disabled = inFront?.state !== 'ready';
-    aiSessionDesktop.textContent = inFront?.state === 'desktop' ? 'On desktop' : 'To desktop';
     aiSessionArchived.classList.toggle('hidden', all.archived.length === 0);
     aiSessionArchived.replaceChildren(new Option(`Archived (${all.archived.length})…`, ''), ...all.archived.map((s) => new Option(`Restore: ${sessionName(s)}${when(s.changedMs)}`, s.id)));
     aiSessionArchived.value = '';
@@ -2084,10 +2078,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   aiSessionArchive.onclick = () => {
     const open = aiLink.sessions?.current;
     if (open) aiLink.archiveSession(open, true);
-  };
-  aiSessionDesktop.onclick = () => {
-    const front = aiLink.sessions?.front;
-    if (front) aiLink.desktopConvo(front);
   };
   aiSessionArchived.onchange = () => {
     const chosen = aiSessionArchived.value;
@@ -2382,7 +2372,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       width,
       ...(self ? { eye: { pos: self.pos, rot: self.rot } } : {}),
       // Put there for the player to read, and in front of everything else; and the head the picture is taken from.
-      hide: [captionPanel.group, chatPanel.group, friendChats.group, aiPanel.group, talk.group, roomUi.hidden, ...questions.groups(), ...voicePicker.groups(), ...keeping.groups(), ...own],
+      hide: [captionPanel.group, chatPanel.group, friendChats.group, aiPanel.group, talk.group, roomUi.hidden, ...personas.groups(), ...voicePicker.groups(), ...keeping.groups(), ...own],
       faceLabels: (eye) => {
         world.view.update(0, eye);
         actorView.update(actors.shown(), eye, performance.now());
@@ -2756,7 +2746,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     roomUi.update(dtSec);
     readers.update();
     screenLink.update(worldMs);
-    questions.update();
+    personas.update();
     talk.update(dtSec);
   }
 
@@ -3520,7 +3510,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     assetCache.close();
     captionPanel.dispose();
     roomUi.dispose();
-    questions.dispose();
+    personas.dispose();
     chatPanel.dispose();
     friendChats.dispose();
     readers.dispose();
@@ -3965,7 +3955,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     disposeWorld(world);
     captionPanel.dispose();
     roomUi.dispose();
-    questions.dispose();
+    personas.dispose();
     chatPanel.dispose();
     friendChats.dispose();
     readers.dispose();

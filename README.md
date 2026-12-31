@@ -2,43 +2,46 @@
 status: active
 remote: none
 started: 2026-12-26
-next: "begin Milestone 2 (native Steam Frame core: vr-lobby-daemon + vr-lobby-xr), and fix M0.5 f0/f1 cache coherency in M3"
+next: "re-verify the stabilized web client on Windows and headset"
 ---
 
 # vr-lobby
 
-Multiplayer VR pre-game hangout and lobby inspired by Valve Steam Frame's default VR environment. Connects friends across a **native Linux ARM64 OpenXR + Vulkan app on Valve Steam Frame** and a **static GitHub Pages WebGL2 + WebXR browser client on Windows (Valve Index)** with serverless P2P networking (Tailscale `tailcat` signaling + direct WebRTC), high-quality spatial voice chat, floating Vision-Pro-inspired 3D window avatars with speech-driven facial animation, and desktop/floating-window screen sharing for choosing a game together.
+A VR room for two friends to hang out in before a game: spatial voice chat, avatars with tracked hands, shared screens, a shelf of games to start together, and AI agents that build things in the room. It runs in a browser from a static page, and the two players connect directly to each other, with no server of ours in between.
 
-**Status:** active (M0.5 complete; M1 stabilized — `80/80` tests passing, real headset re-verification pending for post-`8e27342` web changes) · **Started:** 2026-12-26 · **Last touched:** 2026-12-27
+| Part | What it is |
+|---|---|
+| [`web/`](web/) | The lobby itself: a static TypeScript + Three.js + WebXR page, published to GitHub Pages. Works in VR (SteamVR in Chrome on Windows, the Steam Frame's browser) and on a flat screen. |
+| [`minimal-bridge/`](minimal-bridge/README.md) | An optional program on the player's PC that forwards to the page what a browser cannot do: running agents, speech servers, the computer's screens and their sound. All product logic stays in the page. |
+| [`communicator/`](communicator/README.md) | Frame Communicator: a native voice client and panel for the Steam Frame, for talking to the lobby from inside a game. |
+| [`tools/desktop-agent/`](tools/desktop-agent/README.md) | An optional Windows helper for controlling a shared screen from VR and for the game shelf. |
 
-## Current Phase
+The players find each other through Tailscale `tailcat` signaling and then talk over direct WebRTC ([protocol/README.md](protocol/README.md)).
 
-**Milestones M0.5 and M1 are complete (stabilized; post-`8e27342` web changes await real headset re-verification):**
-- **M0.5** ([docs/probes/2026-12-26-m05-steam-ui-capture.md](docs/probes/2026-12-26-m05-steam-ui-capture.md)): `frame/crates/capture` (`steam_ui_smoke`) proved zero-copy **`XComposite` + `DRI3 v1.2` UBWC DMA-BUF → Turnip Vulkan NV12 → direct `iris` `/dev/video-enc0` H.264** on the live awake Steam Frame (`60/60` @ `30.51 fps`, `0.296 ms` p95 GPU).
-- **M1:** All 4 pre-code choices confirmed (`vr-lobby-daemon` split, mirror Steam UI as-is, pure-Rust `tailcat-rs` + OrbStack `ubuntu:24.04`, M0.5 done). v1 contract in `protocol/` (including `rtc_signal`, `has_hands`, Game Shelf, `room_tool`, and `backdrop_change`), reproducible pure-Rust `tailcat-rs` WASM builder in `scripts/build-tailcat-wasm.sh` (`245 KB` `.wasm.gz`), and static TypeScript + Vite + Three.js + WebXR client in `web/` (`80/80` Vitest tests).
-- **Live headset baseline (pre-expansion M1 `8e27342`, Windows PC Chrome `159.0.8154.113` + SteamVR `2.19.7` + Steam Link / Steam Frame):** Confirmed in-headset seat anchoring (`Co-Watch` & `Conversational`), `XRWebGLLayer` (`6072×3036` @ ~`80 Hz`, `glError: 0`), `tailcat-rs` signaling + direct WebRTC (`4,189 / 4,190` bidirectional `audio/opus` packets, `0–1 ms` RTT), audible voice (`crbug/933677` muted `<audio>` sink fix), and STUN `srflx` gathering. Subsequent web changes (unified rig, locomotion, hands, permanent lobby link, opt-in live updates, stabilization pass) need a real-headset re-check before starting M2. See [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+## Status
 
-Next: re-verify stabilized `web/` on Windows + headset, then begin **Milestone 2** — native Steam Frame core at full web parity (`vr-lobby-daemon` + `vr-lobby-xr`).
+Active. The focus is stabilizing the web client; the next step is checking it again on Windows with a headset. On 2026-12-30 the earlier bridges and the native Steam Frame VR client (`frame/`) were removed: the only bridge is the Minimal Bridge, and the Steam Frame keeps the Frame Communicator. What is being worked on, and the rules for working on it, are in [AGENTS.md](AGENTS.md); dated history is in [NOTES.md](NOTES.md).
 
-## Quickstart (`web/` Client & `tailcat-rs` WASM)
+## Quickstart
 
 ```bash
-# 1. Build tailcat-rs WASM bundle into web/public/tailcat/ (gitignored)
+# 1. Build the tailcat-rs WASM bundle into web/public/tailcat/ (gitignored)
 ./scripts/build-tailcat-wasm.sh
 
-# 2. Install deps, run unit tests, typecheck, and build static dist/
+# 2. Install dependencies, test, typecheck and build
 cd web
 pnpm install
 pnpm test
 pnpm typecheck && pnpm build
 
-# 3. Preview locally (supports ?transport=local&room=<id> for 2-tab tests)
-# For Windows VR testing over LAN, forward port 5173 to the Windows PC's localhost:5173
-# (e.g. over SSH or your remote-forwarding tool of choice).
+# 3. Preview locally (?transport=local&room=<id> connects two tabs without Tailscale)
+# For VR on another PC, forward port 5173 to that PC's localhost:5173.
 pnpm preview
 ```
 
-## Controls, Desktop Control & Live Updates (`web/`)
+Checks to run before pushing each part are listed in [AGENTS.md](AGENTS.md#setup-fresh-clone-worktree-or-cloud-environment). The bridge and the communicator have their own build steps in their READMEs.
+
+## In the lobby
 
 - **One permanent lobby link:** whoever presses **Create Lobby** first gets a lobby address that never changes — its key is saved in that browser, and the link (`…/#invite=tc…`) appears in the address bar. Both players bookmark that same link. Opening it joins automatically when you click the scene (never HUD controls/inputs), press a non-modifier key outside the HUD, or press **Join Lobby**: the browser holding the key opens the lobby, the other one dials it with exponential backoff, in either order. If someone reloads or drops, both sides reconnect on their own. **Reset Link** forgets the saved key so you can rotate the link; private browsing warns that the link resets on reload.
 - **Screens:** share as many windows as you like (up to 16). They start in front of their owner — the host's on the left, the guest's on the right — and you move each one by the handle above it, tilt it from that handle’s menu, and resize it from its corner; your friend sees it in the same place. Every screen is shared, and says so above it, unless you switch it to Private in that menu. A strip under a shared screen says whether your clicks reach your desktop (green), what is missing (amber), or that a friend's screen is view-only.
@@ -54,7 +57,7 @@ pnpm preview
   - **Screens** — the screens of the computer your lobby bridge runs on, to show and hide, and **Mouse control** for them. Windows of the PC you play on are shared with **Share Steam Window** on the page.
   - **Room** — where you sit (**Side by side** or **Face to face**), the **background**, which either player can change and which changes for both (Night Void, Painted Night, Synthwave Sunset, Nebula, Ink Mountains, Stained Glass, Northern Lights, Liquid Marble; if you each had a different one, the host's wins when you meet; to add one, add an entry to `web/src/scene/backdrops.ts`), your **friend's voice volume** and **Recentre me**.
   - **Agent** — your AI agent on or off, its **conversation** and **panel**, **Show agent** (your next words go with a picture of what you see), whom you **talk to**, whether agents' **voices** are played, and which provider, model and effort it runs on.
-  - **Bridge** — the programs on your PC. **Update helper** checks the helper and, if this page comes with a newer one, updates it on the spot (helpers installed before this button existed download the setup instead, which you run once). With your agent on, **Status** shows what your [lobby bridge](bridge/README.md#settings-from-the-lobby) runs with and **Configure** lends your agents and voice to [personas](docs/PERSONAS.md) and changes its usual voice, the language you speak, your forwarded screens’ resolution, frame rate and quality, and its update check.
+  - **Bridge** — the programs on your PC. **Update helper** checks the helper and, if this page comes with a newer one, updates it on the spot (helpers installed before this button existed download the setup instead, which you run once). With your [lobby bridge](minimal-bridge/README.md) paired, **Status** shows what it offers (programs, endpoints, screens, its MCP address) and **Configure** chooses your agent, your forwarded screens’ quality and [sound](docs/SCREEN-AUDIO-ARCHITECTURE.md), speech to text and the agents’ voice, lends your agents to your friend’s [personas](docs/PERSONAS.md), and switches auto-approve.
   - **Settings** — only for you, remembered in this browser. **Moving:** snap turning (15, 30, 45 or 90°), smooth turning (three speeds) or none; walking smoothly, by teleport (push the walking stick forward to aim, let go to jump) or not at all; walking speed; whether forward is where you look or where your hand points; which stick walks; wrist rotation direction (normal or reversed) when turning held objects. **Comfort:** a vignette while moving, a blink on snap turns and teleports, your height in 5 cm steps, personal space (your friend is not drawn closer than 0.6 m) and **Reset all settings**. **Sound:** whether updates are announced, and how loudly. A new player gets 30° snap turns, smooth walking and no extras.
   - **Connection & performance** (press the top line) — **Overview** (graphs of frame rate, round trip, upload and download over the last minute, frame times, memory), **Network** (route, traffic by kind, loss, shared screen), **Voice** (estimated delay from your friend's mouth to your ear and its parts, jitter, gaps, speech-to-text time), **History** (when your friend joined and left) and **Fix** (what looks wrong and what to do, plus **Restart sound**, **Copy report** and **Reset graphs**). Everything is measured on your machine; nothing extra is sent. The report holds no names, addresses or links.
 - **Windows:** the ones that games and agents put in the room, web pages opened from them, and your agent’s panel are for both of you: your friend sees them where they stand and presses, scrolls and types in them as you do. Conversations with agents they see and scroll. A window that is seen by both says **Shared** in its title bar; switch it to **Private** in its handle’s menu (below). Windows you open yourself, such as Personas and Ideas, those with your computer’s screen or a file of yours in them, and pages pulled off the wrist menu start private, and you share them there. What works on your computer stays yours to press: permission questions, auto-approve, and opening a page in your browser. An agent knows who it belongs to and, by the names you set, which of you spoke to it or pressed its button; how it treats your friend is its own call, and it runs nothing unasked for them unless you allowed that.
@@ -71,61 +74,50 @@ pnpm preview
 - **Games with their own voice chat (experimental, Windows helper version 6):** when a game on your PC opens the microphone, the lobby's voice chat pauses by itself — your friend stops hearing you through the lobby and you stop hearing them — and comes back when you close that game. It stays paused while the game runs, even between matches or with push-to-talk. A mic you had muted yourself stays muted afterwards. **Resume Voice** (where **Mute Mic** normally is) brings it back early, for that run of the game. Your friend sees that you are paused, and the game's name only if you approved it for the shelf. It works for Steam games and programs you added to the shelf, however they were started, while the page is connected to the helper (game shelf on, or a screen shared). [How it decides](tools/desktop-agent/README.md#games-with-their-own-voice-chat).
 - **Live updates:** every build publishes `version.json`. Open pages poll it every 30 s and swap a newer build in by themselves, keeping the WebRTC connection and VR session. The new code loads in the background (Three.js is a separate file, reused if unchanged) and goes in once the player has been idle for a moment: never while a button, key or cartridge is held, during typing, a launch countdown, or while connecting. `?autoupdate=0` pins the page to the build it opened with.
 
-## Updating the Steam Frame client
-
-The native Frame install includes `~/Applications/vr-lobby/bin/vr-lobby-update`, built with [`self_update`](https://github.com/jaemk/self_update). Every push to `main` that changes the client publishes a new release, and there is no stable channel. The updater checks GitHub Releases tagged `frame-v0.2.<n>` for assets `vr-lobby-frame-aarch64-unknown-linux-gnu.tar.gz` and `SHA256SUMS`:
-
-```sh
-~/Applications/vr-lobby/bin/vr-lobby-update check     # show latest available release
-~/Applications/vr-lobby/bin/vr-lobby-update install   # verify, install all files atomically, restart daemon
-```
-
-`install` enforces `https://` and a GitHub host allowlist (`http://` is allowed only on loopback for `--api-base-url` tests), selects only the exact archive asset name, rejects symlinks and special files in the extracted archive (without following symlinks when checking or running `chmod +x`), and requires a release digest or `SHA256SUMS` entry. When compiled with `VR_LOBBY_RELEASE_PUBKEY` (or passed `--public-key`), it fails closed unless `SHA256SUMS.sig` passes strict Ed25519 verification before trusting `SHA256SUMS`; unsigned releases never execute the staged `vr-lobby-update --version` binary unless `--allow-unsigned-exec` is passed. It then swaps `bin/{vr-lobby-update,vr-lobby-daemon,vr-lobby-xr,vr-lobby-moonlight}` and the launcher scripts in one `MoveAll` transaction (rollback on failure). It restarts an active `vr-lobby-daemon.service`; `vr-lobby-xr` picks up the new build on its next launch. Release builds get their version from the workflow; local builds report `0.1.0`, so any release replaces them.
-
-No Frame release is built at present: the GitHub Actions workflow for it was removed on 2026-12-28, until the client is worked on again. `scripts/build-frame.sh` and `scripts/deploy-frame.sh` build and copy the client and `vr-lobby-update`.
-
 ## Deploy (GitHub Pages)
 
-[`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml) publishes `web/dist/` to GitHub Pages on every push to `main` (or manually via **Actions → Deploy static site to GitHub Pages → Run workflow**). It restores the gitignored, pinned `tailcat-rs` WASM bundle (`web/public/tailcat/{tailcat.js,main.wasm,main.wasm.gz}`) from the Actions cache, rebuilding it only when `scripts/build-tailcat-wasm.sh` changes or the cache has expired, then runs the Vite build and uploads the static site. Beside the page it publishes the bridge's [shared pack](docs/BRIDGE-EXTENSIONS.md#the-shared-pack) (`pack/`), signed in a job of its own, under `/bridge-pack/v1/`; a pack that fails its check does not hold the page back. It runs no checks on the page: [`check-web.yml`](.github/workflows/check-web.yml) runs tests, typecheck, lint, module boundaries, the bundle check and the rule sandbox check in parallel, and a failure there does not stop the publish.
+[`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml) publishes `web/dist/` to GitHub Pages on every push to `main` (or manually via **Actions → Deploy static site to GitHub Pages → Run workflow**). It restores the gitignored, pinned `tailcat-rs` WASM bundle (`web/public/tailcat/{tailcat.js,main.wasm,main.wasm.gz}`) from the Actions cache, rebuilding it only when `scripts/build-tailcat-wasm.sh` changes or the cache has expired, then runs the Vite build and uploads the static site. It runs no checks on the page: [`check-web.yml`](.github/workflows/check-web.yml) runs tests, typecheck, lint, module boundaries, the bundle check and the rule sandbox check in parallel, and a failure there does not stop the publish.
 
 One-time repository setup: **Settings → Pages → Build and deployment → Source: GitHub Actions**. The published site is `https://<owner>.github.io/vr-lobby/`; `base: './'` in `web/vite.config.ts` keeps assets working under that subpath.
+
+The [Minimal Bridge](.github/workflows/release-minimal-bridge.yml) and the [Frame Communicator](.github/workflows/release-communicator.yml) are published as GitHub Releases from `main` in the same way. Nothing has a stable channel, so every protocol keeps working with the version before it ([AGENTS.md](AGENTS.md#guardrail-versioned-protocols-one-version-back)).
 
 ## Layout
 
 | Path | What |
 |---|---|
-| [REQUIREMENTS.md](REQUIREMENTS.md) | Confirmed user requirements, guardrails, phased scope, and confirmed pre-code choices |
-| [NOTES.md](NOTES.md) | Project rationale, cross-cutting hardware/platform traps, and dated status history |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | v1 architecture & implementation plan (2 thin clients, pluggable avatar subsystem, probe-grounded video/voice pipelines, milestones) |
-| [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Verified M1 headset baseline, CDP + SteamVR troubleshooting workflow, and symptom → root cause → fix reference |
-| [`agents/memory/`](agents/memory/README.md) | Shared notes for coding agents (entry point: [AGENTS.md](AGENTS.md)) |
-| `protocol/` | Frozen v1 wire contract (`README.md`, `schema.json`, deterministic `test-vectors.json`) shared by `web/` and `frame/crates/proto` |
-| `scripts/build-tailcat-wasm.sh` | Pinned `spullara/tailcat-rs` WASM build script (`tailcat.js` + `main.wasm` + `main.wasm.gz` → `web/public/tailcat/`) |
-| `web/` | Static TypeScript + Vite + Three.js + Vitest WebGL2/WebXR client (GitHub Pages compatible, `base: './'`) |
-| [`tools/desktop-agent/`](tools/desktop-agent/README.md) | Experimental (Windows-only, outside core v1 milestones): PowerShell helper turning pointer events into mouse input and listing/starting installed Steam games for the game shelf (localhost-only, token/origin-paired) |
-| [`bridge/`](bridge/README.md) | Experimental (outside core v1 milestones): `vr-lobby-bridge`, the local Rust program through which an AI agent acts in the lobby over MCP, what the player says is written down and a computer's screen is forwarded (loopback-only, token/origin-paired). Its protocol with the page: [protocol/bridge-v2.md](protocol/bridge-v2.md) |
-| [docs/TUTORIAL-PERSONAS.md](docs/TUTORIAL-PERSONAS.md) | Personas and T3 Code threads in the room: brief setup, how to talk to them, what to expect |
-| [docs/AGENT-WORLD.md](docs/AGENT-WORLD.md) | Agent world design: replicated entities, hot-swappable physics, assets, rule sets and their sandbox, speech, screenshots, the bridge, security, phases |
-| [docs/AGENT-WORLD-GUIDE.md](docs/AGENT-WORLD-GUIDE.md) | How to bring an agent into the lobby, talk to it, and build things with it; the rule language and script API; worked examples |
-| [docs/WORLD-PHYSICS.md](docs/WORLD-PHYSICS.md) | The physics engines, live engine swap, motion by a script, and how to add an engine |
-| [protocol/world.md](protocol/world.md) | Wire spec of the `world`, `world-state` and `world-assets` data channels |
-| `frame/` | Native Steam Frame Rust workspace (`Dockerfile.dev` `ubuntu:24.04` ARM64, `crates/capture` M0.5 smoke test) |
-| `frame/crates/update/` | `vr-lobby-update` self-updater using `self_update` (GitHub `frame-v*` releases, `SHA256SUMS`, atomic multi-file install) |
-| [docs/probes/2026-12-26-m05-steam-ui-capture.md](docs/probes/2026-12-26-m05-steam-ui-capture.md) | M0.5 live awake Steam UI capture & `iris` H.264 verification (`DRI3` UBWC winner vs. `AcquireOverlayView` err 23) |
-| [docs/probes/2026-12-26-steam-frame-probes.md](docs/probes/2026-12-26-steam-frame-probes.md) | Live read-only Steam Frame hardware probes (`SteamOS 0.5.12`, `IVROverlayView`, `DRI3` UBWC, `iris` V4L2, PipeWire AEC, Vulkan/OpenXR) |
-| [docs/research/README.md](docs/research/README.md) | Research index, cross-report reconciliations, and probe status summary |
-| [docs/research/01-steam-frame-native-and-stack.md](docs/research/01-steam-frame-native-and-stack.md) | Steam Frame native Linux ARM64 OpenXR + Vulkan best practices & cross-platform engine matrix |
-| [docs/research/02-prior-art-and-inspiration.md](docs/research/02-prior-art-and-inspiration.md) | Commercial & open-source VR lobby prior art, UX ergonomics, and Stardust XR/WayVR patterns |
-| [docs/research/03-p2p-networking-tailscale-tailcat.md](docs/research/03-p2p-networking-tailscale-tailcat.md) | Tailscale `tailcat`/`tailcatchat`, Chrome 147 LNA, WebRTC transport, and zero-server signaling |
-| [docs/research/04-windows-webxr-and-screen-share.md](docs/research/04-windows-webxr-and-screen-share.md) | Windows Chromium WebXR + Valve Index, WebXR Layers text crispness, and `getDisplayMedia()` UX |
-| [docs/research/05-steam-frame-window-share-and-codecs.md](docs/research/05-steam-frame-window-share-and-codecs.md) | Steam Frame floating-window capture matrix (no root), Qualcomm `iris` V4L2 codecs, and Opus/PipeWire AEC |
-| [docs/research/06-avatars-and-speech-facial-animation.md](docs/research/06-avatars-and-speech-facial-animation.md) | Vision-Pro-style floating 3D window avatars, pose sync, eye gaze, and v1→v2 speech-to-face animation |
-| `docs/research/raw/` | 6 verbose raw research dossiers (`01-*-raw.md`–`06-*-raw.md`) saved verbatim from each subagent session |
+| [AGENTS.md](AGENTS.md) | Current focus, guardrails and the checks to run; the entry point for coding agents |
+| [REQUIREMENTS.md](REQUIREMENTS.md) | What to build and the guardrails |
+| [NOTES.md](NOTES.md) | Rationale, platform traps and dated history |
+| [`agents/memory/`](agents/memory/README.md) | Shared notes for coding agents |
+| `web/` | The lobby page (TypeScript, Vite, Three.js, Vitest). Product logic for the bridge is in `web/src/minimalBridge/` |
+| [`minimal-bridge/`](minimal-bridge/README.md), `minimal-bridge-tray/` | `vr-lobby-minimal-bridge` (loopback only, paired by token and origin) and its tray icon, which restarts and updates it |
+| [`sidecars/moonlight/`](sidecars/moonlight/README.md) | `vr-lobby-moonlight` (GPL-3.0-or-later): receives a computer's screen and sound from Sunshine or Apollo for the bridge |
+| [`communicator/`](communicator/README.md) | Frame Communicator |
+| `crates/` | Rust crates shared by the communicator, the bridge and its tray: `proto` (peer wire protocol, Moonlight sidecar IPC), `net` (signaling, STUN, TURN), `voice` (PipeWire, Opus, HRTF), `updater` (signed self-update) |
+| [`tools/desktop-agent/`](tools/desktop-agent/README.md) | Windows helper: mouse and keyboard on a shared screen, the game shelf, games with their own voice chat |
+| [`tools/voice-tts/`](tools/voice-tts/README.md) | A local text-to-speech server for agents' voices on Apple Silicon |
+| `protocol/` | Wire contracts: between the two players ([README.md](protocol/README.md), `schema.json`, `test-vectors.json`), the agent world ([world.md](protocol/world.md)), page and bridge ([minimal-bridge-v1.md](protocol/minimal-bridge-v1.md)), an agent's panel ([agent-ui.md](protocol/agent-ui.md)) |
+| `scripts/` | The pinned `tailcat-rs` WASM build, repository checks and Git hooks |
 
-## Notes
+## Documentation
 
-- Decisions, hardware traps, and status history live in [NOTES.md](NOTES.md).
+| Document | About |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Design and milestones |
+| [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Headset baseline, how to debug with SteamVR, and symptoms with their causes and fixes |
+| [docs/UI-COMPONENTS.md](docs/UI-COMPONENTS.md) | The reusable components of the room, windows and objects |
+| [docs/AGENT-WORLD-GUIDE.md](docs/AGENT-WORLD-GUIDE.md) | Bringing an agent into the lobby, talking to it and building with it; worked examples |
+| [docs/AGENT-WORLD.md](docs/AGENT-WORLD.md), [docs/WORLD-PHYSICS.md](docs/WORLD-PHYSICS.md) | Design of the agent world; its physics engines |
+| [docs/EMBODIED-AGENTS.md](docs/EMBODIED-AGENTS.md), [docs/AGENT-LAYERS.md](docs/AGENT-LAYERS.md) | Puppets and agents with a body; how agents, personas and puppets are layered |
+| [docs/PERSONAS.md](docs/PERSONAS.md), [docs/TUTORIAL-PERSONAS.md](docs/TUTORIAL-PERSONAS.md) | Personas: design, and a short tutorial |
+| [docs/ACP-AGENT-UI.md](docs/ACP-AGENT-UI.md) | The hosted agent and the panel it writes |
+| [docs/MINIMAL-BRIDGE-PLAN.md](docs/MINIMAL-BRIDGE-PLAN.md) | Why the bridge only forwards, and what it may never grow |
+| [docs/SCREEN-AUDIO-ARCHITECTURE.md](docs/SCREEN-AUDIO-ARCHITECTURE.md) | How a shared screen's sound is captured, sent and heard |
+| [docs/STORAGE.md](docs/STORAGE.md) | What the lobby keeps, and what it shares |
+| [docs/IDEAS.md](docs/IDEAS.md) | Backlog of ideas |
+| [docs/probes/](docs/probes/), [docs/research/README.md](docs/research/README.md) | Dated hardware probes and the research behind the first design; some of it is about the removed native client |
 
 ## Related
 
-- Framecorder (upstream MIT reference for Qualcomm `iris` V4L2 capture/encode): <https://github.com/coah80/framecorder>
+- Framecorder (upstream MIT reference for Qualcomm `iris` V4L2 capture and encode): <https://github.com/coah80/framecorder>

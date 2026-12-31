@@ -147,8 +147,6 @@ export function openConvo(slot: Slot, title: string): OpenConvo {
     name: nameOf(slot),
     title,
     state: stateOf(slot),
-    // Handing a conversation to a desktop app is gone for good.
-    canDesktop: false,
     home: slot.place ?? `instance:${slot.key}`,
     ...(slot.persona ? { persona: true } : {}),
     ...(slot.persona?.color ? { color: slot.persona.color } : {}),

@@ -11,7 +11,6 @@ import {
   readChange,
   readErrors,
   readPanel,
-  readProviders,
   readState,
   type ContainerNode,
   type PanelNode,
@@ -263,25 +262,7 @@ describe('readState and the host frames', () => {
     expect(readChange(null)).toBeNull();
   });
 
-  it('reads providers and agent model/effort selectors', () => {
-    expect(readProviders({
-      active: 'oc',
-      providers: [
-        { id: 'oc', name: 'OpenCode', transport: 'relay' },
-        { id: 'bad id', name: 'Bad', transport: 'stdio' },
-        { id: 'pi', name: 'Pi', transport: 'unknown' },
-      ],
-    })).toEqual({
-      active: 'oc',
-      providers: [
-        { id: 'oc', name: 'OpenCode', transport: 'relay' },
-        { id: 'pi', name: 'Pi', transport: 'stdio' },
-      ],
-    });
-    expect(readProviders({ active: 'missing', providers: [{ id: 'a', name: 'A', transport: 'ws' }] })).toEqual({
-      active: null,
-      providers: [{ id: 'a', name: 'A', transport: 'ws' }],
-    });
+  it('reads the agent model/effort selectors', () => {
     const ag = readAgent({
       name: 'OpenCode',
       status: 'idle',

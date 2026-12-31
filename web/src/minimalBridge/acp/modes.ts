@@ -185,7 +185,7 @@ export class SessionModes {
 }
 
 /**
- * Agents whose asking mode has a name that is not generic (matching legacy `agents.json`).
+ * Agents whose asking mode has a name that is not generic.
  * OpenCode offers only `build` and `plan`; `build` asks through ACP permissions when configured.
  */
 export function knownAskMode(agentName: string, providerId: string): string | undefined {

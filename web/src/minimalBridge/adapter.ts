@@ -1,9 +1,9 @@
 /**
- * The page's end of the Minimal Bridge (docs/MINIMAL-BRIDGE-PLAN.md §4.3, I2): the same `AgentLink` as
- * world/agentLink.ts, so that the rest of the page does not know which bridge it has. The connection is
- * transport.ts; what the legacy bridge did itself is hosts.ts.
+ * The page's end of the Minimal Bridge (docs/MINIMAL-BRIDGE-PLAN.md §4.3, I2): the `AgentLink` of
+ * world/agentLink.ts, which is all the rest of the page knows of it. The connection is transport.ts;
+ * what the bridge leaves to the page is hosts.ts.
  *
- * Loaded with a dynamic `import()` by world/bridgeRouter.ts: nothing may import it statically.
+ * Loaded with a dynamic `import()` by world/bridgeLink.ts: nothing may import it statically.
  */
 import type { BridgeConfig } from '../world/bridgeSettings.ts';
 import { PERSONA_CHOICE, type AgentInfo, type ChatMessage } from '../world/agentChat.ts';
@@ -45,7 +45,7 @@ export interface MinimalAdapterDeps {
 
 const EMPTY_VIDEO: BridgeVideoState = { sources: [], wanted: [], pictures: [] };
 
-/** A bridge's address may name it by `bridge=minimal` alone, without the path of its socket. */
+/** A bridge's address may leave out the path of its socket. */
 function socketUrl(url: string): string {
   const text = url.trim() || DEFAULT_MINIMAL_URL;
   try {
@@ -507,8 +507,6 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
       sendUnlessGone((acp) => (id?.startsWith(PERSONA_CHOICE) ? acp.frontConvo(id.slice(PERSONA_CHOICE.length)) : acp.openSession(id))),
     frontConvo: (key) => sendUnlessGone((acp) => acp.frontConvo(key)),
     archiveSession: (id, archived) => sendUnlessGone((acp) => acp.archiveSession(id, archived)),
-    // The handoff to a desktop app is gone for good.
-    desktopConvo: () => false,
     get canControlConvo() {
       return live()?.acp.canControlConvo ?? false;
     },
@@ -533,7 +531,6 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     resolveChange: (action) => live()?.agentUi.resolveChange(action) ?? false,
     sendPersona: (message) => live()?.personas?.sendPersona(message) ?? false,
     // This bridge runs no scripts of its own, so it never asks.
-    answerScript: () => false,
     mayMove: (caller, target) => live()?.mayMove(caller, target) ?? false,
 
     get hasSettings() {

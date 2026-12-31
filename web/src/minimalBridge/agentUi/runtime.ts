@@ -1,6 +1,5 @@
 /**
- * The host of the agent's panels, one per conversation (`protocol/agent-ui.md`), which the legacy
- * bridge ran itself. The agent changes its panel through the `ui_*` tools, the player presses its
+ * The host of the agent's panels, one per conversation (`protocol/agent-ui.md`). The agent changes its panel through the `ui_*` tools, the player presses its
  * controls, and the one in front is shown through [`AgentUiCallbacks`].
  */
 import type { Change } from '../../agentUi/types.ts';

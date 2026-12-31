@@ -40,8 +40,8 @@ page number and Up, Down and Top. All boards are one size (`BOARD_M`). The What'
 each one. For the lobby's own code.
 
 A question only the player may answer is a window of a second `UiWindows` set with the `approval` frame
-([personas](PERSONAS.md#3-approval), and whether a [script](BRIDGE-EXTENSIONS.md#the-question-in-the-lobby) may run):
-no agent's window op reaches it or can look like it. `web/src/approval/ownerQuestions.ts` holds those questions and shows one at a time.
+([personas](PERSONAS.md#3-approval)):
+no agent's window op reaches it or can look like it. `web/src/persona/controller.ts` holds that set, and `web/src/persona/view/approval.ts` draws the question.
 
 
 ```ts

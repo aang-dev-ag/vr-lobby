@@ -1,9 +1,10 @@
 # Minimal Bridge (2026-12-29)
 
-`minimal-bridge/` is the forwarder-only alternative to `bridge/`; its product logic is `web/src/minimalBridge/`. Plan
+`minimal-bridge/` is the lobby's only bridge, and it only forwards; its product logic is `web/src/minimalBridge/`.
+The legacy `bridge/` it replaced was removed on 2026-12-30. Plan
 and reasons: [docs/MINIMAL-BRIDGE-PLAN.md](../../docs/MINIMAL-BRIDGE-PLAN.md), wire:
 [protocol/minimal-bridge-v1.md](../../protocol/minimal-bridge-v1.md). Unless a point says otherwise, it is taken from
-the plan's audit of `bridge/` and its research, not measured on this code.
+the plan's audit of the legacy bridge and its research, not measured on this code.
 
 ## State (2026-12-29)
 
@@ -11,8 +12,9 @@ the plan's audit of `bridge/` and its research, not measured on this code.
   storage (W1), the MCP server and room tools (W2), the ACP client (W3), the agent's panel (W4), speech, voice
   commands and link reader (W5), personas and video (W6), and the adapter that makes them one `AgentLink` (I2:
   `adapter.ts`, `hosts.ts`, `pageOps.ts`, `bridgeConfigView.ts`, `personaStage.ts`, `lobbyCommands.ts`).
-  `web/src/world/bridgeRouter.ts` loads them only for a URL with `/minimal/v1` or `?bridge=minimal`.
-- Not yet run end to end against `minimal-bridge/`.
+  `web/src/world/bridgeLink.ts` loads them at the first `connect`, with a dynamic `import()`: there is no other
+  client and no routing by URL.
+- End to end against the compiled bridge: `node scripts/check-minimal-bridge-e2e.mjs` in `web/`.
 - Not carried over from the legacy bridge: answers are spoken when the turn ends, not sentence by sentence as they are
   written; there is no `puppet_voice`, on purpose ([AGENT-LAYERS.md](../../docs/AGENT-LAYERS.md): a voice is a persona's or
   the player's; `lobby_voice` is the one exception, an agent's own choice for as long as the page lasts); personas are offered no MCP tools (the manifest does not say which endpoint
@@ -41,8 +43,7 @@ the plan's audit of `bridge/` and its research, not measured on this code.
 
 ## Tray (2026-12-30)
 
-- `minimal-bridge-tray/` runs `serve --exit-with-stdin` and updates with `bridge/crates/updater` (move that crate out
-  before `bridge/` is deleted). No macOS releases, so Update Now fails on a Mac. Menu clicks were not tried by hand,
+- `minimal-bridge-tray/` runs `serve --exit-with-stdin` and updates with `crates/updater`. No macOS releases, so Update Now fails on a Mac. Menu clicks were not tried by hand,
   and nothing was run on Windows.
 
 ## Page
@@ -126,8 +127,8 @@ the plan's audit of `bridge/` and its research, not measured on this code.
   body's place are filed under it, and a reopened conversation keeps it. Records with `persona` are persona instances:
   `Records.of` leaves them out, so they are not listed or opened as the agent's own.
 - `persona.*` frames between the page and its own persona host carry instance fields the legacy protocol lacks
-  (`web/src/persona/instances.ts`); the types in `world/bridgeV2.ts` are generated from Rust and stay as they are.
-  `put_away` in `persona.state` is how the window knows of instances: send a legacy bridge none of those fields.
+  (`web/src/persona/instances.ts`); the types in `world/linkFrames.ts` are kept by hand since 2026-12-30.
+  `put_away` in `persona.state` is how the window knows of instances.
 - Moving another agent's body needs the owner's yes (`moveGate.ts`, `AGENT-LAYERS.md` §5). A new tool that moves a
   puppet sets `moves: true` in its `run`; a new script op that does goes into `MOVING` (`world/agentBodies.ts`). A rule
   set's owner is `RuleSet.by`, taken from the `by`/`convo` of `rules_load`: whoever loads one for an agent passes both.
@@ -151,7 +152,7 @@ the plan's audit of `bridge/` and its research, not measured on this code.
 - A coding agent on a computer of either bridge adds `http://127.0.0.1:47815/mcp` (Streamable HTTP, no token, no
   `?tag=`), or `vr-lobby-minimal-bridge mcp-stdio --url http://127.0.0.1:47815/mcp`. On the computer of a further
   bridge it reaches the page through the forwarding one, while the page is connected (tried 2026-12-30: `initialize`
-  and `tools/list` were answered by the page). Port `47810` is the legacy bridge's.
+  and `tools/list` were answered by the page).
 - Call `lobby_debug`: it changes nothing and makes no puppet, which most other tools do. Then `since: <next>` for what
   came after. The log is the page's memory (300 events, `web/src/diag/debugLog.ts`): a reload or live update empties
   it, so read it before reloading.

@@ -30,7 +30,6 @@ Confirmed both **in-headset** and via live **Chrome CDP + SteamVR logs**:
 ### Not Yet Verified on Two Physical Machines
 - **Symmetric NAT / CGNAT traversal:** Direct STUN (`host`/`srflx`) will not punch through symmetric NAT; supply ephemeral credentials in the **TURN Config** drawer until M4 automates Cloudflare Realtime TURN.
 - **Interactive OS screen-share picker:** `getDisplayMedia()` picker clicks were not automated over CDP; start sharing in 2D Chrome before clicking **Enter VR**, or use SteamVR Dashboard → Desktop View (`visible-blurred`).
-- **Native Steam Frame client (M2/M3):** Windows WebXR verified; native ARM64 `vr-lobby-daemon` + `vr-lobby-xr` comes next in M2.
 
 ---
 

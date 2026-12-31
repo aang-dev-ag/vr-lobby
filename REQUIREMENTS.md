@@ -2,6 +2,8 @@
 
 *Parsed from the project kickoff request and confirmed on 2026-12-26 following live Steam Frame read-only probes ([docs/probes/2026-12-26-steam-frame-probes.md](docs/probes/2026-12-26-steam-frame-probes.md)). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the v1 implementation plan and §7 for the 4 remaining pre-code confirmations.*
 
+*Changed 2026-12-30: the native Steam Frame VR client (`frame/`, milestones M2 and M3) was removed. On the Steam Frame the lobby is the web client in its browser, and the [Frame Communicator](communicator/README.md) is its native voice client and panel. What this document says about a native Frame app is kept as the original requirement, not as something in the repository.*
+
 ---
 
 ## 1. Vision & Primary Use Case
@@ -120,7 +122,7 @@ Create a **multiplayer VR environment / pre-game lobby** inspired by the calm, l
 
 All 4 choices in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §6 are **confirmed**:
 
-1. **Background voice daemon split on Frame — Confirmed:** Split `vr-lobby-daemon` (net + voice + PipeWire mic watcher) from `vr-lobby-xr` (3D scene + Steam UI capture) so voice survives games *without* native voice chat and auto-disables when a game opens the mic.
+1. **Background voice daemon split on Frame — Confirmed (the native client was removed on 2026-12-30):** Split a voice daemon (net + voice + PipeWire mic watcher) from the VR app (3D scene + Steam UI capture) so voice survives games *without* native voice chat and auto-disables when a game opens the mic.
 2. **Steam UI sharing UX on Frame — Confirmed:** Mirror the active `valve.steam.gamepadui.main` overlay into the shared lobby screen as-is while browsing it with Steam's standard dashboard laser (no custom Steam UI replacement in v1).
 3. **Signaling & build toolchain — Confirmed:** Use pure-Rust **`tailcat-rs`** (verified building to `245 KB` gzipped WASM on Mac with Homebrew LLVM) + **OrbStack `ubuntu:24.04` ARM64** container for `glibc 2.39` builds.
 4. **Starting order — Confirmed:** **M0.5** already passed on live awake Steam Frame; **M1** (shared `protocol/` + static `web/` client + real `tailcat-rs` WASM + minimal abstracted avatar subsystem) implemented on 2026-12-26.

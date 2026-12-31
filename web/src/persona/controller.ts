@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { asGuest, guestActing } from '../ui/guest.ts';
 import { UiWindows } from '../ui/windows.ts';
-import type { BridgeMessage, Grant, PageMessage, Persona, Prompt } from '../world/bridgeV2.ts';
+import type { BridgeMessage, Grant, PageMessage, Persona, Prompt } from '../world/linkFrames.ts';
 import { agentSetup } from './agentSetup.ts';
 import { pressRoster, rosterOf, type RosterVerb } from './roster.ts';
 import { ACTIVITY_PAGE } from './view/activity.ts';

@@ -1,12 +1,12 @@
 /**
- * What the MCP sessions share, which the legacy bridge's hub did: who the agents are and whether they
+ * What the MCP sessions share: who the agents are and whether they
  * are still there, the player's requests that wait for one (`lobby_next_request`), and what happened in
  * the world since it was last asked (`world_events`).
  *
  * A program that has the lobby among its MCP servers connects whether it means to or not, so a session
  * is an agent of the room only once it has joined: named itself, spoken, or asked for the player. A T3
  * Code thread that gives its id is called by its title and keeps its puppet until it is settled (guests.ts). Which of them the player talks to (`lobby_lead`)
- * and how a task stands (`lobby_task`) is kept here too, as the legacy bridge's `hub/tasks.rs` does.
+ * and how a task stands (`lobby_task`) is kept here too.
  */
 import { HOSTED_AGENT_ID, type AgentInfo, type AgentRef, type AgentTask } from '../../world/agentChat.ts';
 import type { PlayerRequest } from '../../world/agentLink.ts';

@@ -1,8 +1,8 @@
 /**
- * The agent panel as the bridge sends it: `protocol/agent-ui.md` (normative). The bridge checks a
- * document strictly before it sends it; the readers here check again, tolerantly, so that a bad frame
- * can never make the page throw or allocate without bound. The same limits exist in
- * `bridge/crates/agent-ui/`; `protocol/agent-ui-vectors.json` compares the two.
+ * The agent panel as its host gives it: `protocol/agent-ui.md` (normative). The host
+ * (minimalBridge/agentUi/validator.ts) checks a document strictly before it shows it; the readers here
+ * check again, tolerantly, so that a bad frame can never make the page throw or allocate without bound.
+ * `protocol/agent-ui-vectors.json` holds both to the same limits.
  */
 
 export const PANEL_VERSION = 1;
@@ -257,7 +257,6 @@ const ACTIONS: readonly ActionKind[] = [
 const STATUSES: readonly AgentStatus[] = ['starting', 'idle', 'working', 'waiting-permission', 'error', 'stopped'];
 const OPTION_KINDS: readonly PermissionOptionKind[] = ['allow_once', 'allow_always', 'reject_once', 'reject_always'];
 const PROVIDER_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
-const PROVIDER_TRANSPORTS: readonly ProviderTransport[] = ['stdio', 'relay', 'ws', 'http'];
 
 // The characters §3 has the bridge remove: controls, zero-width and bidirectional controls.
 const STRIP_KEEP_NEWLINE = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
@@ -591,29 +590,6 @@ function readConfigSelector(raw: unknown, maxOptions: number): AgentConfigSelect
   }
   if (options.length === 0) return undefined;
   return { current: raw.current, options };
-}
-
-/** Reads the `providers` event safely. Never throws. */
-export function readProviders(raw: unknown): ProvidersState {
-  const empty: ProvidersState = { active: null, providers: [] };
-  try {
-    if (!isObj(raw) || !Array.isArray(raw.providers)) return empty;
-    const providers: ProviderInfo[] = [];
-    const seen = new Set<string>();
-    for (let i = 0; i < raw.providers.length && providers.length < MAX_PROVIDERS; i++) {
-      const p: unknown = raw.providers[i];
-      if (!isObj(p) || typeof p.id !== 'string' || !PROVIDER_ID_RE.test(p.id) || seen.has(p.id)) continue;
-      const transport = typeof p.transport === 'string' && (PROVIDER_TRANSPORTS as readonly string[]).includes(p.transport)
-        ? (p.transport as ProviderTransport)
-        : 'stdio';
-      seen.add(p.id);
-      providers.push({ id: p.id, name: cleanText(p.name, 24) || p.id, transport });
-    }
-    const active = typeof raw.active === 'string' && seen.has(raw.active) ? raw.active : null;
-    return { active, providers };
-  } catch {
-    return empty;
-  }
 }
 
 /** The agent of an `agent` frame, or null. Never throws. */

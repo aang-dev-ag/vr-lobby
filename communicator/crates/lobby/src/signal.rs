@@ -1,6 +1,6 @@
 //! The invite link's signaling: a `tailcat` stream carrying length-prefixed JSON (`protocol/README.md` §1).
 //!
-//! Unlike `frame/`, the newest caller of our own lobby replaces the one before: there is one friend, and a page that
+//! The newest caller of our own lobby replaces the one before: there is one friend, and a page that
 //! was reloaded dials again while its old stream still looks open.
 
 use std::path::Path;

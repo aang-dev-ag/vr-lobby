@@ -30,14 +30,13 @@ export interface AgentChoices {
   log: { on: boolean; set(on: boolean): void };
   /** Of the conversation's window, while it shows: whether the friend is shown it. */
   shared?: { on: boolean; set(on: boolean): void };
-  desktop?: { has: boolean; open(): void };
   putAway(): void;
 }
 
 const STATES: Record<AgentChoices['state'], string> = { idle: 'Waiting for you.', working: 'Working.', asking: 'Asks you something.' };
 
 export function agentOptions(a: AgentChoices, sound: readonly ThingOption[] = []): ThingOption[] {
-  const { conversation, panel, shared, desktop } = a;
+  const { conversation, panel, shared } = a;
   return [
     { kind: 'note', id: 'state', label: a.paused ? 'Paused.' : STATES[a.state] },
     { kind: 'button', id: 'talk', label: conversation.open ? 'Close conversation' : 'Open conversation', style: 'primary', closes: true, press: () => conversation.toggle() },
@@ -61,9 +60,6 @@ export function agentOptions(a: AgentChoices, sound: readonly ThingOption[] = []
         { kind: 'toggle', id: 'thoughts', label: 'Show thoughts', value: a.thoughts.on, set: (on) => a.thoughts.set(on) },
         { kind: 'toggle', id: 'log', label: 'Show log', value: a.log.on, set: (on) => a.log.set(on) },
         ...(shared ? [{ kind: 'toggle', id: 'friend', label: 'Show your friend', value: shared.on, set: (on: boolean) => shared.set(on) } as const] : []),
-        ...(desktop
-          ? [{ kind: 'button', id: 'desktop', label: desktop.has ? 'It is on the desktop app' : 'Open in the desktop app', closes: true, press: () => desktop.open() } as const]
-          : []),
       ],
     },
     ...sound,

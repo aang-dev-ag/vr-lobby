@@ -4,7 +4,7 @@
  * nothing, and nothing here can change its config.toml.
  */
 import type { BridgeConfig } from '../world/bridgeSettings.ts';
-import type { BridgeFact, BridgeSetting, SettingOption } from '../world/bridgeV2.ts';
+import type { BridgeFact, BridgeSetting, SettingOption } from '../world/linkFrames.ts';
 import type { AgentLinkState } from '../world/agentLink.ts';
 import type { MinimalBridgePrefs, RemoteBridge, SpeechToTextPrefs, TextToSpeechPrefs, VideoStreamPrefs } from './contracts.ts';
 import { DEFAULT_STREAM_PREFS } from './videoAdapter.ts';

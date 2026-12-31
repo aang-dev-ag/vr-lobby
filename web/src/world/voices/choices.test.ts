@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { VoiceState } from '../bridgeV2.ts';
+import type { VoiceState } from '../linkFrames.ts';
 import { MAX_VOICE_CHOICES, readChoices, syncVoices, withChoice, type Choices, type VoiceBody } from './choices.ts';
 
 const state = (puppets: Record<string, string> = {}, voices: string[] = ['amy', 'alan', 'alba']): VoiceState => ({ available: true, voices, usual: 'amy', puppets });

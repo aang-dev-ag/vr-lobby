@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=VR Lobby
-Comment=2-person P2P VR hangout lobby
-Exec=/home/steamos/Applications/vr-lobby/vr-lobby.sh
-Icon=vr-lobby
-Terminal=false
-Categories=Game;Network;
-StartupNotify=false

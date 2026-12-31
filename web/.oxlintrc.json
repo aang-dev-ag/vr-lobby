@@ -7,7 +7,7 @@
   },
   "rules": {
     "vr-lobby/no-tools-import": "error",
-    "vr-lobby/no-frame-import": "error",
+    "vr-lobby/no-crates-import": "error",
     "vr-lobby/no-static-three-examples": "error",
     "vr-lobby/no-uncommented-empty-catch": "error",
     "vr-lobby/no-focused-or-skipped-test": "error",

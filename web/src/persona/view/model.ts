@@ -1,6 +1,6 @@
 /** What the persona windows are made from and what pressing in them asks for, with the parts they share. */
 import { Button, Field, Item, Label, type UiElement } from '../../ui/elements.ts';
-import type { Grant, RunningPersona } from '../../world/bridgeV2.ts';
+import type { Grant, RunningPersona } from '../../world/linkFrames.ts';
 import type { ActivityLine, Inspection, WireLine } from '../agentSetup.ts';
 import type { Bring, InstanceMemory, OffersV2, PersonaV2, PutAway, StartWish } from '../instances.ts';
 

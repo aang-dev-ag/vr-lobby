@@ -2,7 +2,7 @@
  * Every picture the player took for their agent, the newest first, kept in this browser (IndexedDB, or
  * memory where there is none) so that they can be looked at and sent again.
  */
-import type { Picture } from './bridgeV2.ts';
+import type { Picture } from './linkFrames.ts';
 import type { Backend } from '../store/db.ts';
 import { copyOnce, diskStore, record, valuesOfKind } from '../store/records.ts';
 

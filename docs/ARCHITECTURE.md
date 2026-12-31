@@ -2,6 +2,8 @@
 
 *Baseline locked to the 8 confirmed decisions ([REQUIREMENTS.md](../REQUIREMENTS.md) §6) and live Steam Frame probe results ([probes/2026-12-26-steam-frame-probes.md](probes/2026-12-26-steam-frame-probes.md)). Status: **M0.5, M1, M2, and M3 native Steam Frame Steam UI sharing complete (hardware smoke-verified; lit dashboard & live 2-peer Frame↔Windows visual check pending); next up: M4 polish & taste iteration**.*
 
+*Changed 2026-12-30: the native Steam Frame VR client (`frame/`, built in M2 and M3) was removed, and so was the Rust bridge `bridge/`. The Frame keeps the [Frame Communicator](../communicator/README.md), a voice client and panel, and the only bridge is the [Minimal Bridge](MINIMAL-BRIDGE-PLAN.md). What follows about the native client is the v1 plan and its dated results, kept as history and for the Steam Frame facts in it.*
+
 ---
 
 ## 1. Scope & System Overview (v1)
@@ -9,12 +11,12 @@
 - **Users:** **2-person** private P2P VR pre-game lobby (no perpetually online server).
 - **Clients (two thin clients sharing protocol & assets):**
   - **Windows (Valve Index):** Static **TypeScript + Vite + Three.js** WebGL2/WebXR app hosted on GitHub Pages (Chrome/Edge `147+`, SteamVR as active OpenXR runtime). Also includes a flatscreen 3D preview mode for fast desktop/Mac testing and Frame Chromium 157+ smoke tests.
-  - **Valve Steam Frame:** Native Linux ARM64 **Rust** app (`aarch64-unknown-linux-gnu`, OpenXR + Vulkan) installed under `/home/steamos/Applications/vr-lobby/` (no root).
+  - **Valve Steam Frame:** Native Linux ARM64 **Rust** app (`aarch64-unknown-linux-gnu`, OpenXR + Vulkan) installed under `/home/steamos/Applications/vr-lobby/` (no root). Removed 2026-12-30.
 - **Environment:** Minimalist Steam Frame–inspired calm skybox void, 2 `SpatialTemplate` seat anchors (`Co-Watch` side-by-side / `Conversational` arc; ring-free look), floating shared screens (any number up to 16 per player, moved and resized by their owner; they start at per-seat places, host left, guest right), thumbstick locomotion (`±8 m` arena) + snap turn, and `~0.5 s` thumbstick-hold height/seat recalibration.
 - **Signaling:** Permanent shared lobby link via persisted `tailcat` key (`localStorage` on web; `~/.config/vr-lobby/` on Steam Frame) with exponential-backoff guest dialing and auto-reconnect.
 - **Live updates (`web/`):** `version.json` polling with an automatic swap once the player is idle (`?autoupdate=0` opts out), fetching/validating the incoming module before detaching `RTCPeerConnection`/`XRSession`.
 - **Experimental Windows helper (`tools/desktop-agent/`, outside core v1 milestones):** Optional localhost-only PowerShell input agent for clicking/scrolling your own shared screen (friend screens are view-only).
-- **Agent world (`web/src/world/`, `bridge/`, experimental, outside core v1 milestones):** Each player can let their own AI agent (over MCP or plain HTTP) build objects, physics and games in the room, with models, pictures, sounds and rules, as data on three extra data channels. The player types or speaks to the agent, and it can take pictures of the room. Rules and scripts run only in the page of the player whose agent loaded them. Opt-in; the frozen v1 protocol is unchanged. Not yet run on a headset. Design: [AGENT-WORLD.md](AGENT-WORLD.md).
+- **Agent world (`web/src/world/`, `web/src/minimalBridge/`, `minimal-bridge/`, experimental, outside core v1 milestones):** Each player can let their own AI agent (over MCP or plain HTTP) build objects, physics and games in the room, with models, pictures, sounds and rules, as data on three extra data channels. The player types or speaks to the agent, and it can take pictures of the room. Rules and scripts run only in the page of the player whose agent loaded them. Opt-in; the frozen v1 protocol is unchanged. Not yet run on a headset. Design: [AGENT-WORLD.md](AGENT-WORLD.md).
 - **Content Sharing (v1):** Video-only sharing of each user's **Steam window** (no window audio capture in v1).
 - **Voice Chat (v1):** Low-latency spatialized HRTF voice (`48 kHz` mono Opus) with **PipeWire per-game native voice-chat detection** on Steam Frame that disables lobby voice whenever a launched game activates the mic.
 - **Avatars (v1):** Abstracted, pluggable **Avatar subsystem** with an ultra-minimal, reusable PoC backend so appearance/animation can be tuned later without touching networking or XR code.
@@ -38,7 +40,7 @@
 
 ```text
 vr-lobby/
-├── protocol/                  # Versioned wire spec + test vectors (shared by web & frame); world.md = agent world (outside v1)
+├── protocol/                  # Versioned wire spec + test vectors (shared by web & crates/proto); world.md = agent world (outside v1)
 ├── web/                       # Static TypeScript + Vite + Three.js WebGL2/WebXR client (GH Pages)
 │   └── src/
 │       ├── net/               # tailcat WASM signaling (persisted key, backoff) + RTCPeerConnection + TURN config
@@ -48,30 +50,27 @@ vr-lobby/
 │       ├── games/             # Optional Game Shelf cartridges/console/TV backed by the experimental helper (gameDesk.ts, library.ts)
 │       ├── live/              # version.json poll + automatic fetch-before-teardown live update (hotUpdate.ts)
 │       ├── audio/             # WebAudio PannerNode HRTF + Opus track management; recorder for speech to the AI agent (clip*.ts, outside v1)
-│       ├── minimalBridge/     # In progress: the page's side of minimal-bridge/, loaded with import() only (wire.ts is generated)
+│       ├── minimalBridge/     # The page's side of minimal-bridge/ and the product logic behind it, loaded with import() only (wire.ts is generated)
 │       ├── world/             # Experimental agent world (outside core v1 milestones): replicated entities, swappable physics engines (physics/), models/pictures/sounds (assets/), rule sets and script sandbox (rules/), bridge link, push-to-talk (docs/AGENT-WORLD.md)
 │       └── scene/             # Procedural sky backdrops (backdrops.ts), 2 seats, locomotion, recalibration, flatscreen dev mode; pictures of the room for the AI agent (sceneCapture.ts, outside v1)
-├── bridge/                    # Experimental (outside core v1 milestones): Rust vr-lobby-bridge workspace — MCP + HTTP for AI agents, /v2/page WebSocket, /v1/listen speech, video forwarding, hosted ACP agents
-├── minimal-bridge/            # In progress: strict forwarder-only alternative to bridge/ (protocol minimal/v1, docs/MINIMAL-BRIDGE-PLAN.md); its product logic is web/src/minimalBridge/
+├── minimal-bridge/            # Experimental (outside core v1 milestones): strict forwarder-only bridge (protocol minimal/v1, docs/MINIMAL-BRIDGE-PLAN.md); its product logic is web/src/minimalBridge/
+├── minimal-bridge-tray/       # Tray icon for the bridge: restart and a manual update
+├── sidecars/
+│   └── moonlight/             # GPL-3.0 Moonlight receiver that the bridge runs to forward a computer's screen
+├── communicator/              # Frame Communicator: native Steam Frame voice client and panel
 ├── tools/
 │   └── desktop-agent/         # Experimental (Windows-only, outside core v1 milestones): desktop-agent.ps1 + setup-template.ps1 (assembled into vr-lobby-helper-setup.cmd by web/vite.config.ts and checked by CI)
-└── frame/                     # Rust workspace (aarch64-unknown-linux-gnu, glibc 2.39 baseline)
-    └── crates/
-        ├── proto/             # Shared binary pose/face packets + JSON/CBOR control messages
-        ├── avatar/            # Pluggable FaceDriver + AvatarRenderer traits + minimal PoC bust
-        ├── net/               # tailcat-rs signaling + str0m WebRTC + optional Cloudflare TURN minting
-        ├── voice/             # PipeWire 1.6.8 capture/playback, NEON libopus, OpenAL Soft HRTF,
-        │                      # steamos.mic-filters AEC check, per-game Stream/Input/Audio watcher
-        ├── capture/           # Steam UI capture (IVROverlayView_003 primary / DRI3 UBWC fallback)
-        │                      # + Vulkan NV12 compute + direct V4L2 iris /dev/video23 & /dev/video22
-        └── xr-app/            # OpenXR + Vulkan minimalist skybox, Quad/Cylinder screen layer, seats
+└── crates/                    # Rust crates shared by communicator/, minimal-bridge/ and minimal-bridge-tray/
+    ├── proto/                 # Peer wire protocol packets and control messages, Moonlight sidecar IPC
+    ├── net/                   # Signaling, STUN, TURN
+    ├── voice/                 # PipeWire, Opus, HRTF
+    └── updater/               # Signed self-update
 ```
 
-**Optional daemon split (pending confirmation in §6):** Split `frame/` runtime into two cooperating binaries from the same workspace:
-1. **`vr-lobby-daemon`** (`net` + `voice` + PipeWire mic watcher) — stays alive in the background across game launches so voice persists in games *without* native voice chat and cleanly disables/mutes when a game opens the mic.
-2. **`vr-lobby-xr`** (`xr-app` + `capture` + `avatar`) — owns the OpenXR session and Steam UI capture; exits or suspends when a VR game takes over the headset, freeing GPU/VRAM.
-
 ### Native Build & Link Strategy (Verified Against Device & Mac Toolchain)
+
+*Written for the removed native client. Kept for what it says about building for the Steam Frame.*
+
 - **Container:** OrbStack **`ubuntu:24.04` ARM64** (`glibc 2.39`, native Apple Silicon speed — no QEMU, no host `zig`/`go` install required). Forward-compatible with Steam Frame's SteamOS `0.5.12` (`glibc 2.43`).
 - **Dynamic system links (verified present on Frame):** `libvulkan.so.1.4.309`, `libpipewire-0.3.so.0.1608.0`, `libopus.so.0.11.1`, `libopenal.so.1.25.1`, `libxcb-composite.so.0`, `libxcb-dri3.so.0`, `/opt/steamvr/bin/linuxarm64/libopenxr_loader.so`, `/opt/steamvr/bin/linuxarm64/libopenvr_api.so`.
 - **Deploy:** Copy into `/home/steamos/Applications/vr-lobby/` (e.g. via `rsync`/`scp`; no root; survives SteamOS A/B updates). Bundle only non-system `.so` dependencies in `./lib/` with `-Wl,-rpath,'$ORIGIN/lib'`.
@@ -81,7 +80,7 @@ vr-lobby/
 
 ## 3. Pluggable Avatar Subsystem Contract
 
-To keep avatar style and animation completely tunable later without touching networking or XR code, both `web/` and `frame/crates/avatar` enforce the same three-layer boundary:
+To keep avatar style and animation completely tunable later without touching networking or XR code, `web/` enforces a three-layer boundary (the removed native client had the same one):
 
 1. **`FaceDriver` (input → canonical expression state):**
    - Inputs: local pre-Opus mic PCM (`48 kHz` mono) + optional OpenXR `XR_EXT_eye_gaze_interaction` ray.
@@ -113,7 +112,7 @@ To keep avatar style and animation completely tunable later without touching net
 - **Steam Frame → Windows (`iris_encoder`, `/dev/video23`):**
   - **Winner (verified in M0.5, [probes/2026-12-26-m05-steam-ui-capture.md](probes/2026-12-26-m05-steam-ui-capture.md)):** **`XComposite` + `DRI3 v1.2` DMA-BUF** on the `:0` window carrying `STEAM_GAMESCOPE_VROVERLAY_TARGET` matching `valve.steam.gamepadui.main`'s handle (`0x2400005`, UBWC modifier `0x500000000000001`, Turnip `plane_count: 1`, `0.388 ms` avg / `0.296 ms` p95 GPU NV12). *(Note: `IVROverlayView_003::AcquireOverlayView("valve.steam.gamepadui.main")` failed with `VROverlayError_RequestFailed = 23` even while awake.)* **Never** use `XGetImage` / `ffmpeg x11grab` (returns 0% black) and **never** fall back to `/dev/video99` (passthrough privacy hazard).
   - **Encoder controls (verified in Probe 4 + M0.5):** `video_b_frames = 0`, `video_bitrate_mode = 1` (CBR), `sequence_header_mode = 1`, `prepend_sps_and_pps_to_idr = 1`, `h264_profile = Constrained Baseline (1)`, `h264_level = 12 (4.1)`, RTCP PLI/FIR → `force_key_frame`. Both initial and forced IDRs verified containing inline SPS+PPS (`nals=[7, 8, 5]`). NV12 padding: luma height aligned to 32 rows (`1920x1088`, `stride=1920`, `uv_offset=2088960`).
-  - **M3 fix verified (2026-12-27):** Fixed M0.5's `f0`/`f1` 64-byte zero dashes caused by Adreno 750 (`dma-coherent=NO`) ↔ `iris` (`dma-coherent=YES`) CPU cache snooping by using `HOST_CACHED` (`memoryTypes[1]`) + `vkInvalidateMappedMemoryRanges` + `DMA_BUF_IOCTL_SYNC` (`START|READ` + `END|READ`) after GPU submit (`0` green zero-NV12 pixels on `f00..f10` & `f30`, `IDR #1 = 8213 B` matching `IDR #31 = 8212 B`). Wired end-to-end via `SteamUiStreamer` (X11 match only — no `OpenVr::connect_background()` inside `vr-lobby-xr`), Unix IPC, `str0m` negotiated H.264 PT selection, RTCP PLI → `force_key_frame`, stop/restart renegotiation, and `--share-steam-ui` / left-Y toggle (`71.6 fps` @ `1728×1728` multiview 4× MSAA, `share_aus=63`).
+  - **M3 fix verified (2026-12-27):** Fixed M0.5's `f0`/`f1` 64-byte zero dashes caused by Adreno 750 (`dma-coherent=NO`) ↔ `iris` (`dma-coherent=YES`) CPU cache snooping by using `HOST_CACHED` (`memoryTypes[1]`) + `vkInvalidateMappedMemoryRanges` + `DMA_BUF_IOCTL_SYNC` (`START|READ` + `END|READ`) after GPU submit (`0` green zero-NV12 pixels on `f00..f10` & `f30`, `IDR #1 = 8213 B` matching `IDR #31 = 8212 B`). Wired end-to-end via `SteamUiStreamer` (X11 match only — no `OpenVr::connect_background()` inside the XR app), Unix IPC, `str0m` negotiated H.264 PT selection, RTCP PLI → `force_key_frame`, stop/restart renegotiation, and `--share-steam-ui` / left-Y toggle (`71.6 fps` @ `1728×1728` multiview 4× MSAA, `share_aus=63`).
 - **Windows → Steam Frame:**
   - `getDisplayMedia({ video: { displaySurface: 'window', ... }, audio: false })` started on the 2D page pre-VR or via SteamVR Dashboard → Desktop View (`visibilityState === 'visible-blurred'` keeps WebRTC & XRSession alive).
   - Rendered on Windows via **`XRQuadLayer`/`XRCylinderLayer`** underlay + alpha punch-through (with mipmapped/anisotropic eye-buffer fallback) and on Frame via OpenXR **`Quad`/`Cylinder` composition layer** backed by zero-copy `iris` `/dev/video22` DMABUF → Vulkan texture (`VK_EXT_external_memory_dma_buf` + `VK_EXT_image_drm_format_modifier` + `VK_KHR_sampler_ycbcr_conversion`).
@@ -133,17 +132,17 @@ To keep avatar style and animation completely tunable later without touching net
 |---|---|---|
 | **M0.5 — Live Frame Capture Check (Done 2026-12-26)** | De-risk Steam UI capture while compositor is awake | **PASS (`DRI3` UBWC):** `AcquireOverlayView` returned error `23`; `XComposite` + `DRI3 v1.2` UBWC → Vulkan NV12 → `iris` H.264 passed (`60/60` @ `30.51 fps`, `0.296 ms` p95 GPU). See [probes/2026-12-26-m05-steam-ui-capture.md](probes/2026-12-26-m05-steam-ui-capture.md). |
 | **M1 — Shared Protocol + Static Web Client (Done 2026-12-26; stabilized)** | Prove 2-peer P2P, voice, video & avatar abstraction fast | **DONE:** `protocol/` (`README.md`, `schema.json`, `test-vectors.json` including `has_hands` & `rtc_signal`), `scripts/build-tailcat-wasm.sh` (pinned `tailcat-rs` `4a443675`, `main.wasm.gz` `245 KB`), and static `web/` app (TypeScript + Vite + Three.js + Vitest, `@met4citizen/headaudio`, `MinimalVoxelBustRenderer` with hands, `XRQuadLayer`/fallback, permanent `tailcat` link + backoff, locomotion + `~0.5 s` hold recalibration, opt-in live updates). Post-`8e27342` changes await real headset re-verification. |
-| **M2 — Native Steam Frame Core (Done 2026-12-27; smoke-verified)** | Ship native ARM64 VR hangout + Windows screen viewing at web parity | **DONE:** `frame/` 7-crate workspace (`proto`, `avatar`, `net`, `voice`, `capture`, `daemon`, `xr-app`) built via `scripts/build-frame.sh` (`glibc 2.39`), `25/25` tests, `clippy -D warnings` clean. Verified on live Steam Frame: `iris_decode_smoke` `60/60` (`1.26 ms/frame`), daemon key persistence + OpenAL Soft HRTF + PipeWire `steamos.mic-filters` + no false handoff, `vr-lobby-xr` `1728×1728` multiview 4× MSAA @ `71.8–74.7 fps` (`void` & baked `nebula`). Human-worn 2-peer Frame↔Windows session + live incoming Quad video pending. |
-| **M3 — Native Steam Frame Steam UI Sharing (Done 2026-12-27; smoke-verified)** | Complete bidirectional Steam window sharing | **DONE:** Fixed M0.5 `f0`/`f1` cache-coherency bug (`HOST_CACHED` + `vkInvalidateMappedMemoryRanges` + `DMA_BUF_IOCTL_SYNC` read-invalidate; `0` green zero-NV12 pixels on `f00..f10` & `f30`); added `Encoder::set_bitrate`, `SteamUiStreamer` (X11-only window match, dynamic scaling matching `shareQuality.ts`), IPC video variants, negotiated H.264 PT selection, PLI→`force_key_frame`, stop/restart renegotiation, daemon auto-stop on disconnect, and `--share-steam-ui` / left-Y toggle (`28/28` tests, `clippy -D warnings` clean, live `71.6 fps` w/ `share_aus=63`). Lit dashboard & live 2-peer Frame↔Windows Chrome visual check pending. |
+| **M2 — Native Steam Frame Core (Done 2026-12-27; smoke-verified; removed 2026-12-30)** | Ship native ARM64 VR hangout + Windows screen viewing at web parity | **DONE, then removed:** a 7-crate Rust workspace (`proto`, `avatar`, `net`, `voice`, `capture`, `daemon`, `xr-app`; `proto`, `net` and `voice` are now in `crates/`) built for `glibc 2.39`, `25/25` tests, `clippy -D warnings` clean. Verified on live Steam Frame: `iris_decode_smoke` `60/60` (`1.26 ms/frame`), daemon key persistence + OpenAL Soft HRTF + PipeWire `steamos.mic-filters` + no false handoff, the XR app at `1728×1728` multiview 4× MSAA @ `71.8–74.7 fps` (`void` & baked `nebula`). Human-worn 2-peer Frame↔Windows session + live incoming Quad video pending. |
+| **M3 — Native Steam Frame Steam UI Sharing (Done 2026-12-27; smoke-verified; removed 2026-12-30)** | Complete bidirectional Steam window sharing | **DONE:** Fixed M0.5 `f0`/`f1` cache-coherency bug (`HOST_CACHED` + `vkInvalidateMappedMemoryRanges` + `DMA_BUF_IOCTL_SYNC` read-invalidate; `0` green zero-NV12 pixels on `f00..f10` & `f30`); added `Encoder::set_bitrate`, `SteamUiStreamer` (X11-only window match, dynamic scaling matching `shareQuality.ts`), IPC video variants, negotiated H.264 PT selection, PLI→`force_key_frame`, stop/restart renegotiation, daemon auto-stop on disconnect, and `--share-steam-ui` / left-Y toggle (`28/28` tests, `clippy -D warnings` clean, live `71.6 fps` w/ `share_aus=63`). Lit dashboard & live 2-peer Frame↔Windows Chrome visual check pending. |
 | **M4 — Polish & Taste Iteration** | Dial in ergonomics, avatars & NAT resilience | Host-minted ephemeral Cloudflare Realtime TURN credentials, tune avatar look/feel via `AvatarRenderer` & `FaceDriver`, refine `voice-handoff.toml` rules, optional AV1/HEVC Windows→Frame upgrade. |
 
-The **agent world** is not part of these milestones and has phases of its own: [AGENT-WORLD.md](AGENT-WORLD.md#13-phases). The native Frame client now speaks the Agent World v1 wire protocol (`world`, `world-state`, `world-assets`) with engine `"none"` and displays a VR Fallback Notice Board + placeholder signs/geometry for unimplemented features (Game Table, `.glb` models, image textures, spatial sounds, grab/throw, unknown backdrops, and unknown protocol extensions).
+The **agent world** is not part of these milestones and has phases of its own: [AGENT-WORLD.md](AGENT-WORLD.md#13-phases).
 
 ---
 
 ## 6. Pre-Code Choices (Confirmed 2026-12-26)
 
-1. **Daemon split on Steam Frame — Confirmed:** Split `vr-lobby-daemon` (background `net` + `voice` + PipeWire mic watcher) from `vr-lobby-xr` (3D lobby + Steam UI capture) so voice stays alive across games *without* native voice chat and auto-disables when a game opens the mic.
+1. **Daemon split on Steam Frame — Confirmed (the native client was removed on 2026-12-30):** Split a voice daemon (background `net` + `voice` + PipeWire mic watcher) from the XR app (3D lobby + Steam UI capture) so voice stays alive across games *without* native voice chat and auto-disables when a game opens the mic.
 2. **Steam UI browsing UX on Frame — Confirmed:** Mirror the active `valve.steam.gamepadui.main` overlay into the shared lobby screen as-is while browsing with Steam's normal dashboard laser (no custom Steam UI replacement in v1).
 3. **Signaling & build toolchain — Confirmed:** Pure-Rust **`tailcat-rs`** (verified building cleanly to `676 KB` / `245 KB` gzipped WASM via `scripts/build-tailcat-wasm.sh`) + **OrbStack `ubuntu:24.04` ARM64** container for `glibc 2.39` builds.
 4. **Starting order — Confirmed:** **M0.5** already passed; **M1** completed 2026-12-26.

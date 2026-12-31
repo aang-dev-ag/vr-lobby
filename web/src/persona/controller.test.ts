@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { fieldTarget, type FieldElement } from '../audio/dictation.ts';
 import { asGuest, guestActing } from '../ui/guest.ts';
 import type { UiContent, UiElement } from '../ui/elements.ts';
-import type { BridgeMessage, PageMessage, Prompt } from '../world/bridgeV2.ts';
+import type { BridgeMessage, PageMessage, Prompt } from '../world/linkFrames.ts';
 import { createPersonaPeer } from './peer.ts';
 import { loadPersonKey } from './identity.ts';
 import type { StateMessage } from './instances.ts';

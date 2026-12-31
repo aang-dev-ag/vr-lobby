@@ -8,7 +8,7 @@ import { holdHeadset, roomSoundTrial, type HeadsetHold } from '../audio/lobbyOut
 import type { AgentInput } from '../screen/desktopAgent.ts';
 import type { KeyboardInput } from '../screen/forwardedScreens.ts';
 import type { BridgeVideoState } from '../world/bridgeVideo.ts';
-import type { VideoSource } from '../world/bridgeV2.ts';
+import type { VideoSource } from '../world/linkFrames.ts';
 import type { MinimalStorage, MinimalTransport, MinimalVideoHost, VideoBridgeFrame, VideoStreamPrefs } from './contracts.ts';
 import type { PointerInput, VideoSourceManifest, KeyboardInput as WireKeyboardInput } from './wire.ts';
 

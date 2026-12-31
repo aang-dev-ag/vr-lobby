@@ -17,10 +17,6 @@ export interface ChatWindowView {
   /** The player talks to this one. */
   selected: boolean;
   chat: readonly ChatMessage[];
-  /** It can be handed to the Claude desktop app: it has a button for it. */
-  canDesktop?: boolean;
-  /** The desktop app has it: nothing can be asked in it here until that lets it go. */
-  desktop?: boolean;
   /** What its agent thought and did, shown where the reader asks for it (world/agentTrace.ts). Never shown to others. */
   trace?: readonly TraceEntry[];
   /** Its agent does not say what it thinks. */

@@ -1,5 +1,5 @@
 /**
- * Everything the legacy bridge did itself, put together from the parts that now do it in the page: the
+ * Everything the bridge leaves to the page, put together from its parts: the
  * MCP server, the hosted agent, its panel, speech, links, personas and video. adapter.ts runs them over
  * the connection and shows them to the page as an `AgentLink`.
  */
@@ -588,7 +588,6 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
         front = null;
         agentUi.front(null);
       }
-      page.onScriptPrompt?.(null);
     },
     async dispose() {
       mcp.wakes.stop();

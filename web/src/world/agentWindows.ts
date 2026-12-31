@@ -31,13 +31,12 @@ const HOSTED_MARK: Partial<Record<HostedAgent['status'], string>> = {
 const SIMPLE_MARK = { idle: '', asking: 'asks you', working: 'working' } as const;
 
 function baseMark(open: { state: string } | undefined, agent: HostedAgent | null, fallback: Talkable['state']): string {
-  if (open) return open.state === 'ready' ? '' : sessionStateWord(open.state as 'working' | 'asking' | 'starting' | 'ready' | 'error' | 'desktop');
+  if (open) return open.state === 'ready' ? '' : sessionStateWord(open.state as 'working' | 'asking' | 'starting' | 'ready' | 'error');
   if (agent) return HOSTED_MARK[agent.status] ?? '';
   return SIMPLE_MARK[fallback];
 }
 
 function controlFor(opts: {
-  desktop: boolean;
   isResuming: boolean;
   stoppingNow: boolean;
   paused: boolean;
@@ -45,7 +44,6 @@ function controlFor(opts: {
   canPauseIdle: boolean;
   active: boolean;
 }): ChatWindowView['control'] {
-  if (opts.desktop) return undefined;
   if (opts.isResuming) return 'resuming';
   if (opts.stoppingNow) return 'stopping';
   if (opts.paused || opts.down) return 'resume';
@@ -118,8 +116,6 @@ export class AgentWindows {
       onSelect: (key) => void o.talkTo(key),
       onStop: (key) => this.stopAgent(key),
       onResume: (key) => this.resumeAgent(key),
-      // The Claude desktop app goes on with it; the bridge says what came of that, and when it is back.
-      onDesktop: (key) => void o.link().desktopConvo(key),
       onCome: (key) => this.callBody(key),
       onPanel: (key) => this.togglePanel(key),
       ...(o.onLink ? { onLink: (href, label) => o.onLink?.(href, label) } : {}),
@@ -169,7 +165,7 @@ export class AgentWindows {
     const active = open ? isOpenActive(open.state) : isAgentActive(agent?.status);
     const down = open ? open.state === 'error' : agent?.status === 'error' || agent?.status === 'stopped';
     const paused = open?.paused === true || (isFront && link.hostedAgent?.paused === true);
-    return { open, agent, active, down, desktop: open?.state === 'desktop', paused };
+    return { open, agent, active, down, paused };
   }
 
   private syncTransient(): void {
@@ -189,15 +185,13 @@ export class AgentWindows {
     }
   }
 
-  private convoControl(t: Talkable, link: AgentLink): { mark: string; control: ChatWindowView['control']; paused: boolean; openState: { canDesktop: boolean; desktop: boolean } | undefined } {
-    const { open, agent, active, down, desktop, paused: bridgePaused } = this.convoState(t, link);
-    const openState = open ? { canDesktop: open.canDesktop, desktop } : undefined;
-    if (t.to !== undefined) return { mark: t.finished ? 'finished' : SIMPLE_MARK[t.state], control: undefined, paused: false, openState };
+  private convoControl(t: Talkable, link: AgentLink): { mark: string; control: ChatWindowView['control']; paused: boolean } {
+    const { open, agent, active, down, paused: bridgePaused } = this.convoState(t, link);
+    if (t.to !== undefined) return { mark: t.finished ? 'finished' : SIMPLE_MARK[t.state], control: undefined, paused: false };
     const paused = bridgePaused || (!link.canControlConvo && this.localPaused.has(t.key));
     const isResuming = this.resuming.has(t.key);
     const stoppingNow = active && (this.stopping.has(t.key) || paused);
     const control = controlFor({
-      desktop,
       isResuming,
       stoppingNow,
       paused,
@@ -206,7 +200,7 @@ export class AgentWindows {
       canPauseIdle: link.canControlConvo && (agent !== null || open !== undefined),
     });
     const mark = isResuming ? 'resuming…' : stoppingNow ? 'stopping…' : paused ? 'paused' : baseMark(open, agent, t.state);
-    return { mark, control, paused, openState };
+    return { mark, control, paused };
   }
 
   private stopAgent(key: string): void {
@@ -282,7 +276,7 @@ export class AgentWindows {
     const { panel } = this.o;
     return this.o.talkable().map((t) => {
       const hosted = t.to === undefined;
-      const { mark, control, openState } = this.convoControl(t, link);
+      const { mark, control } = this.convoControl(t, link);
       const isSelected = t.key === selected;
       const inFront = t.convo === undefined || t.convo === front;
       return {
@@ -296,7 +290,6 @@ export class AgentWindows {
         ...(hosted
           ? { panel: panel.visible() && inFront ? ('open' as const) : panel.unread() && inFront ? ('changed' as const) : ('closed' as const) }
           : { noThoughts: true }),
-        ...openState,
       };
     });
   }
@@ -435,7 +428,6 @@ export class AgentWindows {
     const t = this.o.talkable().find((x) => x.key === key);
     const hosted = t !== undefined && t.to === undefined;
     const inFront = t?.convo === undefined || t.convo === all?.front;
-    const open = all?.open.find((x) => x.key === t?.convo);
     const show = this.windows.showOf(key);
     const shows = this.windows.isOpen(key);
     const set = (which: 'thoughts' | 'log') => (on: boolean): void => {
@@ -468,7 +460,6 @@ export class AgentWindows {
       thoughts: { on: show.thoughts, set: set('thoughts') },
       log: { on: show.log, set: set('log') },
       ...(shows ? { shared: { on: this.windows.isShared(key), set: (on: boolean) => this.windows.setShared(key, on) } } : {}),
-      ...(open?.canDesktop ? { desktop: { has: open.state === 'desktop', open: () => void link.desktopConvo(key) } } : {}),
       putAway: () => this.putAway(key),
     };
   }

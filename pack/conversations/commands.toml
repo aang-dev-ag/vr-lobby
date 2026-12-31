@@ -1,6 +1,0 @@
-# The whole of what was said has to fit one pattern. {sessions} is a list that comes with the
-# bridge.
-
-[[command]]
-action = "conversation.park_others"
-say = ["park [all] [the] (others|other {sessions})"]

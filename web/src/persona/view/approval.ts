@@ -1,6 +1,6 @@
 /** The question only the player answers. */
 import { Button, Divider, Label, Text, Title, Toggle, Window, type UiContent, type UiElement } from '../../ui/elements.ts';
-import type { Prompt } from '../../world/bridgeV2.ts';
+import type { Prompt } from '../../world/linkFrames.ts';
 import type { ApprovalPromptExt, MoveQuestion } from '../instances.ts';
 import { wholeText } from './model.ts';
 

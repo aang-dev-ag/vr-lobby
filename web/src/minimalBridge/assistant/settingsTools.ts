@@ -4,7 +4,7 @@
  * offered the tools. What lets an agent run commands unasked or lends from this computer is not among them, and
  * speech to text is not turned off, as the player answers by voice.
  */
-import type { BridgeSetting } from '../../world/bridgeV2.ts';
+import type { BridgeSetting } from '../../world/linkFrames.ts';
 import type { McpSession, McpToolDefinition, McpToolProvider, McpToolResult, SpeechToTextPrefs, TextToSpeechPrefs } from '../contracts.ts';
 
 /** The settings of the wrist menu that may be changed by talking. */

@@ -1,14 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { AgentTraces, readTrace, TRACE_MAX_ENTRIES, TRACE_MAX_TEXT } from './agentTrace.ts';
+import { AgentTraces, TRACE_MAX_ENTRIES, TRACE_MAX_TEXT } from './agentTrace.ts';
 
 describe('agent traces', () => {
-  it('leaves out what is not an entry', () => {
-    expect(readTrace([null, { seq: 1, kind: 'thought', text: 'a\u0007b' }, { seq: 2, kind: 'secret', text: 'x' }, { seq: 'x', kind: 'note', text: 'x' }])).toEqual([
-      { seq: 1, at_ms: 0, kind: 'thought', text: 'a b' },
-    ]);
-    expect(readTrace('nothing')).toEqual([]);
-  });
-
   it('goes on from an entry, or takes its place, and starts over on reset', () => {
     const traces = new AgentTraces();
     traces.apply('c1', [{ seq: 1, at_ms: 5, kind: 'thought', text: 'Let me ' }]);

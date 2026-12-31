@@ -4,7 +4,7 @@
  * puppets need none either; the caller finds that out. The question is its own: auto-approve, which answers the
  * agent program's questions, never sees it.
  */
-import type { Prompt } from '../world/bridgeV2.ts';
+import type { Prompt } from '../world/linkFrames.ts';
 import type { MoveQuestion } from '../persona/instances.ts';
 import type { OpCaller } from '../world/agentBodies.ts';
 import { HOSTED_AGENT_ID, type AgentRef } from '../world/agentChat.ts';

@@ -10,7 +10,6 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { runMinimalBridgeScan } from './check-minimal-bridge.mjs';
-import { runBridgeScan } from './check-rust-bridge.mjs';
 
 export const REQUIRED_TSCONFIG_FLAGS = [
   'strict',
@@ -171,7 +170,7 @@ export function runSelfTest() {
   // Clean inputs and documented placeholders must pass.
   assert.equal(scanFileText('web/src/clean.ts', 'export const ok = true;\n').length, 0);
   assert.equal(scanFileText('docs/a.md', 'See #invite=' + 'tc... or ' + 'tc1').length, 0);
-  assert.equal(scanFileText('frame/crates/rules/tests/bridge_tests.rs', 'frame.' + 'tail1234.ts.net').length, 0);
+  assert.equal(scanFileText('minimal-bridge/crates/vr-lobby-minimal-bridge/tests/link.rs', 'frame.' + 'tail1234.ts.net').length, 0);
   assert.equal(scanFileText('sidecars/moonlight/vendor/x.rs', '-----BEGIN ' + 'PRIVATE KEY-----').length, 0);
 
   console.log('check-hygiene self-test passed');
@@ -208,12 +207,6 @@ function runScan() {
   }
 
   let bridgeNote = '';
-  if (existsSync('bridge/Cargo.toml')) {
-    const bridgeResult = runBridgeScan({ rootDir: '.', useCargo: false });
-    findings.push(...bridgeResult.findings);
-    bridgeNote = `, bridge: ${bridgeResult.fileCount} .rs files`;
-  }
-
   if (existsSync('minimal-bridge/Cargo.toml')) {
     const minimalResult = runMinimalBridgeScan({ rootDir: '.', useCargo: false });
     findings.push(...minimalResult.findings);

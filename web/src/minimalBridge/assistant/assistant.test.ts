@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_INSTRUCTIONS, MAX_NAME } from '../../persona/types.ts';
-import type { BridgeSetting } from '../../world/bridgeV2.ts';
+import type { BridgeSetting } from '../../world/linkFrames.ts';
 import type { McpSession, McpToolResult } from '../contracts.ts';
 import { createSettingsTools, type SettingsAccess, type SpeechPrefs } from './settingsTools.ts';
 import { ASSISTANT_INSTRUCTIONS, ASSISTANT_NAME, assistantPersona } from './template.ts';

@@ -1,8 +1,8 @@
 //! Standalone GPL-3.0-or-later Moonlight/Sunshine receiver sidecar for `vr-lobby`.
 //!
 //! Connects to a Sunshine/Apollo host over Moonlight protocol, requests H.264 Annex-B
-//! video, and streams it over a local Unix socket (a named pipe on Windows) to `vr-lobby-daemon`
-//! or `vr-lobby-bridge`, for viewing and WebRTC forwarding without transcoding.
+//! video, and streams it over a local Unix socket (a named pipe on Windows) to
+//! `vr-lobby-minimal-bridge`, for viewing and WebRTC forwarding without transcoding.
 
 mod au;
 mod devices;
@@ -92,12 +92,12 @@ enum Command {
         bitrate: u32,
         #[arg(long, default_value_t = 1024)]
         packet_size: u32,
-        /// Override display label sent to `vr-lobby-daemon`.
+        /// Override display label sent to the bridge.
         #[arg(long)]
         label: Option<String>,
         #[arg(long)]
         daemon_sock: Option<PathBuf>,
-        /// Do not connect to `vr-lobby-daemon` (for standalone diagnostics).
+        /// Do not connect to the bridge (for standalone diagnostics).
         #[arg(long)]
         no_daemon: bool,
         /// The picture's codec.
@@ -327,7 +327,7 @@ async fn main() -> Result<()> {
         }
         Command::Apps { host } => {
             let id = load_identity(&config_dir, &host)?
-                .with_context(|| format!("host '{host}' is not paired yet: run `vr-lobby-bridge video pair <source id>`, or `pair {host}` with this program"))?;
+                .with_context(|| format!("host '{host}' is not paired yet: run `pair {host}` with this program"))?;
             let uid = cli.unique_id.as_deref().unwrap_or(&id.meta.unique_id);
             let mut client = new_client(&host, cli.port, uid)?;
             client
@@ -344,7 +344,7 @@ async fn main() -> Result<()> {
         }
         Command::Cancel { host } => {
             let id = load_identity(&config_dir, &host)?
-                .with_context(|| format!("host '{host}' is not paired yet: run `vr-lobby-bridge video pair <source id>`, or `pair {host}` with this program"))?;
+                .with_context(|| format!("host '{host}' is not paired yet: run `pair {host}` with this program"))?;
             let uid = cli.unique_id.as_deref().unwrap_or(&id.meta.unique_id);
             let mut client = new_client(&host, cli.port, uid)?;
             client
@@ -377,7 +377,7 @@ async fn main() -> Result<()> {
             quit_app_on_exit,
         } => {
             let id = load_identity(&config_dir, &host)?
-                .with_context(|| format!("host '{host}' is not paired yet: run `vr-lobby-bridge video pair <source id>`, or `pair {host}` with this program"))?;
+                .with_context(|| format!("host '{host}' is not paired yet: run `pair {host}` with this program"))?;
             let uid = cli.unique_id.as_deref().unwrap_or(&id.meta.unique_id);
             let mut client = new_client(&host, cli.port, uid)?;
             client
@@ -510,7 +510,7 @@ async fn main() -> Result<()> {
                     gamepad: takes_gamepad,
                 })?;
                 let _ = tx.send(started).await;
-                info!(sock = %sock_path.display(), label = %stream_label, "connected to vr-lobby-daemon");
+                info!(sock = %sock_path.display(), label = %stream_label, "connected to the bridge");
                 (Some(tx), Some(rx), Some(wt), Some(rt))
             };
 
@@ -553,7 +553,7 @@ async fn main() -> Result<()> {
                                 need_idr = true;
                             }
                             Some(DaemonToSidecar::Shutdown) => {
-                                info!("received Shutdown from vr-lobby-daemon");
+                                info!("received Shutdown from the bridge");
                                 break;
                             }
                             Some(DaemonToSidecar::Pointer(input)) => {
@@ -585,7 +585,7 @@ async fn main() -> Result<()> {
                                 }
                             }
                             None => {
-                                warn!("vr-lobby-daemon IPC closed; stopping stream");
+                                warn!("bridge IPC closed; stopping stream");
                                 break;
                             }
                         }

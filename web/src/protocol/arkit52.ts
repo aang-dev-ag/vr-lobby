@@ -1,5 +1,5 @@
 /**
- * Canonical Apple ARKit 52 blendshape order shared across web/ and frame/crates/proto.
+ * Canonical Apple ARKit 52 blendshape order shared across web/ and crates/proto.
  * Indices 0..51 map directly to the optional 52-byte u8 face block in the 'avatar' packet.
  */
 export const ARKIT52_NAMES = [

@@ -19,5 +19,5 @@ if-addrs = "0.15"
 rand = "0.8"
 str0m = { version = "0.26", default-features = false, features = ["rust-crypto"] }
 tailcat = { git = "https://github.com/spullara/tailcat-rs.git", rev = "4a443675afd98bb12e7ca7ad7381c983245a5af3" }
-vr-lobby-net = { path = "../../../frame/crates/net" }
-vr-lobby-proto = { path = "../../../frame/crates/proto" }
+vr-lobby-net = { path = "../../../crates/net" }
+vr-lobby-proto = { path = "../../../crates/proto" }

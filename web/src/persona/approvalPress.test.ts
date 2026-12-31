@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import type { PageMessage, Prompt } from '../world/bridgeV2.ts';
+import type { PageMessage, Prompt } from '../world/linkFrames.ts';
 import type { UiWindow } from '../ui/window.ts';
 import type { UiWindows } from '../ui/windows.ts';
 import { ARM_MS, createPersonas } from './controller.ts';
