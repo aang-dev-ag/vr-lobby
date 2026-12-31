@@ -62,6 +62,15 @@ the plan's audit of `bridge/` and its research, not measured on this code.
 - History, panels, behaviors, pictures, approvals and instance notes (`memories`) go in IndexedDB (`vr-lobby.minimal-bridge.v1`): `localStorage`
   has about 5 MiB for the whole origin and `savedGames.ts` already uses it.
 
+- The Assistant's pick (2026-12-30): its agent, model and effort are `prefs.agent`, `prefs.model` and `prefs.effort`,
+  the fields the agent in use always had, so a page one version back reads the agent and ignores the rest.
+  `selectProvider` drops model and effort when the agent changes. A model that is kept counts as offered while the
+  agent lists none (`offerCatalog.ts` fallback), so it is checked against the offers before it is kept. The
+  Assistant's instructions are in its version: changing `ASSISTANT_INSTRUCTIONS` asks every owner again and leaves
+  their Assistant unrestored after a reload ("Needs your OK"), so reword it only for a reason.
+- The entry chunk had about 300 bytes left (2026-12-30). A window of the Personas panel that is rarely opened is
+  fetched when opened: `loadAssistantPage` in `persona/view.ts`, which the controller calls and then draws again.
+
 - Coming back after a reload (2026-12-30): the page asks for each instance again (`persona.start`, `quiet`) once the
   link is up; the record's `standing` says who was in the room, `acp/comeback.ts` puts the one in front back and holds
   what is said until it is there. Traps: `beforeunload` disposes everything, so nothing on that path may put an

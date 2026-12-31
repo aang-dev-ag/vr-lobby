@@ -26,7 +26,7 @@ async function world() {
     callbacks: { onPersona: (m) => messages.push(m) },
     offers: () => ({ agents: [{ id: 'claude', name: 'claude', models: [] }, { id: 'codex', name: 'codex', models: [] }], voices: [], mcp: [] }),
     assistant: (roomTools) => {
-      const own = assistantPersona(page.offer, roomTools);
+      const own = assistantPersona({ offer: page.offer }, roomTools);
       return { ...own, instructions: own.instructions + page.more };
     },
     stage: createPersonaStage({ acp, heard: () => 0, lost: () => {} }),

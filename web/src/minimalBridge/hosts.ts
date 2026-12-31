@@ -8,6 +8,7 @@ import { HOSTED_AGENT_ID } from '../world/agentChat.ts';
 import type { AgentLinkOptions, PageOps, PlayerRequest, IdeasSource } from '../world/agentLink.ts';
 import type { OpCaller } from '../world/agentBodies.ts';
 import { createSettingsTools, isSettingsTool, type SettingsAccess } from './assistant/settingsTools.ts';
+import { assistantPick, keepPick, offeredPick } from './assistant/runsOn.ts';
 import { assistantPersona } from './assistant/template.ts';
 import { createAcpHost, type MinimalAcpHost } from './acp/slots.ts';
 import { createAgentSetup } from './acp/inspect.ts';
@@ -508,6 +509,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
   command = createLobbyCommands({ acp: hosted, agentUi, stopSpeaking: () => speech.stopSpeaking() });
 
   if (page.onPersona) {
+    const offers = () => personaOffers(hosted.providers.providers.map((p) => p.id), prefs(), catalog);
     personas = createPersonaHost({
       storage,
       memory: mcp.memory,
@@ -515,9 +517,16 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       callbacks: { onPersona: page.onPersona },
       assistant: (roomTools) => {
         const agent = hosted.providers.active;
-        return agent === null ? null : assistantPersona(offerId(agent), roomTools);
+        return agent === null ? null : assistantPersona(assistantPick(agent, prefs(), offers().agents), roomTools);
       },
-      offers: () => personaOffers(hosted.providers.providers.map((p) => p.id), prefs(), catalog),
+      // Chosen on its page: the agent as under Bridge, Configure, and a model and effort of that agent.
+      setAssistant: async (pick) => {
+        const agent = hosted.providers.providers.find((p) => offerId(p.id) === pick.offer)?.id;
+        if (agent === undefined || (agent !== hosted.providers.active && !hosted.selectProvider(agent))) return;
+        // Looked up before it is kept: once kept, a model counts as one the agent has while it lists none.
+        await updatePrefs(storage, keepPick(agent, offeredPick(pick, offers().agents)));
+      },
+      offers,
       stage: createPersonaStage({
         acp: hosted,
         greeting: (convo) => greeting.add(convo),

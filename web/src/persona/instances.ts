@@ -102,6 +102,8 @@ export interface InstanceState {
   put_away?: PutAway[];
   /** The default assistant as it would be started now; absent while there is no agent for it. */
   assistant?: PersonaV2;
+  /** The owner lets the Assistant, as it would be started now, run commands and change files without asking. */
+  assistant_unasked?: boolean;
   memories?: InstanceMemory[];
   /** The offers that conversations of no persona ran on, from before there were only personas. */
   plain?: string[];
@@ -137,13 +139,25 @@ export interface DeleteFrame {
 export interface ResetFrame {
   type: 'persona.reset';
 }
-/** The owner switches auto-approve on or off on an existing persona grant. */
+/**
+ * The owner switches auto-approve on or off on an existing persona grant. For the Assistant with an empty
+ * `digest`, on what it is now: where it was not allowed yet, the confirmation allows it too.
+ */
 export interface SetAutoApproveFrame {
   type: 'persona.auto_approve';
   persona_id: string;
   digest: string;
   peer: string;
   on: boolean;
+}
+
+/**
+ * What the Assistant runs on from now on, chosen on its page: kept in this browser by the page's own host, which
+ * alone is sent this. Its words are not in it: nobody but the page says what the Assistant is.
+ */
+export interface AssistantFrame {
+  type: 'persona.assistant';
+  agent: Omit<AgentPickV2, 'owner'>;
 }
 
 /** "Scout", "Scout 2": instances of one persona are told apart by their number. */

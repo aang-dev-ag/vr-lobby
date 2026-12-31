@@ -1,0 +1,73 @@
+/**
+ * The Assistant's own page: what it runs on (agent, model, effort), whether it may act without asking, what
+ * was allowed and its instances. Its name, words and tools are the lobby's and are not shown to be changed.
+ * Fetched when it is first opened (view.ts).
+ */
+import { Button, Card, Text, Toggle, Window, ownerOnly, type BarButton, type UiContent, type UiElement } from '../../ui/elements.ts';
+import type { Grant } from '../../world/bridgeV2.ts';
+import type { PersonaV2 } from '../instances.ts';
+import { chosen, grid, type PanelActions, type PanelModel, type Screen, type Tab } from './model.ts';
+import { allowed, room } from './persona.ts';
+
+type Shown = Exclude<Tab, 'who'>;
+
+/**
+ * Each choice is the owner's alone to press: it is kept in their browser, and their Assistant comes on it
+ * without a question when they speak to an empty room.
+ */
+function runsOn(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
+  const agents = m.mine?.agents ?? [];
+  const agent = agents.find((o) => o.id === p.agent.offer);
+  const { owner } = p.agent;
+  const on = (pick: Omit<PersonaV2['agent'], 'owner'>): void => a.edit({ ...p, agent: { owner, ...pick } });
+  const out: UiElement[] = [
+    Text('Kept in this browser. The next Assistant runs on what you choose; one in the room takes a new model or effort at once where its agent can.', 'muted'),
+    Card('Agent', [
+      ...agents.map((o) => ownerOnly(chosen(o === agent, o.name, '', () => on({ offer: o.id })))),
+      ...(agents.length === 0 ? [Text('Nothing to run it on yet: turn it on under Bridge ▸ Configure on the wrist menu.', 'muted')] : []),
+    ]),
+  ];
+  if (!agent) return out;
+  const { offer, model, effort } = p.agent;
+  const kept = { offer, ...(effort !== undefined ? { effort } : {}) };
+  if (agent.models.length > 0) {
+    out.push(Card('Model', [
+      ownerOnly(chosen(model === undefined, 'Its usual model', '', () => on(kept))),
+      ...agent.models.map((name) => ownerOnly(chosen(model === name, name, '', () => on({ ...kept, model: name })))),
+    ]));
+  }
+  if (agent.efforts && agent.efforts.length > 0) {
+    const same = { offer, ...(model !== undefined ? { model } : {}) };
+    const pick = (lit: boolean, label: string, press: () => void): UiElement => ownerOnly(Button(label, press, lit ? 'primary' : 'normal'));
+    out.push(Card('Effort', grid(3, [
+      pick(effort === undefined, 'Its usual', () => on(same)),
+      ...agent.efforts.map((level) => pick(effort === level, level, () => on({ ...same, effort: level }))),
+    ])));
+  }
+  // An empty digest: for what it is now, whichever version that is (instances.ts `SetAutoApproveFrame`).
+  const now = { persona_id: p.id, digest: '', peer: 'self' } as Grant;
+  out.push(Card('Without asking', [
+    ownerOnly(Toggle('Commands and files without asking', m.assistantUnasked, (unasked) => a.setAutoApprove(now, unasked))),
+    Text(m.assistantUnasked ? 'It runs commands and changes files on your computer without asking you.' : 'It asks you before it runs a command or changes a file, unless Auto-approve is on for all under Bridge ▸ Configure.', 'muted'),
+  ]));
+  return out;
+}
+
+export function assistantPage(m: PanelModel, a: PanelActions, p: PersonaV2, at: Extract<Screen, { at: 'edit' }>): UiContent {
+  const tab: Shown = at.tab === 'allowed' || at.tab === 'room' ? at.tab : 'brain';
+  const here = m.running.filter((r) => r.id === p.id).length;
+  const chip = (id: Shown, label: string): BarButton => ({
+    id, label, on: tab === id, ...(tab === id ? { style: 'primary' as const } : {}), press: () => a.open({ at: 'edit', id: p.id, tab: id }),
+  });
+  const notice = m.notice === '' ? [] : [Text(m.notice, 'warn')];
+  const body = tab === 'brain' ? runsOn(m, a, p) : tab === 'allowed' ? allowed(m, a, p) : room(m, a, p, at.removing);
+  return {
+    ...Window(`Persona: ${p.name}`, [...notice, ...body]),
+    bar: [
+      { id: 'inspect', label: 'Inspect', press: () => a.open({ at: 'inspect', id: p.id, tab: 'told' }) },
+      { id: 'back', label: '‹ All', press: () => a.open({ at: 'list' }) },
+    ],
+    chips: [chip('brain', 'Runs on'), chip('allowed', 'Allowed'), chip('room', here > 0 ? `In the room · ${here}` : 'In the room')],
+    footer: [Button(here > 0 ? `+ Add another ${p.name} to the room` : `+ Add ${p.name} to the room`, () => a.start(p, { fresh: true }), 'primary')],
+  };
+}

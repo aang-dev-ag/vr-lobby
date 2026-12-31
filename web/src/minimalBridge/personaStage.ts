@@ -66,6 +66,7 @@ export function createPersonaStage({ acp, heard, lost, autoApproves, forget, gre
     nameOf: (convo) => acp.agentOf(convo)?.name,
     putAway: () => acp.putAway(),
     rename: (convo, name) => acp.rename(convo, name),
+    retune: (convo, pick) => acp.retune(convo, pick),
     plain: () => acp.plain().map(offerId),
     adopt: (offer, persona, digest) => {
       const source = acp.plain().find((s) => offerId(s) === offer);

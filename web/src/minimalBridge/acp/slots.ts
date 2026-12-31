@@ -32,7 +32,7 @@ import {
   isSafeToPark,
   keptRecord,
   listPutAway,
-  recoverCandidates, adoptPlain, plainSources, renameInstance } from './slotLifecycle.ts';
+  recoverCandidates, adoptPlain, plainSources, renameInstance, retuneSlot } from './slotLifecycle.ts';
 
 /**
  * So many instances are in the room at once, each with an agent process. One more takes the place of an
@@ -100,6 +100,8 @@ export interface MinimalAcpHost extends AcpHost {
   closePersona(convo: string): void;
   /** Gives an instance a name of the player's own; empty: the one by its persona again. */
   rename(convo: string, name: string): void;
+  /** A persona's instance takes another model and effort: true where its agent took them as it runs (slotLifecycle.ts). */
+  retune(convo: string, pick: { model?: string | undefined; effort?: string | undefined }): Promise<boolean>;
   /** What the conversations that are of no persona ran on. */
   plain(): string[];
   adopt(source: string, persona: NonNullable<AcpRecord['persona']>): void;
@@ -939,6 +941,11 @@ class Host implements MinimalAcpHost {
   rename(convo: string, name: string): void {
     renameInstance(this.records, this.slot(convo), convo, name);
     this.publish();
+  }
+
+  async retune(convo: string, pick: { model?: string | undefined; effort?: string | undefined }): Promise<boolean> {
+    const slot = this.slot(convo);
+    return slot !== undefined && (await retuneSlot(slot, pick));
   }
 
   forget(convo?: string): Forgotten {

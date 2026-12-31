@@ -225,6 +225,15 @@ Personas window lists it too); it stands in the room and asks what to change.
 
 - It runs on the agent in use, speaks in the usual voice and never approves by itself. The owner allows it once, as any
   persona, and again when the agent in use or its instructions change.
+- **What it runs on** is chosen on a page of its own: press it in the Personas window, or **Runs on** beside it on the
+  wrist menu's Personas tab. There are its agent (the same choice as **Bridge ▸ Configure ▸ Agent**), a model and an
+  effort of that agent, and **Commands and files without asking**, which is asked about in the owner's window as for
+  any persona and, where the Assistant was not allowed yet, allows it too. All four are its owner's alone to press
+  and are kept in their browser ([runsOn.ts](../web/src/minimalBridge/assistant/runsOn.ts)). The next Assistant
+  starts on them; one in the room on the same agent takes a new model or effort at once where its agent can change
+  them as it runs, and else when it next starts. Its model and effort are no part of what the owner allowed
+  (`versionOf` in [personas.ts](../web/src/minimalBridge/personas.ts)), as its voice is not: changing them does not
+  ask again. Another agent does.
 - The page's own settings it changes with `settings_get` and `settings_set`, which no other conversation has
   ([settingsTools.ts](../web/src/minimalBridge/assistant/settingsTools.ts)). Which agent is used, auto-approve, lending
   and other bridges stay the player's own presses, and speech to text is not turned off by talking.

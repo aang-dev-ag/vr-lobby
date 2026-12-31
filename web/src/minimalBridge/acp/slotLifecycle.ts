@@ -173,6 +173,25 @@ export function listPutAway(records: Records, slots: readonly Slot[]): PutAway[]
   return out;
 }
 
+/**
+ * A persona's instance takes another model and effort. They are kept for when its agent next starts; true where
+ * the agent that runs took them at once, which one that is busy or cannot change them does not.
+ */
+export async function retuneSlot(slot: Slot, pick: { model?: string | undefined; effort?: string | undefined }): Promise<boolean> {
+  const before = slot.persona;
+  if (!before) return false;
+  slot.persona = { ...before, model: pick.model, effort: pick.effort };
+  let now = true;
+  for (const kind of ['model', 'effort'] as const) {
+    const value = pick[kind];
+    if (value === before[kind]) continue;
+    // Back to its usual one is not something a running agent can be asked for.
+    const done = value !== undefined && (await slot.session?.setConfig(kind, value)) === true;
+    now &&= done;
+  }
+  return now;
+}
+
 /** `slot` where it is in the room, else the record of one that is put away. */
 export function renameInstance(records: Records, slot: Slot | undefined, key: string, name: string): void {
   const record = records.personas().find((r) => r.key === key);

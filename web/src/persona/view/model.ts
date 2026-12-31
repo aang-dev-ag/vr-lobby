@@ -39,6 +39,8 @@ export interface PanelModel {
   theirs: OffersV2 | null;
   /** The default persona every player has; null where there is none. */
   assistant: PersonaV2 | null;
+  /** The owner lets the Assistant, as it is now, run commands and change files without asking. */
+  assistantUnasked: boolean;
   personas: readonly PersonaV2[];
   /** The personas the own bridge runs, each with a body in the room; several where it knows of instances. */
   running: readonly RunningPersona[];

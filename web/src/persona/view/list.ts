@@ -49,8 +49,8 @@ export function list(m: PanelModel, a: PanelActions): UiContent {
   const helper = m.assistant;
   if (helper) {
     const here = m.running.some((r) => r.id === helper.id);
-    const call = Item(helper.name, `a plain assistant with no character, with all the room’s tools${here ? '\nin the room' : ''}`, () => a.callAssistant());
-    out.push(here ? side(call, [Button('Put away', () => a.stop(helper.id)), 240]) : call);
+    const page = Item(helper.name, `a plain assistant with no character, with all the room’s tools\n${here ? 'in the room' : 'press to choose what it runs on'}`, () => a.open({ at: 'edit', id: helper.id }));
+    out.push(side(page, [here ? Button('Put away', () => a.stop(helper.id)) : Button('Call', () => a.callAssistant()), 240]));
   }
   for (const p of m.personas) if (!theirs.includes(p)) out.push(entry(m, a, p));
   if (m.personas.length === 0) out.push(Text('No personas yet. Make one, and pick what it runs on.', 'muted'));

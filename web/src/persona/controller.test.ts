@@ -757,3 +757,41 @@ describe('instances that were in the room when the page was left', () => {
     expect(starts(t.sent)).toHaveLength(4);
   });
 });
+
+describe('the Assistant’s own page', () => {
+  const assistant = { id: 'player-assistant', rev: 1, name: 'Assistant', instructions: 'The lobby’s.', agent: { owner: 'self', offer: 'oc' }, room_tools: [], mcp: [], auto_approve: false };
+
+  it('opens from the list, and sends what is chosen there to the page’s own host alone', async () => {
+    const sendPeer = vi.fn();
+    const t = await page({ sendPeer });
+    t.personas.frame({
+      type: 'persona.offers',
+      offers: { agents: [{ id: 'oc', name: 'OpenCode', models: ['m1', 'm2'], efforts: ['low', 'high'] } as never], voices: [], mcp: [], room_tools: [] },
+    });
+    t.personas.frame({ type: 'persona.state', running: [], put_away: [], approvals: [], assistant, assistant_unasked: true } as StateMessage);
+    t.personas.open();
+    item('Assistant').press!();
+    await vi.waitFor(() => expect((shown.get('personas')!.content as UiContent).title).toBe('Persona: Assistant'));
+    expect(toggle('Commands and files without asking').on).toBe(true);
+    const before = sendPeer.mock.calls.length;
+    press('personas', 'high');
+    item('m2').press!();
+    toggle('Commands and files without asking').set!(false);
+    expect(t.sent.slice(-3)).toEqual([
+      { type: 'persona.assistant', agent: { offer: 'oc', effort: 'high' } },
+      { type: 'persona.assistant', agent: { offer: 'oc', model: 'm2' } },
+      { type: 'persona.auto_approve', persona_id: 'player-assistant', digest: '', peer: 'self', on: false },
+    ]);
+    // It is not one of the shared personas: nothing is kept with them, and the other player is told nothing.
+    expect(t.personas.store.list()).toEqual([]);
+    expect(sendPeer.mock.calls.length).toBe(before);
+  });
+
+  it('calls it from the list with a button of its own', async () => {
+    const t = await page();
+    t.personas.frame({ type: 'persona.state', running: [], put_away: [], approvals: [], assistant } as StateMessage);
+    t.personas.open();
+    press('personas', 'Call');
+    expect(t.sent.at(-1)).toMatchObject({ type: 'persona.start', persona: { id: 'player-assistant' } });
+  });
+});
