@@ -77,54 +77,6 @@ cargo bundle    # builds both, into target/bundle
 Copy what is in `target/bundle` into one folder. With `features.video.executable` left out, the bridge runs the sidecar
 beside it.
 
-## Screen sound
-
-In the room's Bridge settings, **Screen sound** says whether a shared screen is heard and where the sharer hears it.
-A change takes effect when the screen is shown next: close it and show it again.
-
-| Choice | The sharer hears their screen | Use it when |
-|---|---|---|
-| On: this PC’s screen | from the PC itself, as usual | the default: nothing on the PC changes |
-| On: this PC, from the screen | from the screen in the room | a headset on this PC, with Sunshine or Apollo on it |
-| On: another PC’s screen | from the screen in the room | the screen is another computer’s |
-| Off | from the PC itself; the friend hears nothing | |
-
-### Heard from the screen
-
-The page asks the host not to play its sound (Moonlight's "mute host audio"). Sunshine or Apollo then makes a virtual
-device the Windows default for as long as the stream runs, captures that one, and puts the old default back. The page
-keeps the lobby itself (voices, agents, room sounds, the screens) on the headset. So the PC's sound is heard only at
-the screen, and the friend gets none of the lobby back.
-
-Set up, on the PC that shares:
-
-1. **A virtual audio device.** With Steam installed, "Speakers (Steam Streaming Speakers)" is there and both hosts use
-   it on their own; in Sunshine or Apollo leave **Virtual Sink** and **Audio Sink** empty. Without it, set
-   `virtual_sink` to another virtual device (for example VB-Audio's cable) and restart the host.
-2. **The headset is the Windows default output** when you show the screen (SteamVR usually makes it so). The page keeps
-   the lobby on whatever is the default then.
-3. **The microphone is allowed** for the lobby page: without it the browser names no output devices.
-4. **Screen sound: On: this PC, from the screen**, then show the screen.
-
-Check it: with the screen up, **Settings > System > Sound** shows the virtual device as the output, and music on the PC
-comes from the screen. If the page cannot keep the lobby on the headset, it says so and leaves the PC playing as before.
-If the default does not change, the page carries on as "On: this PC’s screen".
-
-- A program set to a particular output (in itself, or in Windows' volume mixer) does not follow the default: it stays
-  flat in that device and nobody else hears it. Set it to "Default".
-- Leave the lobby's browser on "Default" in Windows' volume mixer. The page picks the headset itself.
-- While the screen is up, the volume keys and the taskbar's volume are the virtual device's.
-- The sound comes through the capture, as the picture does, so it is later than the PC's own playing (expect about
-  0.1 s; not measured).
-- If the host ever leaves the virtual device as the default (it crashed, say), pick the headset again in Windows.
-
-### Both players sharing at once
-
-A PC that plays its own sound captures the lobby with it, the friend's screen included, and would send that back. A
-page whose lobby is in its capture therefore does not send its screen's sound while it plays the friend's: one side is
-heard at a time, the one that sounded first (the lobby's host, when both start together), and the other once that is
-quiet for about a second. A PC set up as above is not held back.
-
 ## Tray icon and updates
 
 `vr-lobby-minimal-bridge-tray` ([minimal-bridge-tray/](../minimal-bridge-tray/)) is in the same bundle. Start it

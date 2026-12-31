@@ -47,7 +47,7 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));
 };
 
-function setup(video: Record<string, VideoStreamPrefs> = {}, extra: { version?: number; screen_sound?: boolean; screen_sound_here?: boolean; screen_sound_room?: boolean; headset?: string | null; answerSdp?: string } = {}) {
+function setup(video: Record<string, VideoStreamPrefs> = {}, extra: { version?: number; screen_sound?: boolean; screen_sound_here?: boolean; answerSdp?: string } = {}) {
   const sent: PageFrame[] = [];
   const peers: FakePeer[] = [];
   const states: BridgeVideoState[] = [];
@@ -59,13 +59,12 @@ function setup(video: Record<string, VideoStreamPrefs> = {}, extra: { version?: 
       return true;
     },
   };
-  const prefs = { version: 1, video, auto_approve: false, lend: false, remotes: [], screen_sound: extra.screen_sound, screen_sound_here: extra.screen_sound_here, screen_sound_room: extra.screen_sound_room };
+  const prefs = { version: 1, video, auto_approve: false, lend: false, remotes: [], screen_sound: extra.screen_sound, screen_sound_here: extra.screen_sound_here };
   const storage = { get: async () => prefs } as unknown as MinimalStorage;
   const host = createMinimalVideoHost({
     transport,
     storage,
     onChange: (s) => states.push(s),
-    headset: async () => extra.headset ?? null,
     createPeer: () => {
       const peer = new FakePeer();
       if (extra.answerSdp) peer.answerSdp = extra.answerSdp;
@@ -144,18 +143,6 @@ describe('the sound', () => {
       peer.ontrack!({ receiver: {}, track: { kind: 'video', contentHint: '' } });
       peer.ontrack!({ receiver: {}, track: { kind: 'audio' } });
       expect(t.host.state.pictures[0]!.audioHere).toBe(elsewhere ? true : undefined);
-    }
-  });
-
-  it('is taken off the computer only where the lobby can be kept on the headset', async () => {
-    for (const headset of ['index', null]) {
-      const t = setup({}, { version: 3, screen_sound: true, screen_sound_room: true, headset });
-      const peer = await t.watch('laptop');
-      expect((t.sent[0] as { mute_host_audio?: boolean }).mute_host_audio).toBe(headset ? true : undefined);
-      peer.ontrack!({ receiver: {}, track: { kind: 'video', contentHint: '' } });
-      peer.ontrack!({ receiver: {}, track: { kind: 'audio' } });
-      expect(t.host.state.pictures[0]!.audioRoom).toBe(headset ? true : undefined);
-      expect(t.states.some((s) => s.problem?.includes('no headset'))).toBe(headset === null);
     }
   });
 

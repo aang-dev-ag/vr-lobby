@@ -82,15 +82,12 @@ the plan's audit of `bridge/` and its research, not measured on this code.
   Windows, AV1/H.265.
 - A release archive's `FILES` lists what the tray installs, so a release may add a file. A tray older than that
   installs the known names only.
-- "Screen sound" (2026-12-30), set-up in `minimal-bridge/README.md`. A host captures the Windows default device. By
-  default that is the headset (seen in Apollo 0.4.6's log on the owner's PC, `audio_sink` and `virtual_sink` empty), so
-  the capture holds the lobby: the screen is not replayed to the sharer, and the sent copy is cut while the lobby
-  voices the friend or an agent or plays the friend's screen (`audio/screenSoundSend.ts`, `soundGate`). "From the
-  screen" sends `mute_host_audio` (Apollo then makes Steam Streaming Speakers the default: read in its v0.4.6 source)
-  and pins the lobby to the headset with `AudioContext.setSinkId` (`audio/lobbyOutput.ts`); it counts as apart only
-  while the default is seen to be another device. Still leaks in the default set-up: world sounds, earcons, windows'
-  videos. Checked in headless Chromium (`scripts/check-screen-sound.mjs`, both sharing included), not with a real
-  Sunshine or Apollo host or a headset.
+- "Screen sound" (2026-12-30) is for the friend. A screen of this PC (`host = "127.0.0.1"`) is not replayed by the
+  sharer's page: the PC plays it itself, and replaying it doubled the friend's voice too (the player's report). The
+  host captures everything the PC plays, lobby included, so the sent copy is cut while the lobby voices the friend or
+  an agent (`audio/screenSoundSend.ts`). "On: another PC's screen" plays it here too and cuts nothing. Still leaks:
+  world sounds, earcons, and both players sharing sound at once (each captures the other's). Checked in headless
+  Chromium (`scripts/check-screen-sound.mjs`), not with a real Sunshine host or a headset.
 
 ## Dependencies (seen with `cargo deny check`, 2026-12-29)
 

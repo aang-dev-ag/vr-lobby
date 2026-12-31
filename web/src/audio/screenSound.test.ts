@@ -26,7 +26,6 @@ function setup() {
     createMediaStreamSource: node,
     createGain: node,
     createChannelSplitter: node,
-    createAnalyser: () => ({ ...node(), fftSize: 0, getFloatTimeDomainData: (into: Float32Array) => void into.fill(0.5) }),
     createPanner: () => {
       const panner = node();
       panners.push(panner);
@@ -51,7 +50,6 @@ describe('a forwarded screen', () => {
     t.sound.set(new Map([['one', track]]));
     await settle();
     expect(t.panners).toHaveLength(2);
-    expect(t.sound.peak()).toBe(0.5);
     const screen = { widthM: 2, group: { position: new THREE.Vector3(1, 1.5, -1), quaternion: new THREE.Quaternion() } };
     t.sound.follow(() => screen);
     expect(t.panners.map((p) => p.positionX.value)).toEqual([expect.closeTo(0.2), expect.closeTo(1.8)]);

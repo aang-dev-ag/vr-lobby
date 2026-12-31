@@ -111,21 +111,6 @@ describe('the screens over a connection', () => {
     expect(friend.at(-1)?.[0].sound).toBeUndefined();
   });
 
-  it('says whether a screen’s sound holds anything of the friend’s', async () => {
-    const { channel, sent, friend } = setup();
-    channel.setFriendVersion(2);
-    channel.setFriendHears(true);
-    await channel.set([{ ...screen('a'), sound: {} as MediaStreamTrack, soundClean: false }]);
-    const msg = sent.at(-1) as Extract<ControlMessage, { type: 'screens' }>;
-    expect(isControlMessage(msg)).toBe(true);
-    expect(msg.screens[0]).toMatchObject({ sound_clean: false });
-    channel.handle({ type: 'screens', peer_id: 1, screens: [{ ...msg.screens[0], sound_clean: true }] });
-    expect(friend.at(-1)?.[0].soundClean).toBe(true);
-    const { sound_clean: _, ...older } = msg.screens[0];
-    channel.handle({ type: 'screens', peer_id: 1, screens: [older] });
-    expect(friend.at(-1)?.[0].soundClean).toBeUndefined();
-  });
-
   it('does not shrink a shared screen for the pictures of the room’s windows beside it', async () => {
     const { channel, transceivers } = setup();
     const scales: number[] = [];

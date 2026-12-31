@@ -4,7 +4,6 @@
  * listener the voices already move; it is another computer's sound, so a game here does not silence it.
  */
 import * as THREE from 'three';
-import { peakOf } from './screenSoundSend.ts';
 
 /** Where a screen stands, as far as its sound goes: a `VirtualScreen` is one. */
 export interface SoundingScreen {
@@ -23,7 +22,6 @@ interface Sounding {
   track: MediaStreamTrack;
   sink: HTMLAudioElement;
   nodes: AudioNode[];
-  meter: AnalyserNode;
   speakers: [PannerNode, PannerNode];
   /** Position, turn and width the speakers were last put by. */
   at: Float64Array;
@@ -34,7 +32,6 @@ export class ScreenSound {
   /** The track last asked for, by id: one that waits for the context gives up when it changes. */
   private readonly wanted = new Map<string, MediaStreamTrack>();
   private readonly tmp = new THREE.Vector3();
-  private readonly samples = new Float32Array(2048);
 
   constructor(private readonly context: () => Promise<AudioContext>) {}
 
@@ -47,13 +44,6 @@ export class ScreenSound {
       this.wanted.set(id, track);
       void this.add(id, track).catch((err: unknown) => console.warn('[vr-lobby] a screen cannot be heard:', err));
     }
-  }
-
-  /** The loudest of what arrives now. */
-  peak(): number {
-    let peak = 0;
-    for (const { meter } of this.playing.values()) peak = Math.max(peak, peakOf(meter, this.samples));
-    return peak;
   }
 
   /** Every frame: the speakers follow their screens. */
@@ -94,10 +84,7 @@ export class ScreenSound {
     const split = ctx.createChannelSplitter(2);
     source.connect(both);
     both.connect(split);
-    const meter = ctx.createAnalyser();
-    meter.fftSize = this.samples.length;
-    source.connect(meter);
-    const nodes: AudioNode[] = [source, both, split, meter];
+    const nodes: AudioNode[] = [source, both, split];
     const speaker = (side: number): PannerNode => {
       const gain = ctx.createGain();
       gain.gain.value = EACH;
@@ -111,7 +98,7 @@ export class ScreenSound {
       nodes.push(gain, panner);
       return panner;
     };
-    this.playing.set(id, { track, sink, nodes, meter, speakers: [speaker(0), speaker(1)], at: new Float64Array(8).fill(Number.NaN) });
+    this.playing.set(id, { track, sink, nodes, speakers: [speaker(0), speaker(1)], at: new Float64Array(8).fill(Number.NaN) });
   }
 
   private remove(id: string): void {

@@ -12,7 +12,7 @@ import type { SharedElement } from '../ui/share.ts';
 import type { FriendScreen } from '../net/screenChannel.ts';
 import { describeCaptureTarget, type AgentInput, type DesktopAgentClient } from './desktopAgent.ts';
 import { createForwardedScreens, type ForwardedScreensOptions } from './forwardedScreens.ts';
-import type { ForwardedSound, FriendSound, ScreenSounds } from '../audio/screenSounds.ts';
+import type { ForwardedSound, ScreenSounds } from '../audio/screenSounds.ts';
 import { MAX_SCREENS, type Placement } from './layout.ts';
 import { bridgeScreenId, type LocalScreen, type LocalScreens } from './localScreens.ts';
 import { startSteamWindowCapture } from './screenCapture.ts';
@@ -76,7 +76,7 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
   let sounds: ScreenSounds | null = null;
   let soundsLoading = false;
   let ourSounds: ForwardedSound[] = [];
-  let friendSounds = new Map<string, FriendSound>();
+  let friendSounds = new Map<string, MediaStreamTrack>();
   const friendScreenOf = (id: string) => opts.scene.screens.get('remote', id);
   const screenOf = (id: string) => opts.scene.screens.get('local', id);
 
@@ -112,7 +112,7 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
     soundsLoading = true;
     void import('../audio/screenSounds.ts')
       .then((module) => {
-        sounds = new module.ScreenSounds(opts.audio, () => share(), opts.talking, () => opts.peer()?.role === 'host');
+        sounds = new module.ScreenSounds(opts.audio, () => share(), opts.talking);
         applySounds();
         share();
       })
@@ -143,7 +143,7 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
       const { width = s.width, height = s.height } = s.track.getSettings();
       const kind = { ...(s.panel ? { mirrored: true } : {}), ...(s.usable ? { usable: true } : {}) };
       const heard = sounds?.toSend(s.id);
-      return placement ? [{ id: s.id, track: s.track, forwarded: s.forwarded === true, label: s.label, width, height, placement, ...kind, ...heard }] : [];
+      return placement ? [{ id: s.id, track: s.track, forwarded: s.forwarded === true, label: s.label, width, height, placement, ...kind, ...(heard ? { sound: heard } : {}) }] : [];
     });
     void opts.peer()?.setScreens([...own, ...opts.elements()].slice(0, MAX_SCREENS));
   }
@@ -438,13 +438,13 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
 
     /** The friend's screens changed: what they play is heard at them. */
     hearFriend(list: readonly FriendScreen[]): void {
-      friendSounds = new Map(list.flatMap((s) => (s.sound ? [[s.id, { track: s.sound, clean: s.soundClean }] as const] : [])));
+      friendSounds = new Map(list.flatMap((s) => (s.sound ? [[s.id, s.sound] as const] : [])));
       applySounds();
     },
 
     /** The bridge's list or one of its pictures changed. */
     onBridgeVideo(video: BridgeVideoState): void {
-      ourSounds = video.pictures.flatMap((p) => (p.audio ? [[bridgeScreenId(p.source.id), p.audio, p.audioRoom ? 'room' : p.audioHere ? 'here' : 'pc'] as const] : []));
+      ourSounds = video.pictures.flatMap((p) => (p.audio ? [[bridgeScreenId(p.source.id), p.audio, p.audioHere === true] as const] : []));
       applySounds();
       let changed = false;
       for (const { stream, track, source } of video.pictures) {

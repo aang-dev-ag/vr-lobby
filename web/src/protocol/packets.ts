@@ -125,11 +125,6 @@ export interface WireScreen extends Placement {
    * in `peer_info`: a build without it would take the section for the voice.
    */
   sound_mid?: string;
-  /**
-   * With `sound_mid`: true when the sound holds nothing its sender's lobby plays; false when it may, and its
-   * sender cuts it while playing the receiver's screen sound. A build without it neither sends nor reads this.
-   */
-  sound_clean?: boolean;
 }
 
 /** One chunk of the two pages' talk about personas (persona/peer.ts, docs/PERSONAS.md §5). */
@@ -671,7 +666,6 @@ function isWireScreen(value: unknown): boolean {
     typeof s.mid === 'string' &&
     s.mid.length <= 16 &&
     (s.sound_mid === undefined || (typeof s.sound_mid === 'string' && s.sound_mid.length <= 16)) &&
-    (s.sound_clean === undefined || typeof s.sound_clean === 'boolean') &&
     typeof s.label === 'string' &&
     s.label.length <= 128 &&
     within(s.width, 0, 16384) &&
