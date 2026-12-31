@@ -1,7 +1,7 @@
 /** What a voice should say of what an agent wrote: no markup, code, addresses or emoji, one line. */
 
 /** What is said aloud at most: a caption is short, and so is its sound. In UTF-16 units. */
-export const MAX_SPOKEN_CHARS = 600;
+export const MAX_SPOKEN_CHARS = 1200;
 
 const SCHEME = /(?:https?|file|ftp):\/\//i;
 /** A bare `www.` address: at the start of a word, or after a bracket or quote. */

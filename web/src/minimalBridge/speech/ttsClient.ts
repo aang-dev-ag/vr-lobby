@@ -13,7 +13,7 @@ import { WyomingDecoder, encodeWyoming, type WyomingEvent } from './wyoming.ts';
 /** How long one thing said may take to turn into sound. */
 const TIMEOUT_MS = 30_000;
 /** As much sound as the page takes for one thing said. */
-export const MAX_VOICE_BYTES = 4 * 1024 * 1024;
+export const MAX_VOICE_BYTES = 5 * 1024 * 1024;
 /** So many answers may wait for their turn. One more, and the oldest that waits is left unsaid. */
 const MAX_WAITING = 3;
 /** How fast a voice reads, where the page does not say how long a sound is. */

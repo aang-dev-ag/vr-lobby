@@ -41,6 +41,7 @@ import type { McpToolDefinition, McpToolResult, MinimalStorage, PersonaCallbacks
 import { COMEBACK_WAIT_MS } from './acp/comeback.ts';
 import type { MemoryStore } from './mcp/memory.ts';
 import { createMoveGate, type MoveGate } from './moveGate.ts';
+import { MAX_SPOKEN_CHARS, utf16Prefix } from './speech/spokenText.ts';
 import type { PlayerSide } from '../ui/guest.ts';
 
 /** The person key of the owner themself, in an approval. */
@@ -50,7 +51,6 @@ export const PROMPT_TIMEOUT_MS = 80_000;
 const MAX_PROMPTS = 4;
 const MAX_GRANTS = 200;
 const MAX_SAY_TEXT = 4000;
-const MAX_SPEAK_TEXT = 600;
 const MAX_LENT_TEXT = 64 * 1024;
 const MAX_PICKS = 16;
 const MAX_TOOLS = 64;
@@ -817,7 +817,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       const pick = persona.voice;
       if (!pick || !ours(pick.owner) || pick.offer !== call.offer || pick.voice !== call.voice) throw new Error('the persona does not speak with that');
       if (!offered().voices.some((v) => v.id === call.offer)) throw new Error('that voice is not offered');
-      return lender.speak(call.offer, call.voice, call.text.slice(0, MAX_SPEAK_TEXT));
+      return lender.speak(call.offer, call.voice, utf16Prefix(call.text, MAX_SPOKEN_CHARS));
     }
     const { offer, tool, args } = call;
     if (!persona.mcp.some((m) => ours(m.owner) && m.offer === offer && m.tools.includes(tool))) throw new Error('the persona does not have that tool');

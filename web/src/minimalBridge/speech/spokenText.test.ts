@@ -22,7 +22,7 @@ describe('spoken text', () => {
 
   it('is bounded and cuts no character in two', () => {
     expect(spokenText('é '.repeat(1000)).length).toBeLessThanOrEqual(MAX_SPOKEN_CHARS);
-    expect(spokenText(`${'a'.repeat(599)}𠀋`)).toBe('a'.repeat(599));
+    expect(spokenText(`${'a'.repeat(MAX_SPOKEN_CHARS - 1)}𠀋`)).toBe('a'.repeat(MAX_SPOKEN_CHARS - 1));
   });
 });
 
@@ -46,7 +46,7 @@ describe('sentences of an answer being written', () => {
 
   it('says no more of an answer than of one said at once', () => {
     const long = `${'word. '.repeat(20)}\n`;
-    expect(pieces(new Array<string>(10).fill(long)).join('').length).toBeLessThanOrEqual(MAX_SPOKEN_CHARS);
+    expect(pieces(new Array<string>(20).fill(long)).join('').length).toBeLessThanOrEqual(MAX_SPOKEN_CHARS);
   });
 
   it('splits a whole answer into its first sentence and the rest', () => {

@@ -43,7 +43,7 @@ For the agent, what is missing for the friend:
 
 Faults in the lending path as it is, seen in the code, to be fixed whatever is decided:
 
-- A borrowed voice's text is cut at 600 characters without a word (`MAX_SPEAK_TEXT`); the owner's own is not.
+- Every voice's text is cut without a word, the owner's own too (`MAX_SPOKEN_CHARS`, then 600, now 1200).
 - It is synthesized whole, not by sentence, and the sound goes back as one unpaced burst on the control channel
   (`lent`, [controller.ts](../web/src/persona/controller.ts)), ahead of everything else on it.
 - The friend is sent all offers also when `lend` is off, so they can pick what will be refused.

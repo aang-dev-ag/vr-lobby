@@ -43,4 +43,5 @@ side, none of this is offered.
 
 - The friend reads the last 30 lines of a conversation, asked again every 1.5 seconds while its window shows.
 - Permission prompts stay the owner's: the friend sees that it is waiting for them.
-- Anything spoken in the room is cut at 600 characters, a borrowed voice like every other.
+- Anything spoken in the room is cut at 1200 characters, a borrowed voice like every other. A friend on an older page, or borrowing
+  from one, gets 600.
