@@ -53,6 +53,21 @@ describe("a puppet's voice, for both players", () => {
     expect(heard[0]).toEqual([]);
   });
 
+  it('carries how loud the agent set its own voice, and only where that is not as made', () => {
+    const sent: unknown[] = [];
+    const heard: number[] = [];
+    const friend = new VoiceShare({ send: () => undefined, hears: () => true, play: (_actor, _bytes, volume) => heard.push(volume), hushed: () => undefined });
+    const mine: VoiceShare = new VoiceShare({ send: (m) => (sent.push(m), void friend.handleMessage(JSON.parse(JSON.stringify(m)))), hears: () => true, play: () => undefined, hushed: () => undefined });
+    mine.peerJoined();
+    mine.handleMessage({ type: 'world_voice_hears', on: true });
+    for (const volume of [0.5, 1]) {
+      mine.share('c1', sound(10), volume);
+      mine.update();
+    }
+    expect(heard).toEqual([0.5, 1]);
+    expect(sent.at(-1)).not.toHaveProperty('volume');
+  });
+
   it('is not sent to a friend who does not listen, nor before they said hello, nor when it is too much', () => {
     const { a, b, heard, sent, listening, frames } = pair([true, false]);
     expect(a.share('p1', sound(100))).toBe(false);

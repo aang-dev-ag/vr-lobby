@@ -97,6 +97,8 @@ export interface PageOps {
   speak: { args: { audio_b64: string; mime: string; agent?: AgentRef; convo?: string }; result: { seconds: number; from: 'body' | 'nowhere'; waiting: number } | { muted: true } };
   /** `view` defaults to `player`, `width` (256 to 1024, 4:3) to 768. */
   screenshot: { args: { view?: CaptureView; width?: number }; result: Screenshot };
+  /** The caller's own voice (world/roomVoices.ts). Without `volume` it only asks. */
+  puppet_volume: { args: { volume?: number; agent?: AgentRef; convo?: string }; result: { volume: number } };
   // Puppets (main.ts `puppetOps`, passed via `asyncOps`; docs/EMBODIED-AGENTS.md).
   puppet_list: { args: { convo?: string }; result: { puppets: unknown[]; yours: string | null } };
   puppet_spawn: { args: { id?: string; name?: string; pos: Vec3Tuple; look_at?: Vec3Tuple }; result: { puppet: unknown } };

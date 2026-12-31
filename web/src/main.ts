@@ -1924,7 +1924,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       store: world.store,
       getPlayers: describePlayers,
       listEngines: listPhysicsEngines,
-      asyncOps: { ...createAssetOps(world.store, world.media.assets), ...agentWindows.logged(puppetOps, (args) => agentBodies.keyOf(bodyOf(args) ?? '')), speak: (args) => roomVoices.speakOp(args), ...bodyOp(syncBodies, bodyOf, () => agentBodies), ...targetOp(puppetOf, { actors, bodies: agentBodies, front: frontKey }), ...roomUi.ops },
+      asyncOps: { ...createAssetOps(world.store, world.media.assets), ...agentWindows.logged(puppetOps, (args) => agentBodies.keyOf(bodyOf(args) ?? '')), ...roomVoices.ops, ...bodyOp(syncBodies, bodyOf, () => agentBodies), ...targetOp(puppetOf, { actors, bodies: agentBodies, front: frontKey }), ...roomUi.ops },
       onTrace: (convo, pieces, reset) => agentWindows.trace(convo, pieces, reset),
       requireAssets: (change) => world.media.assets.requireKnown(change),
       onSay: personas.hears(agentSays),

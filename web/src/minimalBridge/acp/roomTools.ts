@@ -25,6 +25,7 @@ export const UNASKED_ROOM_TOOLS: readonly string[] = [
   'lobby_say',
   // Its own voice and nothing else.
   'lobby_voice',
+  'puppet_volume',
   'lobby_screenshot',
   'lobby_get_picture',
   'rules_load',

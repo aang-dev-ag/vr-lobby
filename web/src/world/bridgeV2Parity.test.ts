@@ -260,7 +260,8 @@ describe('Rust bridge v2 protocol constants & PageOps', () => {
         agentLinkSource.includes(`op !== '${op}'`);
       const handledInMain =
         mainSource.includes(`${op}:`) ||
-        (mainSource.includes('...createAssetOps') && ['asset_put', 'asset_list', 'play_sound'].includes(op));
+        (mainSource.includes('...createAssetOps') && ['asset_put', 'asset_list', 'play_sound'].includes(op)) ||
+        (mainSource.includes('...roomVoices.ops') && ['speak', 'puppet_volume'].includes(op));
       expect(handledInLink || handledInMain, `handler for op "${op}"`).toBe(true);
     }
   });

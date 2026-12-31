@@ -52,6 +52,14 @@ function room(stored: string | null = '1') {
 const SOUND = Uint8Array.from([82, 73, 70, 70]);
 
 describe('the voices of the room', () => {
+  it('keeps the volume an agent chose for itself, and refuses one out of range', async () => {
+    const { voices } = room();
+    expect(await voices.ops.puppet_volume({})).toEqual({ volume: 1 });
+    expect(await voices.ops.puppet_volume({ volume: 0.4 })).toEqual({ volume: 0.4 });
+    expect(await voices.ops.puppet_volume({})).toEqual({ volume: 0.4 });
+    await expect(voices.ops.puppet_volume({ volume: 3 })).rejects.toThrow('volume');
+  });
+
   it('falls silent at a slap, also what is still being understood, and stops that puppet’s agent', async () => {
     const { voices, sources, state } = room();
     await voices.speakOp({ audio_b64: 'UklGRg==' });

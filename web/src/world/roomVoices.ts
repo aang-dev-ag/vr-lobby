@@ -7,6 +7,7 @@
  */
 import type { Vec3Tuple } from '../protocol/packets.ts';
 import { soundLevels } from '../audio/soundLevels.ts';
+import { MAX_VOLUME } from '../ui/soundOptions.ts';
 import { agentGizmoKey } from './agentGizmo.ts';
 import { AgentVoice, VOICE_MAX_BYTES, type Gaze } from './agentVoice.ts';
 import { theirPuppetGizmos, theirPuppetKey, type TheirPuppet } from './theirPuppetGizmos.ts';
@@ -19,6 +20,8 @@ export type VoiceOf = { kind: 'agent' | 'puppet' | 'their'; id: string };
 
 const THEIR_VOICE = 'their:';
 const PUPPET_VOICE = 'puppet:';
+/** Where the loudness an agent chose for its own voice is kept (audio/soundLevels.ts). */
+const ownVoiceKey = (agent: string): string => `own-voice:${agent}`;
 /** How long a sample is taken to be where its length is not known: the player is muted, and only the friend hears it. */
 const SAMPLE_SECONDS = 4;
 
@@ -60,10 +63,16 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
   /** How loud this player has a voice: that of its agent's gizmo, or of the friend's puppet's. */
   const levelOf = (speaker: string): number => {
     const { kind, id } = whoOf(speaker);
-    if (kind === 'their') return soundLevels.gain(theirPuppetKey(id));
-    const puppet = kind === 'puppet' ? id : opts.bodyOf({ convo: id, by: id });
-    return soundLevels.gain(agentGizmoKey((puppet !== undefined ? opts.keyOf?.(puppet) : undefined) ?? id));
+    if (kind === 'their') return soundLevels.gain(theirPuppetKey(id)) * (theirVolumes.get(id) ?? 1);
+    const key = agentOf(kind === 'puppet' ? id : opts.bodyOf({ convo: id, by: id }), id);
+    return soundLevels.gain(agentGizmoKey(key)) * soundLevels.gain(ownVoiceKey(key));
   };
+  /** The agent whose body that puppet is; without one, `otherwise`. */
+  const agentOf = (puppet: string | undefined, otherwise: string): string => (puppet !== undefined ? opts.keyOf?.(puppet) : undefined) ?? otherwise;
+  /** How loud the agent of that puppet set its own voice. */
+  const ownVolume = (puppet: string): number => soundLevels.gain(ownVoiceKey(agentOf(puppet, puppet)));
+  /** The same of the friend's agents, as their page last said. */
+  const theirVolumes = new Map<string, number>();
   const theirGizmos = theirPuppetGizmos(() => opts.theirPuppets?.() ?? []);
 
   /** Whether this player talks: agents wait for them, here and on the friend's page. */
@@ -98,7 +107,8 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
     // At once, also where no frames are drawn.
     friendSpoke: () => agentVoice.update(),
     hears: () => on,
-    play: (actor, bytes) => {
+    play: (actor, bytes, volume) => {
+      theirVolumes.set(actor, volume);
       void opts.audio.ensureContext().catch(() => undefined);
       // A sound the browser cannot play is the friend's bridge's to put right.
       void agentVoice.speak(`${THEIR_VOICE}${actor}`, bytes).catch(() => undefined);
@@ -155,41 +165,58 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
       }, wait);
       return;
     }
-    if (opts.hasPuppet(puppet) && share.share(puppet, sound)) friendBusyUntil = now() + seconds * 1000;
+    if (opts.hasPuppet(puppet) && share.share(puppet, sound, ownVolume(puppet))) friendBusyUntil = now() + seconds * 1000;
+  };
+
+  /** The bridge sends the sound of what an agent just said. */
+  const speakOp = async (args: Record<string, unknown>): Promise<unknown> => {
+    const b64 = typeof args.audio_b64 === 'string' ? args.audio_b64 : '';
+    // Four characters hold three bytes.
+    if (!b64 || b64.length > Math.ceil(VOICE_MAX_BYTES / 3) * 4 + 4) throw new WorldError('invalid', `audio_b64 has to be 1 to ${VOICE_MAX_BYTES} bytes of sound`);
+    let bytes: Uint8Array;
+    try {
+      bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    } catch {
+      throw new WorldError('invalid', 'audio_b64 is not base64');
+    }
+    const caller = opts.callerOf(args);
+    // Whose voice it is: the conversation of the hosted agent, or else the agent, whose body it comes from.
+    const convo = caller.convo ?? caller.by ?? '';
+    // What a body says, the friend may hear too, from that body: only if they listen, and only a body.
+    const body = opts.bodyOf(args);
+    const shared = body !== undefined && opts.hasPuppet(body) && share.share(body, bytes, ownVolume(body));
+    if (!on) return { muted: true, shared };
+    // The player may not have touched the page yet: the sound waits in a context that is not running.
+    void opts.audio.ensureContext().catch(() => undefined);
+    return { ...(await agentVoice.speak(convo, bytes)), shared };
+  };
+
+  /** The `puppet_volume` tool: the caller's own voice, on top of what each player has it at. */
+  const volumeOp = async (args: Record<string, unknown>): Promise<unknown> => {
+    const caller = opts.callerOf(args);
+    const key = ownVoiceKey(agentOf(opts.bodyOf(args), caller.convo ?? caller.by ?? ''));
+    const { volume } = args;
+    if (volume !== undefined && volume !== null) {
+      if (typeof volume !== 'number' || !(volume >= 0 && volume <= MAX_VOLUME)) throw new WorldError('invalid', `volume has to be a number from 0 to ${MAX_VOLUME}`);
+      soundLevels.set(key, { volume });
+      agentVoice.update();
+    }
+    return { volume: soundLevels.get(key).volume };
   };
 
   return {
     agentVoice,
     share,
+    /** What an agent's link asks of the voices. */
+    /** The bridge sends the sound of what an agent just said. */
+    speakOp,
+    ops: { speak: speakOp, puppet_volume: volumeOp },
     /** The gizmos of the friend's puppets, for how loud they are here. */
     movables: theirGizmos,
     get on(): boolean {
       return on;
     },
     set,
-
-    /** The bridge sends the sound of what an agent just said. */
-    async speakOp(args: Record<string, unknown>): Promise<unknown> {
-      const b64 = typeof args.audio_b64 === 'string' ? args.audio_b64 : '';
-      // Four characters hold three bytes.
-      if (!b64 || b64.length > Math.ceil(VOICE_MAX_BYTES / 3) * 4 + 4) throw new WorldError('invalid', `audio_b64 has to be 1 to ${VOICE_MAX_BYTES} bytes of sound`);
-      let bytes: Uint8Array;
-      try {
-        bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-      } catch {
-        throw new WorldError('invalid', 'audio_b64 is not base64');
-      }
-      const caller = opts.callerOf(args);
-      // Whose voice it is: the conversation of the hosted agent, or else the agent, whose body it comes from.
-      const convo = caller.convo ?? caller.by ?? '';
-      // What a body says, the friend may hear too, from that body: only if they listen, and only a body.
-      const body = opts.bodyOf(args);
-      const shared = body !== undefined && opts.hasPuppet(body) && share.share(body, bytes);
-      if (!on) return { muted: true, shared };
-      // The player may not have touched the page yet: the sound waits in a context that is not running.
-      void opts.audio.ensureContext().catch(() => undefined);
-      return { ...(await agentVoice.speak(convo, bytes)), shared };
-    },
 
     /**
      * A sample of a voice, from the head of this side's puppet, for the friend too if they listen. It cuts off

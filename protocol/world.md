@@ -44,7 +44,7 @@ agent or its own rules; everything else arrives as a message.
 | `world_actor` | `id`, `name` (1–80 characters), `pos`, `rot`, `state` (`idle`, `working`, `asking` or `looking`), optionally `agent` (`true`), `busy` (`true`) and `hands` (two positions) | The sender has this puppet in the room, or it changed: whole each time (§8). Optional; changes nothing in the world |
 | `world_actor_gone` | `id` | The sender no longer has it. Optional |
 | `world_voice_hears` | `on` (`true` or `false`) | Whether the sender's player listens to puppets' voices (§8). Optional |
-| `world_voice` | `actor`, `say` (`0..4294967295`), `part` (`0..parts-1`), `parts` (`1..234`), `data` (base64, at most 12000 characters) | One part of the sound of what the sender's puppet `actor` just said (§8). Optional |
+| `world_voice` | `actor`, `say` (`0..4294967295`), `part` (`0..parts-1`), `parts` (`1..234`), `data` (base64, at most 12000 characters), optionally `volume` (`0..2`) | One part of the sound of what the sender's puppet `actor` just said (§8). Optional |
 | `world_hush` | `actor`, `yours` (only `true`, or absent) | A puppet was slapped: the sender's `actor`, or with `yours` the receiver's (§8). Optional |
 | `world_speaking` | `on` (`true` or `false`) | The sender's player is speaking, or no longer: hold agents' voices meanwhile (§8). Optional |
 
@@ -565,6 +565,8 @@ Both players can hear it, each from where the puppet's head is, and each only if
 - A receiver plays a voice once its last part is here, from the head of the sender's puppet `actor`, or in no place
   if it has no such puppet. It plays nothing of a voice with a part missing, out of order or malformed, or whose next
   part does not come within 10 seconds, and nothing while its player has voices muted.
+- `volume` is how loud the agent set its own voice (`puppet_volume`): the receiver multiplies what it plays by it.
+  Absent means 1. It adds no version: a build from before ignores it and plays the voice as it was made.
 - A sender spreads the parts over frames (the page: two a frame), so that a voice does not hold up the world behind
   it on the same channel. Nothing is acknowledged or sent again.
 - Only the voice of a puppet is sent. What an agent without a body says stays with its own player.

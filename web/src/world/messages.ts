@@ -4,6 +4,7 @@
  * `WorldError` that says what to change: agents see the text as a tool error.
  */
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
+import { MAX_VOLUME } from '../ui/soundOptions.ts';
 import {
   WORLD_ASSET_PATTERN,
   WORLD_ASSET_TYPES,
@@ -601,6 +602,7 @@ function parseMessageBody(m: Obj): WorldMessage {
         part: parseInteger(m.part, 'part', 0, parts - 1),
         parts,
         data: data as string,
+        ...(m.volume === undefined ? {} : { volume: parseNumber(m.volume, 'volume', 0, MAX_VOLUME) }),
       };
     }
     default:

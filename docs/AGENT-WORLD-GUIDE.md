@@ -367,6 +367,7 @@ the last few lines of the page's connection log. It holds no names or addresses.
 | `puppet_throw` | none | `{"at":[2,0,-1]}`, `{"entity":"goal"}` or `{"player":"mine"}`, with `"speed":6` for a flatter arc |
 | `puppet_reach` | none | `{"at":[0,1.2,0.5]}`; `{"at":null}` takes the hand back |
 | `puppet_catch` | none | `{"tag":"ball"}` or `{"entities":["b1","b2"],"move":true,"speed":2}`; `{"stop":true}` ends it |
+| `puppet_volume` | none | `{"volume":0.5}` to speak half as loud; `{}` asks. Minimal Bridge only |
 | `puppet_sense` | none | `{}` for your body, or `{"id":"scout","radius":6,"tag":"ball"}`: what is around it, how far, to which side, and how it moves |
 | `puppet_voice` | none | `{"voice":"joe"}` for your body, or `{"id":"scout","voice":null}`: the voice it speaks in. Only there if the player's voice program has more than one voice; the tool's description names them |
 | `world_upload_asset` | `asset_put` in examples; `POST /v2/asset` | `{"path":"/home/me/chair.glb"}`: [bring in files](#models-pictures-and-sounds) |

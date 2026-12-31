@@ -3,6 +3,7 @@
  * The descriptions are the whole reference an agent is sure to see. Limits and choices come from
  * where the page enforces them.
  */
+import { MAX_VOLUME } from '../../ui/soundOptions.ts';
 import { ACTOR_SPEED, CATCH_MAX_ENTITIES, HANDS, THROW_SPEED } from '../../world/actors.ts';
 import { SENSE_MAX, SENSE_RADIUS_M } from '../../world/senses.ts';
 import { WORLD_MAX_ACTOR_NAME_CHARS } from '../../world/types.ts';
@@ -88,6 +89,18 @@ export const PUPPET_TOOLS: readonly RoomTool[] = [
       additionalProperties: false,
     },
     run: { page: 'puppet_remove', moves: true },
+  },
+  {
+    name: 'puppet_volume',
+    title: 'How loud your own voice is',
+    description: `How loud your voice is in the room, for both players: what you say with lobby_say and your written answers. Without volume it changes nothing. volume: 1 is as your voice is made, 0.5 half as loud, 2 twice as loud, 0 silent. It is kept, also after a reload, until you change it. Each player can still turn you down or mute you in your puppet's menu, which you cannot undo. Returns { volume }.`,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: { volume: { type: 'number', minimum: 0, maximum: MAX_VOLUME } },
+      additionalProperties: false,
+    },
+    run: { page: 'puppet_volume', caller: 'body' },
   },
   {
     name: 'puppet_grab',

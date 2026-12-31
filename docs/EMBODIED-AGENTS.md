@@ -358,6 +358,7 @@ and the diagnostics name it (`actors.without`).
 | `puppet_throw` | Throws what a hand holds to come down at exactly one of `at`, `entity`, `player`. The page works out the arc; `speed` up to 10 m/s. `reaches: false` when that is not enough |
 | `puppet_reach` | Holds a hand out to a point, with what it holds; `at: null` takes it back |
 | `puppet_catch` | A standing order: which `entities`, or which `tag`, it catches by itself; `move: true` lets it go to where one comes down, at up to `speed`. `stop: true` ends it |
+| `puppet_volume` | How loud the caller's own voice is (`volume`, 0 to 2), for both players, on top of what each has it at. Kept. Minimal Bridge only |
 | `puppet_sense` | What it perceives within `radius`: things, players and puppets with `dist` and `bearing`, speeds, and where a flying thing comes nearest. Reads only |
 | `lobby_screenshot` with `view: "puppet"` | The room from a puppet's eyes (`puppet`: its id). That puppet is left out; its eyes light up |
 | `world_get` | `players.puppets` lists the puppets of both players, with `peer_id` |

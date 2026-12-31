@@ -33,8 +33,8 @@ export interface VoiceShareOptions {
   send: (message: WorldVoiceMessage) => void;
   /** This player listens to puppets' voices. */
   hears: () => boolean;
-  /** A voice of the friend's puppet `actor` is here, whole. */
-  play: (actor: string, bytes: Uint8Array) => void;
+  /** A voice of the friend's puppet `actor` is here, whole, as loud as its agent set it. */
+  play: (actor: string, bytes: Uint8Array, volume: number) => void;
   /** The friend's `world_hush`: a puppet was slapped, this side's (`own`) or the friend's. */
   hushed: (actor: string, own: boolean) => void;
   /** The friend's player began, or stopped, speaking. */
@@ -57,8 +57,8 @@ export class VoiceShare {
   private spokeMs: number | null = null;
   /** When the friend last said that they speak. */
   private friendSpokeMs = -Infinity;
-  private readonly outgoing: Array<{ actor: string; say: number; bytes: Uint8Array; part: number; parts: number }> = [];
-  private incoming: { actor: string; say: number; parts: number; pieces: Uint8Array[]; bytes: number; atMs: number } | null = null;
+  private readonly outgoing: Array<{ actor: string; say: number; bytes: Uint8Array; part: number; parts: number; volume: number }> = [];
+  private incoming: { actor: string; say: number; parts: number; pieces: Uint8Array[]; bytes: number; atMs: number; volume: number } | null = null;
   private readonly now: () => number;
 
   constructor(private readonly opts: VoiceShareOptions) {
@@ -117,11 +117,11 @@ export class VoiceShare {
    * Sends what this side's puppet `actor` said. False when it is not sent: the friend is not there or does
    * not listen, or it is more sound than is shared.
    */
-  share(actor: string, bytes: Uint8Array): boolean {
+  share(actor: string, bytes: Uint8Array, volume = 1): boolean {
     if (!this.friendListens || bytes.length === 0 || bytes.length > WORLD_VOICE_MAX_BYTES) return false;
     // What is being sent is finished; of what waits behind it, the oldest gives way.
     if (this.outgoing.length > VOICE_SEND_WAITING) this.outgoing.splice(1, 1);
-    this.outgoing.push({ actor, say: (this.said = (this.said + 1) >>> 0), bytes, part: 0, parts: Math.ceil(bytes.length / WORLD_VOICE_PART_BYTES) });
+    this.outgoing.push({ actor, say: (this.said = (this.said + 1) >>> 0), bytes, part: 0, parts: Math.ceil(bytes.length / WORLD_VOICE_PART_BYTES), volume });
     return true;
   }
 
@@ -142,7 +142,7 @@ export class VoiceShare {
     for (let sent = 0; sent < VOICE_PARTS_A_FRAME && this.outgoing.length > 0; sent++) {
       const voice = this.outgoing[0];
       const from = voice.part * WORLD_VOICE_PART_BYTES;
-      this.opts.send({ type: 'world_voice', actor: voice.actor, say: voice.say, part: voice.part, parts: voice.parts, data: toBase64(voice.bytes.subarray(from, from + WORLD_VOICE_PART_BYTES)) });
+      this.opts.send({ type: 'world_voice', actor: voice.actor, say: voice.say, part: voice.part, parts: voice.parts, data: toBase64(voice.bytes.subarray(from, from + WORLD_VOICE_PART_BYTES)), ...(voice.volume === 1 ? {} : { volume: voice.volume }) });
       if (++voice.part >= voice.parts) this.outgoing.shift();
     }
     if (this.incoming && this.now() - this.incoming.atMs > VOICE_PART_TIMEOUT_MS) this.incoming = null;
@@ -179,7 +179,7 @@ export class VoiceShare {
     }
     // Not listening: nothing is kept. The friend was told, and what was under way when it was is let pass.
     if (!this.opts.hears()) return true;
-    if (m.part === 0) this.incoming = { actor: m.actor, say: m.say, parts: m.parts, pieces: [], bytes: 0, atMs: this.now() };
+    if (m.part === 0) this.incoming = { actor: m.actor, say: m.say, parts: m.parts, pieces: [], bytes: 0, atMs: this.now(), volume: m.volume ?? 1 };
     const voice = this.incoming;
     if (!voice || voice.say !== m.say || voice.actor !== m.actor || voice.parts !== m.parts || voice.pieces.length !== m.part) {
       this.incoming = null;
@@ -207,7 +207,7 @@ export class VoiceShare {
       whole.set(p, at);
       at += p.length;
     }
-    this.opts.play(voice.actor, whole);
+    this.opts.play(voice.actor, whole, voice.volume);
     return true;
   }
 }

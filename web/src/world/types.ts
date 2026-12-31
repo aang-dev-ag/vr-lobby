@@ -212,7 +212,7 @@ export const WORLD_VOICE_PART_CHARS = Math.ceil(WORLD_VOICE_PART_BYTES / 3) * 4;
  * On the `world` channel, at any time after the hello. Change nothing in the world.
  * `world_voice_hears`: whether the sender's player listens to puppets' voices; until it says `on`, send it none.
  * `world_voice`: a piece of the sound of what the sender's puppet `actor` just said, as base64; `say` numbers the
- * things said, and the `parts` of one come in order.
+ * things said, and the `parts` of one come in order; `volume` is how loud that agent set its own voice.
  * `world_hush`: the puppet `actor` was slapped and is silent: the sender's, or with `yours` the receiver's.
  * `world_speaking`: the sender's player is speaking, or no longer: both pages hold their agents' voices meanwhile.
  * Said again while it lasts (world/voiceShare.ts).
@@ -221,7 +221,7 @@ export type WorldVoiceMessage =
   | { type: 'world_voice_hears'; on: boolean }
   | { type: 'world_speaking'; on: boolean }
   | { type: 'world_hush'; actor: string; yours?: true }
-  | { type: 'world_voice'; actor: string; say: number; part: number; parts: number; data: string };
+  | { type: 'world_voice'; actor: string; say: number; part: number; parts: number; data: string; volume?: number };
 
 export type ShapeKind = 'box' | 'sphere' | 'cylinder' | 'capsule' | 'cone' | 'torus';
 
