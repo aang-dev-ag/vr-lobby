@@ -71,8 +71,6 @@ export type MenuTarget =
   | 'diag_audio'
   | 'diag_reset';
 
-export type SeatLayout = 'co-watch' | 'conversational';
-
 /** A setting as the Quick page shows it. */
 export type QuickSetting = { key: string; label: string } & (
   | { kind: 'toggle'; on: boolean }

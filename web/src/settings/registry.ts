@@ -32,7 +32,7 @@ export type Control =
   /** `secret`: it can be set, and is never shown or told. */
   | { kind: 'text'; max: number; secret?: true; get: () => string; set: (value: string) => void }
   /** `button`: what the button that runs it says. */
-  | { kind: 'action'; button: () => string; run: () => void }
+  | { kind: 'action'; button: () => string; run: () => void; /** It takes something away for good. */ danger?: true }
   | { kind: 'info'; get: () => string };
 
 export type Setting = Control & {
@@ -42,6 +42,8 @@ export type Setting = Control & {
   group: string;
   label: string;
   help?: string;
+  /** The key of a setting of the same group that this action stands next to, in one row of the config menu. */
+  beside?: string;
   /** Also on the quick page of the wrist menu. */
   quick?: true;
   /**

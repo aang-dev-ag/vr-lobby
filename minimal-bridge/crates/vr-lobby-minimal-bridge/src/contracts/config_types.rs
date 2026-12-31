@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use serde::Deserialize;
 
-pub use vr_lobby_minimal_bridge_proto::{EndpointProtocol, ExecutableKind};
+pub use vr_lobby_minimal_bridge_proto::{EndpointProtocol, ExecutableKind, Provides};
 
 use super::SecretRef;
 
@@ -97,6 +97,9 @@ pub struct ExecutableConfig {
     /// [`ExecutableConfig::grace_ttl_s`].
     #[serde(default)]
     pub grace_ttl_s: Option<u32>,
+    /// What it is for (`stt`, `tts`, `mcp`); told to the page. An empty list: none of these.
+    #[serde(default)]
+    pub provides: Option<Vec<Provides>>,
 }
 
 impl ExecutableConfig {
@@ -144,6 +147,9 @@ pub struct EndpointConfig {
     /// With `auth = "preamble"`: `{secret}` stands for the secret.
     #[serde(default)]
     pub preamble: Option<String>,
+    /// What it is for (`stt`, `tts`, `mcp`); told to the page. An empty list: none of these.
+    #[serde(default)]
+    pub provides: Option<Vec<Provides>>,
 }
 
 impl EndpointConfig {

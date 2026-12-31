@@ -26,7 +26,6 @@ export function fullMenuState(): MenuState {
     friend: { connected: true, name: 'A friend with quite a long name indeed' },
     dictation: { canUndo: true },
     quick: [
-      { key: 'room.seats', label: 'Where you sit', kind: 'choice', value: 'co-watch', options: [{ value: 'co-watch', name: 'Side by side' }, { value: 'conversational', name: 'Face to face' }] },
       { key: 'sound.friend_volume', label: 'Your friend’s voice', kind: 'choice', value: '100', options: ['50', '100', '150'].map((v) => ({ value: v, name: `${v}%` })) },
       ...Array.from({ length: 9 }, (_, i) => ({ key: `screens.show.s${i}`, label: `Screen ${i}`, kind: 'toggle' as const, on: i === 1 })),
       { key: 'comfort.recentre', label: 'Recentre', kind: 'action' },

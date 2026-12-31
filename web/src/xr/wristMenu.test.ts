@@ -111,7 +111,7 @@ describe('wrist menu layout', () => {
   it('offers the big menu first, and each quick setting as a press that changes it', () => {
     const found = targets(layout('quick', fullMenuState()));
     expect(found).toContain('config');
-    expect(found).toContain('set:room.seats=conversational');
+    expect(found).toContain('set:sound.friend_volume=50');
     // A switch is pressed to the other side of where it stands.
     expect(found).toContain('set:screens.show.s0=on');
     expect(found).toContain('set:screens.show.s1=off');

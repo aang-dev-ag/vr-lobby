@@ -49,7 +49,6 @@ import {
   encodeEyeGazeDeg,
   packBlinkFlags,
   type ControlMessage,
-  type LobbyLayout,
   type WireHands,
 } from './protocol/packets.ts';
 import { GameDesk, makeCoverThumbnail } from './games/gameDesk.ts';
@@ -189,7 +188,6 @@ export interface AppHandoff {
     micMuted: boolean;
     /** Games the lobby's voice chat steps aside for (absent from builds that predate it). */
     gameVoice?: GameVoice['state'];
-    layout: LobbyLayout;
     /** Absent when handed over by a build that predates backdrops. */
     backdrop?: string;
     avatarSeq: number;
@@ -368,7 +366,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const btnMute = $<HTMLButtonElement>('btn-mute');
   const btnShare = $<HTMLButtonElement>('btn-share');
   const screenList = $<HTMLElement>('screen-list');
-  const btnLayout = $<HTMLButtonElement>('btn-layout');
   const backdropSelect = $<HTMLSelectElement>('backdrop-select');
   const btnRecenter = $<HTMLButtonElement>('btn-recenter');
   const btnEnterVR = $<HTMLButtonElement>('btn-enter-vr');
@@ -454,7 +451,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const gameVoice = new GameVoice();
   gameVoice.restore(handoff?.state.gameVoice);
   let gameVoiceTimer = 0;
-  let layout: LobbyLayout = handoff?.state.layout ?? 'co-watch';
 
   let signaling: SignalingTransport | null = handoff?.signaling ?? null;
   /** Indirection so a long-lived signaling transport can be re-pointed at a newer build's handlers. */
@@ -499,7 +495,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   const voiceEngine = new SpatialVoiceEngine();
   voiceEngine.setSilenced(gameVoice.paused);
-  const spatialTemplate = new SpatialTemplate(layout);
+  const spatialTemplate = new SpatialTemplate();
   const remoteJitter = new PoseJitterBuffer({ playoutDelayMs: 60, maxExtrapolateMs: 120 });
   const faceDriver: FaceDriver = avatarRegistry.createFaceDriver();
   const remoteAvatar: AvatarRenderer = avatarRegistry.createRenderer(undefined, {
@@ -1036,7 +1032,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     changed: () => menuSync.poke(),
     el: $,
     comfort,
-    layout: () => layout,
     background: () => lobbyScene.backdropId,
     thumbnails: lobbyScene.thumbnails,
     setBackground: (id) => changeBackdrop(id),
@@ -1045,7 +1040,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     shelfText: () => gamesMenuText(),
     loadGames: () => void loadGames(),
     savedGames: () => savedGamesMenu(),
-    toggleSavedGame: (slot) => toggleSavedGame(slot),
+    toggleSavedGame: (name) => void savedGames.toggle(name),
+    deleteSavedGame: (name) => savedGames.delete(name),
     ideas: () => (aiLink.ideas?.available ? () => readers.openIdeas() : null),
     micOn: () => !micMuted && !gameVoice.paused,
     flipMic: () => btnMute.click(),
@@ -1917,11 +1913,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     return savedGamesShown;
   }
 
-  function toggleSavedGame(slot: number): void {
-    const game = savedGamesMenu()[slot];
-    if (game) void savedGames.toggle(game.name);
-  }
-
   // --- End of rule sets ---
 
   let aiLink = createAiLink();
@@ -2507,8 +2498,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const tmpHandQuat = new Quaternion();
 
   lobbyScene.setLocalSeat(localPeerId);
-  spatialTemplate.setLayout(layout);
-  lobbyScene.applyLayout(layout);
 
   const shareGovernor = new ShareGovernor(lobbyScene.graphics.shareTier);
   const monitor: DiagnosticsMonitor = new DiagnosticsMonitor({
@@ -2887,10 +2876,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     btnCopyInvite.disabled = true;
   }
 
-  function setLayoutLabel(): void {
-    btnLayout.textContent = layout === 'co-watch' ? 'Layout: Co-Watch' : 'Layout: Conversational';
-  }
-
   function handleControlMessage(msg: ControlMessage): void {
     if (screenLink.receive(msg)) return;
     switch (msg.type) {
@@ -2933,11 +2918,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         refreshShelf();
         break;
       case 'layout_change':
-        layout = msg.layout;
-        spatialTemplate.setLayout(layout);
-        lobbyScene.applyLayout(layout);
-        screenControls.share(); // screens in their default places moved with the seats
-        setLayoutLabel();
+        // Seats can no longer be changed. A build from before still can: it is put back.
+        if (msg.layout !== 'co-watch') peer?.sendControl({ type: 'layout_change', layout: 'co-watch' });
         break;
       case 'placement':
         room.receive(msg.items);
@@ -3318,15 +3300,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       };
     });
 
-  btnLayout.onclick = () => {
-    layout = layout === 'co-watch' ? 'conversational' : 'co-watch';
-    spatialTemplate.setLayout(layout);
-    lobbyScene.applyLayout(layout);
-    screenControls.share();
-    setLayoutLabel();
-    peer?.sendControl({ type: 'layout_change', layout });
-  };
-
   btnRecenter.onclick = () => {
     lobbyScene.recenter();
     setStatus('Height and seat recalibrated');
@@ -3536,7 +3509,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         remoteSharing,
         micMuted,
         gameVoice: gameVoice.state,
-        layout,
         backdrop: lobbyScene.backdropId,
         avatarSeq,
         agentWanted,
@@ -3693,7 +3665,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     setGamesLabel();
     renderGamesDrawer();
     setMuteLabel();
-    setLayoutLabel();
     lobbyScene.restoreViewState(h.scene?.view);
     screenControls.bindSink();
 
@@ -3785,7 +3756,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     controllable: [...lobbyScene.screens.controllable],
     screenPositions: lobbyScene.screens.positions(),
     screens: localScreens.all.map((s) => ({ id: s.id, label: s.label, ...localScreens.prefs(s.id) })),
-    layout,
     backdrop: lobbyScene.backdropId, backdropBaked: lobbyScene.backdropBaked,
     wristMenu: lobbyScene.wristMenuSide,
     elements: [...roomUi.elements()].map((e) => ({ title: e.title, shared: e.shared, placement: e.placement(), canvas: [e.picture()?.canvas.width ?? 0, e.picture()?.canvas.height ?? 0] })),

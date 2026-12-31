@@ -29,3 +29,4 @@ to rediscover; it does not replace [NOTES.md](../../NOTES.md) (project history) 
   let an emulator result read like a headset result.
 - Use absolute dates.
 - This repository may be public: no keys, invite links, IP addresses, hostnames, or personal details.
+- [TURN relay](turn-relay.md): not implemented, not needed; change nothing about it until the player asks.

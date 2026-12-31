@@ -1,4 +1,4 @@
-/** This PC and the connection: the lobby bridge, the desktop helper and the relay for a hard network. */
+/** This PC and the connection: the lobby bridge and the desktop helper. No TURN relay: agents/memory/turn-relay.md. */
 import type { AgentLink } from '../../world/agentLink.ts';
 import type { Setting } from '../registry.ts';
 import { fill } from './together.ts';
@@ -54,8 +54,5 @@ export function pcSettings(page: PcAccess): Setting[] {
     },
     field('helper_address', 'Desktop helper', 'Helper address', 'agent-url', 'It decides which program controls your computer'),
     field('helper_token', 'Desktop helper', 'Helper token', 'agent-token', 'It is a key to control of your computer', true),
-    field('turn_urls', 'Relay (TURN)', 'Relay addresses', 'turn-urls', 'Your voice and screens go through it', false, 'Until the page is reloaded; used at the next connect'),
-    field('turn_user', 'Relay (TURN)', 'Relay user', 'turn-user', 'Your voice and screens go through it'),
-    field('turn_password', 'Relay (TURN)', 'Relay password', 'turn-pass', 'It is a key to your relay', true),
   ];
 }

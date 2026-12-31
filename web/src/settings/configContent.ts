@@ -30,6 +30,8 @@ export interface ConfigModel {
 /** How wide a row's words are at the least, and its controls at their right, in canvas pixels. */
 const WORDS_W = 560;
 const CONTROL_W = 820;
+/** A button that stands next to a row's control. */
+const BESIDE_W = 240;
 /** A name longer than this gets fewer beside it in a row. */
 const LONG_NAME = 16;
 
@@ -83,24 +85,24 @@ function control(setting: Setting, model: ConfigModel, actions: ConfigActions): 
       };
     }
     case 'action':
-      return { ...Button(setting.button(), () => actions.write(key, 'run')), key } as UiElement;
+      return { ...Button(setting.button(), () => actions.write(key, 'run'), setting.danger ? 'danger' : 'normal'), key } as UiElement;
     default:
       return Text(setting.get());
   }
 }
 
-function line(setting: Setting, model: ConfigModel, actions: ConfigActions): UiElement {
+function line(setting: Setting, beside: readonly Setting[], model: ConfigModel, actions: ConfigActions): UiElement {
   const words = Column([Text(setting.label), ...(setting.help ? [Label(setting.help)] : [])]);
   return row([
     { ...words, sizing: { width: WORDS_W, grow: 1 } },
-    { ...column([control(setting, model, actions)]), sizing: { width: CONTROL_W } },
+    { ...(beside.length ? row([{ ...column([control(setting, model, actions)]), sizing: { grow: 1 } }, ...beside.map((s): UiElement => ({ ...control(s, model, actions), sizing: { width: BESIDE_W } }))]) : column([control(setting, model, actions)])), sizing: { width: CONTROL_W } },
   ]);
 }
 
 export function configContent(model: ConfigModel, actions: ConfigActions): UiContent {
   const groups = new Map<string, Setting[]>();
   for (const setting of model.settings) {
-    if (setting.section !== model.section) continue;
+    if (setting.section !== model.section || setting.beside !== undefined) continue;
     const group = groups.get(setting.group);
     if (group) group.push(setting);
     else groups.set(setting.group, [setting]);
@@ -108,7 +110,7 @@ export function configContent(model: ConfigModel, actions: ConfigActions): UiCon
   return {
     ...Window(
       'Settings',
-      [...groups].map(([group, settings]) => Card(group, settings.map((s) => line(s, model, actions)))),
+      [...groups].map(([group, settings]) => Card(group, settings.map((s) => line(s, model.settings.filter((other) => other.beside === s.key), model, actions)))),
     ),
     chips: SECTIONS.map(({ id, label }) => ({ id, label, on: id === model.section, press: () => actions.section(id) })),
     ...(model.problem ? { header: [Text(model.problem, 'warn')] } : {}),

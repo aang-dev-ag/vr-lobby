@@ -151,10 +151,12 @@ fn an_older_page_is_told_only_what_it_reads() {
         kind,
         cwd: None,
         page_env: false,
+        provides: None,
     };
     let endpoint = |protocol| EndpointManifest {
         id: "one".into(),
         protocol,
+        provides: None,
     };
     let manifest = Manifest {
         executables: [

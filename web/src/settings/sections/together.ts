@@ -6,7 +6,6 @@ import type { Setting } from '../registry.ts';
 export interface TogetherAccess {
   /** The page's own control of this id, pressed or filled in as the player would. */
   el: (id: string) => HTMLElement;
-  layout: () => string;
   background: () => string;
   thumbnails: ReadonlyMap<string, HTMLCanvasElement>;
   setBackground: (id: string) => void;
@@ -16,8 +15,9 @@ export interface TogetherAccess {
   loadGames: () => void;
   /** What the shelf does now, and what its button would say. */
   shelfText: () => { gamesLabel: string; gamesStatus: string };
-  savedGames(): ReadonlyArray<{ title: string; running: boolean }>;
-  toggleSavedGame: (slot: number) => void;
+  savedGames(): ReadonlyArray<{ name: string; title: string; running: boolean }>;
+  toggleSavedGame: (name: string) => void;
+  deleteSavedGame: (name: string) => void;
   /** Opens the ideas repository; null without a bridge that reads it. */
   ideas: () => (() => void) | null;
 }
@@ -35,19 +35,8 @@ const SHARED: Readonly<Record<SharedKind, string>> = { room: 'Room objects', pla
 export function togetherSettings(page: TogetherAccess): Setting[] {
   const at = (key: string, group: string, label: string, help?: string) => ({ key, section: 'together' as const, group, label, ...(help ? { help } : {}) });
   const ideas = page.ideas();
-  const layouts = [{ value: 'co-watch', name: 'Side by side' }, { value: 'conversational', name: 'Face to face' }];
   return [
     { ...at('profile.name', 'You', 'Your name', 'What your friend and the agents call you'), kind: 'text', max: 32, get: () => value(page.el('display-name')), set: (name) => fill(page.el('display-name'), name) },
-    {
-      ...at('room.seats', 'The room', 'Where you sit', 'Changes for both of you'),
-      quick: true,
-      kind: 'choice',
-      options: () => layouts,
-      get: page.layout,
-      set: (layout) => {
-        if (layout !== page.layout()) page.el('btn-layout').click();
-      },
-    },
     {
       ...at('room.background', 'The room', 'Background', 'Changes for both of you'),
       kind: 'choice',
@@ -64,9 +53,14 @@ export function togetherSettings(page: TogetherAccess): Setting[] {
       set: (on) => (on ? page.loadGames() : page.el('btn-games').click()),
       confirm: (to) => (to === 'on' ? 'It reads the games installed on your PC' : null),
     },
-    ...page.savedGames().map(
-      (game, slot): Setting => ({ ...at(`games.saved.${game.title}`, 'Games your personas saved', game.title), kind: 'toggle', get: () => page.savedGames()[slot]?.running === true, set: () => page.toggleSavedGame(slot) }),
-    ),
+    ...page.savedGames().flatMap(({ name, title }): Setting[] => {
+      const key = `games.saved.${name}`;
+      const group = 'Games your personas saved';
+      return [
+        { ...at(key, group, title), kind: 'toggle', get: () => page.savedGames().some((g) => g.name === name && g.running), set: () => page.toggleSavedGame(name) },
+        { ...at(`games.delete.${name}`, group, `Delete ${title}`), beside: key, kind: 'action', danger: true, button: () => 'Delete', run: () => page.deleteSavedGame(name) },
+      ];
+    }),
     ...(ideas ? [{ ...at('room.ideas', 'The room', 'Ideas', 'Read them together'), kind: 'action' as const, button: () => 'Open', run: ideas }] : []),
     ...SHARED_KINDS.map(
       (kind): Setting => ({

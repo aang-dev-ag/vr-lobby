@@ -11,7 +11,7 @@ import {
   yawFromQuat,
   type RigPose,
 } from '../avatar/spatialTemplate.ts';
-import type { LobbyLayout, QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
+import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
 import { ScreenHolds, ScreenRoom } from '../screen/screenRoom.ts';
 import type { ComfortSettings } from '../xr/comfort.ts';
 import { isBareHand, nextTriggerState, readThumbstick, readTrigger } from '../xr/gamepad.ts';
@@ -100,7 +100,6 @@ export class LobbyScene {
   private pointerPulse = 0;
 
   private localSeatIndex = 0;
-  private currentLayout: LobbyLayout = 'co-watch';
   private lastFrameMs = performance.now();
 
   // Seat-local play-space rig + tracked head pose in the rig's frame.
@@ -267,7 +266,7 @@ export class LobbyScene {
       pulsePointer: () => this.pulsePointer(),
     });
 
-    this.applyLayout('co-watch');
+    this.setLocalSeat(0);
 
     this.flatInput.bind();
     this.renderer.setAnimationLoop((timeMs, xrFrame) => this.renderFrame(timeMs, xrFrame));
@@ -307,15 +306,10 @@ export class LobbyScene {
     return true;
   }
 
-  applyLayout(layout: LobbyLayout): void {
-    this.currentLayout = layout;
-    this.screens?.setSeat(this.localSeatIndex, layout);
-    this.applyRig();
-  }
-
   setLocalSeat(seatIndex: number): void {
     this.localSeatIndex = seatIndex;
-    this.applyLayout(this.currentLayout);
+    this.screens?.setSeat(seatIndex);
+    this.applyRig();
   }
 
   /**
@@ -360,7 +354,7 @@ export class LobbyScene {
   }
 
   private applyRig(): void {
-    const seat = getSeatAnchor(this.currentLayout, this.localSeatIndex);
+    const seat = getSeatAnchor(this.localSeatIndex);
     const world = rigToWorld(seat, this.rigPose);
     this.xrRig.position.set(world.position[0], world.position[1], world.position[2]);
     this.xrRig.rotation.set(0, world.yawRad, 0);
@@ -716,7 +710,7 @@ export class LobbyScene {
       headPos: this.headLocalPos,
       headQuat: this.headLocalQuat,
       rigMatrix: this.xrRig.matrixWorld,
-      seatYaw: getSeatAnchor(this.currentLayout, this.localSeatIndex).yawRad,
+      seatYaw: getSeatAnchor(this.localSeatIndex).yawRad,
       moveX,
       moveY,
       turnX,

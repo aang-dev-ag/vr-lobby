@@ -72,6 +72,8 @@ export interface SavedGames {
   load(args: RulesLoadArgs & { save?: unknown }): Promise<RuleSetInfo>;
   /** False if no game of that name is saved. */
   forget(name: string): boolean;
+  /** For the player: takes a running game and what it made out of the room, and forgets it. */
+  delete(name: string): void;
   list(): SavedGameInfo[];
   /** For the player: starts the game, or stops it and takes what it made out of the room. */
   toggle(name: string): Promise<void>;
@@ -183,6 +185,12 @@ export function createSavedGames(opts: SavedGamesOptions): SavedGames {
     for (const id of ids) opts.store.remove(id);
   };
 
+  const forget = (name: string): boolean => {
+    if (!games.some((g) => g.name === name)) return false;
+    write(games.filter((g) => g.name !== name));
+    return true;
+  };
+
   return {
     async load(args) {
       const { save, ...plain } = args;
@@ -193,10 +201,15 @@ export function createSavedGames(opts: SavedGamesOptions): SavedGames {
       return info;
     },
 
-    forget(name) {
-      if (!games.some((g) => g.name === name)) return false;
-      write(games.filter((g) => g.name !== name));
-      return true;
+    forget,
+
+    delete(name) {
+      const game = games.find((g) => g.name === name);
+      // One that is being set up would come into the room after it was deleted.
+      if (!game || busy.has(name)) return;
+      if (opts.rules().list().some((set) => set.name === name)) stop(game);
+      forget(name);
+      opts.say(`${game.title} is deleted.`);
     },
 
     list: () => games.map((g) => ({ name: g.name, title: g.title, running: running(g.name) })),

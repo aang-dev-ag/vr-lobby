@@ -26,9 +26,9 @@ are there only while their thing is: a screen, a bridge, a hosted agent.
 
 | Section | Keys | Asks |
 |---|---|---|
-| Together | `profile.name`, `room.seats`\*, `room.background`, `room.game_table`\*, `room.ideas` | |
+| Together | `profile.name`, `room.background`, `room.game_table`\*, `room.ideas` | |
 | | `games.load`, `games.shelf` | yes |
-| | `games.saved.<title>` | |
+| | `games.saved.<game>`, `games.delete.<game>` | |
 | | `share.room`, `share.placement`, `share.persona` | |
 | Screens | `screens.mouse_control`\*, `screens.show.<source>`\*, `screens.shared.<screen>`, `screens.sound` | yes |
 | | `screens.quality` | |
@@ -39,7 +39,7 @@ are there only while their thing is: a screen, a bridge, a hosted agent.
 | Comfort | `comfort.turning`, `.snap_angle`, `.turn_speed`, `.walking`, `.walking_speed`, `.forward`, `.walking_stick`, `.wrist_rotation`, `.vignette`, `.blink`, `.personal_space`, `.height_cm`, `.recentre`\*, `.reset` | |
 | Personas | `agents.on`, `agents.manage`, `agents.voices`, `agents.talk_to`, `agents.assistant`, `agents.model`, `agents.effort` | |
 | | `agents.agent`, `agents.auto_approve`, `agents.lend`, `agents.tools.<name>`, `agents.bridge.<name>` | yes |
-| PC & connection | `pc.pairing`, `pc.helper_update`, `pc.helper_address`, `pc.helper_token`, `pc.turn_urls`, `pc.turn_user`, `pc.turn_password`, `bridge.<key>` | yes |
+| PC & connection | `pc.pairing`, `pc.helper_update`, `pc.helper_address`, `pc.helper_token`, `bridge.<key>` | yes |
 | | `pc.fact.<n>`, `pc.reload`, `pc.bridge` | |
 
 \* also on the Quick tab.
