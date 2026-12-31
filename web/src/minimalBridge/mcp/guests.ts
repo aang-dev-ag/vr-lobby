@@ -1,9 +1,10 @@
 /**
- * The puppets of T3 Code threads (docs/AGENT-LAYERS.md, "Guests"). A thread that names itself when it takes a
- * puppet keeps it until it is settled, and what a player says to the puppet goes to the thread as a message.
+ * The puppets of T3 Code threads (docs/AGENT-LAYERS.md, "Guests"). A thread that gives its id when it takes a
+ * puppet is called by its title, also after a retitle, keeps the puppet until it is settled, and what a player says to the puppet goes to the thread as a message.
  * Here is what that asks of T3 Code; the hub (sessions.ts) keeps who the guests are.
  */
 import type { GuestThread, StoredGuest } from '../contracts.ts';
+import { MAX_AGENT_NAME_CHARS } from '../../world/agentChat.ts';
 import { readThreadState } from '../t3/threadState.ts';
 import type { CallT3 } from '../t3/watcher.ts';
 import { ONLY_NEW } from './instructions.ts';
@@ -18,11 +19,34 @@ export const GUEST_CHECK_MS = 5_000;
 /** A message just sent has this long to start a run before an idle thread means there is nothing to wait for. */
 export const RUN_START_MS = 15_000;
 export const THREAD_ID_RE = /^[A-Za-z0-9:._-]{1,128}$/;
+/** How long `lobby_set_name` waits for the title before it answers; the next look brings it then. */
+export const TITLE_WAIT_MS = 3_000;
+/** What a thread's puppet is called while its title cannot be read and it gave no name. */
+export const UNTITLED_GUEST = 'T3 thread';
+
+export interface ThreadLook {
+  state: 'over' | 'working' | 'idle';
+  title?: string;
+}
+
+/** A thread's title as a puppet's name: cut to size, at a word where one ends late enough. */
+export function guestName(title: string): string {
+  const clean = title.replace(/[\p{C}\s]+/gu, ' ').trim();
+  if (clean.length <= MAX_AGENT_NAME_CHARS) return clean;
+  let cut = '';
+  // By character, so that half of an emoji is not left.
+  for (const char of clean) {
+    if (cut.length + char.length >= MAX_AGENT_NAME_CHARS) break;
+    cut += char;
+  }
+  const word = clean.charAt(cut.length) === ' ' ? cut.length : cut.lastIndexOf(' ');
+  return `${(word >= MAX_AGENT_NAME_CHARS / 2 ? cut.slice(0, word) : cut).trimEnd()}…`;
+}
 
 export interface ThreadLink {
   send(thread: GuestThread, message: string): Promise<void>;
   settle(thread: GuestThread): Promise<void>;
-  look(thread: GuestThread): Promise<'over' | 'working' | 'idle'>;
+  look(thread: GuestThread): Promise<ThreadLook>;
 }
 
 export interface GuestOptions {
@@ -55,8 +79,10 @@ export function createThreadLink(options: { endpoint: () => string | null; open:
       const text = await (await open())('t3_thread_read', { ...target(thread), limit: 1, maxCharsPerItem: 200 });
       const reply: unknown = JSON.parse(text);
       const read = isObject(reply) ? reply['thread'] : null;
-      if (isObject(read) && (read['settled'] === true || read['archived'] === true)) return 'over';
-      return readThreadState(text).phase === 'working' ? 'working' : 'idle';
+      if (isObject(read) && (read['settled'] === true || read['archived'] === true)) return { state: 'over' };
+      const { phase } = readThreadState(text);
+      const title = isObject(read) && typeof read['title'] === 'string' ? guestName(read['title']) : '';
+      return { state: phase === 'working' ? 'working' : 'idle', ...(title ? { title } : {}) };
     },
   };
 }
@@ -68,7 +94,7 @@ export function guestMessage(name: string, thread: GuestThread, said: string, po
   const environment = thread.environment_id !== undefined ? `, environment_id ${JSON.stringify(thread.environment_id)}` : '';
   return [
     `[VR lobby] ${capital(playerTitle(player))}, said to your puppet: ${JSON.stringify(said)}${pointingAt !== undefined ? ` (pointing at ${JSON.stringify(pointingAt)})` : ''}`,
-    `Answer through the puppet: first call lobby_set_name with name ${JSON.stringify(name)}, thread_id ${JSON.stringify(thread.thread_id)}${environment}, then lobby_say a few words at once and do what was asked. Another lobby_say is optional: ${ONLY_NEW}.`,
+    `Answer through the puppet, ${JSON.stringify(name)}: first call lobby_set_name with thread_id ${JSON.stringify(thread.thread_id)}${environment}, then lobby_say a few words at once and do what was asked. Another lobby_say is optional: ${ONLY_NEW}.`,
   ].join('\n');
 }
 

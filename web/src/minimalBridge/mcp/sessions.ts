@@ -5,14 +5,14 @@
  *
  * A program that has the lobby among its MCP servers connects whether it means to or not, so a session
  * is an agent of the room only once it has joined: named itself, spoken, or asked for the player. A T3
- * Code thread that names itself keeps its puppet until it is settled (guests.ts). Which of them the player talks to (`lobby_lead`)
+ * Code thread that gives its id is called by its title and keeps its puppet until it is settled (guests.ts). Which of them the player talks to (`lobby_lead`)
  * and how a task stands (`lobby_task`) is kept here too, as the legacy bridge's `hub/tasks.rs` does.
  */
 import { HOSTED_AGENT_ID, type AgentInfo, type AgentRef, type AgentTask } from '../../world/agentChat.ts';
 import type { PlayerRequest } from '../../world/agentLink.ts';
 import type { McpSession } from '../contracts.ts';
 import type { ChatStore } from './chat.ts';
-import { AWAIT_REPLY_MS, GUEST_CHECK_MS, RUN_START_MS, guestMessage, sendFailure, type GuestOptions, type GuestThread, type StoredGuest } from './guests.ts';
+import { AWAIT_REPLY_MS, GUEST_CHECK_MS, RUN_START_MS, TITLE_WAIT_MS, UNTITLED_GUEST, guestMessage, sendFailure, type GuestOptions, type GuestThread, type StoredGuest } from './guests.ts';
 import {
   AGENT_QUIET_MS,
   AGENT_SILENT_MS,
@@ -109,8 +109,13 @@ export interface LobbyHub extends McpLifecycle {
   /** Who the session is. With `joins`, it acts in the room from now on, and so is somebody there. */
   caller(session: McpSession, joins?: boolean): Caller;
   isHosted(session: McpSession): boolean;
-  /** `lobby_set_name`: the session joins under this name; with `thread`, as that T3 Code thread's puppet. */
-  rename(session: McpSession, name: string, thread?: GuestThread): void;
+  /**
+   * `lobby_set_name`: the session joins under this name; with `thread`, as that T3 Code thread's puppet, which
+   * is called by the thread's title, so `name` only stands in while that cannot be read. Returns the name.
+   */
+  rename(session: McpSession, name: string | undefined, thread?: GuestThread): Promise<string>;
+  /** True once, for one that has a puppet and still goes by a number. */
+  askName(agent: string): boolean;
   /** The session speaks: it has joined, and nothing is waited for from it now. */
   spoke(agent: string): void;
   /** The player put the puppet of `agent` away: a thread's puppet goes for good, and the thread is settled. */
@@ -154,6 +159,10 @@ interface Agent {
   shown: boolean;
   /** The T3 Code thread it is the puppet of. */
   thread?: GuestThread;
+  /** Its name is its thread's title. */
+  titled?: true;
+  /** It was told to name itself. */
+  askedName?: true;
   /** When the player's latest message was sent to its thread, while no answer has come. */
   awaiting?: number;
   /** Whether its thread had a run under way at the last look; absent while the thread cannot be read. */
@@ -356,24 +365,34 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
     return undefined;
   };
 
+  /** Its thread as it is now: gone once that is settled, and called by the title it has by now. */
+  const checkGuest = async (agent: Agent): Promise<void> => {
+    // Not reached now is not settled: it is looked at again.
+    const is = await options.guests!.link.look(agent.thread!).catch(() => undefined);
+    if (byId(agent.id) !== agent) return;
+    if (is?.state === 'over') {
+      drop(agent.id);
+      return;
+    }
+    if (is === undefined) delete agent.running;
+    else agent.running = is.state === 'working';
+    if (is?.title !== undefined) {
+      agent.titled = true;
+      if (agent.name !== is.title) {
+        agent.name = is.title;
+        saveGuests();
+      }
+    }
+    if (is?.state === 'idle' && agent.awaiting !== undefined && now() - agent.awaiting > RUN_START_MS) delete agent.awaiting;
+    announce();
+  };
+
   let checking = false;
   const checkGuests = async (): Promise<void> => {
     if (checking || !options.guests) return;
     checking = true;
     try {
-      for (const agent of [...agents.values()]) {
-        if (!agent.thread) continue;
-        // Not reached now is not settled: it is looked at again.
-        const is = await options.guests.link.look(agent.thread).catch(() => undefined);
-        if (is === 'over') {
-          drop(agent.id);
-          continue;
-        }
-        if (is === undefined) delete agent.running;
-        else agent.running = is === 'working';
-        if (is === 'idle' && agent.awaiting !== undefined && now() - agent.awaiting > RUN_START_MS) delete agent.awaiting;
-        announce();
-      }
+      for (const agent of [...agents.values()]) if (agent.thread) await checkGuest(agent);
     } finally {
       checking = false;
     }
@@ -534,13 +553,28 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
       }
       options.onClosed?.(session);
     },
-    rename(session, name, thread) {
-      if (isHosted(session)) return;
+    async rename(session, name, thread) {
+      if (isHosted(session)) return name ?? UNTITLED_GUEST;
       const agent = thread ? joinThread(session, thread) : admit(session);
-      agent.name = name;
+      // A thread that comes back keeps its title over what it says now.
+      if (!thread) agent.name = name ?? agent.name;
+      else if (!agent.titled) agent.name = name ?? (agent.shown ? agent.name : UNTITLED_GUEST);
       agent.shown = true;
       if (agent.thread) saveGuests();
       announce();
+      if (thread && options.guests) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const late = new Promise<void>((resolve) => void (timer = setTimeout(resolve, TITLE_WAIT_MS)));
+        await Promise.race([checkGuest(agent), late]);
+        clearTimeout(timer);
+      }
+      return agent.name;
+    },
+    askName(id) {
+      const agent = byId(id);
+      if (!agent || !agent.shown || agent.thread || agent.askedName || !/^Agent \d+$/.test(agent.name)) return false;
+      agent.askedName = true;
+      return true;
     },
     spoke(id) {
       const agent = byId(id);

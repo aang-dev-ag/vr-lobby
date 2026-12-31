@@ -86,8 +86,9 @@ What follows from it (Minimal Bridge code):
    before this became instances of an ordinary persona, **Helper**, which is renamed or deleted like any other. A
    program that connects by itself is a **guest**: listed under the name it gave for as long as it is connected, to
    talk to or put away, not to edit. It takes a puppet only by joining (it names itself, speaks or asks for the
-   player), and is told to only for work that is seen or tried in the room. A guest that names its **T3 Code thread**
-   keeps its puppet until that thread is settled; what a player says to it is sent to the thread, and putting it away
+   player), and is told to only for work that is seen or tried in the room. A guest that gives its **T3 Code thread**
+   is called by the thread's title (cut to 24 characters, and followed when the thread is retitled) and keeps its
+   puppet until that thread is settled; what a player says to it is sent to the thread, and putting it away
    settles the thread. The friend speaks to a thread's puppet as to a persona's body, without being asked for leave
    first.
 2. **A persona has any number of instances.** Each is **in the room** (one body) or **put away** (in the persona's
