@@ -67,6 +67,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 | `IDEA-38` | `TBD` | Finish the move to Minimal Bridge and retire `bridge/` | `In Progress` | `minimal-bridge/`, `minimal-bridge-tray/`, `web/src/minimalBridge/`, `bridge/` | [MINIMAL-BRIDGE-PLAN.md](MINIMAL-BRIDGE-PLAN.md) |
 | `IDEA-39` | `TBD` | Headset and two-player check of what is built but not seen in a headset | `Idea` | `web/`, `agents/memory/` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md), [COMMON-UI.md](COMMON-UI.md) |
 | `IDEA-40` | `TBD` | Trigger word for personas: look at one and say its name, no push-to-talk | `Idea` | `web/`, `minimal-bridge/`, `IDEA-12` | — |
+| `IDEA-41` | `TBD` | VR physics game arena for AIs: each AI scripts a team of puppets and plays another AI (e.g. six-a-side soccer) | `Idea` | `web/`, puppets, script sandbox | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md), [WORLD-PHYSICS.md](WORLD-PHYSICS.md) |
 
 ---
 
@@ -1040,6 +1041,23 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   2. Where does the prompt end (a pause, a time limit)?
   3. Should the player see that the microphone is being listened to for a name, and be able to turn it off?
   4. What about names that speech recognition spells differently, and ordinary talk between the two players that mentions a persona by name?
+
+---
+
+### `IDEA-41` — VR physics game arena: AI against AI
+
+- **Priority:** `TBD`
+- **Status:** `Idea` (from Abe)
+- **Scope:** `web/`; puppets, room physics, script sandbox
+- **Proposed Goal:** A physics game in the lobby that works as a game-playing benchmark for AIs: one AI plays against another. Each AI has to write scripts that control its puppets and try to beat the other. Example: soccer with a team of six puppets per side.
+- **Current State & Links:** Puppets and their scripting are described in [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md), room physics in [WORLD-PHYSICS.md](WORLD-PHYSICS.md).
+- **Research Notes & Constraints:** Not researched.
+- **Probes & Planning Questions:**
+  1. Is soccer the first game, and what are its rules: match length, scoring, resets?
+  2. What can a team's script sense and do, so that both sides get the same information and the same limits?
+  3. May an AI change its scripts during a match, between matches only, or not at all once a match starts?
+  4. Do twelve puppets with their scripts and a ball stay within the frame rate budget, and should matches also run without the headset, faster than real time?
+  5. How are results kept and compared (matches per pairing, sides swapped, a ranking)?
 
 ---
 
