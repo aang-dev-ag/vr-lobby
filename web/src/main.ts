@@ -90,7 +90,6 @@ import { createSignalingSink } from './net/signalingSink.ts';
 import { readStored, writeStored } from './storedSettings.ts';
 import { adoptOldSettings, bootKept, browserKeys } from './store/kept.ts';
 import { createKeeping } from './sync/keeping.ts';
-import { wireStorageControls } from './store/controls.ts';
 import { DiagnosticsMonitor } from './diag/monitor.ts';
 import { DeferredChangeBoard } from './changes/deferredBoard.ts';
 import { createRoomPlacements } from './place/room.ts';
@@ -1511,7 +1510,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   $<HTMLButtonElement>('btn-agent-voice').onclick = () => voicePicker.toggle();
   cleanups.push(() => { voicePicker.dispose(); roomVoices.dispose(); keeping.dispose(); });
   listen('pagehide', () => keeping.save());
-  wireStorageControls(showCaption);
+  // Fetched apart: it is the flat page's Storage drawer only, and the entry chunk has no room.
+  void import('./store/controls.ts').then((m) => m.wireStorageControls(showCaption));
 
   /** The puppet an op is about: the one it names, or else its agent's own body. */
   function puppetOf(args: Record<string, unknown>, named: unknown = args.id): string {

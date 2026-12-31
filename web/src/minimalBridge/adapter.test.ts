@@ -186,6 +186,14 @@ describe('the Minimal Bridge link', () => {
     expect(bridge.sent.slice(before).filter((f) => f.type !== 'exec.write')).toEqual([]);
   });
 
+  it('says in the menu why a setting was not taken', async () => {
+    const { link } = await setup();
+    expect(link.setBridgeSetting('lend', 'maybe')).toBe(false);
+    expect(link.bridgeConfig?.problem).toContain('could not be set');
+    expect(link.setBridgeSetting('lend', 'on')).toBe(true);
+    expect(link.bridgeConfig?.problem).toBe('');
+  });
+
   it('does not lose its own settings when the agent host stores its choice', async () => {
     const { link, prefs, agent } = await setup();
     await agent();

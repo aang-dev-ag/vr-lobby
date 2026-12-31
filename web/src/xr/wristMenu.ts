@@ -180,7 +180,7 @@ export class WristMenu {
     // It opens again on the same page, but not in the middle of a list.
     this.ui.roster.picked = null;
     this.ui.roster.asked = null;
-    this.ui.bridgePick = null;
+    this.navigate('bridge_back');
     this.ui.clipboardView = null;
     this.laid = null;
     this.face.group.visible = false;

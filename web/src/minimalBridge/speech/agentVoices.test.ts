@@ -46,4 +46,14 @@ describe('the voice of an agent', () => {
     await vi.waitFor(() => expect(play).toHaveBeenCalled());
     expect(speech.speak).not.toHaveBeenCalled();
   });
+
+  it('is the usual one for a persona without a voice, and where its own fails', async () => {
+    const without = setup({ personas: () => ({ speak: () => null, voiceOffer: () => null }) });
+    without.voices.aloud('Hi.', agent, 'c1');
+    expect(without.speech.speak).toHaveBeenCalledWith('Hi.', { agent, convo: 'c1' }, undefined);
+    const speak = vi.fn(async () => Promise.reject(new Error('that voice is not offered')));
+    const failing = setup({ personas: () => ({ speak, voiceOffer: () => 'gone' }) });
+    failing.voices.aloud('Hi.', agent, 'c1');
+    await vi.waitFor(() => expect(failing.speech.speak).toHaveBeenCalledWith('Hi.', { agent, convo: 'c1' }));
+  });
 });

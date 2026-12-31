@@ -78,7 +78,8 @@ export function bridgePage(state: MenuState, ui: BridgeUi): Widget[] {
 
 /** True when `target` only changes what this page shows; `ui` is changed for it. */
 export function navigateBridge(target: MenuTarget, ui: BridgeUi, state: MenuState): boolean {
-  const [kind, value = ''] = target.split(':');
+  // A setting's key may have colons of its own (`voice.wyoming:piper`).
+  const [kind, value = ''] = target.split(/:(.*)/);
   if (kind === 'bridge_tab') {
     ui.bridgeTab = value as BridgeTab;
     ui.bridgePage = 0;
@@ -89,8 +90,10 @@ export function navigateBridge(target: MenuTarget, ui: BridgeUi, state: MenuStat
     const at = setting?.options.findIndex((o) => o.value === setting.value) ?? 0;
     ui.bridgePage = Math.floor(Math.max(0, at) / OPTIONS_PER_PAGE);
   } else if (target === 'bridge_back') {
+    // Back to the page of the row that was pressed; the rows may have changed meanwhile.
+    const row = state.bridge.config?.settings.indexOf(picked(state, ui)!) ?? -1;
+    if (row >= 0) ui.bridgePage = Math.floor(row / settingsPerPage(state));
     ui.bridgePick = null;
-    ui.bridgePage = 0;
   } else if (kind === 'bridge_page') {
     const config = state.bridge.config;
     const setting = picked(state, ui);

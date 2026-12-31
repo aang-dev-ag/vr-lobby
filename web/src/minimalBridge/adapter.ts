@@ -80,6 +80,8 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
   let storage: MinimalStorage | null = null;
   let prefs: MinimalBridgePrefs = defaultPrefs();
   let storageProblem = '';
+  /** Why the last setting that was pressed did nothing, or did not last. */
+  let settingProblem = '';
   /** Null when it has to be built again. */
   let config: BridgeConfig | null = null;
   let offManifest = (): void => {};
@@ -320,22 +322,32 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
       agents: current.acp.providers.providers.map((p) => p.id),
       agent: current.acp.providers.active,
       autoApprove: current.acp.hostedAgent?.auto_approve === true,
-      problem: storageProblem,
+      problem: settingProblem || storageProblem,
     });
     return config;
   };
 
   /** Shown as chosen at once; storing it says the same. */
+  const report = (problem: string): void => {
+    if (problem === settingProblem) return;
+    settingProblem = problem;
+    config = null;
+  };
+  const failed = (what: string) => (error: unknown): void => {
+    console.warn(`[vr-lobby] ${what}`, error);
+    report(`${what}: ${error instanceof Error ? error.message : String(error)}`);
+  };
+
   const savePrefs = (change: (before: MinimalBridgePrefs) => MinimalBridgePrefs): void => {
     if (!storage) return;
     prefs = change(prefs);
     config = null;
     void updatePrefs(storage, change)
       .then(() => hosts?.personas?.refresh())
-      .catch((error: unknown) => console.warn('[vr-lobby] the setting could not be saved', error));
+      .catch(failed('The setting could not be saved'));
   };
 
-  const setBridgeSetting = (key: string, value: string): boolean => {
+  const applySetting = (key: string, value: string): boolean => {
     const current = live();
     const manifest = current?.federated.manifest;
     const setting = bridgeConfig()?.settings.find((s) => s.key === key);
@@ -346,7 +358,7 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     if (!change) return false;
     savePrefs(change);
     if (key.startsWith('mcp.') || key.startsWith('voice.') || key === 'tts') {
-      void current.refreshOffers().catch((error: unknown) => console.warn('[vr-lobby] offers could not be refreshed', error));
+      void current.refreshOffers().catch(failed('The voices and tools could not be looked up'));
     }
     if (key.startsWith('remote.')) {
       const id = key.slice('remote.'.length);
@@ -355,6 +367,18 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
       else federation.remove(id);
     }
     return true;
+  };
+
+  const setBridgeSetting = (key: string, value: string): boolean => {
+    report('');
+    try {
+      const done = applySetting(key, value);
+      if (!done) report('That could not be set just now. Try again once your bridge is connected.');
+      return done;
+    } catch (error) {
+      failed('That could not be set')(error);
+      return false;
+    }
   };
 
   let url = '';
