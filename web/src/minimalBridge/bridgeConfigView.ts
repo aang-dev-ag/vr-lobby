@@ -1,5 +1,5 @@
 /**
- * The wrist menu's Bridge tab for a Minimal Bridge. The facts are what its manifest says, and are only
+ * What a Minimal Bridge offers to choose, and what it says of itself, for the config menu (settings/sections/bridge.ts). The facts are what its manifest says, and are only
  * read. The settings are the player's own, kept in this browser (the `prefs` store): the bridge is told
  * nothing, and nothing here can change its config.toml.
  */

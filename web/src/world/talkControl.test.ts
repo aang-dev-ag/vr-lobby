@@ -79,7 +79,7 @@ describe('talk control', () => {
     talk.vrButton('right', true, null);
     await vi.advanceTimersByTimeAsync(0);
     expect(talk.holding).toBe(false);
-    expect(talk.menu().talkStatus).toBe('Personas are off: see the Bridge tab');
+    expect(talk.menu().talkStatus).toBe('Personas are off: All settings, Personas');
   });
 
   it('records nothing when the friend’s agent is faced', async () => {

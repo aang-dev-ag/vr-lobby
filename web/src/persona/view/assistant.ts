@@ -25,7 +25,7 @@ function runsOn(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
     Text('Kept in this browser. The next Assistant runs on what you choose; one in the room takes a new model or effort at once where its agent can.', 'muted'),
     Card('Agent', [
       ...agents.map((o) => ownerOnly(chosen(o === agent, o.name, '', () => on({ offer: o.id })))),
-      ...(agents.length === 0 ? [Text('Nothing to run it on yet: turn it on under Bridge ▸ Configure on the wrist menu.', 'muted')] : []),
+      ...(agents.length === 0 ? [Text('Nothing to run it on yet: turn AI personas on under All settings, Personas.', 'muted')] : []),
     ]),
   ];
   if (!agent) return out;
@@ -49,7 +49,7 @@ function runsOn(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
   const now = { persona_id: p.id, digest: '', peer: 'self' } as Grant;
   out.push(Card('Permissions', [
     ...permissionPicker(m.modes[p.agent.offer], m.assistantMode, (mode) => a.setPermissions(now, mode.id, p.agent.offer)),
-    Text('One of its agent’s own modes. A mode that does not ask about everything is asked about in your window first. Without a choice here, it goes by Permissions under Bridge ▸ Configure.', 'muted'),
+    Text('One of its agent’s own modes. A mode that does not ask about everything is asked about in your window first. Without a choice here, it goes by Ask before acting under All settings, Personas.', 'muted'),
   ]));
   return out;
 }

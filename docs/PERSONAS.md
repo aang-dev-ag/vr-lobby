@@ -191,7 +191,7 @@ lists what every agent was asked, said, did and asked leave for, and the raw ACP
 loaded.
 
 **The Personas tab of the wrist menu** has two lists ([rosterPage.ts](../web/src/xr/menu/rosterPage.ts)).
-**Instances**, shown first, are those in the room (press a name to talk to it; **Put away**, **Edit**, **Delete**),
+**In the room**, shown first, are the instances there (press a name to talk to it; **Put away**, **Edit**, **Delete**),
 those put away (**Bring back**), and those the other player shares (talk only). **Personas** are the templates: **+ Add**
 puts a new instance in the room, **Edit** and **Delete** change the template, **+ New persona** starts an empty one or a
 GUPPI. **Select…** in either list puts away, brings back or deletes several at once; deleting asks first. There is no

@@ -1,8 +1,8 @@
-/** What this player hears and says, apart from the speech servers (bridge.ts). */
+/** Sound: how this player is heard, and what they hear and how loud. The speech services are in Setup (services.ts). */
 import type { Movable } from '../../ui/movable.ts';
 import { MAX_VOLUME } from '../../ui/soundOptions.ts';
 import type { Setting } from '../registry.ts';
-import { comfortChoice, type ComfortAccess } from './comfort.ts';
+import { comfortChoice, type ComfortAccess } from './moving.ts';
 
 export interface SoundAccess {
   micOn: () => boolean;
@@ -10,6 +10,8 @@ export interface SoundAccess {
   voices: { readonly on: boolean; set: (on: boolean) => void };
   /** What the player can move; those that make sound have its volume in their gizmo's menu. */
   movables: () => readonly Movable[];
+  /** Stops the page's sound and starts it again. */
+  restartSound: () => void;
 }
 
 /** The volume of a thing, taken from its gizmo's menu (ui/soundOptions.ts); null for one that is silent. */
@@ -39,24 +41,25 @@ function volumeOf(thing: Movable): { get: () => number; set: (percent: number) =
 }
 
 export function soundSettings(comfort: ComfortAccess, page: SoundAccess): Setting[] {
-  const at = (key: string, group: string, label: string, help?: string) => ({ key: `sound.${key}`, section: 'sound' as const, group, label, ...(help ? { help } : {}) });
+  const at = (key: string, group: string, label: string, keywords: string, help?: string) => ({ key: `sound.${key}`, section: 'sound' as const, group, label, keywords, ...(help ? { help } : {}) });
   return [
     {
-      ...at('microphone', 'Voice', 'Your microphone', 'Your friend hears you'),
+      ...at('microphone', 'Your voice', 'Your microphone', 'mic mute unmute muted talk speak friend hear me heard silent', 'Off: nobody hears you'),
       kind: 'toggle',
       get: page.micOn,
       set: page.flipMic,
       confirm: (to) => (to === 'on' ? 'It turns your microphone on' : null),
     },
-    { ...comfortChoice(comfort, 'voice', at('friend_volume', 'Voice', 'Your friend’s voice'), [['50', '50%'], ['100', '100%'], ['150', '150%']]), quick: true },
-    { ...at('persona_voices', 'Voice', 'Persona voices', 'Whether you hear agents speak'), quick: true, kind: 'toggle', get: () => page.voices.on, set: (on) => page.voices.set(on) },
-    comfortChoice(comfort, 'announce', at('announcements', 'Announcements', 'Announce lobby updates aloud'), [['on', 'On'], ['off', 'Off']]),
-    comfortChoice(comfort, 'announceVolume', at('announcement_volume', 'Announcements', 'Announcement volume'), ['25', '50', '75', '100', '125', '150'].map((v) => [v, `${v}%`] as const)),
+    { ...comfortChoice(comfort, 'voice', at('friend_volume', 'What you hear', 'Your friend’s volume', 'voice loud quiet louder quieter low faint hear chat', 'How loud their voice is, for you only'), [['50', '50%'], ['100', '100%'], ['150', '150%']]), quick: true },
+    { ...at('persona_voices', 'What you hear', 'Hear personas speak', 'voice voices agent AI bot assistant talking stop silent mute aloud loud quiet shut up', 'Off: they answer in writing only'), quick: true, kind: 'toggle', get: () => page.voices.on, set: (on) => page.voices.set(on) },
+    comfortChoice(comfort, 'announce', at('announcements', 'Announcements', 'Spoken announcements', 'announce updates notifications news read aloud loud lobby voice talking', 'The room reads its news aloud'), [['on', 'On'], ['off', 'Off']]),
+    comfortChoice(comfort, 'announceVolume', at('announcement_volume', 'Announcements', 'Announcement volume', 'loud quiet louder quieter notifications news'), ['25', '50', '75', '100', '125', '150'].map((v) => [v, `${v}%`] as const)),
     ...page.movables().flatMap((thing): Setting[] => {
       const volume = volumeOf(thing);
       if (!volume) return [];
-      const about = at(`thing.${thing.key}`, 'Things in the room', thing.title, 'Only what you hear; 0 mutes it');
+      const about = at(`thing.${thing.key}`, 'Volume of each thing', `Volume: ${thing.title}`, 'loud quiet louder quieter mute sound music', 'Only for you; 0 mutes it');
       return [{ ...about, kind: 'number', min: 0, max: MAX_VOLUME * 100, step: 5, unit: '%', get: volume.get, set: volume.set }];
     }),
+    { ...at('restart', 'When sound goes wrong', 'Restart sound', 'no sound broken fix audio crackle crackling static glitch echo robotic silent stopped dead cut out', 'When you hear nothing, or it crackles'), kind: 'action', button: () => 'Restart', run: page.restartSound },
   ];
 }

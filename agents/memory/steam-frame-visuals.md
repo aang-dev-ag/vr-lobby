@@ -44,7 +44,7 @@ If it misses 72 fps, lower `eyeWidthPx` first (1440 at the least).
 
 ## Per-player Display settings (2026-12-31)
 
-Quality-compromising optimizations are now optional and configurable per player in **All settings → Display**
+Quality-compromising optimizations are now optional and configurable per player in **All settings → Graphics** (keys `display.*`)
 (`vr-lobby.display`, `web/src/scene/displaySettings.ts`, never synced). `GRAPHICS_PROFILES` remains the hardware
 reference baseline; on PC (`full`) the default preset is `quality` (native eye resolution, 16× anisotropy,
 `-0.65` UI mip bias, smooth anti-aliased `fwidth()` floor grid & cutout `alphaToCoverage` / soft panel edges,
