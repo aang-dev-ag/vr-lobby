@@ -81,8 +81,10 @@ it says otherwise, a point was read from the code.
   character limit. A saved game starts in an empty room: the set must spawn everything itself and tag it.
 - **Games as files (2026-12-31).** `games/<folder>/game.json`, format in the guide ("The games folder"). The player's list of
   games is in the config window (All settings, Together), not on the wrist itself, though tool texts say "wrist menu".
-  Nothing starts by itself after a reload, folder games included; a live update restores a running set from the rules host's
-  snapshot, and the list then needs the kept copy to show it. A game started from the folder is remembered (`started` in
+  A set that was on is on again after a reload (2026-12-31, the owner asked: "if the page reloads, my settings are
+  preserved, all of them"): `keptRules.ts` keeps the host's own sets and `main.ts` restores them where there is no
+  handoff; an errored script gets one more start, then stays stopped (docs/STORAGE.md §6). A live update restores a
+  running set from the rules host's snapshot, and the list then needs the kept copy to show it. A game started from the folder is remembered (`started` in
   `savedGames.ts`), so that it can be stopped by its old tag after its files changed or went; a live update forgets that.
 - **The hosted agent (ACP) and its panel (2026-12-27)**, design and what is decided: `docs/ACP-AGENT-UI.md`.
   - `/mcp` takes loopback connections with a loopback `Host` (`protocol/minimal-bridge-v1.md`). The hosted agent's own
