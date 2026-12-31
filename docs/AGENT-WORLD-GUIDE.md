@@ -722,6 +722,11 @@ The answer, and each entry of `sets` in `rules_list`:
 - `log` holds the last 30 lines: what failed, what was dropped, and what a script logged, each with the seconds since the
   set was loaded. **Look at it once after the players have tried the game.** A rule that fails says so only there.
 - A shared script also has `"shared": true` and `friend_copy`: what became of the [copy on the friend's page](#shared-scripts).
+- `rules_list` also gives `page_stalls` when there were any: the last times that not a script but what runs the
+  scripts was slow, oldest first, as `{ "ago_s": 12.4, "for_s": 3.2, "what": "page" }`. `page`: the page's own timer
+  came `for_s` late (a long task, a paused tab, the computer asleep or busy). `sandbox`: a sandbox with no script in
+  it did not answer for `for_s`. A script whose `reason` or log says that it did not answer, at a time listed
+  here, was probably not at fault: see [what ends a script](#the-script).
 - `rules_list` also gives `friend`, the names of the friend's running sets. If the friend's agent already keeps the score,
   do not load a second set for the same game: both would count.
 - `rules_unload` ends a set and forgets it. What it built stays.
@@ -984,6 +989,17 @@ setInterval(async () => {
 **What ends a script.** One that does not start makes `rules_load` fail with the reason and the line. After that, an error in
 a handler is logged with its line and the script goes on; 20 errors in a row stop it. So does not yielding for 2 seconds,
 as in an endless loop. A loop of its own with `await` in it needs a pause such as `setTimeout`.
+
+**Only a loop of its own counts.** The 2 seconds are counted only while the page runs its timer on time and a sandbox
+with no script in it answers, so a page that stood still, a hidden tab or a busy computer stops no script. A script that
+works through a long batch of events is not stopped either, as long as each handler ends: after 20 seconds without
+coming round to an answer it is, with `it was busy for 20 s` as the reason. Where a script stopped answering although the page had
+just stalled, or several stopped at the same moment, the page starts it again by itself, once in a minute, with its
+`world.vars` and `resumed: true` in its `start` event, as after an update of the page; the player sees one caption and
+the log says `it did not answer, but the page itself stood still for 3.2 s: started again`. If it stops again it stays
+stopped, and its `reason` names both: its silence and what was slow. `it did not answer for 2 s, as if in an endless
+loop, and was stopped` with nothing after it, and no entry in `page_stalls` for that time, means the script itself:
+look for a loop that never ends or never waits.
 
 **What a script cannot do.** It runs in a [sandbox](AGENT-WORLD.md#the-sandbox), on the friend's page too if it is
 shared: no network, no storage, no imports, no

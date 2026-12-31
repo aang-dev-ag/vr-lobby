@@ -1794,6 +1794,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       window: (op, args) => roomUi.ops[op](args),
       say: (text, about) => (about ? roomUi.near(text, about, () => showCaption(text)) : showCaption(text)),
       createSandbox: createFrameSandbox,
+      createControl: createFrameSandbox,
+      hidden: () => document.hidden,
       requireAssets: (change) => media.assets.requireKnown(change),
       peerReady: () => peerEngines(store) !== null,
       send: (msg) => peer?.sendWorld(msg),

@@ -41,8 +41,15 @@ export const RULES_CALLS_PER_SEC = 200;
 export const RULES_MAX_CASCADE = 8;
 /** `tick` and the poses a script reads come at most this often. */
 export const RULES_TICK_HZ = 30;
-/** A script that does not answer for this long is stopped. */
+/**
+ * A script that does not answer for this long is stopped. Counted only in time during which the page ran its own
+ * timer on time and an empty sandbox answered (pageWatch.ts), and from the script's last sign of life.
+ */
 export const RULES_WATCHDOG_MS = 2000;
+/** One that keeps giving signs of life and still does not answer is stopped after this long, counted the same way. */
+export const RULES_WATCHDOG_BUSY_MS = 20_000;
+/** A script started again because the page had stalled is not started again within this long. */
+export const RULES_STALL_RESTART_EVERY_MS = 60_000;
 export const RULES_MAX_ERRORS_IN_A_ROW = 20;
 
 /** Tells the friend's side that a set started or stopped here: `data: { name, on }`. */
@@ -64,6 +71,18 @@ export type RuleSetState = 'running' | 'stopped' | 'error';
  * there, or their page has not said that it runs (it may be too old to know shared scripts).
  */
 export type FriendCopyState = 'none' | 'running' | 'stopped';
+
+/**
+ * A time when not the scripts but what runs them was slow, which is when the watchdog blames no script.
+ * `page`: the page's own timer came `for_s` late (a long task, a paused tab, the computer asleep or busy).
+ * `sandbox`: a sandbox with no script in it did not answer for `for_s`.
+ */
+export interface PageStallInfo {
+  /** Seconds since it ended. */
+  ago_s: number;
+  for_s: number;
+  what: 'page' | 'sandbox';
+}
 
 export interface RuleSetInfo {
   name: string;
@@ -126,6 +145,13 @@ export interface RulesHostOptions {
   /** `about`: the things the words are from; without it they are for the player wherever they are. */
   say: (text: string, about?: MessageSource) => void;
   createSandbox: SandboxFactory;
+  /**
+   * Makes the sandbox with no script in it that the watchdog asks along with the scripts: while it does not answer
+   * either, no script is blamed (pageWatch.ts). Without it, only the page's own timer tells a stall.
+   */
+  createControl?: SandboxFactory;
+  /** The page is not shown, so the browser slows its timers. Without it, late timers always count as a stall. */
+  hidden?: () => boolean;
   /** As for the agent's own calls: throws a `WorldError` when a spec or patch refers to an asset the room does not have. */
   requireAssets?: (change: unknown) => void;
   /** Whether a friend with a world is there to be told which sets run. */
@@ -182,6 +208,8 @@ export interface RulesHost {
   /** For the player: ends it at once and keeps it listed, so that the agent finds out. */
   stop(name: string): void;
   list(): RuleSetInfo[];
+  /** The last times the page or its sandboxes were slow, oldest first: what `rules_list` gives as `page_stalls`. */
+  pageStalls(): PageStallInfo[];
   /** Names of the sets that run on the friend's side. */
   friendSets(): string[];
   /** The friend's shared scripts of which a copy runs, or ran, in this page. Not this side's agent's to see or change. */
