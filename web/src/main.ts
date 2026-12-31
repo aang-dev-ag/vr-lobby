@@ -2729,7 +2729,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     rulesHost.update(worldMs);
     world.view.update(dtSec, listener.pos);
     world.media.sounds.update();
-    roomVoices.update();
+    roomVoices.update({ held: talk.holding, heard: localFace.speaking && voiceOn() });
     watchSlaps(worldMs);
     voicePicker.update();
     keeping.update(worldMs, lobbyScene.getListenerPose().pos);

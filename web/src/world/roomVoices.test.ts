@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createRoomVoices, type RoomVoicesOptions } from './roomVoices.ts';
 import type { WorldVoiceMessage } from './types.ts';
+import { TALK_RELEASE_MS } from './voiceFloor.ts';
 
 /** As much of an audio context as a voice needs: every sound is two seconds long. */
 function fakeAudio() {
@@ -70,6 +71,21 @@ describe('the voices of the room', () => {
     expect(sources[0].stopped).toBe(true);
     expect(state.slaps).toEqual([['p1', true]]);
     expect(sent).toContainEqual({ type: 'world_hush', actor: 'p1' });
+  });
+
+  it('has this side’s agent wait while its player holds the talk control, and a moment after', async () => {
+    const { voices, sources, state } = room();
+    await voices.speakOp({ audio_b64: 'UklGRg==' });
+    voices.update({ held: true, heard: false });
+    expect(sources[0].stopped).toBe(true);
+    expect(voices.agentVoice.speaking).toEqual([]);
+    state.time = TALK_RELEASE_MS - 1;
+    voices.update({ held: false, heard: false });
+    expect(voices.agentVoice.speaking).toEqual([]);
+    state.time = TALK_RELEASE_MS;
+    voices.update({ held: false, heard: false });
+    expect(voices.agentVoice.speaking).toEqual(['a1']);
+    voices.dispose();
   });
 
   it('plays a sample from the puppet’s head and cuts off the one before', async () => {

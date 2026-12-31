@@ -6,14 +6,24 @@
  * A voice from a body is heard in full while the player looks towards it, and quietly while they look
  * away (`gazeGain`). Each page works that out from its own head, so nothing of it is sent.
  *
- * One speaker says one thing at a time; what else it says waits, a few things at most.
+ * One speaker says one thing at a time; what else it says waits. Agents that stand close together take
+ * turns, and the player's own wait while the player talks: what was cut short goes on after
+ * (world/voiceFloor.ts).
  */
 import { WorldError } from './types.ts';
+import { mayStart, TURN_LINGER_MS, type Turn } from './voiceFloor.ts';
 
 /** As much sound as one thing said may be. The bridge sends no more. */
 export const VOICE_MAX_BYTES = 4 * 1024 * 1024;
-/** So many things one speaker has said may wait. One more, and the oldest that waits is dropped. */
-export const VOICE_MAX_WAITING = 3;
+/**
+ * So many things one speaker has said may wait: a long answer's sentences while it is not its turn, and
+ * no more sound than a page can hold. One more, and the oldest that waits is dropped.
+ */
+export const VOICE_MAX_WAITING = 32;
+/** What was cut short goes on from this much earlier, so that the word it was cut in is heard whole. */
+const RESUME_BACK_S = 0.3;
+/** How often it is looked whether somebody may go on, where no frames are drawn. */
+const TURN_CHECK_MS = 200;
 /** A voice at arm's length is as loud as recorded; further off it falls away, as things in the room do. */
 const REF_DISTANCE_M = 1.5;
 
@@ -57,12 +67,21 @@ export interface AgentVoiceOptions {
   /** The player's head. */
   gaze: () => Gaze;
   hrtf: boolean;
+  /** Whether this player is talking: none of their own speaks then. */
+  talking?: () => boolean;
+  /** Whose a speaker is. A sample was asked for by the player, and takes no turn. */
+  sideOf?: (speaker: string) => 'mine' | 'theirs' | 'sample';
+  now?: () => number;
   /** Somebody began or stopped speaking. */
   onChange?: () => void;
 }
 
 interface Speaking {
   source: AudioBufferSourceNode;
+  buffer: AudioBuffer;
+  /** Where in the sound it began, and when by the audio's clock. */
+  from: number;
+  startedAt: number;
   /** Null: it is heard in no place. */
   panner: PannerNode | null;
   /** How loud it is by where the player looks. Null as the panner is. */
@@ -76,18 +95,28 @@ interface Speaking {
 
 interface Speaker {
   now: Speaking | null;
+  /** What was cut short, and from where it goes on. */
+  paused: { buffer: AudioBuffer; from: number } | null;
   waiting: AudioBuffer[];
+  /** When it first had something to say, and when it took the turn it has; null while it waits for one. */
+  asked: number;
+  took: number | null;
+  /** Until when the turn stays its own although nothing of it is heard. */
+  lingerUntil: number;
 }
 
 export class AgentVoice {
   private readonly speakers = new Map<string, Speaker>();
   /** What is being understood now, to be said or queued once it is. A silence drops these too. */
   private readonly coming = new Set<{ speaker: string; dropped: boolean }>();
+  /** Counts what was asked for and which turns were taken, so that the earlier goes first. */
+  private order = 0;
+  private check: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly opts: AgentVoiceOptions) {}
 
   /**
-   * Says it: now, or after what that speaker is still saying. Resolves once the sound is understood,
+   * Says it: now, or once it is that speaker's turn. Resolves once the sound is understood,
    * with how long it is and whether it comes from a body. Rejects when it is no sound.
    */
   async speak(speaker: string, bytes: Uint8Array): Promise<{ seconds: number; from: 'body' | 'nowhere'; waiting: number }> {
@@ -108,21 +137,86 @@ export class AgentVoice {
     const from = this.opts.headOf(speaker) ? 'body' : 'nowhere';
     if (coming.dropped) return { seconds, from, waiting: 0 };
     let entry = this.speakers.get(speaker);
-    if (!entry) this.speakers.set(speaker, (entry = { now: null, waiting: [] }));
-    if (entry.now) {
-      entry.waiting.push(buffer);
-      if (entry.waiting.length > VOICE_MAX_WAITING) entry.waiting.shift();
-    } else {
-      this.begin(speaker, entry, ctx, buffer);
-    }
+    if (!entry) this.speakers.set(speaker, (entry = { now: null, paused: null, waiting: [], asked: this.order++, took: null, lingerUntil: 0 }));
+    entry.waiting.push(buffer);
+    this.takeTurns();
+    if (entry.waiting.length > VOICE_MAX_WAITING) entry.waiting.shift();
     return { seconds, from, waiting: entry.waiting.length };
   }
 
-  private begin(speaker: string, entry: Speaker, ctx: AudioContext, buffer: AudioBuffer): void {
+  private now(): number {
+    return this.opts.now?.() ?? performance.now();
+  }
+
+  private sideOf(speaker: string): 'mine' | 'theirs' | 'sample' {
+    return this.opts.sideOf?.(speaker) ?? 'mine';
+  }
+
+  /** Cuts short who has to be quiet, ends the turns that are over, and lets in who may speak now. */
+  private takeTurns(): void {
+    const ctx = this.opts.context();
+    if (!ctx || this.speakers.size === 0) return;
+    const now = this.now();
+    const talking = this.opts.talking?.() ?? false;
+    let changed = false;
+    for (const [key, entry] of this.speakers) {
+      if (talking && entry.now && this.sideOf(key) === 'mine') {
+        this.pause(entry, ctx);
+        changed = true;
+      }
+      if (!entry.now && !entry.paused && entry.waiting.length === 0 && now >= entry.lingerUntil) this.speakers.delete(key);
+    }
+    // Who is in the middle of a turn goes on first, then who asked first.
+    const inTurn = [...this.speakers].sort(([, a], [, b]) => (a.took ?? Infinity) - (b.took ?? Infinity) || a.asked - b.asked);
+    for (const [key, entry] of inTurn) {
+      if (entry.now || (!entry.paused && entry.waiting.length === 0)) continue;
+      const side = this.sideOf(key);
+      if (talking && side === 'mine') continue;
+      if (side !== 'sample' && !mayStart(this.turnOf(key, entry), this.othersThan(key))) continue;
+      this.begin(key, entry, ctx);
+      changed = true;
+    }
+    this.checkLater();
+    if (changed) this.opts.onChange?.();
+  }
+
+  private turnOf(speaker: string, entry: Speaker): Turn {
+    const holds = entry.now !== null || entry.paused !== null || entry.lingerUntil > this.now();
+    return { at: this.opts.headOf(speaker), playing: entry.now !== null, took: holds ? entry.took : null };
+  }
+
+  private othersThan(speaker: string): Turn[] {
+    return [...this.speakers].filter(([key]) => key !== speaker && this.sideOf(key) !== 'sample').map(([key, entry]) => this.turnOf(key, entry));
+  }
+
+  /** While somebody is quiet who has more to say, or holds a turn: looked at again, also where no frames are drawn. */
+  private checkLater(): void {
+    if (this.check !== undefined || ![...this.speakers.values()].some((entry) => !entry.now)) return;
+    this.check = setTimeout(() => {
+      this.check = undefined;
+      this.takeTurns();
+    }, TURN_CHECK_MS);
+  }
+
+  private pause(entry: Speaker, ctx: AudioContext): void {
+    const said = entry.now;
+    if (!said) return;
+    entry.now = null;
+    const at = said.from + ctx.currentTime - said.startedAt;
+    this.end(said);
+    // All but over: there is nothing left to go on with.
+    if (at >= said.buffer.duration - 0.1) entry.lingerUntil = this.now() + TURN_LINGER_MS;
+    else entry.paused = { buffer: said.buffer, from: Math.max(0, at - RESUME_BACK_S) };
+  }
+
+  private begin(speaker: string, entry: Speaker, ctx: AudioContext): void {
+    const next = entry.paused ?? { buffer: entry.waiting.shift() as AudioBuffer, from: 0 };
+    entry.paused = null;
+    entry.took ??= this.order++;
     const source = ctx.createBufferSource();
-    source.buffer = buffer;
+    source.buffer = next.buffer;
     const head = this.opts.headOf(speaker);
-    const said: Speaking = { source, panner: null, gain: null, level: 1, x: head?.x ?? 0, y: head?.y ?? 0, z: head?.z ?? 0 };
+    const said: Speaking = { source, ...next, startedAt: ctx.currentTime, panner: null, gain: null, level: 1, x: head?.x ?? 0, y: head?.y ?? 0, z: head?.z ?? 0 };
     if (head) {
       const panner = ctx.createPanner();
       panner.panningModel = this.opts.hrtf ? 'HRTF' : 'equalpower';
@@ -146,14 +240,24 @@ export class AgentVoice {
       this.unplug(said);
       if (entry.now !== said) return;
       entry.now = null;
-      const next = entry.waiting.shift();
-      if (next) this.begin(speaker, entry, ctx, next);
-      else this.speakers.delete(speaker);
+      // A sample keeps no turn.
+      entry.lingerUntil = this.sideOf(speaker) === 'sample' ? 0 : this.now() + TURN_LINGER_MS;
+      this.takeTurns();
       this.opts.onChange?.();
     };
     entry.now = said;
-    source.start();
-    this.opts.onChange?.();
+    source.start(0, said.from);
+  }
+
+  /** Stops a sound before its end. */
+  private end(said: Speaking): void {
+    said.source.onended = null;
+    try {
+      said.source.stop();
+    } catch {
+      // It had ended already.
+    }
+    this.unplug(said);
   }
 
   private unplug({ source, gain, panner }: Speaking): void {
@@ -164,6 +268,7 @@ export class AgentVoice {
 
   /** Once per frame, after the poses: a voice goes along with its body, and is as loud as the player's gaze makes it. */
   update(): void {
+    this.takeTurns();
     for (const [speaker, { now }] of this.speakers) {
       if (!now?.panner || !now.gain) continue;
       const t = now.panner.context.currentTime;
@@ -197,18 +302,18 @@ export class AgentVoice {
     for (const [key, entry] of [...this.speakers]) {
       if (!matches(key)) continue;
       entry.waiting = [];
+      entry.paused = null;
       const { now } = entry;
       entry.now = null;
       this.speakers.delete(key);
-      if (!now) continue;
-      now.source.onended = null;
-      try {
-        now.source.stop();
-      } catch {
-        // It had ended already.
-      }
-      this.unplug(now);
+      if (now) this.end(now);
     }
+    if (this.speakers.size === 0) {
+      clearTimeout(this.check);
+      this.check = undefined;
+    }
+    // Somebody may have waited for one of these.
+    this.takeTurns();
     this.opts.onChange?.();
   }
 }

@@ -8,6 +8,7 @@
 import type { Vec3Tuple } from '../protocol/packets.ts';
 import { AgentVoice, VOICE_MAX_BYTES, type Gaze } from './agentVoice.ts';
 import { WorldError, type WorldVoiceMessage } from './types.ts';
+import { PlayerTalking, type TalkSigns } from './voiceFloor.ts';
 import { VoiceShare } from './voiceShare.ts';
 
 /** Who speaks: one of this side's agents (its conversation's key or its id), a puppet of this side by its id, or a puppet of the friend's. */
@@ -49,6 +50,8 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
         ? { kind: 'puppet', id: speaker.slice(PUPPET_VOICE.length) }
         : { kind: 'agent', id: speaker };
 
+  /** Whether this player talks: their agents wait for them. */
+  const talking = new PlayerTalking();
   /** What agents say, aloud: the bridge makes the sound, and it comes from the agent's body. */
   const agentVoice = new AgentVoice({
     context: () => opts.audio.audioContext,
@@ -58,6 +61,9 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
     },
     gaze: opts.gaze,
     hrtf: opts.hrtf,
+    talking: () => talking.now(now()),
+    sideOf: (speaker) => (speaker.startsWith(THEIR_VOICE) ? 'theirs' : speaker.startsWith(PUPPET_VOICE) ? 'sample' : 'mine'),
+    now,
   });
 
   /** Whether this player hears puppets' voices: their own agents' and the friend's. Muted until they turn it on. */
@@ -178,8 +184,9 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
       share.hush(puppet, own);
     },
 
-    /** Once a frame, after the poses. */
-    update(): void {
+    /** Once a frame, after the poses, with what shows of this player talking. */
+    update(signs?: TalkSigns): void {
+      if (signs) talking.hear(signs, now());
       agentVoice.update();
       share.update();
     },

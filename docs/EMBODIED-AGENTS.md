@@ -458,6 +458,19 @@ behind the player is still noticed. It rises in about 0.15 s and falls in about 
 its own head; nothing is sent. A voice without a body is not changed, nor is the players' own voice chat. The angles
 and the floor are not yet tuned on a headset.
 
+**Voices take turns** ([`voiceFloor.ts`](../web/src/world/voiceFloor.ts)). Each page decides it for what its own player
+hears, so nothing of it is sent and the two players' queues are independent.
+
+- **The player comes first.** While they talk (the talk control is held, or the microphone hears them for 0.35 s) none
+  of their own agents speaks. One cut off mid-sentence goes on, from 0.3 s earlier, once they have been quiet for 1.2 s.
+  The friend's agents are not held by it.
+- **Agents within 3 m of each other speak one at a time**, the friend's included. One keeps its turn for 1.2 s after its
+  last sound, so that the next sentence of its answer is not talked over. Further apart, they speak at once.
+- A sample from the Voices window was asked for, and takes no turn.
+
+The distance and the times are not yet tuned on a headset. A microphone that picks up the agents from loudspeakers would
+make them wait for themselves; the browser's echo cancellation is relied on for that.
+
 Under Minimal Bridge there is no `puppet_voice`: a voice is a persona's or the player's ([AGENT-LAYERS.md](AGENT-LAYERS.md)).
 With the legacy bridge, a puppet can have a voice of its own (`puppet_voice`), if the player's voice program has more than one. The bridge
 keeps which puppet has which voice, since it makes the sound; the page knows nothing of it, and asks nothing new of
