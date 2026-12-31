@@ -44,7 +44,7 @@ vr-lobby/
 ├── web/                       # Static TypeScript + Vite + Three.js WebGL2/WebXR client (GH Pages)
 │   └── src/
 │       ├── net/               # tailcat WASM signaling (persisted key, backoff) + RTCPeerConnection + TURN config
-│       ├── avatar/            # FaceDriver (@met4citizen/headaudio) + AvatarRenderer (minimal PoC + hands)
+│       ├── avatar/            # FaceDriver (@met4citizen/headaudio; opt-in neural/ over it) + AvatarRenderer (minimal bust + hands; opt-in realistic head)
 │       ├── xr/                # WebXR hand tracking / wire encoding / HandVisual (hands.ts) + unified wrist menu (wristMenu.ts)
 │       ├── screen/            # getDisplayMedia() video-only + XRQuadLayer/fallback + desktopAgent.ts (experimental)
 │       ├── games/             # Optional Game Shelf cartridges/console/TV backed by the experimental helper (gameDesk.ts, library.ts)
@@ -87,20 +87,21 @@ To keep avatar style and animation completely tunable later without touching net
    - Output: canonical `FaceFrame` containing **ARKit-52 blendshape weights** (`[u8; 52]`, quantized `0..255`), `eye_gaze` (`yaw`, `pitch` as `i8`), `blink_flags` (`u8`), and `media_ts_ms`.
    - **v1 Web PoC:** Reuse **`@met4citizen/headaudio`** (MIT, ~20 KB AudioWorklet MFCC viseme detector) mapped into the canonical ARKit subset + procedural blinks/micro-saccades.
    - **v1 Frame PoC:** Minimal RMS/formant jaw + brow estimator + OpenXR `XR_EXT_eye_gaze_interaction` + procedural blinks.
-   - **Future swap-in (v2+):** `talking-avatar` causal CNN or `LAM_Audio2Expression` INT8 ONNX — zero wire-protocol change.
+   - **v2 Web (opt-in, off by default, 2026-12-31):** `SwitchingFaceDriver` lays `LAM_Audio2Expression` over the v1 driver while the player has "Lifelike face from your voice" on: FP32 ONNX on WebGPU in a worker (`web/src/avatar/neural/`), 1 s window every 100 ms with 100 ms of look-ahead, mouth/cheeks/brows only, v1 underneath as the instant fallback, blinks and gaze still procedural. Zero wire-protocol change. The INT8 build proved too slow in a browser. Cost and limits: [research/07-avatar-v2-performance.md](research/07-avatar-v2-performance.md).
 
 2. **`AvatarTransport` (canonical wire format + smoothing):**
    - Dedicated unreliable/unordered WebRTC `RTCDataChannel` (`ordered: false, maxRetransmits: 0`) @ `30 Hz`.
    - Includes a **`peer_id` byte** so v1 (2 peers) does not hardcode away future multi-peer lobbies.
    - **Pose packet (`22 B` header+pose):** `magic_ver (0xA1)` + `peer_id` + `flags` (`has_face=0x01`, `has_eye_gaze=0x02`, `speaking=0x04`, `has_hands=0x08`) + `seq (u16)` + `media_ts_ms (u32)` + `delta_pos_mm (3×i16)` + `delta_rot_s3 (u32 smallest-three)` + `eye_gaze (2×i8)` + `blink_flags (u8)`. `delta_pos_mm` / `delta_rot_s3` carry the **unclamped true head pose in the seat's frame** (`world = seat ∘ delta`, `±8 m` locomotion arena).
-   - **Face block (optional, `52 B`):** canonical ARKit-52 `uint8` weights (`74 B` total pose+face). If absent, receiver runs a lightweight local DSP fallback from decoded voice audio.
+   - **Face block (optional, `52 B`):** canonical ARKit-52 `uint8` weights (`74 B` total pose+face). If absent, receiver runs a lightweight local DSP fallback from decoded voice audio (`web/src/avatar/remoteFaceFallback.ts`: the jaw follows the level of the friend's voice).
    - **Hands block (optional, `+1..165 B`, max `239 B` packet):** `hand_flags (u8)` + per present hand wrist pose (`10 B`) + optional `24 × [i8; 3]` wrist-local finger joints in `2 mm` units (`72 B`). Controllers omit joints and render a proxy mitt.
    - Receiver applies a **~60 ms jitter buffer** with LERP/SLERP interpolation (reusing scratch buffers for finger joints) and ≤120 ms velocity-damped dead reckoning.
 
 3. **`AvatarRenderer` (state → pixels):**
    - Inputs: `WorldPose` (seat anchor + rig/tracked 6DoF delta) + `FaceFrame` + speaking RMS + optional world-space `hands` (`AvatarRendererState.hands`).
    - **v1 PoC:** Ultra-minimal procedural voxel/primitive head with hinged jaw, eyes/pupils, world-upright nameplate with lit green speaking border (no avatar halo or floor rings), soft lower shoulder fade, and per-hand `HandVisual` skeletons/controller mitts rendered inside the `AvatarRenderer` boundary.
-   - **Future swap-ins:** Feathered Spatial Persona bust, translucent glass portal frame, or realistic MPFB2/MetaHuman/VRM `.glb` with 52 morph targets (`DataArrayTexture` in WebGL2 / SSBO compute pass in Vulkan).
+   - **v2 Web (opt-in, off by default, 2026-12-31):** `SwitchingAvatarRenderer` shows `RealisticHead` in place of the bust while the player has chosen it: a CC0 MPFB head-and-shoulders `.glb` (`web/public/avatar/realistic-head.glb`, 1.5 MB, 13k triangles) with the 52 ARKit morph targets driven by the same `FaceFrame` (`faceMorphs.ts`), two bones for head and shoulders, the same soft fade. Name and hands stay the bust's. The file's contract is in the header of `realisticHead.ts`.
+   - **Future swap-ins:** translucent glass portal frame, MetaHuman/VRM heads through the same contract.
 
 ---
 

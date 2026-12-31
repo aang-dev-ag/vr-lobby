@@ -225,6 +225,17 @@ export class MinimalVoxelBustRenderer implements AvatarRenderer {
     return this.mouthAnchor.getWorldPosition(out);
   }
 
+  /** Hides the head and shoulders when another head is drawn in their place; the name and the hands stay. */
+  setBustVisible(visible: boolean): void {
+    this.headGroup.visible = visible;
+    this.bodyGroup.visible = visible;
+  }
+
+  /** Where the shoulders face, about +Y: follows the head's facing with a lag. */
+  get shoulderYaw(): number {
+    return this.bodyYaw;
+  }
+
   getHandModes(): Record<Handedness, 'skeleton' | 'controller' | 'hidden'> {
     return { left: this.hands.left.mode, right: this.hands.right.mode };
   }

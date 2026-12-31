@@ -1,5 +1,6 @@
 /** The config map of this page: every section, over what main.ts has. */
 import { createRegistry, type Registry } from './registry.ts';
+import { avatarSettingsSection, restoreAvatarSettings } from './sections/avatar.ts';
 import { bridgeSettings } from './sections/bridge.ts';
 import { gameSettings, type GamesAccess } from './sections/games.ts';
 import { graphicsSettings, type DisplayAccess } from './sections/graphics.ts';
@@ -23,6 +24,7 @@ export type PageAccess = RoomAccess &
 
 /** In the order of the tabs; within a tab the groups have their own order (registry.ts `GROUPS`). */
 export function createPageSettings(page: PageAccess, changed?: () => void): Registry {
+  restoreAvatarSettings();
   return createRegistry(
     [
       () => soundSettings(page.comfort, page),
@@ -33,6 +35,7 @@ export function createPageSettings(page: PageAccess, changed?: () => void): Regi
       () => graphicsSettings(page.display),
       () => roomSettings(page),
       menuSettings,
+      () => avatarSettingsSection(),
       () => setupSettings(page),
       networkSettings,
       () =>

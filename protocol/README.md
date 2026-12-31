@@ -165,6 +165,11 @@ clamped to a personal bubble. Senders keep within `±8 m` of their seat. A hand 
 - **Hands block size:** `1 + 10` per controller hand or `1 + 82` per tracked hand; both tracked hands add `165 bytes` (max packet `239 bytes`)
 - Receivers that predate `has_hands` ignore the trailing block (they only require a minimum length).
 - Receivers must drop packets with invalid `magic_ver !== 0xA1`, truncated length, or out-of-order `seq`.
+- A packet without `has_face` carries no expression: the receiver then moves the mouth itself from the level of the
+  sender's voice (`web/src/avatar/remoteFaceFallback.ts`), and goes back to the sent face as soon as one arrives.
+- Which driver made the 52 weights (the v1 viseme detector or the opt-in neural model,
+  [docs/research/07-avatar-v2-performance.md](../docs/research/07-avatar-v2-performance.md)) is not on the wire and makes no
+  difference to a receiver. The neural face and the realistic head (2026-12-31) changed nothing in this format.
 
 ### Smallest-Three Quaternion (`delta_rot_s3: u32`)
 
