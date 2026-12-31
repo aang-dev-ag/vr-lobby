@@ -40,6 +40,8 @@ agent or its own rules; everything else arrives as a message.
 | `world_asset_none` | `hash` | I do not have it (§7) |
 | `world_script` | `name`, `load` (`1..4294967295`), `part` (`0..parts-1`), `parts` (`1..64`), `text` | One part of a shared rule script for the receiver to run a copy of (§8). Optional |
 | `world_script_end` | `name` | The sender no longer runs that shared script: end the copy (§8) |
+| `world_behaviors_need` | `req` (`1..4294967295`), `name` (an id, may be absent) | Send me the behavior of that name that is saved on your computer, or the list of them (§8). Optional |
+| `world_behaviors` | `req`, `part` (`0..parts-1`), `parts` (`1..64`), `text` | One part of the answer to that `req` (§8) |
 | `world_talk` | `on` (`true` or `false`) | The sender's player began, or stopped, speaking to their agent: play the chime that player hears. Optional; changes nothing in the world |
 | `world_actor` | `id`, `name` (1–80 characters), `pos`, `rot`, `state` (`idle`, `working`, `asking` or `looking`), optionally `agent` (`true`), `busy` (`true`) and `hands` (two positions) | The sender has this puppet in the room, or it changed: whole each time (§8). Optional; changes nothing in the world |
 | `world_actor_gone` | `id` | The sender no longer has it. Optional |
@@ -77,6 +79,8 @@ One of each, as sent:
   { "type": "world_asset_none", "hash": "7774a6eb49c5ab90152885d15233fb55f134b2f23d98ec59e0eea2a0ef8c110d" },
   { "type": "world_script", "name": "toss", "load": 71003, "part": 0, "parts": 1, "text": "{\"script\":\"world.log(world.home)\",\"vars\":{\"score\":0}}" },
   { "type": "world_script_end", "name": "toss" },
+  { "type": "world_behaviors_need", "req": 5120, "name": "wave" },
+  { "type": "world_behaviors", "req": 5120, "part": 0, "parts": 1, "text": "{\"behaviors\":[{\"name\":\"wave\",\"about\":\"A puppet waves. vars: puppet.\",\"vars\":{\"puppet\":\"\"},\"script\":\"world.log(world.vars.puppet)\"}]}" },
   { "type": "world_talk", "on": true },
   { "type": "world_actor", "id": "c1", "name": "Builder", "pos": [0.4, 1.4, 1.1], "rot": [0, 0, 0, 1], "state": "idle" },
   { "type": "world_actor_gone", "id": "c1" },
@@ -520,6 +524,24 @@ them drops them as unknown types, and the script then runs at its home alone.
 - What a copy may do is the receiver's to decide. The web client runs it in the same sandbox and under the same limits as
   a script of its own agent, and lets its player stop it.
 
+### Behaviors of the friend
+
+A *behavior* is a rule script kept by name in a player's browser, for their agents. These two messages let the other
+player's agents find, read and load it too. Both are optional: a side that does not know them drops them as unknown
+types, and the one that asked goes on as if there were none.
+
+- `world_behaviors_need` asks for the behavior `name` with its script or, without `name`, for all of them without
+  their scripts. `req` is the asker's own number for the question and differs from those of its earlier ones. It is sent
+  only when the worlds are joined (§4).
+- The answer is `parts` messages `world_behaviors` with that `req`, cut and joined like a shared script's. The `text`s,
+  joined, are the JSON text of `{ "behaviors": [ { "name": <id>, "about": <one line of up to 300 characters>, "vars":
+  { <name>: <number, boolean or text of up to 200 characters>, … at most 16 }, "script": <text of at most 65 536 UTF-16
+  code units, only where a name was asked for> }, … at most 64 ] }`. The list is empty where there is none.
+- Only what the player saved is sent. Behaviors that come with a client are not: the other side has its own.
+- A receiver drops each behavior that is out of range, and an answer to a `req` that it no longer waits for. The web
+  client waits 4 seconds for the answer to begin or go on.
+- A client that keeps no behaviors should answer with an empty list, so that the other side need not wait.
+
 ### Puppets
 
 A puppet is a head in the room that a side's agents and scripts move, and that a player can make the body of one of
@@ -600,7 +622,8 @@ correct them here. The web client's modules are free of the DOM and three.js and
 | Simulation, streaming, events | [`worldRuntime.ts`](../web/src/world/worldRuntime.ts) | [`worldRuntime.test.ts`](../web/src/world/worldRuntime.test.ts) |
 
 The schema cannot express five rules: the length of a quaternion, a capsule's height of at least twice its
-radius, a torus's `tube` of at most its `radius`, a `world_script`'s `part` below its `parts`, and the 16 384 bytes.
+radius, a torus's `tube` of at most its `radius`, the `part` of a `world_script` or `world_behaviors` below its
+`parts`, and the 16 384 bytes.
 
 A smallest useful client keeps a map of entities, follows §4 and §5, shows the poses it receives, answers every
 `world_asset_need` with `world_asset_none`, shows the `shape` of what has a `model`, and lists no engine but `none` in its hello. The other side then simulates everything unless the room's engine is

@@ -5,6 +5,7 @@
  *
  * Free of the DOM: storage, the rules host, the store and the assets are handed in.
  */
+import type { AgentLinkOptions } from '../agentLink.ts';
 import { WorldError, type WorldEntity } from '../types.ts';
 import type { RuleSetInfo, RulesHost, RulesLoadArgs, Scalar } from './types.ts';
 
@@ -55,7 +56,7 @@ export interface SavedGameInfo {
 export interface SavedGamesOptions {
   storage: Pick<Storage, 'getItem' | 'setItem'>;
   /** The host of the moment: it is replaced by a live update. */
-  rules: () => Pick<RulesHost, 'load' | 'unload' | 'list'>;
+  rules: () => Pick<RulesHost, 'load' | 'unload' | 'list' | 'friendSets'>;
   store: { entities(): Iterable<WorldEntity>; remove(id: string): boolean };
   assets: {
     put(bytes: Uint8Array, declaredMime?: string): Promise<unknown>;
@@ -77,6 +78,8 @@ export interface SavedGames {
   list(): SavedGameInfo[];
   /** For the player: starts the game, or stops it and takes what it made out of the room. */
   toggle(name: string): Promise<void>;
+  /** The rule sets and the saved games as the link to the agents takes them. */
+  readonly agentRules: NonNullable<AgentLinkOptions['rules']>;
 }
 
 function toBase64(bytes: Uint8Array): string {
@@ -191,7 +194,7 @@ export function createSavedGames(opts: SavedGamesOptions): SavedGames {
     return true;
   };
 
-  return {
+  const savedGames: SavedGames = {
     async load(args) {
       const { save, ...plain } = args;
       // Checked before the set is loaded: a refused save must not leave the game half done.
@@ -233,5 +236,15 @@ export function createSavedGames(opts: SavedGamesOptions): SavedGames {
         opts.onChange?.();
       }
     },
+
+    agentRules: {
+      load: (args) => savedGames.load(args),
+      unload: (name) => opts.rules().unload(name),
+      list: () => opts.rules().list(),
+      friendSets: () => opts.rules().friendSets(),
+      forget: (name) => savedGames.forget(name),
+      saved: () => savedGames.list(),
+    },
   };
+  return savedGames;
 }

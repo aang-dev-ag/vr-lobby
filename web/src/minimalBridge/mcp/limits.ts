@@ -22,6 +22,8 @@ export const MAX_BEHAVIORS = 64;
 export const MAX_SCRIPT_CHARS = 65_536;
 export const MAX_ABOUT_CHARS = 300;
 export const MAX_BEHAVIOR_VARS = 16;
+/** The friend's page is taken to have no behaviors once it has been silent for that long. */
+export const FRIEND_TIMEOUT_MS = 4000;
 
 /** An agent that was killed never says goodbye: it stops counting after this long without a sign of life. */
 export const AGENT_QUIET_MS = 5 * 60_000;

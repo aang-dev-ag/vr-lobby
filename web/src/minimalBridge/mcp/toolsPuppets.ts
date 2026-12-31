@@ -31,6 +31,7 @@ export const PUPPET_TOOLS: readonly RoomTool[] = [
         name: { description: 'Shown over its head. Default: its id.', type: 'string', minLength: 1, maxLength: WORLD_MAX_ACTOR_NAME_CHARS },
         pos: vec3('[x, y, z] of its eyes in metres. y is kept between 0.3 and 2.5.'),
         look_at: vec3('A point to face from the start. Default: towards -Z.'),
+        color: { description: 'The colour of its shell, such as a team\'s: "#rrggbb". Default: grey.', type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
       },
       required: ['pos'],
       additionalProperties: false,

@@ -23,6 +23,7 @@ function setup(stored?: string) {
       },
       unload: (name) => sets.delete(name),
       list: () => [...sets.keys()].map((name): RuleSetInfo => ({ name, kind: 'script', state: 'running', vars: {}, log: [] })),
+      friendSets: () => [],
     }),
     store: { entities: () => entities.values() as Iterable<WorldEntity>, remove: (id) => entities.delete(id) },
     assets: {

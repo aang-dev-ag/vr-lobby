@@ -575,6 +575,8 @@
         { "$ref": "#/$defs/WorldMsgAssetNone" },
         { "$ref": "#/$defs/WorldMsgScript" },
         { "$ref": "#/$defs/WorldMsgScriptEnd" },
+        { "$ref": "#/$defs/WorldMsgBehaviorsNeed" },
+        { "$ref": "#/$defs/WorldMsgBehaviors" },
         { "$ref": "#/$defs/WorldMsgTalk" },
         { "$ref": "#/$defs/WorldMsgActor" },
         { "$ref": "#/$defs/WorldMsgActorGone" },
@@ -726,6 +728,30 @@
       "additionalProperties": false,
       "required": ["type", "name"],
       "properties": { "type": { "const": "world_script_end" }, "name": { "$ref": "#/$defs/WorldId" } }
+    },
+    "WorldMsgBehaviorsNeed": {
+      "description": "Asks for the behaviors saved on the receiver's computer: the one of that 'name' with its script, or all without their scripts (world.md, section 8).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "req"],
+      "properties": {
+        "type": { "const": "world_behaviors_need" },
+        "req": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+        "name": { "$ref": "#/$defs/WorldId" }
+      }
+    },
+    "WorldMsgBehaviors": {
+      "description": "One part of the answer to 'req'. The 'text's of parts 0 to parts - 1, joined, are the JSON text of { behaviors }.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "req", "part", "parts", "text"],
+      "properties": {
+        "type": { "const": "world_behaviors" },
+        "req": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+        "part": { "type": "integer", "minimum": 0, "maximum": 63, "description": "Less than 'parts'" },
+        "parts": { "type": "integer", "minimum": 1, "maximum": 64 },
+        "text": { "type": "string" }
+      }
     },
     "WorldMsgTalk": {
       "description": "The sender began (on) or stopped speaking to their agent; the receiver plays a chime.",

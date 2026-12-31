@@ -74,6 +74,9 @@ the plan's audit of the legacy bridge and its research, not measured on this cod
   their Assistant unrestored after a reload ("Needs your OK"), so reword it only for a reason.
 - The entry chunk had about 300 bytes left (2026-12-30). A window of the Personas panel that is rarely opened is
   fetched when opened: `loadAssistantPage` in `persona/view.ts`, which the controller calls and then draws again.
+- The friend's behaviors (2026-12-31): `behaviors.ts` asks for them through `world/friendBehaviors.ts`, a door in the
+  main bundle that loads `mcp/behaviorExchange.ts` with the first question; that opens the storage itself, so a page
+  with no bridge connected answers too. Unit tests only, not two real browsers.
 
 - Coming back after a reload (2026-12-30): the page asks for each instance again (`persona.start`, `quiet`) once the
   link is up; the record's `standing` says who was in the room, `acp/comeback.ts` puts the one in front back and holds

@@ -16,7 +16,7 @@ import {
   type WorldEntity,
   type WorldStore,
 } from '../types.ts';
-import { parseWorldMessage } from '../messages.ts';
+import { receiveWorldMessage } from '../messages.ts';
 import type { AssetCache, AssetMeta } from './assetCache.ts';
 import { createAssetTransfer, type AssetTransfer } from './assetTransfer.ts';
 import { hashAsset } from './chunkCodec.ts';
@@ -340,13 +340,10 @@ export function createWorldAssets(opts: WorldAssetsOptions): WorldAssets {
         if (type === 'world_hello') queueMicrotask(() => transfer.poll());
         return false;
       }
-      try {
-        transfer.handleMessage(parseWorldMessage(message) as WorldAssetMessage);
+      receiveWorldMessage<WorldAssetMessage>(message, (m) => {
+        transfer.handleMessage(m);
         schedule();
-      } catch (err) {
-        if (!(err instanceof WorldError)) throw err;
-        console.warn('[world] Dropped a message from the peer:', err.message);
-      }
+      });
       return true;
     },
     handleChunk: (bytes) => transfer.handleChunk(bytes),

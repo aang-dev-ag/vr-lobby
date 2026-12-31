@@ -88,7 +88,8 @@ eyes meet the player's, are untried.
 - **Both players talk to a body**: its owner, and the friend, whose words the owner's page passes on (nothing to allow,
   but on the old bridge for a persona). The agent is told which of the two spoke, by name, and whose it is.
 - **It looks like a machine.** Nobody should take a puppet for a player. A body is full size and light; a puppet that
-  is nobody's body is smaller and grey.
+  is nobody's body is smaller, and grey unless it was spawned with a `color` ("#rrggbb", since 2026-12-30: by a script's
+  `world.puppet.spawn`, or by `puppet_spawn` under Minimal Bridge), a team's for example.
 - **Whose it is shows.** A collar and the lid of the body, and the name, are in the colour of its player: blue for
   one's own, violet for the friend's.
 - **Hands are a player's hands.** A puppet takes things by the same claim and with the same `grab` and `release` events
@@ -346,7 +347,7 @@ and the diagnostics name it (`actors.without`).
 | Tool | Does |
 |---|---|
 | `puppet_list` | `{ puppets, yours }`: this player's puppets, and the id of the caller's own body or `null` |
-| `puppet_spawn` | Makes one: `pos`, and optionally `id`, `name`, `look_at` |
+| `puppet_spawn` | Makes one: `pos`, and optionally `id`, `name`, `look_at`, `color` (Minimal Bridge only) |
 | `puppet_move_to` | Glides one to `pos` at `speed` (0.1–3 m/s, default 1), turned the way it goes. Answers on arrival, after 12 s on the way (`arrived: false`, `eta_s`), or when sent elsewhere meanwhile |
 | `puppet_look_at` | Turns a head to exactly one of `at` (a point), `entity` (an id), `player` (`mine` or `friend`) |
 | `puppet_remove` | Takes one away, also an agent's body, which then stays away until the player's `body` button |

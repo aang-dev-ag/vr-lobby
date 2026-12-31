@@ -209,6 +209,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
 
   const mcp = await createRoomMcp({
     storage,
+    friendBehaviors: page.friendBehaviors,
     page: ops,
     send: (bridge, frame) => void options.transportOf(bridge)?.send(frame),
     hosted: (session) => {

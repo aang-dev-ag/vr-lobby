@@ -1,9 +1,10 @@
 /**
  * Behaviors: rule scripts kept by name, so that an agent loads "follow" or "keeper" instead of writing
  * it again. Those an agent saves are in IndexedDB (the `behaviors` store), and one of those takes the
- * place of a built-in one of the same name.
+ * place of a built-in one of the same name. Those the friend saved on their computer are found after both.
  */
 import { RULES_MAX_VAR_CHARS } from '../../world/rules/types.ts';
+import type { FriendAnswer, FriendBehavior, FriendBehaviors } from '../../world/friendBehaviorTypes.ts';
 import { WORLD_ID_PATTERN, WorldError } from '../../world/types.ts';
 import type { MinimalStorage, StoredBehavior } from '../contracts.ts';
 import { BUILT_IN_BEHAVIORS } from './builtInBehaviors.ts';
@@ -17,6 +18,8 @@ export interface BehaviorInfo {
   about: string;
   vars: BehaviorVars;
   built_in: boolean;
+  /** Saved on the friend's computer. */
+  friend?: true;
 }
 
 export type Behavior = BehaviorInfo & { script: string };
@@ -25,8 +28,9 @@ export type Behavior = BehaviorInfo & { script: string };
 type Kept = StoredBehavior & { vars?: BehaviorVars };
 
 export interface BehaviorStore {
-  /** Every one, without its script. */
+  /** Every one, without its script: the player's own, the built-in ones, and the friend's under other names. */
   list(): Promise<BehaviorInfo[]>;
+  /** The player's own, else the built-in one, else the friend's. */
   get(name: string): Promise<Behavior>;
   save(name: string, about: string, script: string, vars?: unknown): Promise<BehaviorInfo>;
   remove(name: string): Promise<{ removed: string; built_in_again: boolean }>;
@@ -34,8 +38,8 @@ export interface BehaviorStore {
 
 const VAR_NAME = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
 
-function checkName(name: string): string {
-  if (!WORLD_ID_PATTERN.test(name)) {
+function checkName(name: unknown): string {
+  if (typeof name !== 'string' || !WORLD_ID_PATTERN.test(name)) {
     throw new WorldError('invalid', "a behavior's name is lower-case letters, digits, - and _, at most 48");
   }
   return name;
@@ -58,6 +62,29 @@ function checkVars(vars: unknown): BehaviorVars {
   return Object.fromEntries(entries) as BehaviorVars;
 }
 
+function checkAbout(about: unknown): string {
+  if (typeof about !== 'string' || !about.trim() || about.length > MAX_ABOUT_CHARS || /[\r\n]/.test(about)) {
+    throw new WorldError('invalid', `about has to be one line of at most ${MAX_ABOUT_CHARS} characters: what the behavior does and what its variables mean`);
+  }
+  return about.trim();
+}
+
+function checkScript(script: unknown): string {
+  if (typeof script !== 'string' || !script.trim()) throw new WorldError('invalid', 'a behavior needs a script');
+  if (script.length > MAX_SCRIPT_CHARS) throw new WorldError('limit', `a behavior's script is at most ${MAX_SCRIPT_CHARS} characters`);
+  return script;
+}
+
+/** A clean copy of what is to be saved, or came from the friend; throws a `WorldError`. The script is checked where the key is there. */
+export function checkBehavior(given: { name: unknown; about: unknown; vars?: unknown; script?: unknown }): FriendBehavior {
+  return {
+    name: checkName(given.name),
+    about: checkAbout(given.about),
+    vars: given.vars === undefined ? {} : checkVars(given.vars),
+    ...('script' in given ? { script: checkScript(given.script) } : {}),
+  };
+}
+
 const builtIn = (name: string): Behavior | null =>
   Object.hasOwn(BUILT_IN_BEHAVIORS, name)
     ? { name, ...BUILT_IN_BEHAVIORS[name], vars: { ...BUILT_IN_BEHAVIORS[name].vars }, built_in: true }
@@ -73,7 +100,27 @@ const saved = (kept: Kept): Behavior => ({
 
 const info = ({ name, about, vars, built_in }: Behavior): BehaviorInfo => ({ name, about, vars, built_in });
 
-export function createBehaviorStore(storage: MinimalStorage, now: () => number = Date.now): BehaviorStore {
+/** What was saved here, for the friend's page: the one of that name with its script, or all without. */
+export async function savedBehaviors(storage: MinimalStorage, name?: string): Promise<FriendBehavior[]> {
+  if (name === undefined) return (await storage.list('behaviors')).map(saved).map(({ name: own, about, vars }) => ({ name: own, about, vars }));
+  const kept = await storage.get('behaviors', name);
+  if (!kept) return [];
+  const { about, vars, script } = saved(kept);
+  return [{ name, about, vars, script }];
+}
+
+const missing = (name: string, friend: FriendAnswer['state']): WorldError => {
+  const where = {
+    absent: '',
+    answered: ', and the friend has none of that name either',
+    silent: " here, and the friend's page did not answer when it was asked",
+  }[friend];
+  return new WorldError('not_found', `there is no behavior "${name}"${where}. behavior_list says which there are`);
+};
+
+export function createBehaviorStore(storage: MinimalStorage, now: () => number = Date.now, friend?: FriendBehaviors): BehaviorStore {
+  const askFriend = (name?: string): Promise<FriendAnswer> => friend?.ask(name) ?? Promise.resolve({ state: 'absent', behaviors: [] });
+
   /** One save at a time, so that two cannot both take the last place. */
   let saving: Promise<unknown> = Promise.resolve();
 
@@ -92,25 +139,24 @@ export function createBehaviorStore(storage: MinimalStorage, now: () => number =
 
   return {
     async list() {
-      const byName = new Map<string, Behavior>();
-      for (const name of Object.keys(BUILT_IN_BEHAVIORS)) byName.set(name, builtIn(name)!);
-      for (const kept of await storage.list('behaviors')) byName.set(kept.name, saved(kept));
-      return [...byName.values()].sort((a, b) => (a.name < b.name ? -1 : 1)).map(info);
+      const [kepts, theirs] = await Promise.all([storage.list('behaviors'), askFriend()]);
+      const byName = new Map<string, BehaviorInfo>();
+      for (const { name, about, vars } of theirs.behaviors) byName.set(name, { name, about, vars, built_in: false, friend: true });
+      for (const name of Object.keys(BUILT_IN_BEHAVIORS)) byName.set(name, info(builtIn(name)!));
+      for (const kept of kepts) byName.set(kept.name, info(saved(kept)));
+      return [...byName.values()].sort((a, b) => (a.name < b.name ? -1 : 1));
     },
     async get(name) {
       const found = await read(checkName(name));
-      if (!found) throw new WorldError('not_found', `there is no behavior "${name}". behavior_list says which there are`);
-      return found;
+      if (found) return found;
+      const { state, behaviors } = await askFriend(name);
+      const theirs = behaviors[0];
+      if (theirs?.script === undefined) throw missing(name, state);
+      return { ...theirs, script: theirs.script, built_in: false, friend: true };
     },
     async save(name, about, script, vars) {
-      checkName(name);
-      const line = about.trim();
-      if (!line || about.length > MAX_ABOUT_CHARS || /[\r\n]/.test(about)) {
-        throw new WorldError('invalid', `about has to be one line of at most ${MAX_ABOUT_CHARS} characters: what the behavior does and what its variables mean`);
-      }
-      if (!script.trim()) throw new WorldError('invalid', 'a behavior needs a script');
-      if (script.length > MAX_SCRIPT_CHARS) throw new WorldError('limit', `a behavior's script is at most ${MAX_SCRIPT_CHARS} characters`);
-      const kept: Kept = { name, description: line, script, vars: vars === undefined ? {} : checkVars(vars), updated_ms: now() };
+      const checked = checkBehavior({ name, about, script, vars });
+      const kept: Kept = { name, description: checked.about, script, vars: checked.vars, updated_ms: now() };
       const run = saving.then(() => keep(kept));
       saving = run.catch(() => undefined);
       await run;

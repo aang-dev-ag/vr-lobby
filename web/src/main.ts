@@ -128,12 +128,12 @@ import type { CaptureView } from './scene/captureTypes.ts';
 import { chatOf, sessionName, sessionStateWord, panelSessions, withPersonas, type AgentRef, type SessionInfo } from './world/agentChat.ts';
 import { ChatShareSender } from './world/chatShare.ts';
 import { FriendChatWindows } from './world/chatWindow.ts';
-import { Actors, HAND_REACH_M, shoulders, type PuppetSpec } from './world/actors.ts';
+import { Actors, type PuppetSpec } from './world/actors.ts';
 import { createRoomVoices } from './world/roomVoices.ts';
 import { SlapDetector, palmOf } from './world/slap.ts';
 import { VOICE_CHOICES_KEY } from './world/voices/choices.ts';
 import { createVoicePicker } from './world/voices/voicePicker.ts';
-import { facing, radiusOf, Senses, sight, type Holder, type SensedThing, type SenseQuestion, type Sight } from './world/senses.ts';
+import { Senses, type Holder, type SensedThing } from './world/senses.ts';
 import { ActorView } from './world/actorView.ts';
 import { roomPresence } from './world/roomPresence.ts';
 import { AgentWindows } from './world/agentWindows.ts';
@@ -157,8 +157,9 @@ import { createFrameSandbox } from './world/rules/frameSandbox.ts';
 import { createRulesHost } from './world/rules/rulesHost.ts';
 import { checkEmit } from './world/rules/tableRules.ts';
 import { renderRulesPanel } from './world/rules/rulesPanel.ts';
+import { createFriendBehaviors } from './world/friendBehaviors.ts';
 import { createSavedGames, type SavedGameInfo } from './world/rules/savedGames.ts';
-import type { PuppetOp } from './world/rules/scriptSet.ts';
+import { agentPose, createPuppetActions, type AgentPose } from './world/puppetOps.ts';
 import type { RulesHost, RulesSnapshot } from './world/rules/types.ts';
 import { WorldInteract, combineInteractables } from './world/worldInteract.ts';
 import {
@@ -297,12 +298,6 @@ interface World {
   runtime: WorldRuntime;
   interact: WorldInteract;
   media: WorldMedia;
-}
-
-/** A player's pose as the agent sees it: room frame, metres, +Y up, `rot` as `[x, y, z, w]`. */
-interface AgentPose {
-  pos: number[];
-  rot: number[];
 }
 
 export function mountApp(handoff: AppHandoff | null = null): void {
@@ -1387,39 +1382,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     }
   }
 
-  /** What a puppet of this side perceives: things, players and puppets, each with how far and how far to the side. */
-  async function sensePuppet(id: string, question: SenseQuestion): Promise<Record<string, unknown>> {
-    if (!actors.has(id)) throw new WorldError('not_found', `there is no puppet "${id}" of this player's`);
-    const radius = radiusOf(question);
-    await senses.ready();
-    const actor = actors.get(id);
-    if (!actor) throw new WorldError('not_found', `the puppet "${id}" was removed`);
-    const holding = actors.holding(id);
-    const face = facing(actor.rot);
-    const players = describePlayers() as { local: { name: string; head: AgentPose }; remote: { name: string; head: AgentPose } | null };
-    const from = (pos: readonly number[]): Sight => sight(actor.pos, face, pos);
-    return {
-      id,
-      ...agentPose(actor.pos, actor.rot),
-      facing: agentPose(face, []).pos,
-      ...(Object.keys(holding).length > 0 ? { holding } : {}),
-      ...senses.things(
-        { pos: actor.pos, rot: actor.rot, shoulders: shoulders(actor.pos), reach: HAND_REACH_M, holding: Object.values(holding), things: sensedThings(), gravity: Math.max(0, -world.store.physics.gravity[1]) },
-        question,
-      ),
-      players: [
-        { player: 'mine', name: players.local.name, pos: players.local.head.pos, ...from(players.local.head.pos) },
-        ...(players.remote ? [{ player: 'friend', name: players.remote.name, pos: players.remote.head.pos, ...from(players.remote.head.pos) }] : []),
-      ],
-      puppets: actors
-        .shown()
-        .filter(({ actor: other, own }) => !(own && other.id === id))
-        .map(({ actor: other, own }) => ({ id: other.id, name: other.name, owner: own ? 'mine' : 'friend', pos: agentPose(other.pos, []).pos, ...(other.agent ? { agent: true } : {}), ...from(other.pos) }))
-        .filter((other) => other.dist <= radius)
-        .sort((a, b) => a.dist - b.dist),
-    };
-  }
-
   /**
    * Every agent the player can talk to has a puppet that is its body, made and taken away here as sessions come and
    * go (world/agentBodies.ts): an agent's id, or the key of a conversation of the hosted agent, to the puppet's id.
@@ -1536,16 +1498,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   // Fetched apart: it is the flat page's Storage drawer only, and the entry chunk has no room.
   void import('./store/controls.ts').then((m) => m.wireStorageControls(showCaption));
 
-  /** The puppet an op is about: the one it names, or else its agent's own body. */
-  function puppetOf(args: Record<string, unknown>, named: unknown = args.id): string {
-    if (typeof named === 'string') return named;
-    const body = bodyOf(args);
-    if (body === undefined) {
-      throw new WorldError('unavailable', 'you have no body in the room, and named no puppet: give the id of one (puppet_list) or make one with puppet_spawn. The room gives every agent a body by itself; yours is missing because there are too many puppets, or because you only just joined');
-    }
-    return body;
-  }
-
   /** The body of the agent the player speaks to looks at them while they hold the button (world/eyeContact.ts). */
   const eyeContact = new EyeContact(actors);
 
@@ -1559,50 +1511,17 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     actorView.setHeard(...litBody(talk, choice, (key) => agentBodies.bodyOf(key), personas.friendsListener));
   }
 
-  function describePuppet(actor: WorldActor): Record<string, unknown> {
-    const holding = actors.holding(actor.id);
-    return {
-      id: actor.id,
-      name: actor.name,
-      ...agentPose(actor.pos, actor.rot),
-      state: actor.state,
-      ...(actor.agent ? { agent: true } : {}),
-      ...(Object.keys(holding).length > 0 ? { holding } : {}),
-      ...(actors.catchOf(actor.id) ? { catches: actors.catchOf(actor.id) } : {}),
-    };
-  }
-
-  /** Where a puppet is to look: a point, an entity, or a player's head. */
-  function lookTarget(args: Record<string, unknown>): unknown {
-    if (typeof args.entity === 'string') {
-      const entity = world.store.get(args.entity);
-      if (!entity) throw new WorldError('not_found', `there is no entity "${args.entity}"`);
-      return entity.pos;
-    }
-    if (args.player === 'mine' || args.player === 'friend') {
-      const players = describePlayers() as { local: { head: AgentPose }; remote: { head: AgentPose } | null };
-      const head = args.player === 'mine' ? players.local.head : players.remote?.head;
-      if (!head) throw new WorldError('unavailable', 'the friend is not in the room');
-      return head.pos;
-    }
-    return args.at;
-  }
-
-  function removePuppet(id: unknown): { removed: string } {
-    const actor = typeof id === 'string' ? actors.get(id) : null;
-    if (!actor) throw new WorldError('not_found', `there is no puppet ${JSON.stringify(id)} of this player's`);
-    // An agent's body too: it stays away until the player asks for it with the Body button.
-    agentBodies.dismiss(actor.id);
-    actors.remove(actor.id);
-    return { removed: actor.id };
-  }
-
-  const puppetSpec = (args: Record<string, unknown>): PuppetSpec => ({
-    ...(args.id === undefined ? {} : { id: args.id as string }),
-    ...(typeof args.name === 'string' ? { name: args.name } : {}),
-    pos: args.pos,
-    ...(args.look_at === undefined ? {} : { look_at: args.look_at }),
+  const puppets = createPuppetActions({
+    actors,
+    bodies: agentBodies,
+    bodyOf,
+    players: describePlayers,
+    entity: (id) => world.store.get(id),
+    senses,
+    things: sensedThings,
+    gravity: () => Math.max(0, -world.store.physics.gravity[1]),
   });
+  const { puppetOf, puppetSpec, describePuppet, lookTarget, removePuppet, sensePuppet } = puppets;
 
   /** What an agent does with puppets, by the name of the op (world/agentLink.ts `PageOps`). */
   const puppetOps: Record<string, (args: Record<string, unknown>) => Promise<unknown>> = {
@@ -1651,35 +1570,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     return { woken: puppet };
   }
 
-  /** The same for a rule script (world/rules/scriptSet.ts), which names the puppet every time and does not wait for a move. */
-  function puppetAct(op: PuppetOp, args: Record<string, unknown>): unknown {
-    const id = String(args.id);
-    switch (op) {
-      case 'puppet_spawn':
-        return describePuppet(actors.spawn(puppetSpec(args)));
-      case 'puppet_move':
-        void actors.moveTo(id, args.pos, args.speed ?? undefined);
-        return true;
-      case 'puppet_look':
-        return describePuppet(actors.lookAt(id, args.at));
-      case 'puppet_pose':
-        return describePuppet(actors.setPose(id, args.pos, args.rot ?? undefined));
-      case 'puppet_remove':
-        return removePuppet(args.id).removed;
-      case 'puppet_grab':
-        return actors.grab(id, args.entity, args.hand);
-      case 'puppet_release':
-        return actors.release(id, args.hand, args.at);
-      case 'puppet_throw':
-        return actors.throwAt(id, args.at, args.hand, args.speed ?? undefined);
-      case 'puppet_reach':
-        return describePuppet(actors.reach(id, args.at, args.hand));
-      case 'puppet_catch':
-        return actors.setCatch(id, args.order === null ? null : (args.order as Record<string, unknown>));
-      case 'puppet_sense':
-        return sensePuppet(id, (args.question ?? {}) as SenseQuestion);
-    }
-  }
   /** The conversation windows the other player chose to show, where they put them; and the telling of ours. */
   const friendChats = new FriendChatWindows({ onLink: readers.openFriendLink });
   lobbyScene.scene.add(friendChats.group);
@@ -1863,7 +1753,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       store,
       drive: (id, pos, rot) => runtime.drive(id, pos, rot),
       players: describePlayers,
-      puppet: gatedPuppets(puppetAct, { actors, bodies: agentBodies, front: frontKey, mayMove: (caller, target) => aiLink.mayMove?.(caller, target) ?? true }),
+      puppet: gatedPuppets(puppets.act, { actors, bodies: agentBodies, front: frontKey, mayMove: (caller, target) => aiLink.mayMove?.(caller, target) ?? true }),
       wake: wakeAgent,
       window: (op, args) => roomUi.ops[op](args),
       say: (text, about) => (about ? roomUi.near(text, about, () => showCaption(text)) : showCaption(text)),
@@ -1913,6 +1803,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     return savedGamesShown;
   }
 
+  const friendBehaviors = createFriendBehaviors({ connected: () => peerEngines(world.store) !== null, send: (msg) => peer?.sendWorld(msg) });
+
   // --- End of rule sets ---
 
   let aiLink = createAiLink();
@@ -1931,14 +1823,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       takeScreenshot,
       onVideo: (video) => screenControls.onBridgeVideo(video),
       lobbyAudio: () => voiceEngine.ensureContext(),
-      rules: {
-        load: (args) => savedGames.load(args),
-        unload: (name) => rulesHost.unload(name),
-        list: () => rulesHost.list(),
-        friendSets: () => rulesHost.friendSets(),
-        forget: (name) => savedGames.forget(name),
-        saved: () => savedGames.list(),
-      },
+      rules: savedGames.agentRules,
+      friendBehaviors,
       onAgents: renderAiAgent,
       onProviders: (providers) => {
         aiPanel.model.setProviders(providers);
@@ -2136,12 +2022,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     aiWorldLine.textContent =
       `${count} object${count === 1 ? '' : 's'} in the room · physics: ${engine || 'simple'}${note}`;
     btnAiClear.disabled = count === 0;
-  }
-
-  /** To the millimetre: these numbers are read by a language model. */
-  function agentPose(pos: readonly number[], rot: readonly number[]): AgentPose {
-    const round = (v: number): number => Math.round(v * 1000) / 1000;
-    return { pos: pos.map(round), rot: rot.map(round) };
   }
 
   /** From relative to a seat, as tracked and sent, to the room frame that entities are in. */
@@ -3035,7 +2915,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
             // comes from. Before their voice is here it has no place, and plays a little softer.
             const out = voiceEngine.peerOutput(`peer-${remotePeerId}`);
             if (typeof talk.on === 'boolean') playEarcon(voiceEngine.audioContext, talk.on ? 'start' : 'stop', out, out ? 1 : 0.6);
-          } else if (!world.media.assets.handleMessage(msg) && !rulesHost.handleMessage(msg)) {
+          } else if (!world.media.assets.handleMessage(msg) && !rulesHost.handleMessage(msg) && !friendBehaviors.handleMessage(msg)) {
             world.store.handleMessage(msg);
             // A friend who is new, or back, hears of every body again.
             if (talk?.type === 'world_hello') {

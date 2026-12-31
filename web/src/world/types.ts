@@ -140,7 +140,7 @@ export type WorldAssetMessage =
 
 // --- End of assets. ---
 
-/** A shared script is sent in at most this many `world_script` messages (protocol/world.md §8). */
+/** A shared script is sent in at most this many `world_script` messages, and an answer about behaviors in as many (protocol/world.md §8). */
 export const WORLD_SCRIPT_MAX_PARTS = 64;
 
 /**
@@ -155,6 +155,16 @@ export type WorldScriptMessage =
   | { type: 'world_script'; name: string; load: number; part: number; parts: number; text: string }
   /** The sender no longer runs `name`: end the copy. */
   | { type: 'world_script_end'; name: string };
+
+/**
+ * On the `world` channel, at any time after the hello. They change nothing in the world: one side asks for the
+ * behaviors (rule scripts kept by name) saved on the other's computer, and the other answers (friendBehaviors.ts).
+ */
+export type WorldBehaviorsMessage =
+  /** Send me the one of that `name` with its script, or without `name` all of them without. */
+  | { type: 'world_behaviors_need'; req: number; name?: string }
+  /** Part `part` (from 0) of the answer to `req`, in parts as a `world_script` is: joined, JSON `{ behaviors }`. */
+  | { type: 'world_behaviors'; req: number; part: number; parts: number; text: string };
 
 /**
  * On the `world` channel, at any time after the hello. Changes nothing in the world: the sender began
@@ -402,6 +412,7 @@ export type WorldMessage =
   | { type: 'world_engines'; engines: string[] }
   | WorldAssetMessage
   | WorldScriptMessage
+  | WorldBehaviorsMessage
   | WorldTalkMessage
   | WorldActorMessage
   | WorldVoiceMessage;

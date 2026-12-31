@@ -10,8 +10,9 @@ import { clamp } from '../protocol/packets.ts';
 import {
   applyPatch,
   assertMessageSize,
+  isBesideWorld,
   nidRange,
-  parseWorldMessage,
+  receiveWorldMessage,
   requireShapeForBody,
   validateEntity,
   validateEntitySpec,
@@ -419,16 +420,7 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
       if (link.peer) link.peer = { ...link.peer, engines: message.engines };
       return;
     }
-    // Assets travel beside the world (assets/worldAssets.ts); they do not end a join either.
-    if (message.type === 'world_asset_need' || message.type === 'world_asset_meta' || message.type === 'world_asset_none') return;
-    // Shared scripts are for the rules host (rules/rulesHost.ts), which gets them before the store.
-    if (message.type === 'world_script' || message.type === 'world_script_end') return;
-    // The page plays the friend's chime (main.ts) before the store sees it.
-    if (message.type === 'world_talk') return;
-    // Agents' bodies are kept beside the world (actors.ts); the page hands them there.
-    if (message.type === 'world_actor' || message.type === 'world_actor_gone') return;
-    // Puppets' voices are played by the page (voiceShare.ts).
-    if (message.type === 'world_voice' || message.type === 'world_voice_hears') return;
+    if (isBesideWorld(message)) return;
     if (link.joining) {
       if (message.type === 'world_spawn') {
         link.joining.spawns.push(message);
@@ -662,14 +654,7 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
       flush();
     },
 
-    handleMessage(input) {
-      try {
-        apply(parseWorldMessage(input));
-      } catch (err) {
-        if (!(err instanceof WorldError)) throw err;
-        console.warn('[world] Dropped a message from the peer:', err.message);
-      }
-    },
+    handleMessage: (input) => receiveWorldMessage(input, apply),
   };
 
   internals.set(store, {

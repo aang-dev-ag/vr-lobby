@@ -35,7 +35,7 @@ the code unless it says otherwise.
   in `main.ts` therefore never answers null: no body means where the body would stand. `AgentVoice` still has its
   branch for null; do not make it reachable again.
 - **`main.ts` is at oxlint's `max-lines`.** New logic for bodies or talk goes into `agentBodies.ts` or `talkAim.ts`,
-  which are pure and tested; `main.ts` gets the one line that calls it.
+  which are pure and tested, and what puppets can be asked into `puppetOps.ts`; `main.ts` gets the one line that calls it.
 - **A body looks at its player while they hold the talk control, by itself** (2026-12-28, the owner asked for it and
   for nothing more: not at other times, an always-look script was tried and not wanted). An agent or a script has
   nothing to do for it and should not script it. It is a layer in `Actors` (`setGaze`, `gaze.under`), not a
@@ -46,10 +46,10 @@ the code unless it says otherwise.
   (`eyeContact.update` in the frame loop, before `actors.update`: the body settled at the press, `talk.spokenTo`); nothing is remembered, so it ends with the talk, the body or the agent.
   The friend's page is told nothing new: it sees the turn in `world_actor`, whatever its build. Scripts still have
   no event for the talk control. Seen in two headless pages with the IWER emulator, not in a headset.
-- **Three ways in, one place.** Agents' ops (`puppetOps`), scripts' calls (`puppetAct`) and the player's button
-  (`callBody`, which only moves a body) are all in `main.ts` and all end in `Actors`. A new ability has to be added to the first two, to
-  `PUPPET_OPS` in `scriptSet.ts`, to `world.puppet` in `workerShim.js`, to the tools in `web/src/minimalBridge/mcp/toolsPuppets.ts`
-  and to the guide.
+- **Three ways in, one place.** Agents' ops (`puppetOps` in `main.ts`), scripts' calls (`act` in `world/puppetOps.ts`,
+  which also has what both are made of) and the player's button (`callBody`, which only moves a body) all end in
+  `Actors`. A new ability has to be added to the first two, to `PUPPET_OPS` in `scriptSet.ts`, to `world.puppet` in
+  `workerShim.js`, to the tools in `web/src/minimalBridge/mcp/toolsPuppets.ts` and to the guide.
 - **Limits and names exist twice**: `WORLD_MAX_ACTORS`, the name length and the states in `web/src/world/types.ts` and
   `protocol/schema.json` (compared by `messages.test.ts`); speed and the 32 in `actors.ts` vs. `web/src/minimalBridge/mcp/toolsPuppets.ts`
   (while `minimalBridge/mcp/schema.test.ts` checks `captureTypes.ts` views against the tool schema).

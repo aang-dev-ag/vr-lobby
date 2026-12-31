@@ -31,6 +31,9 @@ const SAID = { size: 0.034, wrapEm: 22, maxLines: 8 } as const;
 const BUSY = { size: 0.03, face: 'pill' } as const;
 /** The shell's glow while its agent is being spoken to. */
 const HEARS = 0x2f7fb0;
+/** The shell of an agent's body, and of a puppet that is nobody's, where neither was given a colour. */
+const BODY_SHELL = 0xdfe6ee;
+const PUPPET_SHELL = 0x8d97a3;
 
 const EYES: Record<WorldActorState, number> = { idle: 0x7fe3ff, working: 0xffc45c, asking: 0xff7ad9, looking: 0xffffff };
 /** The sign of work, in the colour of the eyes of one at work. */
@@ -103,9 +106,9 @@ export class ActorView implements ScenePanel {
       figure.group.quaternion.fromArray(actor.rot);
       const pulse = actor.state === 'working' ? 0.6 + 0.4 * Math.sin(nowMs / 160) : 1;
       figure.eyes.color.setHex(EYES[actor.state]).multiplyScalar(pulse);
-      if (figure.agent && figure.color !== actor.color) {
+      if (figure.color !== actor.color) {
         figure.color = actor.color;
-        figure.shell.color.set(actor.color ?? 0xdfe6ee);
+        figure.shell.color.set(actor.color ?? (figure.agent ? BODY_SHELL : PUPPET_SHELL));
       }
       figure.shell.emissive.setHex(id === this.heard && this.heardLive ? HEARS : (own && actor.id === this.aimed) || id === this.heard ? 0x1c3a52 : 0x000000);
       // Only for its owner: the friend is told the plain name.
@@ -224,8 +227,8 @@ export class ActorView implements ScenePanel {
   private make(id: string, actor: WorldActor, own: boolean): Figure {
     const group = new THREE.Group();
     const agent = actor.agent === true;
-    // A puppet that is nobody's body is grey and smaller.
-    const shell = new THREE.MeshStandardMaterial({ color: agent ? (actor.color ?? 0xdfe6ee) : 0x8d97a3, roughness: 0.5, metalness: 0.1 });
+    // A puppet that is nobody's body is smaller, and grey unless it was given a colour (a team's, say).
+    const shell = new THREE.MeshStandardMaterial({ color: actor.color ?? (agent ? BODY_SHELL : PUPPET_SHELL), roughness: 0.5, metalness: 0.1 });
     if (!agent) group.scale.setScalar(0.75);
     const eyes = new THREE.MeshBasicMaterial({ color: EYES.idle });
     group.add(new THREE.Mesh(this.head, shell), new THREE.Mesh(this.visor, this.dark));

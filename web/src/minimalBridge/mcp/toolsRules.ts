@@ -75,7 +75,7 @@ export const RULES_TOOLS: readonly RoomTool[] = [
           },
         },
         script: { description: 'JavaScript. Leave out if you give rules or a behavior.', type: 'string', maxLength: MAX_SCRIPT_CHARS },
-        behavior: id('The name of a behavior from behavior_list, in place of a script: its script is loaded, with its variables where you give none.'),
+        behavior: id('The name of a behavior from behavior_list, in place of a script: its script is loaded on your player\'s page, with its variables where you give none. One that only the friend has saved is fetched from their page.'),
         vars: {
           description: 'Variables and their first values, such as {"score":0}. Names: letters, digits and _, starting with a letter; not "id" or "other".',
           type: 'object',
@@ -108,7 +108,7 @@ export const RULES_TOOLS: readonly RoomTool[] = [
   {
     name: 'behavior_list',
     title: 'The behaviors kept by name',
-    description: 'Behaviors are rule scripts kept by name on the player\'s computer, so that you load one instead of writing it again: rules_load {"name":"tail","behavior":"follow","vars":{"puppet":"p1"}}. Look here before you write a script that moves a puppet: there may be one already. Returns { behaviors }, each with name, about (what it does and what its variables mean), vars (the variables it takes and their defaults) and built_in. With "name": that one, with its script, to read it or to improve it and save it again.',
+    description: 'Behaviors are rule scripts kept by name on the players\' computers, so that you load one instead of writing it again: rules_load {"name":"tail","behavior":"follow","vars":{"puppet":"p1"}}. Look here before you write a script that moves a puppet: there may be one already. Returns { behaviors }, each with name, about (what it does and what its variables mean), vars (the variables it takes and their defaults) and built_in. Those marked friend: true were saved on the friend\'s computer, while the friend is here; you read and load them like your player\'s own. For a name that several have, your player\'s saved one counts first, then the one that comes with the lobby, then the friend\'s. With "name": that one, with its script, to read it or to improve it and save it again.',
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     inputSchema: { type: 'object', properties: { name: id('Only this one, with its script.') }, additionalProperties: false },
     run: { builtin: 'behavior_list' },
@@ -116,7 +116,7 @@ export const RULES_TOOLS: readonly RoomTool[] = [
   {
     name: 'behavior_save',
     title: 'Keep a script as a behavior',
-    description: 'Keeps a script under a name, for you and for every other agent of this player, also after a restart. Save one once it has worked in the room and is worth using again, and write it so that it takes what differs from time to time (which puppet, which tag, how fast) from world.vars. A behavior of that name is replaced; one that comes with the lobby is left as it is and yours is used instead. Returns { name, about, vars, built_in }.',
+    description: 'Keeps a script under a name, for you and for every other agent of this player, also after a restart; the friend\'s agents can read and load it too while both are here. It is kept on your player\'s computer only: to change a behavior of the friend\'s, read it and save your own copy, which is then the one you get by that name. Save one once it has worked in the room and is worth using again, and write it so that it takes what differs from time to time (which puppet, which tag, how fast) from world.vars. A behavior of that name is replaced; one that comes with the lobby is left as it is and yours is used instead. Returns { name, about, vars, built_in }.',
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: {
       type: 'object',
@@ -144,7 +144,7 @@ export const RULES_TOOLS: readonly RoomTool[] = [
   {
     name: 'behavior_remove',
     title: 'Forget a behavior',
-    description: 'Deletes a saved behavior. Rule sets that were loaded from it run on. One that comes with the lobby cannot be removed; if yours had taken its place, the built-in one is used again. Returns { removed, built_in_again }.',
+    description: 'Deletes a behavior saved on your player\'s computer; the friend\'s cannot be removed from here. Rule sets that were loaded from it run on. One that comes with the lobby cannot be removed; if yours had taken its place, the built-in one is used again. Returns { removed, built_in_again }.',
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     inputSchema: { type: 'object', properties: { name: id() }, required: ['name'], additionalProperties: false },
     run: { builtin: 'behavior_remove' },

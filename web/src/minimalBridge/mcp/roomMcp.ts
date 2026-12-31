@@ -4,6 +4,7 @@
  * them with `host.addTools`.
  */
 import type { AgentInfo, ChatMessage } from '../../world/agentChat.ts';
+import type { FriendBehaviors } from '../../world/friendBehaviorTypes.ts';
 import type { McpIngressHost, McpSession, MinimalStorage } from '../contracts.ts';
 import { createBehaviorStore, type BehaviorStore } from './behaviors.ts';
 import { openChatStore } from './chat.ts';
@@ -20,6 +21,8 @@ export interface RoomMcpOptions
     Pick<LobbyHubOptions, 'hosted' | 'control' | 'guests' | 'now'>,
     Pick<McpIngressOptions, 'send' | 'allows' | 'serverVersion'> {
   storage: MinimalStorage;
+  /** The behaviors saved on the friend's computer. */
+  friendBehaviors?: FriendBehaviors | undefined;
   onAgents?: (agents: AgentInfo[]) => void;
   onChatMessage?: (message: ChatMessage) => void;
   onChatHistory?: (history: readonly ChatMessage[]) => void;
@@ -45,7 +48,7 @@ export async function createRoomMcp(options: RoomMcpOptions): Promise<RoomMcp> {
     ...(options.onChatHistory ? { onHistory: options.onChatHistory } : {}),
   });
   const pictures = await openPictureStore(shared);
-  const behaviors = createBehaviorStore(storage, now);
+  const behaviors = createBehaviorStore(storage, now, options.friendBehaviors);
   const memory = await openMemoryStore(shared);
   const wakes = await openWakeStore(shared);
   const hub = createLobbyHub({

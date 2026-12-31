@@ -12,6 +12,7 @@ import type { Change, HostedAgent, ProvidersState } from '../agentUi/types';
 import type { PermissionWish } from '../agentUi/hostedView';
 import type { AgentSessions, AgentInfo, AgentRef, ChatMessage } from './agentChat';
 import type { PhysicsConfig, WorldEntity, WorldEvent, WorldStore } from './types';
+import type { FriendBehaviors } from './friendBehaviorTypes.ts';
 import type { SavedGameInfo } from './rules/savedGames';
 import type { RuleSetInfo, RulesHost } from './rules/types';
 import type { OpCaller } from './agentBodies.ts';
@@ -233,6 +234,8 @@ export interface AgentLinkOptions {
     forget?: (name: string) => boolean;
     saved?: () => SavedGameInfo[];
   };
+  /** Behaviors saved on the friend's computer. Only a Minimal Bridge's link asks for them. */
+  friendBehaviors?: FriendBehaviors;
   /**
    * The agent the bridge itself runs: how it is, or null when there is none or the bridge is gone. The
    * player's panel and all that follows is only ever about this one.

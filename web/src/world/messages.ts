@@ -51,7 +51,10 @@ import {
   type EntitySpec,
   type PhysicsConfig,
   type ShapeKind,
+  type WorldActorMessage,
+  type WorldAssetMessage,
   type WorldAssetMime,
+  type WorldBehaviorsMessage,
   type WorldBody,
   type WorldEntity,
   type WorldEvent,
@@ -59,8 +62,11 @@ import {
   type WorldMaterial,
   type WorldMessage,
   type WorldModel,
+  type WorldScriptMessage,
   type WorldShape,
   type WorldSound,
+  type WorldTalkMessage,
+  type WorldVoiceMessage,
 } from './types.ts';
 
 const utf8 = new TextEncoder();
@@ -501,6 +507,13 @@ function parseWorldActor(m: Obj): WorldMessage {
   };
 }
 
+/** What every message has that carries a part of a longer text (parts.ts). */
+function parseTextPart(m: Obj): { part: number; parts: number; text: string } {
+  const parts = parseInteger(m.parts, 'parts', 1, WORLD_SCRIPT_MAX_PARTS);
+  if (typeof m.text !== 'string') fail('text', `must be text, got ${show(m.text)}`);
+  return { part: parseInteger(m.part, 'part', 0, parts - 1), parts, text: m.text as string };
+}
+
 function parseMessageBody(m: Obj): WorldMessage {
   switch (m.type) {
     case 'world_engines':
@@ -559,18 +572,16 @@ function parseMessageBody(m: Obj): WorldMessage {
         size: parseInteger(m.size, 'size', 1, WORLD_MAX_ASSET_BYTES),
         mime: parseMime(m.mime, 'mime'),
       };
-    case 'world_script': {
-      const parts = parseInteger(m.parts, 'parts', 1, WORLD_SCRIPT_MAX_PARTS);
-      if (typeof m.text !== 'string') fail('text', `must be text, got ${show(m.text)}`);
+    case 'world_script':
+      return { type: 'world_script', name: parseId(m.name, 'name'), load: parseInteger(m.load, 'load', 1, WORLD_MAX_REV), ...parseTextPart(m) };
+    case 'world_behaviors_need':
       return {
-        type: 'world_script',
-        name: parseId(m.name, 'name'),
-        load: parseInteger(m.load, 'load', 1, WORLD_MAX_REV),
-        part: parseInteger(m.part, 'part', 0, parts - 1),
-        parts,
-        text: m.text as string,
+        type: 'world_behaviors_need',
+        req: parseInteger(m.req, 'req', 1, WORLD_MAX_REV),
+        ...(m.name === undefined ? {} : { name: parseId(m.name, 'name') }),
       };
-    }
+    case 'world_behaviors':
+      return { type: 'world_behaviors', req: parseInteger(m.req, 'req', 1, WORLD_MAX_REV), ...parseTextPart(m) };
     case 'world_script_end':
       return { type: 'world_script_end', name: parseId(m.name, 'name') };
     case 'world_talk':
@@ -608,6 +619,48 @@ function parseMessageBody(m: Obj): WorldMessage {
     default:
       return fail('type', `unknown world message ${show(m.type)}`);
   }
+}
+
+/**
+ * Hands a message of the peer's to the part of the page that its `type` is for. One that is out of range, or that
+ * `take` refuses with a `WorldError`, is dropped with a warning: nothing the peer sends may throw into the channel.
+ */
+export function receiveWorldMessage<M extends WorldMessage = WorldMessage>(input: unknown, take: (message: M) => void): void {
+  try {
+    take(parseWorldMessage(input) as M);
+  } catch (err) {
+    if (!(err instanceof WorldError)) throw err;
+    console.warn('[world] Dropped a message from the peer:', err.message);
+  }
+}
+
+type BesideWorld = WorldAssetMessage | WorldScriptMessage | WorldBehaviorsMessage | WorldTalkMessage | WorldActorMessage | WorldVoiceMessage;
+
+const BESIDE_WORLD: Record<BesideWorld['type'], true> = {
+  // assets/worldAssets.ts
+  world_asset_need: true,
+  world_asset_meta: true,
+  world_asset_none: true,
+  // rules/rulesHost.ts, which gets them before the store
+  world_script: true,
+  world_script_end: true,
+  // friendBehaviors.ts
+  world_behaviors_need: true,
+  world_behaviors: true,
+  // The page plays the friend's chime (main.ts).
+  world_talk: true,
+  // Agents' bodies are kept beside the world (actors.ts), and their voices played by the page (voiceShare.ts).
+  world_actor: true,
+  world_actor_gone: true,
+  world_voice: true,
+  world_voice_hears: true,
+  world_speaking: true,
+  world_hush: true,
+};
+
+/** Whether a message only travels beside the world: it changes nothing in it, and does not end a join either. */
+export function isBesideWorld(message: WorldMessage): message is BesideWorld {
+  return Object.hasOwn(BESIDE_WORLD, message.type);
 }
 
 export function isWorldMessage(value: unknown): value is WorldMessage {

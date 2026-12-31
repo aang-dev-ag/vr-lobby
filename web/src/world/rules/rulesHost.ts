@@ -9,8 +9,9 @@
  */
 import type { MessageSource } from '../../ui/nearMessages.ts';
 import type { OpCaller } from '../agentBodies.ts';
+import { createPartJoiner } from '../parts.ts';
 import { poseNow, poseOf, type SetPose } from '../sets.ts';
-import { parseWorldMessage, utf8Length } from '../messages.ts';
+import { receiveWorldMessage, utf8Length } from '../messages.ts';
 import {
   WORLD_ID_PATTERN,
   WORLD_MAX_PARAM_CHARS,
@@ -100,13 +101,6 @@ interface RuleSet {
   friendCopy: FriendCopyState;
 }
 
-/** Parts of a shared script from the friend, until the last one has come. */
-interface Incoming {
-  load: number;
-  parts: number;
-  texts: string[];
-}
-
 interface QueuedEvent extends RuleEvent {
   /** How many rules, one triggering the next, led to it within this frame. */
   depth: number;
@@ -119,7 +113,8 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
   const windows = createSetWindows<RuleSet>(options.window, now);
   /** Copies of the friend's shared scripts, by name. A name here and in `sets` are two different sets. */
   const copies = new Map<string, RuleSet>();
-  const incoming = new Map<string, Incoming>();
+  /** Parts of the friend's shared scripts, by name, until the last one has come. */
+  const incoming = createPartJoiner(RULES_MAX_SETS);
   /** Not from 1: a copy that outlived a reload of its home must not be taken for one of the new page's. */
   let nextLoad = 1 + Math.floor(Math.random() * 1e9);
   function* all(): IterableIterator<RuleSet> {
@@ -472,24 +467,12 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
   }
 
   function onPart(m: Extract<WorldScriptMessage, { type: 'world_script' }>): void {
-    if (m.part === 0) {
-      if (!incoming.has(m.name) && incoming.size >= RULES_MAX_SETS) return;
-      incoming.set(m.name, { load: m.load, parts: m.parts, texts: [] });
-    }
-    const parts = incoming.get(m.name);
-    if (!parts) return;
-    // The channel keeps the order, so anything else is not what this side was promised.
-    if (parts.load !== m.load || parts.parts !== m.parts || parts.texts.length !== m.part) {
-      incoming.delete(m.name);
-      return;
-    }
-    parts.texts.push(m.text);
-    if (parts.texts.length < parts.parts) return;
-    incoming.delete(m.name);
+    const payload = incoming.add(m.name, m.load, m);
+    if (payload === null) return;
     // Whatever becomes of the new one, the home side no longer runs the old.
     endCopy(m.name);
     try {
-      const { script, vars } = unpackScript(parts.texts.join(''));
+      const { script, vars } = unpackScript(payload);
       startCopy(m.name, m.load, checkScript(script), parseVars(vars), false);
     } catch (err) {
       console.warn(`[rules] Dropped the friend's shared script "${m.name}":`, err instanceof Error ? err.message : err);
@@ -737,18 +720,14 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
       const type = (message as { type?: unknown } | null)?.type;
       if (type !== 'world_script' && type !== 'world_script_end') return false;
       if (disposed) return true;
-      try {
-        const m = parseWorldMessage(message) as WorldScriptMessage;
+      receiveWorldMessage<WorldScriptMessage>(message, (m) => {
         if (m.type === 'world_script') {
           onPart(m);
         } else {
-          incoming.delete(m.name);
+          incoming.drop(m.name);
           endCopy(m.name);
         }
-      } catch (err) {
-        if (!(err instanceof WorldError)) throw err;
-        console.warn('[world] Dropped a message from the peer:', err.message);
-      }
+      });
       return true;
     },
 

@@ -747,7 +747,17 @@ differs from one use to the next (which puppet, which tag, how fast) comes from 
 
 Behaviors are kept by the player's page, in the browser's storage, shared by all
 the player's agents and kept through reloads. A saved behavior with the name of a
-built-in one is used in its place. A behavior is not a [saved game](#rules-that-run-in-the-room): that is a button on the player's wrist
+built-in one is used in its place.
+
+While the friend is here, the behaviors saved on their computer can be used too: `behavior_list` shows them with
+`"friend":true`, `behavior_list {"name":"…"}` reads one, and `rules_load` with `"behavior"` loads it on your own player's
+page. A name is looked up among your player's saved ones first, then among the built-in ones, then among the friend's;
+the list leaves out a friend's behavior whose name it already has. `behavior_save` and `behavior_remove` only change what
+is on your player's computer: to change a behavior of the friend's, read it and save your own copy. A friend whose page
+is older than this feature, or does not answer within 4 seconds, counts as having none. The side that answers
+needs no bridge connected.
+
+A behavior is not a [saved game](#rules-that-run-in-the-room): that is a button on the player's wrist
 menu, kept in the browser; a behavior is for agents, and nothing runs until one loads it. Nor is it a skill of the
 agent's own program: a behavior is a script that runs in the room.
 

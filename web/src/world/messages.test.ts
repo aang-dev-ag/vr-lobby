@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import schema from '../../../protocol/schema.json';
 import { ASSET_CHUNK_HEADER_BYTES, ASSET_CHUNK_MAGIC_VER } from './assets/chunkCodec.ts';
 import {
+  isBesideWorld,
   isWorldMessage,
   parseWorldMessage,
   validateEntity,
@@ -283,6 +284,31 @@ describe('shared scripts', () => {
   it('refuses an end without a name', () => {
     expect(isWorldMessage({ type: 'world_script_end' })).toBe(false);
     expect(isWorldMessage({ type: 'world_script_end', name: 'a b' })).toBe(false);
+  });
+});
+
+describe('behaviors of the friend', () => {
+  const part = { type: 'world_behaviors', req: 7, part: 1, parts: 2, text: 'x' };
+
+  it('have messages of their own', () => {
+    expect(parseWorldMessage({ ...part, extra: 1 })).toEqual(part);
+    expect(parseWorldMessage({ type: 'world_behaviors_need', req: 7 })).toEqual({ type: 'world_behaviors_need', req: 7 });
+    expect(parseWorldMessage({ type: 'world_behaviors_need', req: 7, name: 'wave', extra: 1 })).toEqual({ type: 'world_behaviors_need', req: 7, name: 'wave' });
+    for (const bad of [{ req: 0 }, { req: 1.5 }, { part: 2 }, { parts: 0 }, { parts: types.WORLD_SCRIPT_MAX_PARTS + 1 }, { text: 1 }]) {
+      expect(isWorldMessage({ ...part, ...bad })).toBe(false);
+    }
+    for (const bad of [{}, { req: 0 }, { req: 7, name: 'A b' }, { req: 7, name: null }]) {
+      expect(isWorldMessage({ type: 'world_behaviors_need', ...bad })).toBe(false);
+    }
+  });
+
+  it('are described alike by the schema, and do not concern the world', () => {
+    const d = schema.$defs;
+    expect(d.WorldMsgBehaviors.properties.parts.maximum).toBe(types.WORLD_SCRIPT_MAX_PARTS);
+    expect(d.WorldMsgBehaviors.properties.part.maximum).toBe(types.WORLD_SCRIPT_MAX_PARTS - 1);
+    expect(d.WorldMsgBehaviorsNeed.properties.req.maximum).toBe(types.WORLD_MAX_REV);
+    expect(isBesideWorld(parseWorldMessage(part))).toBe(true);
+    expect(isBesideWorld(parseWorldMessage({ type: 'world_reset', rev: 1 }))).toBe(false);
   });
 });
 
