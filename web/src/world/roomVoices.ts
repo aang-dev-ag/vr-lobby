@@ -50,7 +50,7 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
         ? { kind: 'puppet', id: speaker.slice(PUPPET_VOICE.length) }
         : { kind: 'agent', id: speaker };
 
-  /** Whether this player talks: their agents wait for them. */
+  /** Whether this player talks: agents wait for them, here and on the friend's page. */
   const talking = new PlayerTalking();
   /** What agents say, aloud: the bridge makes the sound, and it comes from the agent's body. */
   const agentVoice = new AgentVoice({
@@ -61,16 +61,19 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
     },
     gaze: opts.gaze,
     hrtf: opts.hrtf,
-    talking: () => talking.now(now()),
-    sideOf: (speaker) => (speaker.startsWith(THEIR_VOICE) ? 'theirs' : speaker.startsWith(PUPPET_VOICE) ? 'sample' : 'mine'),
+    talking: () => talking.now(now()) || share.friendSpeaks,
+    isSample: (speaker) => speaker.startsWith(PUPPET_VOICE),
     now,
   });
 
   /** Whether this player hears puppets' voices: their own agents' and the friend's. Muted until they turn it on. */
   let on = opts.stored.read() === '1';
   /** What a puppet of one player says, for the other to hear. */
-  const share = new VoiceShare({
+  const share: VoiceShare = new VoiceShare({
     send: opts.send,
+    now,
+    // At once, also where no frames are drawn.
+    friendSpoke: () => agentVoice.update(),
     hears: () => on,
     play: (actor, bytes) => {
       void opts.audio.ensureContext().catch(() => undefined);
@@ -187,6 +190,7 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
     /** Once a frame, after the poses, with what shows of this player talking. */
     update(signs?: TalkSigns): void {
       if (signs) talking.hear(signs, now());
+      share.speaking(talking.now(now()));
       agentVoice.update();
       share.update();
     },

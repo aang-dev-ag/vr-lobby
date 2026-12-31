@@ -7,7 +7,7 @@
  * away (`gazeGain`). Each page works that out from its own head, so nothing of it is sent.
  *
  * One speaker says one thing at a time; what else it says waits. Agents that stand close together take
- * turns, and the player's own wait while the player talks: what was cut short goes on after
+ * turns, and all wait while either player talks: what was cut short goes on after
  * (world/voiceFloor.ts).
  */
 import { WorldError } from './types.ts';
@@ -67,10 +67,10 @@ export interface AgentVoiceOptions {
   /** The player's head. */
   gaze: () => Gaze;
   hrtf: boolean;
-  /** Whether this player is talking: none of their own speaks then. */
+  /** Whether this player or the friend is talking: no agent speaks then. */
   talking?: () => boolean;
-  /** Whose a speaker is. A sample was asked for by the player, and takes no turn. */
-  sideOf?: (speaker: string) => 'mine' | 'theirs' | 'sample';
+  /** A sample was asked for by the player: it takes no turn, and is not held. */
+  isSample?: (speaker: string) => boolean;
   now?: () => number;
   /** Somebody began or stopped speaking. */
   onChange?: () => void;
@@ -148,8 +148,8 @@ export class AgentVoice {
     return this.opts.now?.() ?? performance.now();
   }
 
-  private sideOf(speaker: string): 'mine' | 'theirs' | 'sample' {
-    return this.opts.sideOf?.(speaker) ?? 'mine';
+  private isSample(speaker: string): boolean {
+    return this.opts.isSample?.(speaker) ?? false;
   }
 
   /** Cuts short who has to be quiet, ends the turns that are over, and lets in who may speak now. */
@@ -160,7 +160,7 @@ export class AgentVoice {
     const talking = this.opts.talking?.() ?? false;
     let changed = false;
     for (const [key, entry] of this.speakers) {
-      if (talking && entry.now && this.sideOf(key) === 'mine') {
+      if (talking && entry.now && !this.isSample(key)) {
         this.pause(entry, ctx);
         changed = true;
       }
@@ -170,9 +170,9 @@ export class AgentVoice {
     const inTurn = [...this.speakers].sort(([, a], [, b]) => (a.took ?? Infinity) - (b.took ?? Infinity) || a.asked - b.asked);
     for (const [key, entry] of inTurn) {
       if (entry.now || (!entry.paused && entry.waiting.length === 0)) continue;
-      const side = this.sideOf(key);
-      if (talking && side === 'mine') continue;
-      if (side !== 'sample' && !mayStart(this.turnOf(key, entry), this.othersThan(key))) continue;
+      const sample = this.isSample(key);
+      if (talking && !sample) continue;
+      if (!sample && !mayStart(this.turnOf(key, entry), this.othersThan(key))) continue;
       this.begin(key, entry, ctx);
       changed = true;
     }
@@ -186,7 +186,7 @@ export class AgentVoice {
   }
 
   private othersThan(speaker: string): Turn[] {
-    return [...this.speakers].filter(([key]) => key !== speaker && this.sideOf(key) !== 'sample').map(([key, entry]) => this.turnOf(key, entry));
+    return [...this.speakers].filter(([key]) => key !== speaker && !this.isSample(key)).map(([key, entry]) => this.turnOf(key, entry));
   }
 
   /** While somebody is quiet who has more to say, or holds a turn: looked at again, also where no frames are drawn. */
@@ -241,7 +241,7 @@ export class AgentVoice {
       if (entry.now !== said) return;
       entry.now = null;
       // A sample keeps no turn.
-      entry.lingerUntil = this.sideOf(speaker) === 'sample' ? 0 : this.now() + TURN_LINGER_MS;
+      entry.lingerUntil = this.isSample(speaker) ? 0 : this.now() + TURN_LINGER_MS;
       this.takeTurns();
       this.opts.onChange?.();
     };

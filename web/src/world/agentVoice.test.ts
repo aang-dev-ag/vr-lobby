@@ -215,7 +215,7 @@ describe('taking turns', () => {
       gaze: () => gaze,
       hrtf: false,
       talking: () => talking,
-      sideOf: (speaker) => (speaker.startsWith('their:') ? 'theirs' : speaker.startsWith('puppet:') ? 'sample' : 'mine'),
+      isSample: (speaker) => speaker.startsWith('puppet:'),
       now: () => time,
     });
   });
@@ -276,13 +276,13 @@ describe('taking turns', () => {
     expect(ctx.sources[2].offset).toBeCloseTo(0.9);
   });
 
-  it('begins nothing of the player’s own while they talk, and leaves the friend’s and a sample alone', async () => {
+  it('begins no agent’s voice while a player talks, the friend’s neither, and leaves a sample alone', async () => {
     talking = true;
     heads['puppet:p'] = heads.c1;
     await voice.speak('c1', sound);
     await voice.speak('their:p', sound);
     await voice.speak('puppet:p', sound);
-    expect(voice.speaking).toEqual(['their:p', 'puppet:p']);
+    expect(voice.speaking).toEqual(['puppet:p']);
   });
 
   it('makes the friend’s agent and one’s own that stand close take turns too', async () => {

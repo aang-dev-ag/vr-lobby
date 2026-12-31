@@ -1,7 +1,7 @@
 /**
- * Who may speak, for this player (world/agentVoice.ts): none of their own agents while they talk, and
- * of the agents that stand close together one at a time. Each page works it out for what its own player
- * hears, so nothing of it is sent.
+ * Who may speak, for this player (world/agentVoice.ts): no agent while either player talks, and of the
+ * agents that stand close together one at a time. Each page says when its own player talks
+ * (world/voiceShare.ts); the turns it works out for what its own player hears.
  */
 
 /** Agents this near to each other take turns. */
