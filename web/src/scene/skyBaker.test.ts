@@ -156,4 +156,27 @@ describe('Backdrop restore and deferred baking', () => {
 
     backdrop.dispose();
   });
+
+  it('switches cleanly between baked and live skies and updates grid smoothing', () => {
+    const backdrop = new Backdrop({ bakeSkies: true, skyFacePx: 16 });
+    const renderer = createMockRenderer({});
+    const grid = backdrop.group.children[2] as THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+    expect(grid.material.name).toBe('backdrop-grid');
+    expect(grid.material.uniforms.uSmooth!.value).toBe(1);
+
+    backdrop.set('synthwave');
+    for (let i = 0; i < 6; i++) backdrop.update(0.016, renderer);
+    expect(backdrop.baked).toBe(true);
+
+    backdrop.setQuality({ bakeSkies: false, skyFacePx: 16, smoothGrid: false });
+    expect(backdrop.baked).toBe(false);
+    expect(grid.material.uniforms.uSmooth!.value).toBe(0);
+
+    backdrop.setQuality({ bakeSkies: true, skyFacePx: 32, smoothGrid: true });
+    expect(grid.material.uniforms.uSmooth!.value).toBe(1);
+    for (let i = 0; i < 6; i++) backdrop.update(0.016, renderer);
+    expect(backdrop.baked).toBe(true);
+
+    backdrop.dispose();
+  });
 });

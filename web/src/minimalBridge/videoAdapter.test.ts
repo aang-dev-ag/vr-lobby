@@ -96,8 +96,8 @@ describe('the sources', () => {
   it('come from the manifest, with control as pointer and keyboard', () => {
     const t = setup();
     expect(t.host.state.sources).toEqual([
-      { id: 'laptop', label: 'laptop', width: 1920, height: 1080, fps: 60, state: 'idle', pointer: true, keyboard: true },
-      { id: 'tv', label: 'tv', width: 1920, height: 1080, fps: 60, state: 'idle', pointer: false, keyboard: false },
+      { id: 'laptop', label: 'laptop', width: 2560, height: 1440, fps: 60, state: 'idle', pointer: true, keyboard: true },
+      { id: 'tv', label: 'tv', width: 2560, height: 1440, fps: 60, state: 'idle', pointer: false, keyboard: false },
     ]);
   });
 

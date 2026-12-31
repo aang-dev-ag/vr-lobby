@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
+import { labelPxFor, worldCurveSegmentsFor, type WorldDetailChoice } from '../scene/displaySettings.ts';
 import type { GraphicsProfile } from '../scene/graphicsProfile.ts';
 import { LAYERS } from '../ui/layers.ts';
 import { Tag } from '../ui/tag.ts';
@@ -8,10 +9,13 @@ import { rayToShape, shapeHalfExtents } from './shapeMath.ts';
 import { WorldInstances, type InstanceMember } from './worldInstances.ts';
 import type { WorldEntity, WorldLabel, WorldShape, WorldStore } from './types.ts';
 
+export type WorldViewProfile = Pick<GraphicsProfile, 'id'> &
+  Partial<Pick<GraphicsProfile, 'worldDetail' | 'antiAliasing'>>;
+
 export interface WorldViewOptions {
   store: Pick<WorldStore, 'entities' | 'subscribe'>;
   /** Coarser curves and smaller labels when the headset draws the room itself. Default: full. */
-  profile?: Pick<GraphicsProfile, 'id'>;
+  profile?: WorldViewProfile;
   /** Where models and textures come from. Without it entities show only their shapes. */
   assets?: Pick<AssetVisuals, 'model' | 'texture'>;
 }
@@ -120,7 +124,8 @@ export class WorldView {
   private readonly geometries = new Map<string, { geometry: THREE.BufferGeometry; users: number }>();
   private highlighted: ReadonlySet<string> = new Set();
   private readonly unsubscribe: () => void;
-  private readonly fine: boolean;
+  private detail: WorldDetailChoice;
+  private smoothCutout: boolean;
   private readonly assets: WorldViewOptions['assets'];
 
   private readonly origin: Vec3Tuple = [0, 0, 0];
@@ -134,7 +139,8 @@ export class WorldView {
   constructor({ store, profile, assets }: WorldViewOptions) {
     this.assets = assets;
     this.group.name = 'agent-world';
-    this.fine = profile?.id !== 'steam-frame';
+    this.detail = profile?.worldDetail ?? (profile?.id === 'steam-frame' ? 'low' : 'normal');
+    this.smoothCutout = profile?.antiAliasing !== 'off';
     this.instances = new WorldInstances(this.group, {
       take: (key, shape) => this.takeGeometry(key, shape),
       release: (key) => this.releaseGeometry(key),
@@ -172,6 +178,18 @@ export class WorldView {
         }
       }
     });
+  }
+
+  setProfile(profile?: WorldViewProfile): void {
+    const nextDetail = profile?.worldDetail ?? (profile?.id === 'steam-frame' ? 'low' : 'normal');
+    const nextSmooth = profile?.antiAliasing !== 'off';
+    const smoothChanged = nextSmooth !== this.smoothCutout;
+    this.detail = nextDetail;
+    this.smoothCutout = nextSmooth;
+    if (!smoothChanged) return;
+    for (const item of this.items.values()) {
+      if (item.mesh && item.texture?.userData.cutout) this.styleMesh(item);
+    }
   }
 
   /**
@@ -414,11 +432,19 @@ export class WorldView {
     const material = item.mesh.material;
     // Cut out, not blended: that needs no sorting, and is cheaper in a headset.
     const alphaTest = item.texture?.userData.cutout ? 0.5 * opacity : 0;
-    if (material.map !== item.texture || material.alphaTest !== alphaTest) material.needsUpdate = true;
+    const transparent = opacity < 1;
+    const alphaToCoverage = alphaTest > 0 && !transparent && this.smoothCutout;
+    if (
+      material.map !== item.texture ||
+      material.alphaTest !== alphaTest ||
+      material.alphaToCoverage !== alphaToCoverage ||
+      material.transparent !== transparent
+    ) {
+      material.needsUpdate = true;
+    }
     material.map = item.texture;
     material.alphaTest = alphaTest;
-    const transparent = opacity < 1;
-    if (material.transparent !== transparent) material.needsUpdate = true;
+    material.alphaToCoverage = alphaToCoverage;
     material.color.set(color ?? (item.texture ? '#ffffff' : DEFAULT_COLOR));
     material.emissive.copy(item.emissive).lerp(HIGHLIGHT, 0.6 * item.hover);
     material.metalness = metalness;
@@ -494,7 +520,7 @@ export class WorldView {
   }
 
   private makeGeometry({ kind, size }: WorldShape): THREE.BufferGeometry {
-    const round = this.fine ? 32 : 20;
+    const round = worldCurveSegmentsFor(this.detail);
     const [a, b = a] = size;
     switch (kind) {
       case 'box':
@@ -507,9 +533,19 @@ export class WorldView {
         return new THREE.ConeGeometry(1, 1, round);
       case 'capsule':
         // Three.js takes the height of the straight part.
-        return new THREE.CapsuleGeometry(a, Math.max(0, b - 2 * a), this.fine ? 8 : 5, round);
+        return new THREE.CapsuleGeometry(
+          a,
+          Math.max(0, b - 2 * a),
+          this.detail === 'high' ? 12 : this.detail === 'normal' ? 8 : 5,
+          round,
+        );
       case 'torus':
-        return new THREE.TorusGeometry(a, b, this.fine ? 14 : 8, this.fine ? 40 : 24).rotateX(Math.PI / 2);
+        return new THREE.TorusGeometry(
+          a,
+          b,
+          this.detail === 'high' ? 18 : this.detail === 'normal' ? 14 : 8,
+          this.detail === 'high' ? 56 : this.detail === 'normal' ? 40 : 24,
+        ).rotateX(Math.PI / 2);
     }
   }
 
@@ -532,7 +568,7 @@ export class WorldView {
   }
 
   private makeLabel({ text, size = 0.08, color }: WorldLabel): Tag {
-    const tag = new Tag({ size, px: this.fine ? 56 : 40, wrapEm: LABEL_MAX_WIDTH_EM, layer: LAYERS.nameplate });
+    const tag = new Tag({ size, px: labelPxFor(this.detail), wrapEm: LABEL_MAX_WIDTH_EM, layer: LAYERS.nameplate });
     tag.show({ text, color });
     return tag;
   }

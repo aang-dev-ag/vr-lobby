@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { LAYERS } from '../ui/layers.ts';
 import type { GraphicsProfile } from './graphicsProfile.ts';
-import { SkyBaker } from './skyBaker.ts';
+import { SKY_FACE_PX, SkyBaker } from './skyBaker.ts';
 
 /**
  * The lobby's surroundings. Each backdrop is one cheap procedural sky shader (no textures to
@@ -325,6 +325,41 @@ function skyMaterial(def: BackdropDef, time: { value: number }): THREE.ShaderMat
 export const THUMB_W = 192;
 export const THUMB_H = 112;
 
+const GRID_EXTENT = 18;
+
+const GRID_VERT = /* glsl */ `
+  varying vec2 vGridXZ;
+  void main() {
+    vGridXZ = vec2(position.x, -position.y);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const GRID_FRAG = /* glsl */ `
+  precision highp float;
+  uniform vec3 uColor;
+  uniform vec3 uCenterColor;
+  uniform float uOpacity;
+  uniform float uHalfExtent;
+  uniform float uSmooth;
+  varying vec2 vGridXZ;
+  void main() {
+    vec2 deriv = max(fwidth(vGridXZ), vec2(1e-4));
+    vec2 grid = abs(fract(vGridXZ - 0.5) - 0.5) / deriv;
+    float width = mix(0.75, 1.15, uSmooth);
+    float line = 1.0 - min(min(grid.x, grid.y) / width, 1.0);
+    vec2 axis = abs(vGridXZ) / deriv;
+    float center = 1.0 - min(min(axis.x, axis.y) / width, 1.0);
+    float edge = 1.0 - smoothstep(uHalfExtent - 1.5, uHalfExtent, max(abs(vGridXZ.x), abs(vGridXZ.y)));
+    float grazing = 1.0 - smoothstep(0.18, 0.65, max(deriv.x, deriv.y));
+    float alpha = max(line, center) * uOpacity * edge * mix(1.0, grazing, uSmooth);
+    if (alpha < 0.003) discard;
+    vec3 col = mix(uColor, uCenterColor, step(0.01, center));
+    gl_FragColor = vec4(col, alpha);
+    #include <colorspace_fragment>
+  }
+`;
+
 /** The sky dome, floor and grid, and small pictures of every backdrop for the menus. */
 export class Backdrop {
   readonly group = new THREE.Group();
@@ -335,28 +370,77 @@ export class Backdrop {
   private readonly materials = new Map<string, THREE.ShaderMaterial>();
   private readonly dome: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
   private readonly floor: THREE.Mesh<THREE.CircleGeometry, THREE.MeshStandardMaterial>;
-  private readonly baker: SkyBaker | null;
-  private grid: THREE.GridHelper | null = null;
+  private readonly grid: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  private baker: SkyBaker | null;
+  private skyFacePx: number;
   private current: BackdropDef;
 
-  constructor(profile: Pick<GraphicsProfile, 'bakeSkies'> & { readonly skyFacePx?: number }) {
+  constructor(
+    profile: Pick<GraphicsProfile, 'bakeSkies'> & {
+      readonly skyFacePx?: number;
+      readonly antiAliasing?: 'high' | 'standard' | 'off';
+    },
+  ) {
     this.current = findBackdrop(DEFAULT_BACKDROP_ID)!;
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(38, 48, 32), this.materialFor(this.current));
     // Drawn after the other solid objects, so its shader only runs where the sky really shows.
     this.dome.renderOrder = LAYERS.sky;
     this.floor = new THREE.Mesh(
-      new THREE.CircleGeometry(14, 64),
+      new THREE.CircleGeometry(14, 96),
       new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0.08 }),
     );
-    this.baker = profile.bakeSkies ? new SkyBaker(this.dome.geometry, profile.skyFacePx) : null;
+    this.grid = new THREE.Mesh(
+      new THREE.PlaneGeometry(GRID_EXTENT, GRID_EXTENT),
+      new THREE.ShaderMaterial({
+        name: 'backdrop-grid',
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        side: THREE.FrontSide,
+        uniforms: {
+          uColor: { value: new THREE.Color(this.current.grid) },
+          uCenterColor: { value: new THREE.Color(this.current.gridCenter) },
+          uOpacity: { value: this.current.gridOpacity },
+          uHalfExtent: { value: GRID_EXTENT * 0.5 },
+          uSmooth: { value: profile.antiAliasing === 'off' ? 0 : 1 },
+        },
+        vertexShader: GRID_VERT,
+        fragmentShader: GRID_FRAG,
+      }),
+    );
+    this.grid.position.y = 0.004;
+    this.grid.rotation.x = -Math.PI / 2;
+    this.skyFacePx = profile.skyFacePx ?? SKY_FACE_PX;
+    this.baker = profile.bakeSkies ? new SkyBaker(this.dome.geometry, this.skyFacePx) : null;
     this.floor.rotation.x = -Math.PI / 2;
     // Neither moves within the backdrop: only their materials change.
-    for (const fixed of [this.dome, this.floor]) {
+    for (const fixed of [this.dome, this.floor, this.grid]) {
       fixed.matrixAutoUpdate = false;
       fixed.updateMatrix();
     }
-    this.group.add(this.dome, this.floor);
+    this.group.add(this.dome, this.floor, this.grid);
     this.applyGround();
+  }
+
+  setQuality(opts: { bakeSkies: boolean; skyFacePx: number; smoothGrid: boolean }): void {
+    this.grid.material.uniforms.uSmooth!.value = opts.smoothGrid ? 1 : 0;
+    if (!opts.bakeSkies) {
+      if (this.baker) {
+        this.baker.dispose();
+        this.baker = null;
+      }
+      this.dome.material = this.materialFor(this.current);
+      return;
+    }
+    if (!this.baker || this.skyFacePx !== opts.skyFacePx) {
+      this.baker?.dispose();
+      this.skyFacePx = opts.skyFacePx;
+      this.baker = new SkyBaker(this.dome.geometry, this.skyFacePx);
+      if (!this.current.cheapSky) {
+        this.baker.start(this.materialFor(this.current));
+      }
+    }
   }
 
   get id(): string {
@@ -448,7 +532,8 @@ export class Backdrop {
     for (const m of this.materials.values()) m.dispose();
     this.floor.geometry.dispose();
     this.floor.material.dispose();
-    this.grid?.dispose();
+    this.grid.geometry.dispose();
+    this.grid.material.dispose();
   }
 
   private materialFor(def: BackdropDef): THREE.ShaderMaterial {
@@ -463,15 +548,9 @@ export class Backdrop {
   private applyGround(): void {
     const def = this.current;
     this.floor.material.color.setHex(def.floor);
-    if (this.grid) {
-      this.group.remove(this.grid);
-      this.grid.dispose();
-    }
-    this.grid = new THREE.GridHelper(18, 18, def.gridCenter, def.grid);
-    this.grid.position.y = 0.004;
-    const mat = this.grid.material as THREE.Material;
-    mat.transparent = true;
-    mat.opacity = def.gridOpacity;
-    this.group.add(this.grid);
+    const u = this.grid.material.uniforms;
+    (u.uColor!.value as THREE.Color).setHex(def.grid);
+    (u.uCenterColor!.value as THREE.Color).setHex(def.gridCenter);
+    u.uOpacity!.value = def.gridOpacity;
   }
 }

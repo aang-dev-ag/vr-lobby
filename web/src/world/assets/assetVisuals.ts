@@ -3,8 +3,9 @@
  * none does. The view asks for them by hash; the answer may take a download, or never come.
  */
 import * as THREE from 'three';
+import { worldTexturePxFor } from '../../scene/displaySettings.ts';
 import type { GraphicsProfile } from '../../scene/graphicsProfile.ts';
-import { WORLD_ASSET_TYPES, WORLD_MAX_TEXTURE_PX, type WorldAssetKind } from '../types.ts';
+import { WORLD_ASSET_TYPES, type WorldAssetKind } from '../types.ts';
 import type { AssetMeta } from './assetCache.ts';
 import type { ModelInstance, ModelTemplate } from './modelLoader.ts';
 import { hasAlpha } from './sniff.ts';
@@ -12,15 +13,15 @@ import type { WorldAssets } from './worldAssets.ts';
 
 export type { ModelInstance } from './modelLoader.ts';
 
-/** A quarter of the memory; at arm's length in the headset the difference is hard to see. */
-const MOBILE_TEXTURE_PX = 1024;
-
 type Assets = Pick<WorldAssets, 'meta' | 'read' | 'subscribe' | 'reportBroken'>;
+
+export type AssetProfile = Pick<GraphicsProfile, 'id'> &
+  Partial<Pick<GraphicsProfile, 'maxAnisotropy' | 'worldDetail'>>;
 
 export interface AssetVisualsOptions {
   assets: Assets;
   /** Smaller textures and no refraction when the headset draws the room itself. Default: full. */
-  profile?: Pick<GraphicsProfile, 'id'>;
+  profile?: AssetProfile;
 }
 
 interface Entry<T> {
@@ -96,6 +97,12 @@ class Shared<T> {
     return Array.from(this.entries).flatMap(([hash, { value }]) => (value === null ? [] : [hash]));
   }
 
+  forEachLoaded(fn: (value: T) => void): void {
+    for (const entry of this.entries.values()) {
+      if (entry.value !== null) fn(entry.value);
+    }
+  }
+
   dispose(): void {
     this.unsubscribe();
     for (const entry of this.entries.values()) {
@@ -110,17 +117,47 @@ class Shared<T> {
 export class AssetVisuals {
   private readonly textures: Shared<THREE.Texture>;
   private readonly models: Shared<ModelTemplate>;
+  private simple: boolean;
+  private maxTexturePx: number;
+  private maxAnisotropy: number;
 
   constructor({ assets, profile }: AssetVisualsOptions) {
-    const simple = profile?.id === 'steam-frame';
-    const maxTexturePx = simple ? MOBILE_TEXTURE_PX : WORLD_MAX_TEXTURE_PX;
-    this.textures = new Shared('image', assets, (bytes, meta) => loadTexture(bytes, meta, maxTexturePx), freeTexture);
+    this.simple = profile?.id === 'steam-frame';
+    this.maxTexturePx = worldTexturePxFor(profile?.worldDetail ?? (this.simple ? 'low' : 'normal'));
+    this.maxAnisotropy = Math.min(16, Math.max(1, profile?.maxAnisotropy ?? (this.simple ? 4 : 8)));
+    this.textures = new Shared(
+      'image',
+      assets,
+      (bytes, meta) => loadTexture(bytes, meta, this.maxTexturePx, this.maxAnisotropy),
+      freeTexture,
+    );
     this.models = new Shared(
       'model',
       assets,
-      async (bytes) => (await import('./modelLoader.ts')).loadModel(bytes, { maxTexturePx, simple }),
+      async (bytes) =>
+        (await import('./modelLoader.ts')).loadModel(bytes, {
+          maxTexturePx: this.maxTexturePx,
+          simple: this.simple,
+          maxAnisotropy: this.maxAnisotropy,
+        }),
       (template) => template.dispose(),
     );
+  }
+
+  setProfile(profile?: AssetProfile): void {
+    this.simple = profile?.id === 'steam-frame';
+    this.maxTexturePx = worldTexturePxFor(profile?.worldDetail ?? (this.simple ? 'low' : 'normal'));
+    const nextAniso = Math.min(16, Math.max(1, profile?.maxAnisotropy ?? (this.simple ? 4 : 8)));
+    const anisoChanged = nextAniso !== this.maxAnisotropy;
+    this.maxAnisotropy = nextAniso;
+    if (!anisoChanged) return;
+    this.textures.forEachLoaded((texture) => {
+      if (texture.anisotropy !== nextAniso) {
+        texture.anisotropy = nextAniso;
+        texture.needsUpdate = true;
+      }
+    });
+    this.models.forEachLoaded((template) => template.setAnisotropy(nextAniso));
   }
 
   /** `userData.cutout` on the texture: it has parts to see through. */
@@ -152,7 +189,12 @@ export class AssetVisuals {
   }
 }
 
-async function loadTexture(bytes: Uint8Array, meta: AssetMeta, maxPx: number): Promise<THREE.Texture> {
+async function loadTexture(
+  bytes: Uint8Array,
+  meta: AssetMeta,
+  maxPx: number,
+  anisotropy: number,
+): Promise<THREE.Texture> {
   const { width = 1, height = 1 } = meta.details.image ?? {};
   const factor = Math.min(1, maxPx / Math.max(width, height));
   const bitmap = await createImageBitmap(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: meta.mime }), {
@@ -171,7 +213,7 @@ async function loadTexture(bytes: Uint8Array, meta: AssetMeta, maxPx: number): P
   const texture = new THREE.Texture(bitmap);
   texture.flipY = false;
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
+  texture.anisotropy = anisotropy;
   texture.userData.cutout = hasAlpha(bytes, meta.mime);
   texture.needsUpdate = true;
   return texture;

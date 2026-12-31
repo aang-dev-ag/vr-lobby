@@ -4,7 +4,13 @@
  * together with their tracks. A friend on version 1 gets our first screen only, as `screen_state`.
  */
 import { MAX_SHARED_SCREENS, PROTOCOL_VERSION, type ControlMessage, type Placement, type WireScreen } from '../protocol/packets.ts';
-import { CAPTURE_BITRATE, DEFAULT_SCREEN_LIMITS, encodingFor, FORWARDED_BITRATE, type ScreenLimits } from '../screen/shareQuality.ts';
+import {
+  DEFAULT_SCREEN_LIMITS,
+  SHARE_BITRATE_PROFILES,
+  encodingFor,
+  type ScreenLimits,
+  type ShareBitrateProfile,
+} from '../screen/shareQuality.ts';
 
 /** One of our screens, as it is to be shared. */
 export interface SharedScreen {
@@ -84,6 +90,7 @@ export class ScreenChannel {
   /** The friend's screen sound by `mid`. */
   private readonly sounds = new Map<string, MediaStreamTrack>();
   private limits: ScreenLimits = DEFAULT_SCREEN_LIMITS;
+  private bitrateProfile: ShareBitrateProfile = 'max';
   private readonly applied = new Map<RTCRtpSender, string>();
   /** The friend's video by `mid`. */
   private readonly tracks = new Map<string, { track: MediaStreamTrack; stream: MediaStream }>();
@@ -217,8 +224,22 @@ export class ScreenChannel {
   private encoding(screen: SharedScreen): ReturnType<typeof encodingFor> {
     const { width = 0, height = 0 } = screen.track.getSettings();
     const count = screen.mirrored ? 1 : Math.max(1, this.sendable.filter((s) => !s.mirrored).length);
-    const maxPixels = Math.min(this.limits.maxPixels, Math.max(MIN_SHARE_PIXELS, this.limits.maxPixels / count));
-    return encodingFor(width, height, { ...this.limits, maxPixels }, screen.forwarded ? FORWARDED_BITRATE : CAPTURE_BITRATE);
+    const minFloor = this.limits.maxPixels >= 2560 * 1440 ? 1920 * 1080 : MIN_SHARE_PIXELS;
+    const maxPixels = Math.min(this.limits.maxPixels, Math.max(minFloor, this.limits.maxPixels / count));
+    const { capture, forwarded, ceiling } = SHARE_BITRATE_PROFILES[this.bitrateProfile];
+    return encodingFor(
+      width,
+      height,
+      { ...this.limits, maxPixels },
+      screen.forwarded ? forwarded : capture,
+      ceiling,
+    );
+  }
+
+  setBitrateProfile(profile: ShareBitrateProfile): void {
+    if (profile === this.bitrateProfile) return;
+    this.bitrateProfile = profile;
+    this.refreshTuning();
   }
 
   private async tune(sender: RTCRtpSender, screen: SharedScreen): Promise<void> {

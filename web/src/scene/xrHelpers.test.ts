@@ -8,6 +8,7 @@ import {
   createXRCompatibleWebGL2Context,
   ensureXRCompatibleContext,
   hasXRLayerFeature,
+  probeEyeResolutionScale,
   waitForWebGLContextRestored,
   watchXRFirstFrame,
   withThreeXRLayersFallback,
@@ -392,6 +393,31 @@ describe('bindXRSession', () => {
     ]);
   });
 
+  it('probes eyeScale > 1 up to native framebuffer scale factor without creating a throwaway layer', () => {
+    const session = createFakeSession();
+    const gl: XRWebGLContextLike = {
+      isContextLost: () => false,
+      getContextAttributes: () => ({ xrCompatible: true }),
+    };
+    const probeCtor = vi.fn();
+    Object.assign(probeCtor, { getNativeFramebufferScaleFactor: () => 2 });
+    vi.stubGlobal('XRWebGLLayer', probeCtor);
+
+    expect(probeEyeResolutionScale(session, gl, { eyeWidthPx: null, maxEyeWidthPx: null, eyeScale: 1 })).toEqual({
+      defaultEyePx: 0,
+      scale: 1,
+    });
+    expect(probeEyeResolutionScale(session, gl, { eyeWidthPx: null, maxEyeWidthPx: null, eyeScale: 1.25 })).toEqual({
+      defaultEyePx: 0,
+      scale: 1.25,
+    });
+    expect(probeEyeResolutionScale(session, gl, { eyeWidthPx: null, maxEyeWidthPx: null, eyeScale: 1.8 })).toEqual({
+      defaultEyePx: 0,
+      scale: 1.8,
+    });
+    expect(probeCtor).not.toHaveBeenCalled();
+  });
+
   it('detaches and retries once when context is lost during setSession', async () => {
     const canvas = createFakeTarget();
     const session = createFakeSession();
@@ -699,6 +725,22 @@ describe('XRSessionHost', () => {
     await enterPromise;
     expect(h.host.session).toBe(session);
     expect(h.onXRSessionChange).toHaveBeenCalledWith(true);
+    h.host.dispose();
+  });
+
+  it('rebinds an active XR session only when eyeScaleChanged is true', async () => {
+    const h = createHostHarness({ compatible: true });
+    const session = createFakeSession();
+    await h.host.adoptXRSession(session);
+    expect(h.setSession).toHaveBeenCalledTimes(1);
+
+    h.host.applyGraphicsChange(false);
+    await flushMicrotasks();
+    expect(h.setSession).toHaveBeenCalledTimes(1);
+
+    h.host.applyGraphicsChange(true);
+    await flushMicrotasks();
+    expect(h.setSession).toHaveBeenCalledTimes(2);
     h.host.dispose();
   });
 });

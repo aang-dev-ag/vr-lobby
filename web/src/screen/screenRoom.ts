@@ -6,7 +6,13 @@ import * as THREE from 'three';
 import { SHARED_EYE_HEIGHT_M } from '../avatar/spatialTemplate.ts';
 import type { VideoSources } from '../ui/video.ts';
 import { aboveFloor, clampPlacement, defaultPlacement, resizedWidth, tilted, type Placement } from './layout.ts';
-import { VirtualScreen, type ScreenCanvas, type ScreenChrome, type ScreenPart } from './virtualScreen.ts';
+import {
+  VirtualScreen,
+  type ScreenCanvas,
+  type ScreenChrome,
+  type ScreenFilterMode,
+  type ScreenPart,
+} from './virtualScreen.ts';
 
 export type ScreenOwner = 'local' | 'remote';
 
@@ -78,7 +84,7 @@ export class ScreenRoom implements VideoSources {
   readonly usable = new Set<string>();
   private readonly screens: Record<ScreenOwner, Entry[]> = { local: [], remote: [] };
   private seatIndex = 0;
-  private readonly maxAnisotropy: number;
+  private maxAnisotropy: number;
   /** Screens came or went since the layers were made. */
   layersDirty = false;
   /** Elements the friend is shown as screens, so that where they point shows on them. */
@@ -86,9 +92,17 @@ export class ScreenRoom implements VideoSources {
 
   constructor(
     maxAnisotropy: number,
-    private readonly sharpness = 0.45,
+    private sharpness = 0.45,
+    private filter: ScreenFilterMode = 'fast',
   ) {
     this.maxAnisotropy = maxAnisotropy;
+  }
+
+  setQuality(opts: { maxAnisotropy: number; sharpness: number; filter: ScreenFilterMode }): void {
+    this.maxAnisotropy = opts.maxAnisotropy;
+    this.sharpness = opts.sharpness;
+    this.filter = opts.filter;
+    for (const entry of this.all()) entry.screen.setQuality(opts);
   }
 
   setSeat(seatIndex: number): void {
@@ -109,6 +123,7 @@ export class ScreenRoom implements VideoSources {
           heightM: 1.08,
           maxAnisotropy: this.maxAnisotropy,
           sharpness: this.sharpness,
+          filter: this.filter,
         });
         this.group.add(screen.group);
         entry = { owner, id: want.id, screen, stream: null, canvas: null, placement: null };
@@ -254,7 +269,13 @@ export class ScreenRoom implements VideoSources {
   }
 
   update(renderer: THREE.WebGLRenderer, xrFrame: XRFrame | null, binding: XRWebGLBinding | null): void {
-    for (const entry of this.all()) entry.screen.update(renderer, xrFrame, binding);
+    for (const entry of this.all()) {
+      entry.screen.update(renderer, xrFrame, binding);
+      if (entry.screen.layerSizeDirty) {
+        this.layersDirty = true;
+        entry.screen.layerSizeDirty = false;
+      }
+    }
   }
 
   /** True while a friend's screen plays. */

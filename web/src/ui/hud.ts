@@ -128,7 +128,7 @@ export class HudPanel {
   /** `density`: canvas pixels for a logical one. */
   constructor(
     kind: HudKind,
-    private readonly density = 1,
+    private density = 1,
   ) {
     this.slot = HUD_SLOTS[kind];
     this.group.name = this.slot.name;
@@ -136,6 +136,10 @@ export class HudPanel {
     this.group.visible = false;
     this.inTheWay = { position: this.group.position, width: 0, top: 0 };
     panels.push(this);
+  }
+
+  setDensity(density: number): void {
+    this.density = density;
   }
 
   get visible(): boolean {

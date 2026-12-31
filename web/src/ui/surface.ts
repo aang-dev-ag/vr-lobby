@@ -121,7 +121,7 @@ export class Surface {
       canvas.width = cw;
       canvas.height = ch;
       this.texture?.dispose();
-      this.texture = createCanvasTexture(canvas, 4);
+      this.texture = createCanvasTexture(canvas);
       setCanvasMaterialMap(this.mesh.material, this.texture);
     }
     ctx.clearRect(0, 0, cw, ch);

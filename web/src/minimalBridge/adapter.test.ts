@@ -173,6 +173,11 @@ describe('the Minimal Bridge link', () => {
     const before = bridge.sent.length;
     expect(link.setBridgeSetting('video.sound', 'on')).toBe(true);
     expect(link.setBridgeSetting('video.quality', 'low')).toBe(true);
+    expect(link.setBridgeSetting('video.quality', 'ultra')).toBe(true);
+    expect(link.bridgeConfig?.settings.find((s) => s.key === 'video.quality')?.value).toBe('ultra');
+    expect(link.setBridgeSetting('video.quality', 'max')).toBe(true);
+    expect(link.bridgeConfig?.settings.find((s) => s.key === 'video.quality')?.value).toBe('max');
+    expect(link.setBridgeSetting('video.quality', 'low')).toBe(true);
     expect(link.setBridgeSetting('stt', 'openai-batch:whisper')).toBe(true);
     expect(link.setBridgeSetting('tts', 'oneshot-file:say')).toBe(true);
     expect(link.setBridgeSetting('video.sound', 'maybe')).toBe(false);

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SCREEN_LIMITS, FORWARDED_BITRATE, SHARE_TIERS, ShareGovernor, encodingFor } from './shareQuality.ts';
+import {
+  DEFAULT_SCREEN_LIMITS,
+  FORWARDED_BITRATE,
+  SHARE_BITRATE_PROFILES,
+  SHARE_TIERS,
+  ShareGovernor,
+  encodingFor,
+} from './shareQuality.ts';
 
 /** Feeds `seconds` of frames at `fps`; returns how often the governor stepped down. */
 function run(g: ShareGovernor, clock: { ms: number }, seconds: number, fps: number, receiving: boolean, vr = true): number {
@@ -13,19 +20,29 @@ function run(g: ShareGovernor, clock: { ms: number }, seconds: number, fps: numb
 
 describe('encodingFor', () => {
   it('shrinks a large capture and never enlarges a small one', () => {
-    expect(encodingFor(2560, 1440, SHARE_TIERS[1]).scaleResolutionDownBy).toBeCloseTo(2);
+    expect(encodingFor(2560, 1440, SHARE_TIERS[4]).scaleResolutionDownBy).toBeCloseTo(2);
     expect(encodingFor(1920, 1080, DEFAULT_SCREEN_LIMITS)).toEqual({
+      scaleResolutionDownBy: 1,
+      maxFramerate: 60,
+      maxBitrate: Math.round(6_000_000 * Math.sqrt(2)),
+    });
+    expect(encodingFor(1920, 1080, SHARE_TIERS[3])).toEqual({
       scaleResolutionDownBy: 1,
       maxFramerate: 30,
       maxBitrate: 6_000_000,
     });
-    expect(encodingFor(800, 600, SHARE_TIERS[1]).scaleResolutionDownBy).toBe(1);
-    expect(encodingFor(0, 0, SHARE_TIERS[1]).scaleResolutionDownBy).toBe(1);
+    expect(encodingFor(800, 600, SHARE_TIERS[4]).scaleResolutionDownBy).toBe(1);
+    expect(encodingFor(0, 0, SHARE_TIERS[4]).scaleResolutionDownBy).toBe(1);
   });
 
-  it('gives a forwarded picture more bits, still less for a smaller one', () => {
-    expect(encodingFor(1920, 1080, DEFAULT_SCREEN_LIMITS, FORWARDED_BITRATE).maxBitrate).toBe(12_000_000);
-    expect(encodingFor(1920, 1080, SHARE_TIERS[1], FORWARDED_BITRATE).maxBitrate).toBe(8_000_000);
+  it('gives a forwarded picture more bits and scales smoothly for 1440p and 4K 60fps', () => {
+    expect(encodingFor(1920, 1080, SHARE_TIERS[3], FORWARDED_BITRATE).maxBitrate).toBe(12_000_000);
+    expect(encodingFor(1920, 1080, SHARE_TIERS[4], FORWARDED_BITRATE).maxBitrate).toBe(8_000_000);
+    const max4k = encodingFor(3840, 2160, SHARE_TIERS[0], SHARE_BITRATE_PROFILES.max.forwarded, SHARE_BITRATE_PROFILES.max.ceiling);
+    expect(max4k.maxBitrate).toBe(50_000_000);
+    const max1440 = encodingFor(2560, 1440, SHARE_TIERS[1], SHARE_BITRATE_PROFILES.max.capture, SHARE_BITRATE_PROFILES.max.ceiling);
+    expect(max1440.maxBitrate).toBeGreaterThan(20_000_000);
+    expect(max1440.maxBitrate).toBeLessThanOrEqual(50_000_000);
   });
 });
 
@@ -57,7 +74,7 @@ describe('ShareGovernor', () => {
 
   it('expects 72 fps in VR when the share was already on, and stops at the lowest tier', () => {
     const g = new ShareGovernor();
-    expect(run(g, { ms: 0 }, 60, 30, true)).toBe(SHARE_TIERS.length - 1);
+    expect(run(g, { ms: 0 }, 90, 30, true)).toBe(SHARE_TIERS.length - 1);
     expect(run(new ShareGovernor(), { ms: 0 }, 60, 30, true, false)).toBe(0);
   });
 
@@ -74,9 +91,9 @@ describe('ShareGovernor', () => {
     const g = new ShareGovernor();
     const clock = { ms: 0 };
     run(g, clock, 7, 90, false);
-    run(g, clock, 30, 60, true);
-    expect(g.limits).toBe(SHARE_TIERS[3]);
-    run(g, clock, 200, 60, true);
+    run(g, clock, 60, 60, true);
+    expect(g.limits).toBe(SHARE_TIERS.at(-1));
+    run(g, clock, 400, 60, true);
     expect(g.limits).toBe(SHARE_TIERS[0]);
   });
 
@@ -101,5 +118,20 @@ describe('ShareGovernor', () => {
     run(g, clock, 7, 72, false);
     expect(run(g, clock, 600, 72, true)).toBe(0);
     expect(g.limits).toBe(SHARE_TIERS[1]);
+  });
+
+  it('stays locked when autoAdapt is false and updates immediately on setPolicy', () => {
+    const g = new ShareGovernor(0, false);
+    const clock = { ms: 0 };
+    run(g, clock, 7, 72, false);
+    expect(run(g, clock, 30, 30, true)).toBe(0);
+    expect(g.limits).toBe(SHARE_TIERS[0]);
+
+    expect(g.setPolicy(2, true)).toBe(true);
+    expect(g.limits).toBe(SHARE_TIERS[2]);
+    expect(g.setPolicy(2, true)).toBe(false);
+    expect(run(g, clock, 7, 72, false)).toBe(0);
+    expect(run(g, clock, 7, 45, true)).toBe(1);
+    expect(g.limits).toBe(SHARE_TIERS[3]);
   });
 });

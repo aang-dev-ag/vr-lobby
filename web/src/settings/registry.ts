@@ -13,6 +13,7 @@ export const SECTIONS = [
   { id: 'screens', label: 'Screens' },
   { id: 'sound', label: 'Sound & voice' },
   { id: 'comfort', label: 'Comfort' },
+  { id: 'display', label: 'Display' },
   { id: 'agents', label: 'Personas' },
   { id: 'pc', label: 'PC & connection' },
 ] as const;

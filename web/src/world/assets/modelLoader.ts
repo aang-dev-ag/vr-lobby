@@ -17,6 +17,8 @@ export interface ModelOptions {
   maxTexturePx: number;
   /** Leave out what a mobile GPU cannot afford: real refraction draws the room once more per eye. */
   simple: boolean;
+  /** Anisotropic filtering level for all textures in the model. */
+  maxAnisotropy?: number;
 }
 
 export interface ModelInstance {
@@ -29,6 +31,7 @@ export interface ModelInstance {
 /** A loaded model. Instances share its geometry and textures and must go before it does. */
 export interface ModelTemplate {
   instantiate(): ModelInstance;
+  setAnisotropy(anisotropy: number): void;
   dispose(): void;
 }
 
@@ -89,7 +92,10 @@ function adjustMaterial(material: THREE.Material, simple: boolean): void {
   }
 }
 
-export async function loadModel(bytes: Uint8Array, { maxTexturePx, simple }: ModelOptions): Promise<ModelTemplate> {
+export async function loadModel(
+  bytes: Uint8Array,
+  { maxTexturePx, simple, maxAnisotropy }: ModelOptions,
+): Promise<ModelTemplate> {
   const manager = new THREE.LoadingManager();
   manager.setURLModifier((url) => {
     if (!url.startsWith('blob:')) throw new Error(`a model may not load ${url.slice(0, 80)}`);
@@ -105,9 +111,13 @@ export async function loadModel(bytes: Uint8Array, { maxTexturePx, simple }: Mod
     geometries.add(mesh.geometry);
     for (const material of materialsOf(mesh)) materials.add(material);
   });
+  const initialAniso = Math.min(16, Math.max(1, maxAnisotropy ?? 4));
   for (const material of materials) {
     adjustMaterial(material, simple);
-    for (const texture of texturesOf(material)) textures.add(texture);
+    for (const texture of texturesOf(material)) {
+      texture.anisotropy = initialAniso;
+      textures.add(texture);
+    }
   }
   const free = (): void => {
     for (const geometry of geometries) geometry.dispose();
@@ -124,7 +134,19 @@ export async function loadModel(bytes: Uint8Array, { maxTexturePx, simple }: Mod
     free();
     throw err;
   }
-  return { instantiate: () => instantiate(scene), dispose: free };
+  return {
+    instantiate: () => instantiate(scene),
+    setAnisotropy(anisotropy: number) {
+      const clamped = Math.min(16, Math.max(1, anisotropy));
+      for (const texture of textures) {
+        if (texture.anisotropy !== clamped) {
+          texture.anisotropy = clamped;
+          texture.needsUpdate = true;
+        }
+      }
+    },
+    dispose: free,
+  };
 }
 
 /** Its own materials, so that one can light up alone; everything heavy is shared. */
