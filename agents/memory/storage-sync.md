@@ -15,10 +15,13 @@ Design: [docs/STORAGE.md](../../docs/STORAGE.md). Built 2026-12-29.
   (`stands` in `session.ts`, `Stands` in `ledger.ts`) and nobody is asked. Do not make a new source that can ask
   while the two are together. To reproduce the old fault: the test "asks nothing about changes that cross on the
   way" in `session.test.ts` fails without `stands`.
-- **Open fault, found 2026-12-31, not fixed: a thing moved by holding it is not saved.** A gizmo or a hand moves
-  things with `setPose` (`moveHeld`), which announces no change, and `savePoses` writes down only dynamic bodies.
-  A fixed part's new place is saved only when something else updates it later (`save` takes the whole entity). So
-  after a reload a moved set comes back in pieces: the parts a rule set recolours where they were moved to, the
-  rest where they were made; the set's placement (`replace` in `place/movables.ts`) can then move the saved ones a
-  second time. A conflict's `skip` freezes a saved copy in the same way. Waiting for the owner's decision.
-
+- **A thing carried by a hand or a gizmo says no change** (2026-12-31). It moves with `setPose` (`moveHeld`), so
+  `RoomKeeper.note` never hears of it. Until then only simulated bodies had their places written down, and a
+  carried fixed part was saved where it stood before unless something updated it later (`save` takes the whole
+  entity): after a reload a moved set came back in pieces, the parts a rule set recolours in the new place and the
+  rest in the old. Now `savePoses` writes down every thing that stands elsewhere than its saved copy, a second
+  after nothing moves any more (`update`), every 10 s, and as the page goes. Two rules keep that from doing harm:
+  the guest writes down no places of its own while the copies are compared (`follows`), since two pages that each
+  save what they see would send each other the last hair of difference for ever; and while the two are together a
+  saved place never moves a thing in the live room (`together` in `Source.write`), since it is older than the hand
+  that carries the thing. A set saved in pieces before this stays in pieces until it is put together by hand once.

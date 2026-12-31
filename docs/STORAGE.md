@@ -154,7 +154,10 @@ stays 2, and it goes on getting `persona` `def` and `placement` from the newer s
 ## 6. The room's objects
 
 Entities and physics are saved by **both** players and restored on load, and the assets they use are not evicted.
-Positions of things that fall and fly are saved every 10 s.
+Positions of things that fall and fly are saved every 10 s. A thing that a hand or a gizmo carries says no change
+either, so where it was put down is saved a second after nothing moves any more, for every part of a set alike
+(before 2026-12-31 a carried set came back in pieces after a reload). While the two are together the host writes
+those places down and the guest takes them from there, and a saved place never moves a thing in the live room.
 
 It is one room, stored twice. On joining, the world protocol starts from the host's as it does now; then the two
 saved copies are compared as in §5, and what is added or picked goes into the live room with ordinary world
