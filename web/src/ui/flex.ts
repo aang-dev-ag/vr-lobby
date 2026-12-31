@@ -90,12 +90,63 @@ function sizeFor(p: Pass, place: Place, el: UiElement, maxW: number, dir: Dir): 
   return size;
 }
 
+/** What grew past the width it asked for, without that width: it is as tall as it is at the width it has. */
+const freed = new WeakMap<UiElement, UiElement>();
+
+/** How tall a child of a row is at `kw`, the width the row gave it. */
+function heightIn(p: Pass, place: Place, kid: UiElement, kw: number): number {
+  const width = kid.sizing?.width;
+  if (width === undefined || kw <= width || growOf(kid) === 0) return sizeFor(p, place, kid, kw, 'row').h;
+  let free = freed.get(kid);
+  if (!free) {
+    const { width: _width, ...sizing } = kid.sizing!;
+    freed.set(kid, (free = { ...kid, sizing } as UiElement));
+  }
+  return sizeFor(p, place, free, kw, 'row').h;
+}
+
+/** The lines of each row that wraps, at each width it was asked for: the same lines are sized and then filled. */
+const folds = new WeakMap<Flex, Map<number, Flex | null>>();
+
+/**
+ * A row that wraps and does not fit `inner`, as the column of rows it is laid out as: each line takes the
+ * children that fit side by side at the width they want, and one at the least. Null where one line holds all.
+ */
+function folded(p: Pass, place: Place, el: Flex, inner: number): Flex | null {
+  if (el.direction !== 'row' || !el.wrap || el.children.length < 2) return null;
+  let known = folds.get(el);
+  if (!known) folds.set(el, (known = new Map()));
+  let fold = known.get(inner);
+  if (fold !== undefined) return fold;
+  const lines: UiElement[][] = [];
+  let taken = 0;
+  for (const kid of el.children) {
+    const w = sizeFor(p, place, kid, inner, 'row').w;
+    if (lines.length === 0 || taken + el.gap + w > inner) {
+      lines.push([kid]);
+      taken = w;
+    } else {
+      lines.at(-1)!.push(kid);
+      taken += el.gap + w;
+    }
+  }
+  const { sizing: _sizing, wrap: _wrap, ...row } = el;
+  fold = lines.length < 2 ? null : { type: 'Flex', direction: 'column', gap: el.gap, padding: 0, justify: 'start', align: 'stretch', children: lines.map((children): Flex => ({ ...row, padding: 0, children })) };
+  known.set(inner, fold);
+  return fold;
+}
+
 function sizeOf(p: Pass, place: Place, el: UiElement, maxW: number, dir: Dir): Size {
   const { width, height } = el.sizing ?? {};
   const mw = Math.max(0, width !== undefined ? Math.min(width, maxW) : maxW);
   let w = 0;
   let h = 0;
-  if (el.type === 'Flex') {
+  const lines = el.type === 'Flex' ? folded(p, place, el, Math.max(0, mw - 2 * el.padding)) : null;
+  if (el.type === 'Flex' && lines) {
+    const s = sizeFor(p, place, lines, Math.max(0, mw - 2 * el.padding), 'column');
+    w = s.w + 2 * el.padding;
+    h = s.h + 2 * el.padding;
+  } else if (el.type === 'Flex') {
     const inner = Math.max(0, mw - 2 * el.padding);
     const gaps = el.gap * Math.max(0, el.children.length - 1);
     if (el.direction === 'column') {
@@ -108,7 +159,7 @@ function sizeOf(p: Pass, place: Place, el: UiElement, maxW: number, dir: Dir): S
     } else {
       rowWidths(p, place, el, inner).ws.forEach((kw, i) => {
         w += kw;
-        h = Math.max(h, sizeFor(p, place, el.children[i]!, kw, 'row').h);
+        h = Math.max(h, heightIn(p, place, el.children[i]!, kw));
       });
       w += gaps;
     }
@@ -206,6 +257,11 @@ function fill(p: Pass, place: Place, el: Flex, x: number, y: number, w: number, 
   const innerW = Math.max(0, w - 2 * el.padding);
   const innerH = Math.max(0, h - 2 * el.padding);
   const kids = el.children;
+  const lines = folded(p, place, el, innerW);
+  if (lines) {
+    fill(p, place, lines, x + el.padding, y + el.padding, innerW, innerH);
+    return;
+  }
   if (el.direction === 'column') {
     const sizes = kids.map((kid) => ({ ...sizeFor(p, place, kid, innerW, 'column') }));
     const grow = kids.reduce((all, kid) => all + growOf(kid), 0);
@@ -231,7 +287,7 @@ function fill(p: Pass, place: Place, el: Flex, x: number, y: number, w: number, 
   ws.forEach((kw, i) => {
     const kid = kids[i]!;
     const stretch = kid.type === 'Divider' || (el.align === 'stretch' && kid.sizing?.height === undefined);
-    const kh = stretch ? Math.max(leastHeight(kid), innerH) : sizeFor(p, place, kid, kw, 'row').h;
+    const kh = stretch ? Math.max(leastHeight(kid), innerH) : heightIn(p, place, kid, kw);
     put(p, place, kid, cx, y + el.padding + (stretch ? 0 : cross(el.align, innerH, kh)), kw, kh);
     cx += kw + el.gap + between;
   });

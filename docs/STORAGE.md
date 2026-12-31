@@ -154,7 +154,10 @@ stays 2, and it goes on getting `persona` `def` and `placement` from the newer s
 ## 6. The room's objects
 
 Entities and physics are saved by **both** players and restored on load, and the assets they use are not evicted.
-Positions of things that fall and fly are saved every 10 s.
+Positions of things that fall and fly are saved every 10 s. A thing that a hand or a gizmo carries says no change
+either, so where it was put down is saved a second after nothing moves any more, for every part of a set alike
+(before 2026-12-31 a carried set came back in pieces after a reload). While the two are together the host writes
+those places down and the guest takes them from there, and a saved place never moves a thing in the live room.
 
 **Rule sets** (games and scripts that are on) are kept by the page that runs them, one `ruleSet` record a set
 (`web/src/world/rules/keptRules.ts`), written when a set comes, goes or stops and when the page is left. A page

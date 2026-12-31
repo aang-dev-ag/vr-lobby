@@ -70,7 +70,9 @@ function meet(a: Store, b: Store, together = false): [Page, Page] {
       together,
       send: (chunk: SyncChunk) => wire.push(() => pages[1 - i]!.session!.receive(structuredClone(chunk))),
       onTaken: (kind) => {
-        if (kind === 'room') page.keeper.compared(i === 0);
+        if (kind !== 'room') return;
+        page.keeper.compared(i === 0);
+        page.keeper.follows = i !== 0;
       },
       onConflicts: (all) => {
         page.keeper.skip = new Set(all.filter((c) => c.kind === 'room').map((c) => c.id));
@@ -92,6 +94,20 @@ const saved = (store: Store): string[] =>
     .flatMap(([id, t]) => (t.gone || !t.entity ? [] : [`${id}:${t.entity?.material?.color}`]))
     .sort();
 const live = (page: Page): string[] => [...page.world.entities()].map((e) => `${e.id}:${e.material?.color}`).sort();
+
+const places = (store: Store): string[] =>
+  store
+    .opened(savedRoomKind)
+    .all()
+    .flatMap(([id, t]) => (t.entity ? [`${id}@${t.entity.pos?.join(',')}`] : []))
+    .sort();
+/** A hand or a gizmo carries it there: the store is told the place, and no change is said. */
+const carry = (world: WorldStore, id: string, x: number): void => world.setPose(id, [x, 1, 0], [0, 0, 0, 1]);
+/** A second of frames in which nothing moves. */
+const rest = (page: Page, fromMs: number): void => {
+  page.keeper.update(fromMs);
+  page.keeper.update(fromMs + 1000);
+};
 
 /** One page alone, building. */
 function alone(store: Store): WorldStore {
@@ -201,6 +217,56 @@ describe('two copies of the room', () => {
     expect([host.session!.conflicts(), guest.session!.conflicts()]).toEqual([[], []]);
     expect([saved(a), saved(b)]).toEqual([['one:#00ff00'], ['one:#00ff00']]);
     part(host, guest);
+  });
+
+  it('saves where a carried set was put down, all of it', async () => {
+    const a = await makeStore();
+    const page = load(a, 0, () => {});
+    for (const id of ['top', 'screen']) page.world.spawn({ ...ball(id), tags: ['g-desk'], pos: [0, 1, 0] });
+    for (const id of ['top', 'screen']) carry(page.world, id, 7);
+    // Only one of them is changed afterwards, as by a rule set that recolours it.
+    page.world.update('screen', { material: { color: '#00ff00' } });
+    expect(places(a)).toEqual(['screen@7,1,0', 'top@0,1,0']);
+    rest(page, 0);
+    expect(places(a)).toEqual(['screen@7,1,0', 'top@7,1,0']);
+    expect([...load(a, 0, () => {}).world.entities()].map((e) => `${e.id}@${e.pos.join(',')}`).sort()).toEqual(['screen@7,1,0', 'top@7,1,0']);
+  });
+
+  it('gives the friend the place the host carried a thing to, and the guest writes down none of its own', async () => {
+    vi.useFakeTimers();
+    const [a, b] = [await makeStore(), await makeStore()];
+    const [host, guest] = meet(a, b);
+    await settle();
+    host.world.spawn({ ...ball('one'), pos: [0, 1, 0] });
+    await settle();
+    // The guest's page shows it a hair beside where the host has it.
+    carry(host.world, 'one', 5);
+    carry(guest.world, 'one', 4.999);
+    rest(host, 0);
+    rest(guest, 0);
+    await settle();
+    await settle();
+    rest(guest, 5000);
+    await settle();
+    expect([places(a), places(b)]).toEqual([['one@5,1,0'], ['one@5,1,0']]);
+    expect([host.session!.conflicts(), guest.session!.conflicts()]).toEqual([[], []]);
+    expect(a.opened(ledgerKind).get('room/one')).toEqual(b.opened(ledgerKind).get('room/one'));
+    part(host, guest);
+  });
+
+  it('does not move a thing in the live room to a saved place while the two are together', async () => {
+    const a = await makeStore();
+    const { world } = load(a, 0, () => {});
+    world.spawn({ ...ball('one'), pos: [0, 1, 0] });
+    carry(world, 'one', 5);
+    const room = createSources({ store: a, isHost: () => true, world: () => world, placed: () => {}, personas: () => {} }).find((s) => s.kind === 'room')!;
+    const stale = { born: a.opened(savedRoomKind).get('one')!.born, fields: { ...ball('one', '#00ff00'), id: undefined, pos: [2, 1, 0], rot: [0, 0, 0, 1] } };
+    // News of what the friend's page saved: the colour is taken, the place is the live room's.
+    room.write('one', stale, false, true);
+    expect(world.get('one')).toMatchObject({ pos: [5, 1, 0], material: { color: '#00ff00' } });
+    // Found by comparing on meeting, or picked by a player: the thing goes there.
+    room.write('one', stale, false, false);
+    expect(world.get('one')?.pos).toEqual([2, 1, 0]);
   });
 
   it('shares personas and their removal, and never anything that has no source', async () => {

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { UiElement } from '../ui/elements.ts';
+import { roughMeasure } from '../ui/fonts.ts';
+import { layoutElements } from '../ui/layout.ts';
 import { configContent, configKey, type ConfigActions, type ConfigModel } from './configContent.ts';
 import type { Setting } from './registry.ts';
 import { SEARCH } from './search.ts';
@@ -52,5 +54,43 @@ describe('the config menu', () => {
     expect(configKey(model({ query: 'mic' }))).not.toBe(before);
     state.vignette = 'light';
     expect(configKey(model({ query: 'vignette' }))).not.toBe(before);
+  });
+});
+
+describe('the settings in a window of another size', () => {
+  const two: Setting[] = [
+    { key: 'sound.microphone', section: 'sound', group: 'Your voice', label: 'Your microphone', kind: 'toggle', get: () => true, set: () => {} },
+    { key: 'sound.restart', section: 'sound', group: 'When sound goes wrong', label: 'Restart sound', kind: 'action', button: () => 'Restart', run: () => {} },
+  ];
+  /** Where the name of each setting and its control are, in a window with `width` of room for its content. */
+  const places = (width: number) => {
+    const layout = layoutElements(configContent(model({ settings: two }), actions()).children, width, roughMeasure);
+    const name = (text: string) => layout.ops.find((op) => op.op === 'text' && op.text === text) as { x: number; y: number };
+    const [mic, restart] = layout.hits.filter((h) => h.press);
+    return { mic: mic!, restart: restart!, micName: name('Your microphone'), restartName: name('Restart sound') };
+  };
+
+  it('has each control beside its name, and the groups one under the other, as it opens', () => {
+    const { mic, restart, micName, restartName } = places(1528);
+    expect(mic.x).toBeGreaterThan(micName.x + 500);
+    expect(Math.abs(mic.y - micName.y)).toBeLessThan(60);
+    expect(restart.y).toBeGreaterThan(mic.y + mic.h);
+    expect(restartName.x).toBe(micName.x);
+  });
+
+  it('puts each control under its name where the window is narrow', () => {
+    const { mic, restart, micName } = places(800);
+    expect(mic.y).toBeGreaterThan(micName.y + 30);
+    expect(mic.x + mic.w).toBeLessThanOrEqual(800);
+    expect(restart.x + restart.w).toBeLessThanOrEqual(800);
+    expect(restart.y).toBeGreaterThan(mic.y + mic.h);
+  });
+
+  it('puts the groups side by side where the window is wide', () => {
+    const { mic, restart, micName, restartName } = places(2328);
+    expect(restartName.x).toBeGreaterThan(micName.x + 1000);
+    expect(restartName.y).toBe(micName.y);
+    expect(mic.x + mic.w).toBeLessThan(restartName.x);
+    expect(restart.x + restart.w).toBeLessThanOrEqual(2328);
   });
 });

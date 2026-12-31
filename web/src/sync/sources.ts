@@ -16,8 +16,11 @@ import { same, type Fields, type Item } from './ledger.ts';
 export interface Source {
   kind: string;
   read(): { items: Map<string, Item>; removed: Map<string, string> };
-  /** Takes what the comparison arrived at; null removes it. `picked`: a player of this page chose it. */
-  write(id: string, item: Item | null, picked: boolean): void;
+  /**
+   * Takes what the comparison arrived at; null removes it. `picked`: a player of this page chose it.
+   * `together`: the two are in the room, and it is news of what one page saved, not found by comparing on meeting.
+   */
+  write(id: string, item: Item | null, picked: boolean, together?: boolean): void;
   /** What a conflict window calls it. */
   label(id: string, fields: Fields): string;
   /** Changes made here or by the friend's live messages. */
@@ -93,7 +96,7 @@ const moving = (spec: EntitySpec): boolean => spec.body?.type === 'dynamic';
 function roomSource({ store, isHost, world }: SourcePage): Source {
   const kept = store.opened(savedRoomKind);
   /** Into the live room, from where the world protocol takes it to the friend. */
-  const live = (id: string, spec: EntitySpec | null): void => {
+  const live = (id: string, spec: EntitySpec | null, placed: boolean): void => {
     const room = world();
     const there = room.get(id);
     if (!spec) return void room.remove(id);
@@ -102,7 +105,7 @@ function roomSource({ store, isHost, world }: SourcePage): Source {
     const next = spec as unknown as Record<string, unknown>;
     const patch: Record<string, unknown> = {};
     for (const key of new Set([...Object.keys(now), ...Object.keys(next)])) {
-      if (key === 'id' || (moving(spec) && (key === 'pos' || key === 'rot'))) continue;
+      if (key === 'id' || ((placed || moving(spec)) && (key === 'pos' || key === 'rot'))) continue;
       if (!same(now[key], next[key])) patch[key] = next[key] ?? null;
     }
     if (Object.keys(patch).length > 0) room.update(id, patch as EntityPatch);
@@ -122,9 +125,12 @@ function roomSource({ store, isHost, world }: SourcePage): Source {
       }
       return { items, removed };
     },
-    write(id, item, picked) {
+    write(id, item, picked, together) {
       const before = kept.get(id);
       const apply = picked || isHost();
+      // While the two are together a thing is where the live room has it: a saved place is older, and would pull
+      // what is being carried back out of the hand.
+      const placed = together === true && !picked;
       try {
         if (id === PHYSICS_ID) {
           if (!item) return;
@@ -143,7 +149,7 @@ function roomSource({ store, isHost, world }: SourcePage): Source {
           thing = { born: before.born, gone: true };
         }
         kept.put(id, thing);
-        if (apply) live(id, thing.entity ?? null);
+        if (apply) live(id, thing.entity ?? null, placed);
       } catch (err) {
         console.warn(`[sync] "${id}" could not be taken over:`, err);
       }

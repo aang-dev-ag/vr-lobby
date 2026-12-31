@@ -25,6 +25,17 @@ export const PHYSICS_ID = '~physics';
 export const MAX_REMOVED = 1024;
 /** How often the places of moving things are written down. */
 const POSES_EVERY_MS = 10_000;
+/** Nothing has moved for this long: what was carried has been put down, and where it stands is written down. */
+const REST_MS = 1000;
+
+/** Whether a thing stands elsewhere than its saved copy says. */
+function movedFrom(saved: EntitySpec, { pos, rot }: WorldEntity): boolean {
+  const [at, turned] = [saved.pos, saved.rot];
+  if (!at || !turned) return true;
+  for (let i = 0; i < 3; i++) if (at[i] !== pos[i]) return true;
+  for (let i = 0; i < 4; i++) if (turned[i] !== rot[i]) return true;
+  return false;
+}
 
 export function specOf({ nid: _nid, creator: _creator, owner: _owner, ...spec }: WorldEntity): EntitySpec {
   return structuredClone(spec);
@@ -40,6 +51,12 @@ export class RoomKeeper {
   private held = false;
   /** Ids in conflict: the live room shows one side's, and each keeps its own. */
   skip: ReadonlySet<string> = new Set();
+  /**
+   * The friend hosts the room and the two copies are compared: where carried things stand is the host's to
+   * write down, and comes from there (sync/sources.ts). Two pages that each wrote down the place they see
+   * would send each other the last hair of difference for ever.
+   */
+  follows = false;
 
   constructor(store: Store) {
     this.saved = store.opened(savedRoomKind);
@@ -107,19 +124,40 @@ export class RoomKeeper {
     return found;
   }
 
-  /** Writes down where the moving things are now; they move without a change being said. */
+  /**
+   * Writes down where things are now. They move without a change being said: simulated ones all the time, and
+   * every other one while a hand or a gizmo carries it, a set of them together. Without this a carried thing
+   * was saved where it stood before, unless something else changed it later, and a set came back in pieces.
+   */
   savePoses(): void {
     if (this.held || !this.world) return;
     for (const entity of this.world.entities()) {
-      if (entity.body?.type === 'dynamic' && !this.skip.has(entity.id)) this.save(entity);
+      if (this.skip.has(entity.id)) continue;
+      const simulated = entity.body?.type === 'dynamic';
+      if (this.follows && !simulated) continue;
+      const before = this.saved.get(entity.id);
+      // A thing that was never saved is not saved for having been carried: it is not ours to keep.
+      if (before?.entity ? movedFrom(before.entity, entity) : simulated) this.save(entity);
     }
   }
 
   /** Once a frame. */
   private posesAt = 0;
+  private poseRev = -1;
+  private movedAt = 0;
+  /** Something moved since the places were last written down. */
+  private unsaved = false;
   update(nowMs: number): void {
-    if (nowMs - this.posesAt < POSES_EVERY_MS) return;
+    const rev = this.world?.poseRevision ?? -1;
+    if (rev !== this.poseRev) {
+      this.poseRev = rev;
+      this.movedAt = nowMs;
+      this.unsaved = true;
+    }
+    const rested = this.unsaved && nowMs - this.movedAt >= REST_MS;
+    if (!rested && nowMs - this.posesAt < POSES_EVERY_MS) return;
     this.posesAt = nowMs;
+    this.unsaved = false;
     this.savePoses();
   }
 

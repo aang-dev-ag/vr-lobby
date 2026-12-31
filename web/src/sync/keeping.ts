@@ -85,6 +85,7 @@ export function createKeeping(page: KeepingPage) {
           if (kind !== 'room') return;
           roomCompared = true;
           room?.compared(page.isHost());
+          if (room) room.follows = !page.isHost();
         },
         onConflicts: (all) => {
           if (room) room.skip = new Set(all.filter((c) => c.kind === 'room').map((c) => c.id));
@@ -165,6 +166,7 @@ export function createKeeping(page: KeepingPage) {
       window_?.show([]);
       page.personas().compare(false);
       if (room) {
+        room.follows = false;
         room.skip = new Set();
         room.hold(false);
       }

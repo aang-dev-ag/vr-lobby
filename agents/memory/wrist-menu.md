@@ -62,3 +62,17 @@ to `blurRoomField`.
 
 Unverified on a headset: all of it. Checked by tests (`settings/search.test.ts` runs what a player may say against
 the real map) and by typecheck, lint, build and the performance gate.
+
+## The config menu reflows (2026-12-31, the friend's request, approved by the player)
+
+Its window is `resizable: 'reflow'` (`settings/configWindow.ts`, 960 to 2400 canvas pixels wide): the corner gives
+it room, not larger letters. Nothing in `configContent.ts` knows the width: a row and the list of cards are `Flex`
+rows with `wrap`, so the layout does it at every width, also while the corner is pulled. Two things to know:
+
+- A child with `sizing.width` and `grow` used to be measured at the width it asked for and drawn at the width it
+  got, which left a gap under a card. `heightIn` in `ui/flex.ts` measures it at the width it has.
+- A choice's buttons are still a fixed number to a row (`choices`), which is why the narrowest window is 960: below
+  it the words on them are cut.
+
+Unverified on a headset: pulling the corner in VR, and whether painting the largest canvas (about twice the one it
+opens with) on a changed setting costs a frame. Checked by tests and by pictures of the window at four widths.

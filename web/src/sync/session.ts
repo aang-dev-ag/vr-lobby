@@ -143,13 +143,13 @@ export function createSession(opts: SessionOptions) {
     );
 
   /** Gives a source what the ledger now says, where that differs from what it has. */
-  const put = (source: Source, id: string, entry: Entry, items: Map<string, Item>, picked: boolean): void => {
+  const put = (source: Source, id: string, entry: Entry, items: Map<string, Item>, picked: boolean, together = false): void => {
     const next = itemOf(entry);
     const now = items.get(id) ?? null;
     if (next === null ? now === null && !picked : now !== null && now.born === next.born && same(now.fields, next.fields)) return;
     taking = true;
     try {
-      source.write(id, next, picked);
+      source.write(id, next, picked, together);
     } finally {
       taking = false;
     }
@@ -168,7 +168,7 @@ export function createSession(opts: SessionOptions) {
       const before = opts.ledger.get(key(source.kind, id));
       const next = merge(before, remote, stands);
       keep(source.kind, id, next);
-      put(source, id, next, items, false);
+      put(source, id, next, items, false, stands !== undefined);
       const told = canonical(bare(remote));
       theirs.set(key(source.kind, id), told);
       // Only when something was learnt here that they may lack; else the two would answer for ever.

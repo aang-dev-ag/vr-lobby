@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { Button, Slider, Text, Transcript, Window, type TranscriptLine, type UiContent } from './elements.ts';
 import { roughMeasure } from './fonts.ts';
-import { frameOf, framePartAt, HEADER_PX } from './frame.ts';
+import { CHIPS_PX, frameOf, framePartAt, HEADER_PX } from './frame.ts';
 import { TRANSCRIPT_ROW_PX } from './transcript.ts';
+import { TYPE } from './theme.ts';
 import { UiWindow, type UiWindowOptions } from './window.ts';
 
 const head = new THREE.Vector3(0, 1.4, 0);
@@ -94,6 +95,22 @@ describe('the frame of a window', () => {
     const first = frame.chips[0]!.face;
     expect(framePartAt(frame, first.x + 2, first.y + 2)).toBe('chip:thoughts');
     expect(frame.body.y).toBeGreaterThan(HEADER_PX);
+  });
+
+  it('puts the chips that do not fit into a further row where they wrap, and the content under them', () => {
+    const chips = ['thoughts', 'log', 'call here', 'panel', 'to desktop'].map((label) => ({ id: label, label }));
+    const narrow = frameOf({ ...spec, width: 560, chips });
+    const frame = frameOf({ ...spec, width: 560, chips, wrapChips: true });
+    const rows = new Set(frame.chips.map((c) => c.face.y));
+    expect(rows.size).toBeGreaterThan(1);
+    // Each as wide as its word asks, and none over the edge.
+    frame.chips.forEach((c) => expect(c.face.w).toBe(roughMeasure(c.button.label, TYPE.label) + 48));
+    frame.chips.forEach((c) => expect(c.face.x + c.face.w).toBeLessThanOrEqual(560 - 36));
+    expect(frame.body.y).toBe(narrow.body.y + (rows.size - 1) * CHIPS_PX);
+    const last = frame.chips.at(-1)!.face;
+    expect(framePartAt(frame, last.x + 2, last.y + 2)).toBe('chip:to desktop');
+    // Wide enough, it is as without.
+    expect(frameOf({ ...spec, width: 1600, chips, wrapChips: true })).toEqual(frameOf({ ...spec, width: 1600, chips }));
   });
 });
 
