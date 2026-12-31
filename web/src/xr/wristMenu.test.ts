@@ -596,4 +596,23 @@ describe('wrist menu in use', () => {
     expect(pressed).toEqual(['config']);
     menu.dispose();
   });
+
+  it('has the sub-tabs of a tab in a row under its name, the one on show lit', () => {
+    const settings = { ...settingsMenu('tab'), subs: ['Games', 'Art', 'Experiments', 'Sculptures', 'Clay'], sub: 'Art' };
+    const widgets = layout('menu', menuState({ settings }));
+    const subs = widgets.filter((w) => (w.target ?? '').startsWith('cfg:sub:'));
+    expect(subs.map((w) => [w.target, w.kind === 'choice' && w.selected])).toEqual([
+      ['cfg:sub:Games', false],
+      ['cfg:sub:Art', true],
+      ['cfg:sub:Experiments', false],
+      ['cfg:sub:Sculptures', false],
+      ['cfg:sub:Clay', false],
+    ]);
+    // Four in a line, the fifth under them, and the rows start below.
+    expect(new Set(subs.map((w) => w.rect.y)).size).toBe(2);
+    const below = Math.max(...subs.map((w) => w.rect.y + w.rect.h));
+    const rows = widgets.filter((w) => (w.target ?? '').startsWith('set:'));
+    expect(Math.min(...rows.map((w) => w.rect.y))).toBeGreaterThan(below);
+    expect(targets(layout('menu', menuState({ settings: settingsMenu('tab') }))).some((t) => t.startsWith('cfg:sub:'))).toBe(false);
+  });
 });

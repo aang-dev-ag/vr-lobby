@@ -43,6 +43,8 @@ export function createConfigDoor(page: ConfigDoorPage) {
   let disposed = false;
   /** The tab on show; none yet shows the first. */
   let section = '';
+  /** The sub-tab on show, in the window and on the wrist alike; none yet shows the first. */
+  let sub = '';
   let query = '';
   let editing: Editing | null = null;
   let problem = '';
@@ -55,7 +57,7 @@ export function createConfigDoor(page: ConfigDoorPage) {
 
   const model = (): ConfigModel => {
     const notes = page.notes?.();
-    return { services: { ...page.services(), open: service }, layout: page.layout(), section, settings: page.registry.list(), editing, problem: problem || notes?.problem || '', note: notes?.note ?? '', query };
+    return { services: { ...page.services(), open: service }, layout: page.layout(), section, sub, settings: page.registry.list(), editing, problem: problem || notes?.problem || '', note: notes?.note ?? '', query };
   };
 
   const render = (fresh = false): void => {
@@ -101,6 +103,12 @@ export function createConfigDoor(page: ConfigDoorPage) {
       service = null;
       section = id;
       query = '';
+      problem = '';
+      render();
+    },
+    sub(name) {
+      finish();
+      sub = name;
       problem = '';
       render();
     },
@@ -180,7 +188,7 @@ export function createConfigDoor(page: ConfigDoorPage) {
       if (!wristMade || nowMs - wristMade.at >= WRIST_MS) wristMade = { at: nowMs, menu: wristSettings(model(), wristTab) };
       return wristMade.menu;
     },
-    /** `tab:<id>`, `back`, `search`, `edit:<key>` or `done`. */
+    /** `tab:<id>`, `sub:<name>`, `back`, `search`, `edit:<key>` or `done`. */
     press(what: string): void {
       const [kind, ...rest] = what.split(':');
       const value = rest.join(':');
@@ -189,6 +197,7 @@ export function createConfigDoor(page: ConfigDoorPage) {
         const setting = page.registry.find(value);
         return setting && actions.edit(setting);
       }
+      if (kind === 'sub') return actions.sub(value);
       finish();
       if (kind === 'tab') {
         wristTab = value;

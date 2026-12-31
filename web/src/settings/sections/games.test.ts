@@ -64,4 +64,37 @@ describe('the Assets tab', () => {
     folder.set('Sculptures');
     expect(add).toHaveBeenCalledWith('Sculptures');
   });
+
+  it('has a sub-tab for every folder, also an empty one, with the table and shelf on that of the games', () => {
+    const page = {
+      shelfText: () => ({ gamesLabel: '', gamesStatus: '' }),
+      savedGames: () => [{ name: 'golf', title: 'Golf', running: false, in: 'games' }],
+      assetFolders: () => ['games', 'art', 'experiments', 'clay heads'],
+    } as unknown as GamesAccess;
+    const all = gameSettings(page);
+    expect([...new Set(all.flatMap((s) => (s.sub === undefined ? [] : [s.sub])))]).toEqual(['Games', 'Art', 'Experiments', 'Clay heads']);
+    expect(all.filter((s) => s.sub === 'Games' && !s.hidden).map((s) => s.key)).toEqual(['room.game_table', 'games.load', 'games.shelf', 'games.saved.golf', 'games.delete.golf']);
+    expect(all.filter((s) => s.sub === 'Clay heads').map((s) => [s.key, s.label])).toEqual([
+      ['games.empty.clay_heads', 'Nothing in Clay heads yet'],
+      ['games.move_to.clay_heads', 'Move into Clay heads'],
+    ]);
+    // On every sub-tab.
+    expect(all.find((s) => s.key === 'games.new_folder')!.sub).toBeUndefined();
+    // Where a thing is kept is said by its sub-tab; the choice of each thing is for agents.
+    expect(all.find((s) => s.key === 'games.folder.golf')!.hidden).toBe(true);
+  });
+
+  it('moves a thing into a folder from that folder’s sub-tab', () => {
+    const { file, settings } = games([
+      { name: 'golf', title: 'Golf', running: false, in: 'games' },
+      { name: 'sunset', title: 'Sunset Drive', running: false, in: 'art' },
+    ]);
+    expect(settings.map((s) => s.key)).not.toContain('games.move_to.games');
+    const all = gameSettings({ shelfText: () => ({ gamesLabel: '', gamesStatus: '' }), savedGames: () => [{ name: 'golf', title: 'Golf', running: false, in: 'games' }, { name: 'sunset', title: 'Sunset Drive', running: false, in: 'art' }], assetFolders: () => ['games', 'art'], fileSavedGame: file } as unknown as GamesAccess);
+    const move = all.find((s) => s.key === 'games.move_to.art')!;
+    if (move.kind !== 'choice') throw new Error('expected a choice');
+    expect(move.options()).toEqual([{ value: 'golf', name: 'Golf' }]);
+    move.set('golf');
+    expect(file).toHaveBeenCalledWith('golf', 'art');
+  });
 });

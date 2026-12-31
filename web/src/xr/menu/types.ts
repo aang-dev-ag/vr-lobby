@@ -102,6 +102,9 @@ export interface SettingsMenu {
   tabs: ReadonlyArray<{ id: string; label: string }>;
   /** The tab whose page is shown; null: the first page, or what a search found. */
   tab: { id: string; label: string } | null;
+  /** The sub-tabs of that tab, where it has them, and the one whose settings are shown. */
+  subs?: readonly string[];
+  sub?: string;
   query: string;
   /** The search is being typed or dictated into. */
   searching: boolean;

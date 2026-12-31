@@ -85,6 +85,8 @@ it says otherwise, a point was read from the code.
   Which folder a thing is in is kept beside the games (`vr-lobby.asset-folders.v1`, `world/rules/assetFolders.ts`), not
   in them, so the stored games did not change and nothing had to be migrated: unfiled things are in `games`, or in the
   folder their title names before a colon. Agents file with `save.in`; a game that is files with `in` in `game.json`.
+  The folders are sub-tabs of Assets, not headings (the owner, the same day: "these need to be like sub-tabs"): a
+  setting names its sub-tab with `sub`, which any tab can use (`settings/menuModel.ts` `tabShown`).
 - **Games as files (2026-12-31).** `games/<folder>/game.json`, format in the guide ("The games folder"). The player's list of
   games is in the config window (All settings, Assets), not on the wrist itself, though tool texts say "wrist menu".
   A set that was on is on again after a reload (2026-12-31, the owner asked: "if the page reloads, my settings are

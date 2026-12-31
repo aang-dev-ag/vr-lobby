@@ -86,4 +86,24 @@ describe('the settings as the wrist menu has them', () => {
     expect(wristSettings(model({ problem: 'Not changed: why' }), null).problem).toBe('Not changed: why');
     expect(wristSettings(model({ note: 'Waiting.' }), null).problem).toBe('Waiting.');
   });
+
+  it('shows a tab that has sub-tabs one of them at a time, with what is on all of them after it', () => {
+    const at = { section: 'games' as const, kind: 'toggle' as const, get: () => false, set: () => {} };
+    const settings: Setting[] = [
+      { ...at, key: 'games.saved.golf', group: 'Games', sub: 'Games', label: 'Run Golf' },
+      { ...at, key: 'room.game_table', group: 'Table and shelf', sub: 'Games', label: 'Game table' },
+      { ...at, key: 'games.saved.sunset', group: 'Art', sub: 'Art', label: 'Show Sunset Drive' },
+      { ...at, key: 'games.new_folder', group: 'Folders', label: 'Add a folder' },
+    ];
+    const first = wristSettings(model({ settings }), 'games');
+    expect([first.subs, first.sub]).toEqual([['Games', 'Art'], 'Games']);
+    // The sub-tab's own name is no heading under it.
+    expect(first.rows.map((r) => (r.kind === 'heading' ? `# ${r.text}` : r.label))).toEqual(['Run Golf', '# Table and shelf', 'Game table', '# Folders', 'Add a folder']);
+    const art = wristSettings(model({ settings, sub: 'Art' }), 'games');
+    expect(art.sub).toBe('Art');
+    expect(art.rows.map((r) => (r.kind === 'heading' ? `# ${r.text}` : r.label))).toEqual(['Show Sunset Drive', '# Folders', 'Add a folder']);
+    // One that is gone shows the first; a tab without them has none.
+    expect(wristSettings(model({ settings, sub: 'Gone' }), 'games').sub).toBe('Games');
+    expect(wristSettings(model(), 'sound').subs).toBeUndefined();
+  });
 });

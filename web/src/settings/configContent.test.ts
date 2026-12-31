@@ -13,7 +13,7 @@ const SETTINGS: Setting[] = [
   { key: 'speech.stt', section: 'setup', group: 'In use', label: 'Speech to text', hidden: true, kind: 'toggle', get: () => true, set: () => {} },
 ];
 
-const actions = (): ConfigActions => ({ section: vi.fn(), write: vi.fn(), edit: vi.fn(), search: vi.fn(), select: vi.fn(), clear: vi.fn(), done: vi.fn(), service: vi.fn() });
+const actions = (): ConfigActions => ({ section: vi.fn(), write: vi.fn(), edit: vi.fn(), search: vi.fn(), select: vi.fn(), clear: vi.fn(), done: vi.fn(), service: vi.fn(), sub: vi.fn() });
 const model = (more: Partial<ConfigModel> = {}): ConfigModel => ({ services: { list: [], open: null, friend: null }, layout: { version: 1, wrist: 'quick' }, section: 'sound', settings: SETTINGS, editing: null, problem: '', note: '', query: '', ...more });
 
 /** Every text in the content, in order. */

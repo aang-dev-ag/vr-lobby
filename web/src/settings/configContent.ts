@@ -13,6 +13,8 @@ export { found, sectionsShown, type ConfigModel, type Editing } from './menuMode
 export interface ConfigActions {
   /** Shows a tab (`MenuTab.id`). */
   section: (id: string) => void;
+  /** Shows a sub-tab of the tab on show. */
+  sub: (name: string) => void;
   write: (key: string, value: string) => void;
   /** Starts typing into a text setting. */
   edit: (setting: Setting) => void;
@@ -60,6 +62,15 @@ function choices(setting: Extract<Setting, { kind: 'choice' }>, actions: ConfigA
     rows.push(row(cells));
   }
   return column(rows);
+}
+
+/** The sub-tabs of a tab in a row: the one on show is lit. */
+function subTabs(subs: readonly string[], now: string | null, actions: ConfigActions): UiElement {
+  return row(
+    subs.map((name): UiElement => ({ type: 'Button', style: name === now ? 'primary' : 'normal', on: name === now, cut: 'middle', label: name, key: `sub=${name}`, sizing: { width: BESIDE_W, grow: 1 }, press: () => actions.sub(name) })),
+    'center',
+    true,
+  );
 }
 
 function control(setting: Setting, model: ConfigModel, actions: ConfigActions): UiElement {
@@ -138,7 +149,9 @@ export function configContent(model: ConfigModel, actions: ConfigActions): UiCon
   const row = (s: Setting, where?: string): UiElement => line(s, beside(s), model, actions, where);
   const searching = model.query.trim() !== '';
   const menu = menuOf(model);
-  const cards = menu.tab.groups.map(([group, settings]) => Card(group, settings.map((s) => row(s))));
+  const cards = menu.shown.groups.map(([group, settings]) => Card(group, settings.map((s) => row(s))));
+  // The sub-tabs of the tab, over its cards.
+  const subs = searching || menu.shown.subs.length === 0 ? [] : [subTabs(menu.shown.subs, menu.shown.sub, actions)];
   const services = menu.tab === menu.services;
   const body = searching
     ? results(model, row)
@@ -146,7 +159,7 @@ export function configContent(model: ConfigModel, actions: ConfigActions): UiCon
       ? servicesBody(model.services, model.settings, actions.service, row)
       : [...cards, ...(services ? servicesBody(model.services, model.settings, actions.service, row) : [])];
   return {
-    ...Window('Settings', [cardsOf(body)]),
+    ...Window('Settings', [...subs, cardsOf(body)]),
     chips: menu.tabs.map(({ id, label }) => ({ id, label, on: !searching && id === menu.tab.id, press: () => actions.section(id) })),
     header: [searchField(model, actions), ...(model.problem ? [Text(model.problem, 'warn')] : []), ...(model.note ? [Text(model.note)] : [])],
   };
@@ -157,12 +170,12 @@ export function configKey(model: ConfigModel): string {
   const searching = model.query.trim() !== '';
   const menu = menuOf(model);
   const services = menu.tab === menu.services;
-  const on = new Set(menu.tab.groups.flatMap(([, settings]) => settings));
+  const on = new Set(menu.shown.groups.flatMap(([, settings]) => settings));
   // With those of the tab, what stands beside one of them, and on the services' tab what is on their pages.
   const here = (s: Setting): boolean => on.has(s) || (s.beside !== undefined && [...on].some((other) => other.key === s.beside)) || (services && s.service !== undefined);
   const shown = (searching ? found(model).map((hit) => hit.setting) : model.settings.filter(here))
     .map((s) => [s.key, s.group, s.label, s.help, s.kind === 'action' ? s.button() : readSetting(s), s.kind === 'choice' ? s.options().map((o) => [o.value, o.name, o.look?.picture !== undefined]) : null]);
   const tabs = menu.tabs.map((tab) => [tab.id, tab.label]);
-  const groups = menu.tab.groups.map(([group, settings]) => [group, settings.map((s) => s.key)]);
-  return JSON.stringify([menu.tab.id, tabs, groups, model.query, model.editing, model.problem, model.note, shown, services ? model.services : null]);
+  const groups = menu.shown.groups.map(([group, settings]) => [group, settings.map((s) => s.key)]);
+  return JSON.stringify([menu.tab.id, menu.shown.subs, menu.shown.sub, tabs, groups, model.query, model.editing, model.problem, model.note, shown, services ? model.services : null]);
 }

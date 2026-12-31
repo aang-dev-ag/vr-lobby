@@ -88,8 +88,12 @@ are there only while their thing is: a screen, a bridge, a persona in front.
 | | Ask first | `agents.permissions` | yes |
 | Assets | Table and shelf | `room.game_table`\* | |
 | | | `games.load`, `games.shelf` | yes |
-| | Folders | `games.new_folder` | |
-| | Games, Art, Experiments, and a group for every added folder | `games.saved.<name>`, `games.delete.<name>`, `games.folder.<name>` | |
+| | Games, Art, Experiments, and one for every added folder, each a sub-tab | `games.saved.<name>`, `games.delete.<name>`, `games.move_to.<folder>`, `games.empty.<folder>`; for agents `games.folder.<name>` | |
+| | Folders (on every sub-tab) | `games.new_folder` | |
+
+A tab has **sub-tabs** where its settings name more than one (`Setting.sub`): a row of them under the tab, and only
+the settings of the one picked are shown, followed by those that name none. Assets has one for each folder; the table
+and the shelf are on Games.
 | Moving | Where you are | `comfort.recentre`\*, `comfort.height_cm` | |
 | | Turning | `comfort.turning`, `.snap_angle`, `.turn_speed` | |
 | | Walking | `comfort.walking`, `.walking_speed`, `.forward`, `.walking_stick` | |

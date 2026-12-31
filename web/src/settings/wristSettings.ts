@@ -52,8 +52,10 @@ export function wristSettings(model: ConfigModel, tab: string | null): SettingsM
   }
   if (tab === null) return { ...base, tab: null, rows: atHand(model.settings, model.layout).map((s) => rowOf(s, model)) };
   const rows: SettingRow[] = [];
-  for (const [group, settings] of menu.tab.groups) {
-    rows.push({ kind: 'heading', text: group });
+  const { subs, sub: picked } = menu.shown;
+  for (const [group, settings] of menu.shown.groups) {
+    // The sub-tab says it already.
+    if (group !== picked) rows.push({ kind: 'heading', text: group });
     for (const setting of settings) for (const s of withBeside(setting, model)) rows.push(rowOf(s, model));
   }
   if (menu.tab === menu.services) {
@@ -66,5 +68,5 @@ export function wristSettings(model: ConfigModel, tab: string | null): SettingsM
       for (const s of settings) rows.push(rowOf(s, model));
     }
   }
-  return { ...base, tab: { id: menu.tab.id, label: menu.tab.label }, rows };
+  return { ...base, tab: { id: menu.tab.id, label: menu.tab.label }, ...(picked !== null ? { subs, sub: picked } : {}), rows };
 }

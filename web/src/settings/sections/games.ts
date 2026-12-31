@@ -27,7 +27,8 @@ export interface GamesAccess {
 }
 
 export function gameSettings(page: GamesAccess): Setting[] {
-  const at = (key: string, group: string, label: string, keywords: string, help?: string) => ({ key, section: 'games' as const, group, label, keywords, ...(help ? { help } : {}) });
+  // The table and the shelf are of the games: they are on that sub-tab. Adding a folder is on all of them.
+  const at = (key: string, group: string, label: string, keywords: string, help?: string) => ({ key, section: 'games' as const, group, ...(group === 'Folders' ? {} : { sub: folderLabel('games') }), label, keywords, ...(help ? { help } : {}) });
   return [
     { ...at('room.game_table', 'Table and shelf', 'Game table', 'games board desk play cards chess', 'A table in the room for both of you'), quick: true, kind: 'toggle', get: page.gameTable, set: () => page.el('btn-game-table').click() },
     { ...at('games.load', 'Table and shelf', 'Find games on your PC', 'read scan rescan refresh installed load library steam show missing appear', page.shelfText().gamesStatus), kind: 'action', button: () => page.shelfText().gamesLabel, run: page.loadGames, confirm: () => 'It reads the games installed on your PC' },
@@ -50,30 +51,35 @@ export function gameSettings(page: GamesAccess): Setting[] {
   ];
 }
 
-/** What is kept, folder by folder: a switch that brings each into the room, its folder, and Delete. */
+/**
+ * What is kept, a sub-tab for each folder: a switch that brings each thing into the room, with Delete, and a
+ * choice that moves a thing from another folder into this one.
+ */
 function saved(page: GamesAccess): Setting[] {
-  const folders = page.assetFolders();
-  /** One that is not among the folders comes last. */
-  const place = (folder: string): number => (folders.includes(folder) ? folders.indexOf(folder) : folders.length);
-  const options = () => page.assetFolders().map((value) => ({ value, name: folderLabel(value) }));
+  const things = page.savedGames();
   const of = (name: string) => page.savedGames().find((g) => g.name === name);
-  return [...page.savedGames()]
-    .sort((a, b) => place(a.in) - place(b.in))
-    .flatMap(({ name, title, in: folder, folder: files }): Setting[] => {
-      const at = (key: string, label: string, keywords: string, help: string) => ({ key, section: 'games' as const, group: folderLabel(folder), label, keywords, help });
+  // One that only a thing names is a folder too.
+  const folders = [...new Set([...page.assetFolders(), ...things.map((g) => g.in)])];
+  return folders.flatMap((folder): Setting[] => {
+    const tab = folderLabel(folder);
+    const at = (key: string, label: string, keywords: string, help: string) => ({ key, section: 'games' as const, group: tab, sub: tab, label, keywords, help });
+    // A game is run; a picture or a sculpture is shown.
+    const verb = folder === 'games' ? 'Run' : 'Show';
+    const here = things.filter((g) => g.in === folder);
+    const rows = here.flatMap(({ name, title, folder: files }): Setting[] => {
       const key = `games.saved.${name}`;
-      // A game is run; a picture or a sculpture is shown.
-      const verb = folder === 'games' ? 'Run' : 'Show';
       const start: Setting = {
         ...at(key, `${verb} ${title}`, 'game art experiment asset play start stop launch quit end saved recall bring back load open AI built created', files ? 'On: it is in the room. It is files in your games folder' : 'On: it is in the room'),
         kind: 'toggle',
         get: () => of(name)?.running === true,
         set: () => page.toggleSavedGame(name),
       };
+      // For agents, which name a thing: the player moves one with the choice of the folder it goes to.
       const filed: Setting = {
-        ...at(`games.folder.${name}`, `Folder of ${title}`, 'move file organize sort category subfolder put into', 'Where it is kept on this tab'),
+        ...at(`games.folder.${name}`, `Folder of ${title}`, '', 'Where it is kept on this tab'),
+        hidden: true,
         kind: 'choice',
-        options,
+        options: () => page.assetFolders().map((value) => ({ value, name: folderLabel(value) })),
         get: () => of(name)?.in ?? folder,
         set: (to) => page.fileSavedGame(name, to),
       };
@@ -81,4 +87,13 @@ function saved(page: GamesAccess): Setting[] {
       if (files) return [start, filed];
       return [start, { ...at(`games.delete.${name}`, `Delete ${title}`, 'game art remove erase', ''), beside: key, kind: 'action', danger: true, button: () => 'Delete', run: () => page.deleteSavedGame(name) }, filed];
     });
+    const id = folder.replaceAll(' ', '_');
+    const empty: Setting[] = here.length > 0 ? [] : [{ ...at(`games.empty.${id}`, `Nothing in ${tab} yet`, 'empty none', ''), kind: 'info', get: () => 'Ask a persona to save something here, or move something in' }];
+    const others = (): Array<{ value: string; name: string }> => page.savedGames().filter((g) => g.in !== folder).map((g) => ({ value: g.name, name: g.title }));
+    const move: Setting[] =
+      others().length === 0
+        ? []
+        : [{ ...at(`games.move_to.${id}`, `Move into ${tab}`, 'move file organize sort put bring folder', 'Press what is to be kept here'), kind: 'choice', options: others, get: () => '', set: (name) => page.fileSavedGame(name, folder) }];
+    return [...rows, ...empty, ...move];
+  });
 }

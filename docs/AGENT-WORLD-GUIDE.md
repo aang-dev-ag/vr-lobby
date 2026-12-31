@@ -748,8 +748,8 @@ set that builds it. `"in"` in `save` names its folder, for example
 `"save": { "title": "Sunset Drive", "tag": "g-sunset", "in": "art" }`; a name that is no folder yet makes one, and
 without `in` it goes to `games`. Saved again without `in`, a thing stays where it is. Its switch on the menu brings it
 back at any time, built where its script puts it: write positions from `world.players().local` if it should stand in
-front of the player. The player moves a thing with **Folder of …** beside its switch and makes a folder with **Add a
-folder**; an agent does the same with `settings_set` of `games.folder.<name>` and `games.new_folder`. What was saved
+front of the player. Each folder is a sub-tab of Assets. The player moves a thing with **Move into …** on the sub-tab of the folder it
+goes to, and makes a folder with **Add a folder**; an agent does the same with `settings_set` of `games.folder.<name>` and `games.new_folder`. What was saved
 before there were folders is in `games`, or in the folder its title names before a colon ("Art: Sunset Drive").
 
 #### The games folder

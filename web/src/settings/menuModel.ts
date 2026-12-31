@@ -21,6 +21,8 @@ export interface ConfigModel {
   layout: MenuLayout;
   /** The tab on show (`MenuTab.id`); one that is not there shows the first. */
   section: string;
+  /** The sub-tab on show in a tab that has them (`Setting.sub`); one that is not there shows the first. */
+  sub?: string;
   settings: readonly Setting[];
   editing: Editing | null;
   /** Why the last change was not made. */
@@ -31,11 +33,35 @@ export interface ConfigModel {
   note: string;
 }
 
-/** The menu as the player has it arranged: its tabs, the one on show, and the one the services are listed on. */
-export function menuOf(model: ConfigModel): { tabs: MenuTab[]; tab: MenuTab; services: MenuTab } {
+/** A tab as it is shown: its sub-tabs, the one picked, and the groups of that one with those that are on none. */
+export interface TabShown {
+  /** Empty where the tab has no sub-tabs. */
+  subs: string[];
+  sub: string | null;
+  groups: MenuTab['groups'];
+}
+
+/** `wanted`: the sub-tab to show; one that is not there shows the first. */
+export function tabShown(tab: MenuTab, wanted: string | undefined): TabShown {
+  const subs = [...new Set(tab.groups.flatMap(([, settings]) => settings.flatMap((s) => (s.sub === undefined ? [] : [s.sub]))))];
+  // One sub-tab alone is no choice: the tab is shown whole.
+  if (subs.length < 2) return { subs: [], sub: null, groups: tab.groups };
+  const sub = wanted !== undefined && subs.includes(wanted) ? wanted : subs[0]!;
+  const of = (mine: boolean): MenuTab['groups'] =>
+    tab.groups.map(([group, settings]): MenuTab['groups'][number] => [group, settings.filter((s) => (mine ? s.sub === sub : s.sub === undefined))]).filter(([, settings]) => settings.length > 0);
+  // What is the sub-tab's own comes first, then what stands on every one of them.
+  return { subs, sub, groups: [...of(true), ...of(false)] };
+}
+
+/**
+ * The menu as the player has it arranged: its tabs, the one on show with what of it is shown, and the one the
+ * services are listed on.
+ */
+export function menuOf(model: ConfigModel): { tabs: MenuTab[]; tab: MenuTab; services: MenuTab; shown: TabShown } {
   const tabs = arrange(model.settings, model.layout);
+  const tab = tabs.find((one) => one.id === model.section) ?? tabs[0]!;
   // The services have pages of their own, listed at the end of Setup, or of the last tab where there is no Setup.
-  return { tabs, tab: tabs.find((tab) => tab.id === model.section) ?? tabs[0]!, services: tabs.find((tab) => tab.id === 'setup') ?? tabs.at(-1)! };
+  return { tabs, tab, services: tabs.find((one) => one.id === 'setup') ?? tabs.at(-1)!, shown: tabShown(tab, model.sub) };
 }
 
 /** The settings a search goes through: all that the menu shows, with the words they are found by. */
@@ -74,5 +100,5 @@ export function found(model: ConfigModel): Array<{ setting: Setting; where: stri
 /** The sections the settings on show are of, for what is only looked for while it is shown (the games folder). */
 export function sectionsShown(model: ConfigModel): SectionId[] {
   if (model.query.trim() !== '') return [];
-  return [...new Set(menuOf(model).tab.groups.flatMap(([, settings]) => settings.map((s) => s.section)))];
+  return [...new Set(menuOf(model).shown.groups.flatMap(([, settings]) => settings.map((s) => s.section)))];
 }

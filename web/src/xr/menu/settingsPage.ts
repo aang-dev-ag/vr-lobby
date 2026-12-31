@@ -17,6 +17,8 @@ const PAGER_H = 64;
 /** A choice with more options than fit in so many lines goes on as a further row. */
 const CHOICE_LINES = 4;
 const STEP_W = 110;
+/** Sub-tabs side by side; more go on in a further line. */
+const SUBS_PER_LINE = 4;
 
 /** Something of a page with its height, placed once it is known where. */
 interface Block {
@@ -122,6 +124,11 @@ export function settingsPage(menu: SettingsMenu, wanted: number): Widget[] {
     out.push(button({ x: PAD, y, w: 300, h: 64 }, 'cfg:back', '‹ All settings', { center: true }));
     out.push({ kind: 'text', style: 'body', text: menu.tab.label, rect: { x: PAD + 300 + GAP, y: y + 14, w: INNER_W - 300 - GAP, h: 36 } });
     y += 64 + GAP;
+    // Its sub-tabs: the one on show is lit, and the rows under them are that one's.
+    const subs = menu.subs ?? [];
+    const per = Math.min(subs.length, SUBS_PER_LINE);
+    subs.forEach((name, i) => out.push({ kind: 'choice', rect: cell(i % per, per, y + Math.floor(i / per) * (CELL_H + ROW_GAP), CELL_H), target: `cfg:sub:${name}`, label: name, selected: name === menu.sub }));
+    if (subs.length > 0) y += Math.ceil(subs.length / per) * (CELL_H + ROW_GAP) + GAP - ROW_GAP;
   } else {
     out.push(button(row(y, ROW_H), 'config_search', 'Find a setting', { status: 'Press, then say it', tone: 'main', arrow: true }));
     y += ROW_H + GAP;
