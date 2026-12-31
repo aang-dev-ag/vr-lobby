@@ -22,6 +22,8 @@ export interface SharedScreen {
   mirrored?: boolean;
   /** What the screen plays, for a friend who can take it. */
   sound?: MediaStreamTrack;
+  /** `sound` holds nothing the lobby plays here, the friend's screen included. */
+  soundClean?: boolean;
 }
 
 /** One of the friend's. */
@@ -37,6 +39,8 @@ export interface FriendScreen {
   usable?: boolean;
   /** What it plays. */
   sound?: MediaStreamTrack;
+  /** As their page says of `sound`; absent from one that does not say. */
+  soundClean?: boolean;
 }
 
 /** What survives a live update; platform objects and plain data only. */
@@ -275,7 +279,8 @@ export class ScreenChannel {
       const { pos, yaw, pitch, size } = s.placement;
       const soundSender = this.soundSenders.get(s.id);
       const soundMid = soundSender && pc.getTransceivers().find((t) => t.sender === soundSender)?.mid;
-      const extra = { ...(s.usable ? { usable: true } : {}), ...(soundMid ? { sound_mid: soundMid } : {}) };
+      const sound = soundMid ? { sound_mid: soundMid, ...(s.soundClean === undefined ? {} : { sound_clean: s.soundClean }) } : {};
+      const extra = { ...(s.usable ? { usable: true } : {}), ...sound };
       return [{ id: s.id, mid, label: s.label.slice(0, 128), width: s.width, height: s.height, pos, yaw, pitch, size, ...extra }];
     });
     this.deps.send({ type: 'screens', peer_id, screens });
@@ -324,6 +329,7 @@ export class ScreenChannel {
     if (this.friendList) {
       screens = this.friendList.map((s) => ({
         ...(s.sound_mid !== undefined && this.sounds.has(s.sound_mid) ? { sound: this.sounds.get(s.sound_mid)! } : {}),
+        ...(typeof s.sound_clean === 'boolean' ? { soundClean: s.sound_clean } : {}),
         id: s.id,
         label: s.label,
         width: s.width,
