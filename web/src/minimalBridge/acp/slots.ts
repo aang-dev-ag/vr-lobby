@@ -31,7 +31,7 @@ import {
   forgetInstances,
   type Forgotten,
   isSafeToPark,
-  keptRecord,
+  takeUpRecord,
   listPutAway,
   recoverCandidates, adoptPlain, plainSources, renameInstance, retuneSlot } from './slotLifecycle.ts';
 
@@ -958,7 +958,7 @@ class Host implements MinimalAcpHost {
       return there.key;
     }
     const replaced = wish.refresh === undefined ? null : findReplaceable(this.records, this.slots, talk, wish.refresh);
-    const kept = replaced ? undefined : keptRecord(this.records, this.slots, source, talk, wish);
+    const kept = replaced ? undefined : takeUpRecord(this.records, this.slots, source, talk, wish);
     if (wish.instance !== undefined && !kept) throw new Error('that one cannot be brought back');
     // One that is in the room leaves it for its successor, so there is room.
     if (!replaced?.slot && !this.makeRoom()) throw new Error('there is no room for one more');

@@ -924,4 +924,38 @@ describe('a persona on a page that is loaded again', () => {
     const next = await loaded(bridge, storage);
     expect(Object.fromEntries(next.host.putAway().map((x) => [x.instance, x.live ?? false]))).toEqual({ [a]: true, [b]: false });
   });
+
+  it('goes on as the one that stood there when it is started with no instance named', async () => {
+    const { bridge, storage, a } = await left();
+    const p = await loaded(bridge, storage);
+    // The one that had the front, whichever was changed last.
+    expect(await p.host.openPersona('claude', whole, true)).toBe(a);
+    expect(p.seen.sessions?.open.map((o) => o.name)).toEqual(['Scout']);
+  });
+
+  it('leaves no second one standing where a changed one is started in place of those that could not come back', async () => {
+    const { bridge, storage, a, b } = await left();
+    const p = await loaded(bridge, storage);
+    const changed = { ...whole, version: 'v2' };
+    const next = await p.host.openPersona('claude', changed, true, { instead: [a, b] });
+    expect([a, b]).not.toContain(next);
+    await ready(p);
+    await answer(p, await ask(p, 'the west door'), 'west');
+    expect(p.seen.sessions?.open.map((o) => o.name)).toEqual(['Scout']);
+    // They are put away, to be brought back by whoever wants them: nothing is deleted.
+    expect(Object.fromEntries(p.host.putAway().map((x) => [x.instance, x.live ?? false]))).toEqual({ [a]: false, [b]: false });
+    p.host.dispose();
+    const after = await loaded(bridge, storage);
+    expect(after.host.putAway().filter((x) => x.live).map((x) => x.instance)).toEqual([next]);
+  });
+
+  it('puts away the earlier of two that are marked as standing under one number, as a page from before left them', async () => {
+    const { bridge, storage, a, b } = await left();
+    const records = (await storage.list('sessions')) as Array<{ id: string; key?: string; nth?: number }>;
+    const second = records.find((r) => r.key === b)!;
+    expect(second.nth).toBe(2);
+    await storage.put('sessions', second.id, { ...second, nth: 1 } as never);
+    const p = await loaded(bridge, storage);
+    expect(Object.fromEntries(p.host.putAway().map((x) => [x.instance, x.live ?? false]))).toEqual({ [a]: false, [b]: true });
+  });
 });

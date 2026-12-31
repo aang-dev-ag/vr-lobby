@@ -476,7 +476,11 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
   /** `replaced`: the one in the room that `entry` is the successor of. */
   const place = async (entry: Running, front: boolean, wish: StartWish, stage: PersonaStage, replaced?: Running): Promise<void> => {
     try {
-      const convo = await stage.start({ persona: entry.persona, digest: entry.digest }, front, wish);
+      // Asked for no instance in particular, it stands in for those of its persona that could not come back.
+      const anyOne = wish.instance === undefined && !wish.fresh && wish.refresh === undefined;
+      const instead = anyOne ? (stage.putAway?.() ?? []).filter((p) => held.has(p.instance) && p.persona.id === entry.persona.id).map((p) => p.instance) : [];
+      const convo = await stage.start({ persona: entry.persona, digest: entry.digest }, front, instead.length > 0 ? { ...wish, instead } : wish);
+      for (const instance of instead) held.delete(instance);
       if (!running.includes(entry)) stage.stop(convo);
       // Brought back twice over: it stands once.
       else if (running.some((r) => r.convo === convo)) running.splice(running.indexOf(entry), 1);
