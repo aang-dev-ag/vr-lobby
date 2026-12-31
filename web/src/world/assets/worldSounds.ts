@@ -75,13 +75,19 @@ export class WorldSounds {
       if (sound) this.set(id, sound, sound.autoplay === true && sound.loop === true);
     }
     this.stops.push(
-      // Both lobbies play the world's sounds: they are left out of the friend's PC sound.
-      roomPlaysWhile(() => this.playing.size > 0),
+      // Both lobbies play the world's sounds: one that ends is turned down in the friend's PC sound. A loop is not.
+      roomPlaysWhile('a sound of the room', () => this.playsOnce()),
       opts.store.subscribe((change) => this.onChange(change)),
       opts.assets.subscribe((hash) => {
         if (this.decoded.has(hash)) this.tryWaiting();
       }),
     );
+  }
+
+  /** Something plays that is over by itself. */
+  private playsOnce(): boolean {
+    for (const item of this.playing) if (item.sound.loop !== true) return true;
+    return false;
   }
 
   private now(): number {

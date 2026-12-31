@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  CUT_MAX_MS,
   CAPTURE_MS,
   DUCK_DOWN_S,
   DUCK_UP_S,
@@ -154,13 +155,30 @@ describe('whose PC is heard in the room', () => {
     expect(pcSoundLine('mine', true)).toEqual({ line: 'Your PC’s sound is live: your friend hears it.', take: false });
     expect(pcSoundLine('theirs', true)).toEqual({ line: 'Your friend’s PC sound is live. Yours waits: press Take.', take: true });
     expect(pcSoundLine('theirs', false)).toEqual({ line: 'Your friend’s PC sound is live.', take: false });
-    expect(pcSoundLine('theirs', false, true).line).toBe('Your friend’s PC sound is live, and silent while the room sounds.');
+    expect(pcSoundLine('theirs', false, 'your voice').line).toBe('Your friend’s PC sound is live, and quieter while your voice is heard.');
     expect(pcSoundLine('none', true).take).toBe(false);
   });
 });
 
 describe('what would be heard twice', () => {
-  it('is silent while the room sounds and for the way back after, then heard again', () => {
+  it('is turned down for ten seconds at most, and again only after the room has been quiet', () => {
+    const duck = echoDuck();
+    let at = 0;
+    // Something sounds without a break: a stuck source, a long piece of music, a microphone in a noisy room.
+    for (; at < CUT_MAX_MS; at += 50) expect(duck.cut(true, 700, at)).toBe(true);
+    expect(duck.cut(true, 700, at)).toBe(false);
+    expect(duck.spent).toBe(true);
+    for (; at < 60_000; at += 50) expect(duck.cut(true, 700, at)).toBe(false);
+    // A break shorter than the way back is no break.
+    expect(duck.cut(false, 700, at + 300)).toBe(false);
+    expect(duck.cut(true, 700, at + 350)).toBe(false);
+    // Quiet for that long: the next sound is turned down again.
+    expect(duck.cut(false, 700, at + 1100)).toBe(false);
+    expect(duck.spent).toBe(false);
+    expect(duck.cut(true, 700, at + 1200)).toBe(true);
+  });
+
+  it('is low while the room sounds and for the way back after, then heard again', () => {
     const duck = echoDuck();
     expect(duck.cut(false, 700, 0)).toBe(false);
     expect(duck.cut(true, 700, 100)).toBe(true);
@@ -185,7 +203,7 @@ describe('what would be heard twice', () => {
   it('is faded out and in, not switched', () => {
     const gain = { setTargetAtTime: vi.fn(), cancelScheduledValues: vi.fn() };
     fade(gain, true, 2);
-    expect(gain.setTargetAtTime).toHaveBeenLastCalledWith(0, 2, DUCK_DOWN_S);
+    expect(gain.setTargetAtTime).toHaveBeenLastCalledWith(0.1, 2, DUCK_DOWN_S);
     fade(gain, false, 3);
     expect(gain.setTargetAtTime).toHaveBeenLastCalledWith(1, 3, DUCK_UP_S);
     expect(DUCK_DOWN_S).toBeGreaterThan(0);

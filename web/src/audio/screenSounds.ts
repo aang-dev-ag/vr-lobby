@@ -23,7 +23,7 @@ export interface FriendSound {
   clean?: boolean | undefined;
 }
 
-/** Another computer's screen counts as sounding above this peak: it is then in the friend's capture too. */
+/** A screen's sound counts as sounding above this peak. */
 export const AUDIBLE = 0.003;
 /** How often the connection is asked how long the way there and back is. */
 const PATH_EVERY_MS = 2000;
@@ -40,7 +40,7 @@ export interface ScreenSoundsOptions {
   path: () => Promise<EchoPath | null>;
   /** For tests. */
   store?: AtStore;
-  roomPlaying?: () => boolean;
+  roomPlaying?: () => string | null;
 }
 
 export class ScreenSounds {
@@ -58,8 +58,10 @@ export class ScreenSounds {
   private shared: readonly string[] = [];
   /** The friend's screen whose sound is their PC's and is played here; null while this PC is the one heard. */
   private friendPc: string | null = null;
-  /** The friend's PC sound is silent now, because the room sounds. */
-  private silent = false;
+  /** What sounds in the room, for which the friend's PC sound is low now; null while it is not. */
+  private silent: string | null = null;
+  /** What sounded in the room last. */
+  private source = 'the room';
   private tailMs = TAIL_MS;
   private pathAt = -Infinity;
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -135,7 +137,7 @@ export class ScreenSounds {
     if (friendPc === null) {
       clearInterval(this.timer);
       this.timer = undefined;
-      this.silent = false;
+      this.silent = null;
       this.friend.duck(null);
     } else {
       this.timer ??= setInterval(() => this.look(), LOOK_MS);
@@ -144,8 +146,8 @@ export class ScreenSounds {
   }
 
   /**
-   * The friend's PC plays what their lobby plays, and this page plays most of that too. While it does, and for
-   * as long after as the way there and back takes, their PC's sound is silent here: it is not heard twice.
+   * The friend's PC plays what their lobby plays, and this page plays most of that too. While it plays a voice
+   * or a short sound, and for as long after as the way there and back takes, their PC's sound is low here.
    */
   private look(): void {
     const now = performance.now();
@@ -156,12 +158,9 @@ export class ScreenSounds {
         .then((path) => (this.tailMs = echoTailMs(path)))
         .catch(() => {});
     }
-    const room =
-      (this.opts.roomPlaying ?? roomPlaying)() ||
-      // Another computer's screen that both lobbies play: ours that the friend sees, and theirs.
-      this.own.peak((id) => this.shared.includes(id)) > AUDIBLE ||
-      this.friend.peak((id) => id !== this.friendPc) > AUDIBLE;
-    this.silent = this.echo.cut(room, this.tailMs, now);
+    const room = (this.opts.roomPlaying ?? roomPlaying)();
+    if (room) this.source = room;
+    this.silent = this.echo.cut(room !== null, this.tailMs, now) ? this.source : null;
     this.friend.duck(this.silent ? this.friendPc : null);
   }
 

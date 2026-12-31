@@ -100,18 +100,28 @@ export class PcSoundTurn {
 }
 
 /** The one line of the menu, and whether "Take" does anything. */
-export function pcSoundLine(of: PcSoundOf, want: boolean, silent = false): { line: string; take: boolean } {
+export function pcSoundLine(of: PcSoundOf, want: boolean, silent: string | null = null): { line: string; take: boolean } {
   if (of === 'mine') return { line: 'Your PC’s sound is live: your friend hears it.', take: false };
   if (of === 'none') return { line: 'No PC sound is live.', take: false };
-  const live = silent ? 'Your friend’s PC sound is live, and silent while the room sounds.' : 'Your friend’s PC sound is live.';
+  const live = silent ? `Your friend’s PC sound is live, and quieter while ${silent} is heard.` : 'Your friend’s PC sound is live.';
   return want ? { line: `${live} Yours waits: press Take.`, take: true } : { line: live, take: false };
 }
 
 /**
  * The friend's PC sound holds what their lobby plays, and this page plays most of that itself: our own voice,
  * the agents, the room's sounds. Heard again from their PC it is an echo, late by the way there and back. So
- * what arrives is silenced while this page knows the room sounds, and for that long after.
+ * what arrives is turned down while this page knows the room sounds, and for that long after.
+ *
+ * Turned down, not off (the owner, 2026-12-31: with it off, neither heard the other's PC at all, since something
+ * in a room nearly always sounds). At `DUCK_GAIN` the friend's game or music goes on underneath, and the copy
+ * of a voice, which arrives well under the voice itself, is some 20 dB lower again: not made out as an echo.
+ * And never for long: what sounds without a break for `CUT_MAX_MS` is not waited for any more.
  */
+
+/** How loud the friend's PC sound stays while the room sounds, of what it was: -20 dB. */
+export const DUCK_GAIN = 0.1;
+/** One turning down lasts this long at most; the next begins after the room has been quiet for the tail. */
+export const CUT_MAX_MS = 10_000;
 
 /** What the way back is taken to be until the connection says: capture, stream and the two buffers. */
 export const TAIL_MS = 900;
@@ -147,22 +157,41 @@ export function echoTailMs(path: EchoPath | null): number {
 }
 
 export interface EchoDuck {
-  /** Whether the friend's PC sound is to be silent now. */
+  /** Whether the friend's PC sound is to be low now. */
   cut(roomSounds: boolean, tailMs: number, nowMs: number): boolean;
+  /** The room has sounded for too long without a break: it is not turned down until it has been quiet. */
+  readonly spent: boolean;
 }
 
 export function echoDuck(): EchoDuck {
   let until = -Infinity;
+  let since: number | null = null;
+  let last = -Infinity;
+  let spent = false;
   return {
     cut(roomSounds, tailMs, nowMs) {
-      if (roomSounds) until = nowMs + tailMs;
+      if (roomSounds) last = nowMs;
+      else if (nowMs - last >= tailMs) {
+        spent = false;
+        since = null;
+      }
+      if (roomSounds && !spent) {
+        since ??= nowMs;
+        if (nowMs - since >= CUT_MAX_MS) {
+          spent = true;
+          until = -Infinity;
+        } else until = nowMs + tailMs;
+      }
       return nowMs < until;
+    },
+    get spent() {
+      return spent;
     },
   };
 }
 
-/** Sends a gain to silence or back, gently. */
+/** Sends a gain down or back, gently. */
 export function fade(gain: Pick<AudioParam, 'setTargetAtTime' | 'cancelScheduledValues'>, cut: boolean, nowS: number): void {
   gain.cancelScheduledValues(nowS);
-  gain.setTargetAtTime(cut ? 0 : 1, nowS, cut ? DUCK_DOWN_S : DUCK_UP_S);
+  gain.setTargetAtTime(cut ? DUCK_GAIN : 1, nowS, cut ? DUCK_DOWN_S : DUCK_UP_S);
 }

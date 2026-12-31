@@ -4,7 +4,7 @@
  * listener the voices already move; it is another computer's sound, so a game here does not silence it.
  */
 import * as THREE from 'three';
-import { fade } from './pcSound.ts';
+import { DUCK_GAIN, fade } from './pcSound.ts';
 import { peakOf } from './screenSoundSend.ts';
 
 /** Where a screen stands, as far as its sound goes: a `VirtualScreen` is one. */
@@ -25,7 +25,7 @@ interface Sounding {
   sink: HTMLAudioElement;
   nodes: AudioNode[];
   meter: AnalyserNode;
-  /** Shut while what it carries would be heard twice (audio/pcSound.ts). */
+  /** Low while what it carries would be heard twice (audio/pcSound.ts). */
   duck: GainNode;
   cut: boolean;
   speakers: [PannerNode, PannerNode];
@@ -73,7 +73,7 @@ export class ScreenSound {
     return peak;
   }
 
-  /** Exactly that one is silent, gently; none with null. */
+  /** Exactly that one is low, gently; none with null. */
   duck(silent: string | null): void {
     this.ducked = silent;
     for (const [id, sounding] of this.playing) {
@@ -128,7 +128,7 @@ export class ScreenSound {
     const split = ctx.createChannelSplitter(2);
     const cut = id === this.ducked;
     const duck = ctx.createGain();
-    duck.gain.value = cut ? 0 : 1;
+    duck.gain.value = cut ? DUCK_GAIN : 1;
     source.connect(duck);
     duck.connect(both);
     both.connect(split);

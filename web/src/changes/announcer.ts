@@ -74,14 +74,14 @@ export function playChime(ctx: AudioContext, out: AudioNode): void {
 export async function playAnnouncement(ctx: AudioContext, out: AudioNode): Promise<void> {
   const start = ctx.currentTime + 0.05;
   playChime(ctx, out);
-  roomPlays('announcer', CHIME_MS);
+  roomPlays('the announcer', CHIME_MS);
   const res = await fetch(clipUrl);
   const voice = ctx.createBufferSource();
   voice.buffer = await ctx.decodeAudioData(await res.arrayBuffer());
   voice.connect(loudspeaker(ctx, out));
   voice.start(Math.max(ctx.currentTime, start + VOICE_AT_S));
   // The friend's page announces the same update about now: it is left out of their PC's sound.
-  roomPlays('announcer', (VOICE_AT_S + (voice.buffer?.duration ?? 0) + 1) * 1000);
+  roomPlays('the announcer', (VOICE_AT_S + (voice.buffer?.duration ?? 0) + 1) * 1000);
 }
 
 export class Announcer {
