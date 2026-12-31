@@ -27,7 +27,7 @@ export function makeSettings(page: SettingsPage) {
       stage: page.stage,
       registry,
       shown: (section) => {
-        if (section === 'together') page.lookForGames();
+        if (section === 'games') page.lookForGames();
       },
       notes: () => ({ problem: page.link().bridgeConfig?.problem ?? '', note: page.link().settingNote }),
       services: () => ({ list: serviceCatalog(page.link().bridgeConfig), friend: services.friend?.name ?? null }),

@@ -102,6 +102,7 @@ describe('wrist menu layout', () => {
       }
     }
     expect(seen.get('config')).toBe('quick');
+    expect(seen.get('config_search')).toBe('quick');
     expect(seen.get('set:comfort.recentre=run')).toBe('quick');
     expect(seen.get('set:sound.friend_volume=150')).toBe('quick');
     expect(seen.get('agent_picture')).toBe('agent');

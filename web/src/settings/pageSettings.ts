@@ -1,34 +1,38 @@
 /** The config map of this page: every section, over what main.ts has. */
 import { createRegistry, type Registry } from './registry.ts';
-import { agentSettings, type AgentsAccess } from './sections/agents.ts';
 import { bridgeSettings } from './sections/bridge.ts';
-import { comfortSettings, type ComfortAccess } from './sections/comfort.ts';
-import { displaySettings, type DisplayAccess } from './sections/display.ts';
-import { pcSettings, type PcAccess } from './sections/pc.ts';
+import { gameSettings, type GamesAccess } from './sections/games.ts';
+import { graphicsSettings, type DisplayAccess } from './sections/graphics.ts';
+import { movingSettings, type ComfortAccess } from './sections/moving.ts';
+import { personaSettings, type AgentsAccess } from './sections/personas.ts';
+import { roomSettings, type RoomAccess } from './sections/room.ts';
 import { serviceSettings } from './sections/services.ts';
 import { serviceCatalog } from '../services/catalog.ts';
 import { screenSettings, type ScreensAccess } from './sections/screens.ts';
+import { setupSettings, type PcAccess } from './sections/setup.ts';
 import { soundSettings, type SoundAccess } from './sections/sound.ts';
-import { togetherSettings, type TogetherAccess } from './sections/together.ts';
 
-export type PageAccess = TogetherAccess &
+export type PageAccess = RoomAccess &
+  GamesAccess &
   SoundAccess &
   ScreensAccess &
   AgentsAccess &
   PcAccess & { comfort: ComfortAccess; display: DisplayAccess };
 
+/** In the order of the tabs; within a tab the groups have their own order (registry.ts `GROUPS`). */
 export function createPageSettings(page: PageAccess, changed?: () => void): Registry {
   return createRegistry(
     [
-      () => togetherSettings(page),
-      () => screenSettings(page),
-      () => serviceSettings(serviceCatalog(page.link().bridgeConfig), () => page.link()),
       () => soundSettings(page.comfort, page),
-      () => comfortSettings(page.comfort, () => page.el('btn-recenter').click()),
-      () => displaySettings(page.display),
-      () => agentSettings(page),
+      () => screenSettings(page),
+      () => personaSettings(page),
+      () => gameSettings(page),
+      () => movingSettings(page.comfort, () => page.el('btn-recenter').click()),
+      () => graphicsSettings(page.display),
+      () => roomSettings(page),
+      () => setupSettings(page),
       () => bridgeSettings(() => page.link()),
-      () => pcSettings(page),
+      () => serviceSettings(serviceCatalog(page.link().bridgeConfig), () => page.link()),
     ],
     changed,
   );

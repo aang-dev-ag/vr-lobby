@@ -6,19 +6,69 @@
  * Every value is text: `on` / `off` for a switch, a number in digits, `run` for an action.
  */
 
-/** The sections of the config menu, in the order of its tabs: what two friends reach for first comes first. */
+/**
+ * The sections of the config menu, in the order of its tabs: what is reached for most often comes first, and
+ * what is set once comes last. One word each, and each answers one question. `words`: what else a player
+ * may call what is in it, for the search.
+ */
 export const SECTIONS = [
-  { id: 'together', label: 'Together' },
-  { id: 'services', label: 'Services' },
-  { id: 'screens', label: 'Screens' },
-  { id: 'sound', label: 'Sound & voice' },
-  { id: 'comfort', label: 'Comfort' },
-  { id: 'display', label: 'Display' },
-  { id: 'agents', label: 'Personas' },
-  { id: 'pc', label: 'PC & connection' },
+  { id: 'sound', label: 'Sound', words: 'audio volume hear' },
+  { id: 'screens', label: 'Screens', words: 'screen monitor display' },
+  { id: 'personas', label: 'Personas', words: 'AI agent agents bot character assistant' },
+  { id: 'games', label: 'Games', words: 'game play' },
+  { id: 'moving', label: 'Moving', words: 'movement comfort move' },
+  { id: 'graphics', label: 'Graphics', words: 'display picture visual quality look' },
+  { id: 'room', label: 'Room', words: 'lobby friend' },
+  { id: 'setup', label: 'Setup', words: 'advanced technical computer' },
 ] as const;
 
 export type SectionId = (typeof SECTIONS)[number]['id'];
+
+/**
+ * The groups of each section, in the order they stand in. A group that is not named here comes after
+ * these, so that nothing new is lost.
+ */
+export const GROUPS: Readonly<Record<SectionId, readonly string[]>> = {
+  sound: ['Your voice', 'What you hear', 'Announcements', 'Volume of each thing', 'When sound goes wrong'],
+  screens: ['Show in the room', 'Who sees them', 'Use them', 'Picture'],
+  personas: ['Talking to them', 'Your personas', 'The persona you face', 'Ask first'],
+  games: ['Table and shelf', 'Games your personas made', 'Games in your games folder'],
+  moving: ['Where you are', 'Turning', 'Walking', 'Comfort', 'Hands', 'Start over'],
+  graphics: ['Overall', 'Sharpness', 'Screens in the room', 'Room detail', 'Slower headsets', 'Start over'],
+  room: ['You', 'Look', 'Shared with your friend', 'Ideas', 'Leaving'],
+  setup: ['Bridge', 'Helper', 'Advanced'],
+};
+
+/** A section's tab and what else it is called, for the search. */
+export const sectionWords = (id: SectionId): string => {
+  const { label, words } = SECTIONS.find((section) => section.id === id)!;
+  return `${label} ${words}`;
+};
+
+/** The name of a section's tab. */
+export const sectionLabel = (id: SectionId): string => SECTIONS.find((section) => section.id === id)!.label;
+
+/** As the menu has them: by tab, and within a tab by group. What a search finds as well comes in this order. */
+export function inMenuOrder(settings: readonly Setting[]): Setting[] {
+  const tab = (s: Setting): number => SECTIONS.findIndex((section) => section.id === s.section);
+  const group = (s: Setting): number => {
+    const at = GROUPS[s.section].indexOf(s.group);
+    return at < 0 || s.service !== undefined ? GROUPS[s.section].length : at;
+  };
+  return settings.map((setting, order) => ({ setting, order })).sort((a, b) => tab(a.setting) - tab(b.setting) || group(a.setting) - group(b.setting) || a.order - b.order).map(({ setting }) => setting);
+}
+
+/** The settings of a section by group, the groups in their order. Those that stand beside another are left out. */
+export function grouped(settings: readonly Setting[], section: SectionId): Array<[group: string, settings: Setting[]]> {
+  const groups = new Map<string, Setting[]>(GROUPS[section].map((group) => [group, []]));
+  for (const setting of settings) {
+    if (setting.section !== section || setting.hidden || setting.beside !== undefined) continue;
+    const group = groups.get(setting.group);
+    if (group) group.push(setting);
+    else groups.set(setting.group, [setting]);
+  }
+  return [...groups].filter(([, rows]) => rows.length > 0);
+}
 
 export interface Option {
   value: string;
@@ -42,9 +92,14 @@ export type Setting = Control & {
   key: string;
   section: SectionId;
   group: string;
+  /** Says what it is also where it stands alone, as among what a search found. */
   label: string;
   help?: string;
-  /** The service it is of (services/catalog.ts `ref`): shown on that service's page. */
+  /** Other words a player may ask for it by, for the search (search.ts). */
+  keywords?: string;
+  /** Not in the menu or its search: another setting there does the same. Agents have it by its key. */
+  hidden?: true;
+  /** The service it is of (services/catalog.ts `ref`), or `speech.<kind>` for the one in use: shown on that service's page. */
   service?: string;
   /** The key of a setting of the same group that this action stands next to, in one row of the config menu. */
   beside?: string;

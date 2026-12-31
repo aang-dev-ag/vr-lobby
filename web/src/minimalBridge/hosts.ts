@@ -114,7 +114,7 @@ const wordsOf = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{
 
 const warn = (what: string) => (error: unknown): void => console.warn(`[vr-lobby] ${what}`, error);
 
-const VOICES_MUTED = 'Not heard: persona voices are muted. Turn on Persona voices on the wrist menu.';
+const VOICES_MUTED = 'Not heard: persona voices are muted. Turn on Hear personas speak on the wrist menu.';
 
 export async function createHosts(options: HostsOptions): Promise<Hosts> {
   const { page, ops, primary, storage, prefs } = options;

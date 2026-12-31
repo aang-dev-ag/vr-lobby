@@ -695,7 +695,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     helperUpkeep.connected();
     if (!gamesWanted) return;
     if (agent.shelfOutdated) {
-      setStatus('Game shelf needs the newer helper — press Game Shelf: update helper, or Desktop helper under All settings, PC & connection');
+      setStatus('Game shelf needs the newer helper — press Game Shelf: update helper, or Update helper under All settings, Setup');
       return;
     }
     coverRequested.clear();
@@ -974,6 +974,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     dictation_undo: () => talk.dictation.undo(),
     dictation_clear: () => talk.dictation.clear(),
     config: () => settings.toggle(),
+    // The search field is typed into as it opens, and listened for at once: one press, then say it.
+    config_search: () => void settings.search().then(() => talk.idle && talk.toggle()),
     set: (change) => {
       const at = change.indexOf('=');
       settings.write(change.slice(0, at), change.slice(at + 1));
@@ -1052,6 +1054,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     deleteSavedGame: (name) => savedGames.delete(name),
     ideas: () => (aiLink.ideas?.available ? () => readers.openIdeas() : null),
     micOn: () => !micMuted && !gameVoice.paused,
+    restartSound: () => monitor.press('diag_audio'),
+    inVR: () => lobbyScene.inVR,
     flipMic: () => btnMute.click(),
     get voices() { return roomVoices; },
     movables: () => ownMovables(),
@@ -1654,6 +1658,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   lobbyScene.screens.elements = screenLink.shared;
   lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, ...readers.panels, actorView, ...changes.panels(), roomUi.panel, personas.panel, voicePicker.panel, keeping.panel, settings.panel], questions.question, (panel) => {
     if (panel !== personas.panel) personas.blur();
+    if (panel !== settings.panel) settings.blur();
   });
   if (aiPanel.flatCanvas) $('ai-panel').replaceChildren(aiPanel.flatCanvas);
   cleanups.push(aiPanel.bindFlatPointer());
@@ -2233,8 +2238,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     keyboard: agent,
     pointed: screenLink.pointed,
     isPanel: (id) => pinned.has(id),
-    roomField: () => personas.typing(),
-    blurRoomField: () => personas.blur(),
+    roomField: () => settings.typing() ?? personas.typing(),
+    blurRoomField: () => (personas.blur(), settings.blur()),
     remoteField: screenLink.remoteField,
     say: showCaption,
     tellFriend: (talking) => peer?.sendWorld({ type: 'world_talk', on: talking }),

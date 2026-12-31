@@ -43,10 +43,10 @@ const BESIDE_BELOW_EYES_M = 0.12;
 const LIMITS = { width: [560, 1600], view: [200, 1400] } as const;
 
 /**
- * A number is the content's; `foot:` and `ask:` are the footer's and the dialog's; `key:` is an element
+ * A number is the content's; `head:`, `foot:` and `ask:` are the header's, the footer's and the dialog's; `key:` is an element
  * that says which it is, wherever it stands; `scroll` is the scrollbar.
  */
-export type WindowPart = 'close' | 'bar' | 'resize' | 'body' | 'scroll' | `bar:${string}` | `chip:${string}` | `foot:${number}` | `ask:${number}` | `key:${string}` | number;
+export type WindowPart = 'close' | 'bar' | 'resize' | 'body' | 'scroll' | `bar:${string}` | `chip:${string}` | `head:${number}` | `foot:${number}` | `ask:${number}` | `key:${string}` | number;
 
 /**
  * Where a thing is, for a window that stands above it: writes its top into `out`, and returns
@@ -371,7 +371,7 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   }
 
   private answersUnderDialog(part: WindowPart): boolean {
-    if (typeof part === 'number' || part.startsWith('foot:') || part === 'body' || part === 'scroll') return false;
+    if (typeof part === 'number' || part.startsWith('head:') || part.startsWith('foot:') || part === 'body' || part === 'scroll') return false;
     if (part.startsWith('chip:')) return this.buttonOf(part)?.overDialog === true;
     if (part.startsWith('key:')) return this.ask!.hits.some((h) => h.key === part.slice(4));
     return true;
@@ -382,23 +382,25 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   /** Where on the canvas, or in its own list, a thing of the content is. */
   private regionOf(part: WindowPart): Hit | undefined {
     if (typeof part === 'number') return this.layout.hits[part];
+    if (part.startsWith('head:')) return this.head.hits[Number(part.slice(5))];
     if (part.startsWith('foot:')) return this.foot.hits[Number(part.slice(5))];
     if (part.startsWith('ask:')) return this.ask?.hits[Number(part.slice(4))];
     if (!part.startsWith('key:')) return undefined;
     const key = part.slice(4);
     const is = (h: Hit): boolean => h.key === key;
-    return this.layout.hits.find(is) ?? this.foot.hits.find(is) ?? this.ask?.hits.find(is);
+    return this.layout.hits.find(is) ?? this.head.hits.find(is) ?? this.foot.hits.find(is) ?? this.ask?.hits.find(is);
   }
 
   /** Where on the canvas the list a region is in begins. */
   private originOf(part: WindowPart): { x: number; y: number } {
     const region = this.regionOf(part);
-    const { body, footer } = this.frame;
+    const { body, footer, header } = this.frame;
     if (region && this.ask?.hits.includes(region)) {
       const card = this.card(this.ask);
       return { x: card.x + SPACE.cardPad, y: card.y + SPACE.cardPad };
     }
     if (region && this.foot.hits.includes(region)) return { x: footer.x, y: footer.y };
+    if (region && this.head.hits.includes(region)) return { x: header.x, y: header.y };
     return { x: body.x, y: body.y + this.lead - this.scrollY };
   }
 
@@ -618,9 +620,9 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   }
 
   /** Which of a list is lit; -1: none. */
-  private litIn(part: WindowPart | null, list: 'foot' | 'ask' | 'body'): number {
+  private litIn(part: WindowPart | null, list: 'head' | 'foot' | 'ask' | 'body'): number {
     if (typeof part === 'string' && part.startsWith('key:')) {
-      const hits = (list === 'body' ? this.layout : list === 'foot' ? this.foot : this.ask)?.hits;
+      const hits = (list === 'body' ? this.layout : list === 'head' ? this.head : list === 'foot' ? this.foot : this.ask)?.hits;
       return hits?.findIndex((h) => h.key === part.slice(4)) ?? -1;
     }
     if (list === 'body') return typeof part === 'number' ? part : -1;
@@ -663,7 +665,7 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
     if (this.head.height > 0) {
       ctx.save();
       ctx.translate(frame.header.x, frame.header.y);
-      drawOps(ctx, this.head.ops);
+      drawOps(ctx, this.head.ops, this.litIn(over, 'head'), this.litIn(pressed, 'head'));
       ctx.restore();
     }
 
@@ -763,7 +765,11 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
       return i < 0 ? 'body' : named(this.ask.hits[i]!, `ask:${i}`);
     }
     if (part !== 'body') return part;
-    const { body, footer, width } = this.frame;
+    const { body, footer, header, width } = this.frame;
+    if (this.head.height > 0 && inside(header, x, y)) {
+      const i = hitAt(this.head.hits, x - header.x, y - header.y);
+      return i < 0 ? 'body' : named(this.head.hits[i]!, `head:${i}`);
+    }
     if (this.maxScroll > 0 && x >= width - SPACE.pad && y >= body.y && y < body.y + body.h) return 'scroll';
     if (inside(footer, x, y)) {
       const i = hitAt(this.foot.hits, x - footer.x, y - footer.y);

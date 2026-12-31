@@ -167,7 +167,7 @@ On the wrist menu, *Personas are off: see the Bridge tab*, *Listening… press a
 
 The bridge does not contain a speech model. Its `config.toml` lists a server (`[[features.endpoints]]`) or a program
 (`[[features.executables]]` with `kind = "oneshot-file"`) that writes speech down, and the page hands the sound to the
-one you choose as **Speech to text** under Bridge ▸ Configure. What an entry can say is in the
+one you choose under **All settings ▸ Setup**, Services: Speech to text. What an entry can say is in the
 [bridge README](../minimal-bridge/README.md#what-an-entry-can-say).
 [whisper.cpp](https://github.com/ggml-org/whisper.cpp) runs on your own PC. *The commands below follow its
 documentation and have not been run with this bridge.*
@@ -730,7 +730,7 @@ saving under a name again replaces that game. `rules_list` gives them as `saved`
 
 #### The games folder
 
-A game can also be files in a folder on the player's computer. It is then on their menu (**All settings**, **Together**)
+A game can also be files in a folder on the player's computer. It is then on their menu (**All settings**, **Games**)
 beside the saved games, with no agent and nothing to run:
 
 ```

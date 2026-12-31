@@ -154,7 +154,7 @@ export function rosterPage(state: MenuState, ui: RosterUi): Widget[] {
   const roster = state.roster ?? EMPTY;
   const personas = ui.tab !== 'instances';
   const out: Widget[] = [
-    { kind: 'choice', rect: cell(0, 2, BODY_Y, 76), target: 'roster_ui:tab:instances', label: `Instances · ${roster.instances.length}`, selected: !personas },
+    { kind: 'choice', rect: cell(0, 2, BODY_Y, 76), target: 'roster_ui:tab:instances', label: `In the room · ${roster.instances.length}`, selected: !personas },
     { kind: 'choice', rect: cell(1, 2, BODY_Y, 76), target: 'roster_ui:tab:personas', label: `Personas · ${roster.personas.length}`, selected: personas },
   ];
   if (ui.asked) {
