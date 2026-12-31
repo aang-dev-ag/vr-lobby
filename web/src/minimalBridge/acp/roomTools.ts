@@ -9,7 +9,7 @@ export const ROOM_SERVER = 'vr-lobby';
  * `world_upload_asset`, which reads a file of the player's and can show it to their friend,
  * `behavior_save` and `behavior_remove`, which change what other agents load later, or the `puppet_*`
  * tools that act, which a woken agent could use on the players. A new tool is asked about until it is
- * listed here.
+ * listed here. `rules_load` with a `path` reads a file too, and is asked about (`readsFile`).
  */
 export const UNASKED_ROOM_TOOLS: readonly string[] = [
   'world_spawn',
@@ -59,3 +59,7 @@ export const UNASKED_ROOM_TOOLS: readonly string[] = [
   // The assistant reads its player's settings; changing one is asked.
   'settings_get',
 ];
+
+/** Whether a call of a room tool names a file of the player's computer, whose text goes into the room. */
+export const readsFile = (args: unknown): boolean =>
+  typeof args === 'object' && args !== null && (args as { path?: unknown }).path !== undefined;

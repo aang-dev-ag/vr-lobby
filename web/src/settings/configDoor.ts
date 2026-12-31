@@ -17,6 +17,8 @@ const LOOK_MS = 250;
 export interface ConfigDoorPage {
   stage: { scene: THREE.Scene; getListenerPose(): { pos: THREE.Vector3; forward: THREE.Vector3 } };
   registry: Registry;
+  /** That section is on show: told whenever the open menu is looked over. */
+  shown?: (section: SectionId) => void;
   /** What the Services tab lists. */
   services: () => Omit<ServicesModel, 'open'>;
 }
@@ -38,6 +40,7 @@ export function createConfigDoor(page: ConfigDoorPage) {
 
   const render = (fresh = false): void => {
     if (!window || !content || (!fresh && !window.open)) return;
+    page.shown?.(section);
     const next = model();
     const key = content.configKey(next);
     if (!fresh && key === drawn) return;

@@ -77,6 +77,12 @@ the plan's audit of the legacy bridge and its research, not measured on this cod
 - The friend's behaviors (2026-12-31): `behaviors.ts` asks for them through `world/friendBehaviors.ts`, a door in the
   main bundle that loads `mcp/behaviorExchange.ts` with the first question; that opens the storage itself, so a page
   with no bridge connected answers too. Unit tests only, not two real browsers.
+- The games folder (2026-12-31, `games/folderReader.ts`): the first user of `fs.list`, which needs a version 3 connection. A failure that
+  is not a `WorldError` means the bridge did not answer, and what was read before stays; only the bridge's fixed text "not a folder
+  in the allowed folders" counts as "there is no such folder" (keep it). Relative paths with `/` are found under a root on
+  Windows too (tried with Rust's `canonicalize` and `join`, the calls `file_read.rs` makes). Unit tests with a stand-in only.
+- `rules_load` runs unasked, but with a `path` it reads a file, so `permissions.ts` asks. OpenCode is given its
+  permissions by tool name alone (`launch.ts`), so there it runs unasked, within the bridge's `roots`.
 
 - Coming back after a reload (2026-12-30): the page asks for each instance again (`persona.start`, `quiet`) once the
   link is up; the record's `standing` says who was in the room, `acp/comeback.ts` puts the one in front back and holds
@@ -135,9 +141,8 @@ the plan's audit of the legacy bridge and its research, not measured on this cod
 ## Traps found while building it (seen in the code and its tests)
 
 - `keyring-core`'s Linux kernel-keyring store does not survive a reboot: a secret has to be set again.
-- `file_read` (R4) expands `~` itself, in the path asked for and in `roots`, and refuses a relative path ("the path
-  must be absolute") and, with one answer, a missing file and one outside the roots. The page does not know the home
-  folder or an agent's `cwd`, so a relative path in a link cannot be read.
+- `file_read` (R4) expands `~` itself, in the path asked for and in `roots`, looks for a relative path below each root, and refuses, with one answer, a missing file and one outside the roots. The page does not know the home
+  folder or an agent's `cwd`, so a relative path in a link, meant from there, cannot be read.
 - A video socket frame starts with a 9-byte header (protocol §7); do not feed it to a decoder whole.
 - The panel's guide is `ui_recipes` with `name: "guide"`. There is no `ui_get_guide` or `ui_put_widget`, and prompts
   must not name them.

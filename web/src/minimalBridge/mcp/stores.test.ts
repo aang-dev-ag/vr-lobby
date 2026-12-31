@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MAX_CHAT_MESSAGES } from '../../world/agentChat.ts';
 import { openChatStore } from './chat.ts';
 import { jsonOf, memoryStorage, setup, textOf } from './mcp.testhelper.ts';
@@ -142,6 +142,50 @@ describe('behaviors', () => {
     expect(bad.isError).toBe(true);
     room.dispose();
     again.dispose();
+  });
+
+  it('takes a script from a file, for rules_load and behavior_save', async () => {
+    const files: Record<string, Uint8Array> = {
+      'C:/games/a.js': new TextEncoder().encode('\ufeffworld.log("ключ");'),
+      'long.js': new TextEncoder().encode('x'.repeat(65_537)),
+      'picture.png': new Uint8Array([0x89, 0x50, 0xff]),
+    };
+    const readFile = vi.fn(async (_session: unknown, path: string) => {
+      const file = files[path];
+      if (!file) throw Object.assign(new Error('not a file in the allowed folders'), { code: 'not_found' });
+      return file;
+    });
+    const room = await setup({ readFile });
+    await room.call('rules_load', { name: 'a', path: 'C:/games/a.js', vars: { n: 1 }, shared: true });
+    expect(room.ops).toEqual([{ op: 'rules_load', args: expect.objectContaining({ name: 'a', script: 'world.log("ключ");', vars: { n: 1 }, shared: true }) }]);
+    expect(room.ops[0].args).not.toHaveProperty('path');
+    await room.call('behavior_save', { name: 'kept', about: 'from a file', path: 'C:/games/a.js' });
+    expect(jsonOf(await room.call('behavior_list', { name: 'kept' })).behavior.script).toBe('world.log("ключ");');
+
+    const why = async (tool: string, args: Record<string, unknown>) => {
+      const result = await room.call(tool, args);
+      expect(result.isError).toBe(true);
+      return textOf(result);
+    };
+    expect(await why('rules_load', { name: 'a', path: 'gone.js' })).toMatch(/^not_found/);
+    expect(await why('rules_load', { name: 'a', path: 'long.js' })).toMatch(/^limit/);
+    expect(await why('rules_load', { name: 'a', path: 'picture.png' })).toContain('not UTF-8');
+    for (const more of [{ script: '1;' }, { behavior: 'follow' }, { rules: [{ when: { event: 'start' }, do: [{ say: 'x' }] }] }]) {
+      expect(await why('rules_load', { name: 'a', path: 'C:/games/a.js', ...more })).toContain('exactly one of');
+    }
+    expect(await why('rules_load', { name: 'a' })).toContain('exactly one of');
+    expect(await why('behavior_save', { name: 'k', about: 'x', path: 'C:/games/a.js', script: '1;' })).toContain('either script or path');
+    expect(await why('behavior_save', { name: 'k', about: 'x' })).toContain('either script or path');
+    expect(room.ops).toHaveLength(1);
+    room.dispose();
+  });
+
+  it('says to send the script itself where no file is read', async () => {
+    const off = await setup({ readFile: () => Promise.reject(Object.assign(new Error('this bridge does not read files'), { code: 'disabled' })) });
+    expect(textOf(await off.call('rules_load', { name: 'a', path: 'a.js' }))).toBe('disabled: this bridge does not read files: send the text itself in script');
+    expect(textOf(await off.call('behavior_save', { name: 'a', about: 'x', path: 'a.js' }))).toContain('in script');
+    expect(textOf(await off.call('world_upload_asset', { path: 'a.png' }))).toContain('in data_b64');
+    off.dispose();
   });
 
   it('loads one by name through rules_load', async () => {

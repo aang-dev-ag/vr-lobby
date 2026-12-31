@@ -125,6 +125,9 @@ describe('what needs no question', () => {
       expect(asked(call(tool, 'dynamic')), tool).toBe(true);
     }
     expect(auto(call('world_spawn', 'dynamic'))).toBe(true);
+    expect(auto({ ...call('rules_load', 'dynamic'), rawInput: { name: 'a', script: '1;' } })).toBe(true);
+    // It reads a file of the player's, as world_upload_asset does.
+    expect(asked({ ...call('rules_load', 'dynamic'), rawInput: { name: 'a', path: '/home/p/notes.txt' } })).toBe(true);
     expect(asked(call('world_spawn', 'user'))).toBe(true);
     expect(asked({ ...call('world_spawn', 'dynamic'), name: 'mcp__other__delete' })).toBe(true);
     expect(asked({ kind: 'other', title: 'mcp__vr-lobby__world_spawn' })).toBe(true);

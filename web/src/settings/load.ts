@@ -26,6 +26,9 @@ export function makeSettings(page: SettingsPage) {
     door: createConfigDoor({
       stage: page.stage,
       registry,
+      shown: (section) => {
+        if (section === 'together') page.lookForGames();
+      },
       services: () => ({ list: serviceCatalog(page.link().bridgeConfig), friend: services.friend?.name ?? null }),
     }),
   };

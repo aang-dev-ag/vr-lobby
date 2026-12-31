@@ -158,6 +158,7 @@ import { createRulesHost } from './world/rules/rulesHost.ts';
 import { checkEmit } from './world/rules/tableRules.ts';
 import { renderRulesPanel } from './world/rules/rulesPanel.ts';
 import { createFriendBehaviors } from './world/friendBehaviors.ts';
+import { createGamesFolder } from './world/gamesFolder.ts';
 import { createSavedGames, type SavedGameInfo } from './world/rules/savedGames.ts';
 import { agentPose, createPuppetActions, type AgentPose } from './world/puppetOps.ts';
 import type { RulesHost, RulesSnapshot } from './world/rules/types.ts';
@@ -1034,6 +1035,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     shelfText: () => gamesMenuText(),
     loadGames: () => void loadGames(),
     savedGames: () => savedGamesMenu(),
+    lookForGames: () => void gamesFolder.refresh(),
     toggleSavedGame: (name) => void savedGames.toggle(name),
     deleteSavedGame: (name) => savedGames.delete(name),
     ideas: () => (aiLink.ideas?.available ? () => readers.openIdeas() : null),
@@ -1772,6 +1774,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (!handedOver) renderRulesPanel($<HTMLDivElement>('ai-rules'), host);
   }
 
+  // Games that are files in a folder on this player's computer; the wrist menu has them with the saved ones.
+  const gamesFolder = createGamesFolder(() => {
+    savedGamesShown = null;
+  });
+
   // Saved games: rule sets the agent asked this browser to keep (world/rules/savedGames.ts). The
   // wrist menu has a button for each, which starts or stops it without the agent.
   const savedGames = createSavedGames({
@@ -1784,6 +1791,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       read: (hash) => world.media.assets.read(hash),
       meta: (hash) => world.media.assets.meta(hash),
     },
+    folder: gamesFolder,
     say: showCaption,
     onChange: () => {
       savedGamesShown = null;
@@ -1803,7 +1811,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     return savedGamesShown;
   }
 
-  const friendBehaviors = createFriendBehaviors({ connected: () => peerEngines(world.store) !== null, send: (msg) => peer?.sendWorld(msg) });
+  const friendBehaviors = createFriendBehaviors({ connected: () => peerEngines(world.store) !== null, send: (msg) => peer?.sendWorld(msg), games: gamesFolder });
 
   // --- End of rule sets ---
 
@@ -1825,6 +1833,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       lobbyAudio: () => voiceEngine.ensureContext(),
       rules: savedGames.agentRules,
       friendBehaviors,
+      gamesFolder,
       onAgents: renderAiAgent,
       onProviders: (providers) => {
         aiPanel.model.setProviders(providers);

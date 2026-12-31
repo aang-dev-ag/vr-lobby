@@ -21,6 +21,7 @@ import type { PlayerMessage } from './mcp/sessions.ts';
 import { roomSoundTrial } from '../audio/lobbyOutput.ts';
 import { buildBridgeConfig, prefsChange, sttPrefsOf } from './bridgeConfigView.ts';
 import type { FederationManager, MinimalBridgePrefs, MinimalStorage, MinimalTransport } from './contracts.ts';
+import { createBridgeFiles } from './games/bridgeFiles.ts';
 import { createFederationManager } from './federation.ts';
 import { createHosts, type Hosts } from './hosts.ts';
 import { createPageOps } from './pageOps.ts';
@@ -141,6 +142,7 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     const manifest = primary.manifest;
     if (!current || !manifest) return;
     current.video.sources(manifest);
+    opts.gamesFolder?.attach(createBridgeFiles(primary));
     for (const remote of prefs.remotes) federation.add(remote);
     try {
       await current.acp.attach();
@@ -161,6 +163,7 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     const was = connected();
     for (const remote of federation.remotes) if (next === 'off') federation.remove(remote.id);
     hosts?.mcp.host.drop('');
+    opts.gamesFolder?.attach(null);
     // Nothing is kept for a link that is not being made any more.
     if (next === 'off' || next === 'unauthorized') {
       wanted = false;

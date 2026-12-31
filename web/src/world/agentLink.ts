@@ -13,6 +13,7 @@ import type { PermissionWish } from '../agentUi/hostedView';
 import type { AgentSessions, AgentInfo, AgentRef, ChatMessage } from './agentChat';
 import type { PhysicsConfig, WorldEntity, WorldEvent, WorldStore } from './types';
 import type { FriendBehaviors } from './friendBehaviorTypes.ts';
+import type { GamesFolder } from './gamesFolderTypes.ts';
 import type { SavedGameInfo } from './rules/savedGames';
 import type { RuleSetInfo, RulesHost } from './rules/types';
 import type { OpCaller } from './agentBodies.ts';
@@ -232,10 +233,14 @@ export interface AgentLinkOptions {
   rules?: Pick<RulesHost, 'load' | 'unload' | 'list' | 'friendSets'> & {
     /** Saved games (world/rules/savedGames.ts); without these the page keeps none. */
     forget?: (name: string) => boolean;
-    saved?: () => SavedGameInfo[];
+    saved?: () => Promise<SavedGameInfo[]>;
+    /** What of the games folder was left out, and why. */
+    problems?: () => readonly string[];
   };
   /** Behaviors saved on the friend's computer. Only a Minimal Bridge's link asks for them. */
   friendBehaviors?: FriendBehaviors;
+  /** The games that are files on this player's computer: the link gives it the bridge's files. */
+  gamesFolder?: GamesFolder;
   /**
    * The agent the bridge itself runs: how it is, or null when there is none or the bridge is gone. The
    * player's panel and all that follows is only ever about this one.

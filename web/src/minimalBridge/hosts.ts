@@ -210,6 +210,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
   const mcp = await createRoomMcp({
     storage,
     friendBehaviors: page.friendBehaviors,
+    gamesFolder: page.gamesFolder,
     page: ops,
     send: (bridge, frame) => void options.transportOf(bridge)?.send(frame),
     hosted: (session) => {
@@ -235,7 +236,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     readFile: async (session, path) => {
       const bridge = options.transportOf(session.bridge);
       if (!bridge?.manifest?.features.file_read) {
-        throw Object.assign(new Error('this bridge does not read files: send the file itself in data_b64, with mime'), { code: 'disabled' });
+        throw Object.assign(new Error('this bridge does not read files'), { code: 'disabled' });
       }
       const file = await bridge.request<'fs.read'>({ type: 'fs.read', path });
       if (!file.ok) throw Object.assign(new Error(file.error ?? 'that file cannot be read'), { code: 'not_found' });

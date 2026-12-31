@@ -15,7 +15,10 @@ export interface TogetherAccess {
   loadGames: () => void;
   /** What the shelf does now, and what its button would say. */
   shelfText: () => { gamesLabel: string; gamesStatus: string };
-  savedGames(): ReadonlyArray<{ name: string; title: string; running: boolean }>;
+  /** `folder`: it is files in the games folder on this player's computer. */
+  savedGames(): ReadonlyArray<{ name: string; title: string; running: boolean; folder?: true }>;
+  /** Looks into the games folder for new ones, unless it did a moment ago. */
+  lookForGames: () => void;
   toggleSavedGame: (name: string) => void;
   deleteSavedGame: (name: string) => void;
   /** Opens the ideas repository; null without a bridge that reads it. */
@@ -53,11 +56,14 @@ export function togetherSettings(page: TogetherAccess): Setting[] {
       set: (on) => (on ? page.loadGames() : page.el('btn-games').click()),
       confirm: (to) => (to === 'on' ? 'It reads the games installed on your PC' : null),
     },
-    ...page.savedGames().flatMap(({ name, title }): Setting[] => {
+    ...page.savedGames().flatMap(({ name, title, folder }): Setting[] => {
       const key = `games.saved.${name}`;
-      const group = 'Games your personas saved';
+      const group = folder ? 'Games in your games folder' : 'Games your personas saved';
+      const start: Setting = { ...at(key, group, title), kind: 'toggle', get: () => page.savedGames().some((g) => g.name === name && g.running), set: () => page.toggleSavedGame(name) };
+      // A file is deleted where it is.
+      if (folder) return [start];
       return [
-        { ...at(key, group, title), kind: 'toggle', get: () => page.savedGames().some((g) => g.name === name && g.running), set: () => page.toggleSavedGame(name) },
+        start,
         { ...at(`games.delete.${name}`, group, `Delete ${title}`), beside: key, kind: 'action', danger: true, button: () => 'Delete', run: () => page.deleteSavedGame(name) },
       ];
     }),

@@ -22,6 +22,7 @@ const FULL: Manifest = {
 class Bridge extends FakeBridge {
   override state: AgentLinkState = 'off';
   override manifest: Manifest | null = FULL;
+  readonly version = 3;
   readonly sent: PageFrame[] = [];
   readonly asked: Array<{ type: string; path?: string }> = [];
   readonly urls: string[] = [];
@@ -289,6 +290,42 @@ describe('the Minimal Bridge link', () => {
     expect(refused.isError).toBe(true);
     expect(refused.content?.[0].text).toContain('disabled');
     expect(closed.bridge.asked.some((a) => a.type === 'fs.read')).toBe(false);
+  });
+
+  it('hands the bridge’s files to the games folder while it is connected, where it reads any', async () => {
+    const attach = vi.fn();
+    const gamesFolder = { attach } as unknown as NonNullable<AgentLinkOptions['gamesFolder']>;
+    const { link } = await setup({ gamesFolder });
+    expect(attach).toHaveBeenLastCalledWith(expect.objectContaining({ list: expect.any(Function) }));
+    link.disconnect();
+    expect(attach).toHaveBeenLastCalledWith(null);
+    await setup({ gamesFolder }, { ...FULL, features: { ...FULL.features, file_read: false } });
+    expect(attach).toHaveBeenLastCalledWith(null);
+  });
+
+  it('lists the games of the folder after looking, and does not forget one', async () => {
+    const unload = vi.fn((name: string) => name === 'toss');
+    const rules = {
+      load: vi.fn(),
+      unload,
+      list: () => [],
+      friendSets: () => [],
+      forget: () => false,
+      saved: async () => [{ name: 'toss', title: 'Ring toss', running: true, folder: true as const }, { name: 'gone', title: 'Gone', running: false, folder: true as const }],
+      problems: () => ['games/broken/game.json: it is not JSON'],
+    };
+    const { mcp } = await setup({ rules });
+    const answer = async (name: string, args: Record<string, unknown> = {}) => (await mcp('s1', 'tools/call', { name, arguments: args })).content?.[0].text ?? '';
+    expect(JSON.parse(await answer('rules_list'))).toEqual({
+      sets: [],
+      friend: [],
+      saved: [{ name: 'toss', title: 'Ring toss', running: true, folder: true }, { name: 'gone', title: 'Gone', running: false, folder: true }],
+      games_folder_problems: ['games/broken/game.json: it is not JSON'],
+    });
+    expect(JSON.parse(await answer('rules_unload', { name: 'toss', forget: true }))).toEqual({ unloaded: 'toss', note: expect.stringContaining('games folder') });
+    expect(JSON.parse(await answer('rules_unload', { name: 'toss' }))).toEqual({ unloaded: 'toss' });
+    expect(await answer('rules_unload', { name: 'gone', forget: true })).toContain('deleting its folder');
+    expect(await answer('rules_unload', { name: 'none', forget: true })).toMatch(/^not_found/);
   });
 
   it('gives a request to the agent, keeps both lines, and says the answer', async () => {

@@ -5,6 +5,7 @@
  */
 import type { AgentInfo, ChatMessage } from '../../world/agentChat.ts';
 import type { FriendBehaviors } from '../../world/friendBehaviorTypes.ts';
+import type { GamesFolder } from '../../world/gamesFolderTypes.ts';
 import type { McpIngressHost, McpSession, MinimalStorage } from '../contracts.ts';
 import { createBehaviorStore, type BehaviorStore } from './behaviors.ts';
 import { openChatStore } from './chat.ts';
@@ -23,6 +24,8 @@ export interface RoomMcpOptions
   storage: MinimalStorage;
   /** The behaviors saved on the friend's computer. */
   friendBehaviors?: FriendBehaviors | undefined;
+  /** The games that are files on this player's computer, for their behaviors. */
+  gamesFolder?: GamesFolder | undefined;
   onAgents?: (agents: AgentInfo[]) => void;
   onChatMessage?: (message: ChatMessage) => void;
   onChatHistory?: (history: readonly ChatMessage[]) => void;
@@ -48,7 +51,7 @@ export async function createRoomMcp(options: RoomMcpOptions): Promise<RoomMcp> {
     ...(options.onChatHistory ? { onHistory: options.onChatHistory } : {}),
   });
   const pictures = await openPictureStore(shared);
-  const behaviors = createBehaviorStore(storage, now, options.friendBehaviors);
+  const behaviors = createBehaviorStore(storage, now, options.friendBehaviors, options.gamesFolder);
   const memory = await openMemoryStore(shared);
   const wakes = await openWakeStore(shared);
   const hub = createLobbyHub({

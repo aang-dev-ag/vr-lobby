@@ -1,4 +1,5 @@
 /** What the page and its agents know of the behaviors saved on the friend's computer (friendBehaviors.ts). */
+import type { GamesFolder } from './gamesFolderTypes.ts';
 import type { Scalar } from './rules/types.ts';
 import type { WorldBehaviorsMessage } from './types.ts';
 
@@ -25,4 +26,6 @@ export interface FriendBehaviorsOptions {
   /** Whether a friend with a world is there. */
   connected: () => boolean;
   send: (message: WorldBehaviorsMessage) => void;
+  /** The behaviors of the games on this computer are offered to the friend as the saved ones are. */
+  games?: Pick<GamesFolder, 'behaviors' | 'behavior'>;
 }

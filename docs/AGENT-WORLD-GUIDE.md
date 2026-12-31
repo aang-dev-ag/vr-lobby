@@ -694,6 +694,7 @@ A **rule set** runs inside your player's page. It hears every event and acts wit
 |---|---|
 | `name` | Yours to choose, like an entity id. Loading a name again replaces that set, once the new one has passed all checks |
 | `rules` **or** `script` | A [table](#the-table), or [JavaScript](#the-script). Use a table when it can say what you need: it is checked completely when you load it |
+| `path` or `behavior` | In place of `script` (MCP only; exactly one of the four). `path` is a file with the script, UTF-8 text, on the computer the bridge runs on: absolute, or relative to one of the `roots` of its `[features.file_read]`, without which it is refused as `disabled`. The page asks its player before a hosted agent reads one, where the agent's program asks at all. `behavior` is a script [kept by name](#behaviors-scripts-kept-by-name) |
 | `vars` | Variables and their first values. At most 64: numbers, `true`/`false`, or text of up to 200 characters. Names are letters, digits and `_`, starting with a letter, and not `id` or `other` |
 | `shared` | `true`: the friend's page runs a copy of the script too. Scripts only; a table with it is refused as `invalid`. See [shared scripts](#shared-scripts) |
 | `save` | Keeps the set as a game on the player's wrist menu, see below |
@@ -727,6 +728,50 @@ starts. There is room for 6 games with titles of up to 28 characters and 3 milli
 saving under a name again replaces that game. `rules_list` gives them as `saved` (name, title, running), and
 `rules_unload` with `"forget": true` deletes one, loaded or not. Do either only when the player asks.
 
+#### The games folder
+
+A game can also be files in a folder on the player's computer. It is then on their menu (**All settings**, **Together**)
+beside the saved games, with no agent and nothing to run:
+
+```
+games/<folder>/game.json
+games/<folder>/<script files>
+```
+
+`games` is looked for in the folders that the player's bridge may read (`roots` of `[features.file_read]` in its
+`config.toml`); the first that has one counts. `game.json`:
+
+| Field | Meaning |
+|---|---|
+| `title` | What the player reads, 1 to 28 characters. Required |
+| `script` | The rule script: a file in the game's folder, or below it with `/`; never `..` or an absolute path. UTF-8, at most 64 KiB. Required |
+| `name` | Name of the rule set. Without it the folder's name, which then has to be one: lower-case letters, digits, `-` and `_`, at most 48 |
+| `shared` | `true`: the friend's page runs a [copy](#shared-scripts) |
+| `tag` | Entities with it are removed when the game is stopped. A `g-` tag also gives the game [one gizmo](#gizmos-what-the-players-can-move) |
+| `vars` | First values, as for `rules_load` (at most 64) |
+| `behaviors` | At most 8 [behaviors](#behaviors-scripts-kept-by-name) that come with the game: `name`, `about` (one line of at most 300 characters), `vars` (at most 16) and `script`, a file as above |
+
+```text
+{
+  "title": "Ring toss",
+  "script": "main.js",
+  "tag": "g-ringtoss",
+  "behaviors": [{ "name": "ringtoss-thrower", "about": "A puppet throws rings. vars: puppet.", "vars": { "puppet": "" }, "script": "thrower.js" }]
+}
+```
+
+- **Its switch** starts and stops it as it does a saved game. Each start reads the files anew, so an edit counts from
+  the next start on. Like a saved game it starts in an empty room and has to build everything itself.
+- **The folder is read** when the bridge connects, and again, at most every 10 seconds, while the menu shows the games
+  or an agent calls `rules_list` or `behavior_list`. At most 24 games are read.
+- **What is wrong is left out**: a game whose `game.json` or script cannot be used, or a single behavior. `rules_list`
+  says why under `games_folder_problems`, and so does the browser's console.
+- **Without the bridge** the games are there as they were last read: the page keeps them in the browser.
+- **Of two with one name** the folder's game is listed and not the saved one; of two in the folder, the first by the
+  folder's name.
+- `rules_list` gives them under `saved` with `"folder": true`. `rules_unload` with `"forget": true` cannot delete one:
+  the player deletes its folder.
+
 #### Behaviors: scripts kept by name
 
 A script that proved itself is worth keeping, so that the next agent, or the same one tomorrow, loads it instead of
@@ -738,7 +783,8 @@ rules_load {"name":"tail","behavior":"follow","vars":{"puppet":"p1","distance":1
 ```
 
 The behavior's own variables are its defaults, and those you give go over them. Write a behavior so that everything that
-differs from one use to the next (which puppet, which tag, how fast) comes from `world.vars`. Two are built in:
+differs from one use to the next (which puppet, which tag, how fast) comes from `world.vars`. `behavior_save` takes the file's `path` in place of `script`,
+as `rules_load` does. Two are built in:
 
 | Behavior | What it does | Variables |
 |---|---|---|
@@ -751,9 +797,11 @@ built-in one is used in its place.
 
 While the friend is here, the behaviors saved on their computer can be used too: `behavior_list` shows them with
 `"friend":true`, `behavior_list {"name":"…"}` reads one, and `rules_load` with `"behavior"` loads it on your own player's
-page. A name is looked up among your player's saved ones first, then among the built-in ones, then among the friend's;
-the list leaves out a friend's behavior whose name it already has. `behavior_save` and `behavior_remove` only change what
-is on your player's computer: to change a behavior of the friend's, read it and save your own copy. A friend whose page
+page. A name is looked up among your player's saved ones first, then among the built-in ones, then among those that come
+with a game in the [games folder](#the-games-folder) (`"game":"<title>"` in the list), then among the friend's, which are
+those they saved and those of their own games folder;
+the list has each name once. `behavior_save` and `behavior_remove` only change what
+is on your player's computer: to change a behavior of the friend's, or one of a game without touching its file, read it and save your own copy. A friend whose page
 is older than this feature, or does not answer within 4 seconds, counts as having none. The side that answers
 needs no bridge connected.
 

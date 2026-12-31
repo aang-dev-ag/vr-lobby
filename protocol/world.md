@@ -537,7 +537,8 @@ types, and the one that asked goes on as if there were none.
   joined, are the JSON text of `{ "behaviors": [ { "name": <id>, "about": <one line of up to 300 characters>, "vars":
   { <name>: <number, boolean or text of up to 200 characters>, … at most 16 }, "script": <text of at most 65 536 UTF-16
   code units, only where a name was asked for> }, … at most 64 ] }`. The list is empty where there is none.
-- Only what the player saved is sent. Behaviors that come with a client are not: the other side has its own.
+- What the player saved is sent, and what comes with the games in their games folder; of two with one name the saved one.
+  Behaviors that come with a client are not: the other side has its own.
 - A receiver drops each behavior that is out of range, and an answer to a `req` that it no longer waits for. The web
   client waits 4 seconds for the answer to begin or go on.
 - A client that keeps no behaviors should answer with an empty list, so that the other side need not wait.

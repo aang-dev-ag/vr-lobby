@@ -516,4 +516,5 @@ const REPLIES: { [T in RequestType]: MinimalReplies[T] } = {
   'web.fetch': 'web.fetched',
   'url.open': 'url.opened',
   'fs.read': 'fs.read_result',
+  'fs.list': 'fs.listed',
 };

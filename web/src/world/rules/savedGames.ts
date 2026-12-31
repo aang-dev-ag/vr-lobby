@@ -3,9 +3,13 @@
  * them from the wrist menu without the agent. Kept in this browser's storage with the pictures,
  * models and sounds they need; nothing of it goes to the friend but what a running set does.
  *
+ * The games of the games folder (../gamesFolder.ts) are listed, started and stopped with them. Of two with the
+ * same name the folder's counts.
+ *
  * Free of the DOM: storage, the rules host, the store and the assets are handed in.
  */
 import type { AgentLinkOptions } from '../agentLink.ts';
+import type { FolderGameInfo, GamesFolder } from '../gamesFolderTypes.ts';
 import { WorldError, type WorldEntity } from '../types.ts';
 import type { RuleSetInfo, RulesHost, RulesLoadArgs, Scalar } from './types.ts';
 
@@ -51,6 +55,8 @@ export interface SavedGameInfo {
   title: string;
   /** Its rule set is loaded and running. */
   running: boolean;
+  /** It is files in the games folder: it cannot be deleted from here. */
+  folder?: true;
 }
 
 export interface SavedGamesOptions {
@@ -63,6 +69,8 @@ export interface SavedGamesOptions {
     read(hash: string): Promise<Uint8Array | null>;
     meta(hash: string): { mime: string } | null;
   };
+  /** The games that are files on this player's computer. */
+  folder?: Pick<GamesFolder, 'games' | 'problems' | 'refresh' | 'open'>;
   /** A caption for the player. */
   say: (text: string) => void;
   onChange?: () => void;
@@ -180,7 +188,22 @@ export function createSavedGames(opts: SavedGamesOptions): SavedGames {
     await opts.rules().load(args);
   };
 
-  const stop = (game: SavedGame): void => {
+  /** Those of the folder that were started here: they can be stopped as they are, whatever became of the files. */
+  const started = new Map<string, FolderGameInfo>();
+
+  const folderGames = (): FolderGameInfo[] => {
+    const byName = new Map((opts.folder?.games ?? []).map((game) => [game.name, game]));
+    for (const [name, game] of started) if (running(name)) byName.set(name, game);
+    return [...byName.values()];
+  };
+
+  const startFromFolder = async (name: string): Promise<void> => {
+    const game = await opts.folder!.open(name);
+    await start({ ...game, assets: [] });
+    started.set(name, game);
+  };
+
+  const stop = (game: Pick<SavedGame, 'name' | 'tag'>): void => {
     opts.rules().unload(game.name);
     const { tag } = game;
     if (!tag) return;
@@ -215,10 +238,19 @@ export function createSavedGames(opts: SavedGamesOptions): SavedGames {
       opts.say(`${game.title} is deleted.`);
     },
 
-    list: () => games.map((g) => ({ name: g.name, title: g.title, running: running(g.name) })),
+    list() {
+      const inFolder = folderGames();
+      const saved = games.filter((g) => !inFolder.some((f) => f.name === g.name));
+      return [
+        ...saved.map(({ name, title }) => ({ name, title, running: running(name) })),
+        ...inFolder.map(({ name, title }) => ({ name, title, running: running(name), folder: true as const })),
+      ];
+    },
 
     async toggle(name) {
-      const game = games.find((g) => g.name === name);
+      const inFolder = folderGames().find((g) => g.name === name);
+      const saved = games.find((g) => g.name === name);
+      const game = inFolder ?? saved;
       if (!game || busy.has(name)) return;
       busy.add(name);
       try {
@@ -227,7 +259,7 @@ export function createSavedGames(opts: SavedGamesOptions): SavedGames {
           opts.say(`${game.title} is put away.`);
         } else {
           opts.say(`Setting up ${game.title}.`);
-          await start(game);
+          await (inFolder ? startFromFolder(name) : start(saved!));
         }
       } catch (err) {
         opts.say(`${game.title} could not start: ${err instanceof Error ? err.message : String(err)}`);
@@ -243,7 +275,11 @@ export function createSavedGames(opts: SavedGamesOptions): SavedGames {
       list: () => opts.rules().list(),
       friendSets: () => opts.rules().friendSets(),
       forget: (name) => savedGames.forget(name),
-      saved: () => savedGames.list(),
+      async saved() {
+        await opts.folder?.refresh();
+        return savedGames.list();
+      },
+      problems: () => opts.folder?.problems ?? [],
     },
   };
   return savedGames;

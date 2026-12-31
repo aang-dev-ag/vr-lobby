@@ -31,6 +31,7 @@ export interface MinimalReplies {
   'web.fetch': 'web.fetched';
   'url.open': 'url.opened';
   'fs.read': 'fs.read_result';
+  'fs.list': 'fs.listed';
 }
 
 export type RequestType = keyof MinimalReplies;
@@ -99,6 +100,12 @@ export interface StoredBehavior {
   updated_ms: number;
 }
 
+/** A folder of the games folder as it was last read: the texts of `game.json` and of its scripts, by path. */
+export interface StoredGameFolder {
+  folder: string;
+  files: Record<string, { text: string; stamp?: string }>;
+}
+
 /** What one instance of a persona keeps of its own, filed under the key of its conversation. */
 export interface StoredMemory {
   convo: string;
@@ -161,6 +168,7 @@ export interface MinimalStores {
   chat: ChatMessage;
   panels: StoredPanel;
   behaviors: StoredBehavior;
+  games: StoredGameFolder;
   memories: StoredMemory;
   wakes: StoredWake;
   pictures: StoredPicture;

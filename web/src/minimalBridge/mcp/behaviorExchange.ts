@@ -1,6 +1,6 @@
 /**
  * Asks the friend's page for the behaviors saved on their computer, and answers when it asks for those saved
- * here (protocol/world.md §8, "Behaviors of the friend"). It reads the browser's storage itself, so that it
+ * here or in the games folder (protocol/world.md §8, "Behaviors of the friend"). It reads the browser's storage itself, so that it
  * answers with no bridge connected. Loaded by world/friendBehaviors.ts.
  */
 import type { FriendAnswer, FriendBehavior, FriendBehaviors, FriendBehaviorsOptions } from '../../world/friendBehaviorTypes.ts';
@@ -9,7 +9,7 @@ import { createPartJoiner, splitText } from '../../world/parts.ts';
 import { WorldError, type WorldBehaviorsMessage } from '../../world/types.ts';
 import type { MinimalStorage } from '../contracts.ts';
 import { openMinimalStorage } from '../storage.ts';
-import { checkBehavior, savedBehaviors } from './behaviors.ts';
+import { checkBehavior, gameBehaviors, savedBehaviors } from './behaviors.ts';
 import { FRIEND_TIMEOUT_MS, MAX_BEHAVIORS } from './limits.ts';
 import { isObject } from './text.ts';
 
@@ -60,7 +60,7 @@ function readAnswer(text: string, name: string | undefined): FriendBehavior[] {
 }
 
 export function createBehaviorExchange(
-  { connected, send }: FriendBehaviorsOptions,
+  { connected, send, games }: FriendBehaviorsOptions,
   openStorage: () => Promise<MinimalStorage> = openMinimalStorage,
 ): BehaviorExchange {
   const questions = new Map<number, Question>();
@@ -69,7 +69,7 @@ export function createBehaviorExchange(
   let nextReq = 1 + Math.floor(Math.random() * 1e9);
   let storage: Promise<MinimalStorage> | null = null;
 
-  const answerWith = async (name: string | undefined): Promise<FriendBehavior[]> => {
+  const readSaved = async (name: string | undefined): Promise<FriendBehavior[]> => {
     try {
       storage ??= openStorage();
       return await savedBehaviors(await storage, name);
@@ -79,6 +79,24 @@ export function createBehaviorExchange(
       console.warn('[vr-lobby] The friend asked for behaviors, which could not be read:', reason(error));
       return [];
     }
+  };
+
+  const readGames = async (name: string | undefined): Promise<FriendBehavior[]> => {
+    try {
+      return games ? await gameBehaviors(games, name) : [];
+    } catch (error) {
+      console.warn('[vr-lobby] The friend asked for behaviors, and those of the games folder could not be read:', reason(error));
+      return [];
+    }
+  };
+
+  /** What was saved goes before what comes with a game, as it does for this player's own agents. */
+  const answerWith = async (name: string | undefined): Promise<FriendBehavior[]> => {
+    const saved = await readSaved(name);
+    if (name !== undefined && saved.length > 0) return saved;
+    const played = (await readGames(name)).filter((one) => !saved.some((s) => s.name === one.name));
+    // More than this the friend's page does not take.
+    return [...saved, ...played].slice(0, MAX_BEHAVIORS);
   };
 
   const messagesOf = (req: number, behaviors: FriendBehavior[]): Answer[] =>

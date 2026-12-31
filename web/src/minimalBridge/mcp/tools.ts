@@ -12,6 +12,7 @@ import {
   DEFAULT_EVENTS,
   DEFAULT_WAIT_S,
   MAX_SAY_CHARS,
+  MAX_SCRIPT_CHARS,
   MAX_WAIT_S,
   MOVE_TIMEOUT_MS,
   OP_TIMEOUT_MS,
@@ -22,7 +23,7 @@ import { ONLY_NEW } from './instructions.ts';
 import { encodeBase64, type PictureStore } from './pictures.ts';
 import type { PageRun, RoomTool } from './schema.ts';
 import type { Caller, Delivery, LobbyHub, TaskChange } from './sessions.ts';
-import { containsLink, isObject } from './text.ts';
+import { containsLink, fileText, isObject } from './text.ts';
 import { PUPPET_TOOLS } from './toolsPuppets.ts';
 import { RULES_TOOLS } from './toolsRules.ts';
 import { WORLD_TOOLS } from './toolsWorld.ts';
@@ -259,15 +260,30 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
     return json({ id: hub.caller(call.session).id, name: called });
   };
 
-  const fileData = async (call: Call, path: string): Promise<{ mime: string; data_b64: string }> => {
-    if (!options.readFile) throw invalid('path is not taken here: send the file itself in data_b64, with mime');
-    if (call.session.bridge !== '') {
-      throw invalid('path is not taken from an agent on another computer: send the file itself in data_b64, with mime');
+  /** The file at `path` on the bridge's computer. `instead`: what an agent does where none is read. */
+  const readFile = async (call: Call, path: string, instead: string): Promise<Uint8Array> => {
+    if (!options.readFile) throw invalid(`path is not taken here: ${instead}`);
+    if (call.session.bridge !== '') throw invalid(`path is not taken from an agent on another computer: ${instead}`);
+    try {
+      return await within(options.readFile(call.session, path), PUT_TIMEOUT_MS, call.signal);
+    } catch (error) {
+      if ((error as { code?: unknown }).code !== 'disabled') throw error;
+      throw failure('disabled', `${(error as Error).message}: ${instead}`);
     }
+  };
+
+  /** A script by its path. The page, or the store of behaviors, checks its length again. */
+  const readScript = async (call: Call, path: string): Promise<string> => {
+    const script = fileText(await readFile(call, path, 'send the text itself in script'));
+    if (script.length > MAX_SCRIPT_CHARS) throw new WorldError('limit', `the file has ${script.length} characters; a script is at most ${MAX_SCRIPT_CHARS}`);
+    return script;
+  };
+
+  const fileData = async (call: Call, path: string): Promise<{ mime: string; data_b64: string }> => {
     const extension = /\.([A-Za-z0-9]+)$/.exec(path)?.[1].toLowerCase() ?? '';
     const mime = Object.hasOwn(EXTENSIONS, extension) ? EXTENSIONS[extension] : undefined;
     if (!mime) throw invalid(`only .${Object.keys(EXTENSIONS).join(', .')} files are supported`);
-    const bytes = await within(options.readFile(call.session, path), PUT_TIMEOUT_MS, call.signal);
+    const bytes = await readFile(call, path, 'send the file itself in data_b64, with mime');
     if (bytes.length > WORLD_MAX_ASSET_BYTES) {
       throw new WorldError('limit', `at most ${WORLD_MAX_ASSET_BYTES} bytes (4 MiB) are allowed. Make it smaller`);
     }
@@ -337,13 +353,16 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
     return { content: [{ type: 'text', text: JSON.stringify(summary) }, { type: 'image', data, mimeType: found.summary.mime }] };
   };
 
-  /** `rules_load`, where a behavior's name stands for its script and first variables. */
+  /** `rules_load`, where a behavior's name stands for its script and first variables, and a path for the file's text. */
   const loadRules = async (call: Call): Promise<McpToolResult> => {
-    const { behavior, ...given } = call.args;
+    const { behavior, path, ...given } = call.args;
+    if (['rules', 'script', 'behavior', 'path'].filter((key) => key in call.args).length !== 1) {
+      throw invalid('give exactly one of rules, script, behavior and path');
+    }
     // Who loads it goes with it: its script moves puppets with their yeses. The schema refuses these as arguments.
     const args: Record<string, unknown> = { ...given, ...callerArgs(call.caller) };
+    if (path !== undefined) args.script = await readScript(call, str(path) ?? '');
     if (behavior === undefined) return json(await op(call, 'rules_load', args));
-    if ('rules' in args || 'script' in args) throw invalid('give a behavior, a script or rules, not several');
     const found = await behaviors.get(str(behavior) ?? '');
     const vars = { ...found.vars, ...(isObject(args.vars) ? args.vars : {}) };
     return json(await op(call, 'rules_load', { ...args, script: found.script, vars }));
@@ -377,7 +396,9 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
       return json(name !== undefined ? { behavior: await behaviors.get(name) } : { behaviors: await behaviors.list() });
     },
     behavior_save: async (call) => {
-      const { name, about, script, vars } = call.args;
+      const { name, about, path, vars } = call.args;
+      if (('script' in call.args) === ('path' in call.args)) throw invalid('give either script or path, and not both');
+      const script = path === undefined ? call.args.script : await readScript(call, str(path) ?? '');
       return json(await behaviors.save(String(name), String(about), String(script), vars));
     },
     behavior_remove: async (call) => json(await behaviors.remove(String(call.args.name))),

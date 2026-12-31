@@ -40,6 +40,7 @@ keyring, which does not outlive a reboot.
 | `grace_ttl_s` | how long a running program outlives the page's connection: 60 s, at most 86400 |
 | `[[features.endpoints]]` `protocol` and `url` | `http` (`http://`, `https://`), `ws` (`ws://`, `wss://`), `tcp` (`tcp://`, or `tls://` with a verified certificate), `udp` (`udp://`) |
 | `auth`, with `secret_ref` | `none`, `bearer`, `token`, `ws-subprotocol`, `header` or `query` (named by `auth_name`), `preamble` (`tcp`: `preamble = "AUTH {secret}\n"`) |
+| `[features.file_read]` `enabled`, `roots` | reading and listing files inside `roots` (absolute folders), never writing. The page uses it for local links, for the `path` an agent gives an upload or a script, and for the player's own games: a folder `games` inside a root is on their menu by itself ([the guide](../docs/AGENT-WORLD-GUIDE.md#the-games-folder)) |
 
 ## Build and test
 

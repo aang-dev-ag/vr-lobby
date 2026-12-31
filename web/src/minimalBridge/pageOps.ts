@@ -10,6 +10,11 @@ import type { RulesLoadArgs } from '../world/rules/types.ts';
 import { WorldError, type EntityPatch, type EntitySpec, type PhysicsConfig } from '../world/types.ts';
 import type { RoomPage } from './mcp/tools.ts';
 
+type Rules = NonNullable<AgentLinkOptions['rules']>;
+
+/** Said where a game is to be forgotten that cannot be. */
+const IS_FILE = "is files in the games folder on your player's computer, so it stays on their wrist menu: only they can take it away, by deleting its folder there";
+
 const CONVO_KEY = /^c\d{1,9}$/;
 
 export interface PageOpsRunner extends RoomPage {
@@ -66,17 +71,31 @@ export function createPageOps(opts: PageOpsOptions): PageOpsRunner {
     return shot;
   };
 
+  const listRules = async (rules: Rules): Promise<Record<string, unknown>> => {
+    const saved = await rules.saved?.();
+    const problems = rules.problems?.() ?? [];
+    return { sets: rules.list(), friend: rules.friendSets(), ...(saved ? { saved } : {}), ...(problems.length ? { games_folder_problems: problems } : {}) };
+  };
+
+  const unloadRules = async (rules: Rules, name: string, forget: boolean): Promise<Record<string, unknown>> => {
+    const forgotten = forget && rules.forget?.(name) === true;
+    const unloaded = rules.unload(name);
+    const isFile = forget && ((await rules.saved?.()) ?? []).some((game) => game.name === name && game.folder);
+    if (!unloaded && !forgotten) {
+      if (isFile) throw new WorldError('invalid', `the game "${name}" ${IS_FILE}`);
+      throw new WorldError('not_found', `there is no rule set "${name}"; rules_list names them`);
+    }
+    return { unloaded: name, ...(isFile ? { note: `The game "${name}" ${IS_FILE}` } : {}) };
+  };
+
   /** The rule set ops; undefined for any other. */
   const runRulesOp = (op: string, args: Record<string, unknown>): unknown => {
     const { rules } = opts;
     if (!rules) return undefined;
     if (op === 'rules_load') return rules.load(args as RulesLoadArgs);
-    if (op === 'rules_list') return { sets: rules.list(), friend: rules.friendSets(), ...(rules.saved ? { saved: rules.saved() } : {}) };
+    if (op === 'rules_list') return listRules(rules);
     if (op !== 'rules_unload') return undefined;
-    const name = String(args.name);
-    const forgotten = args.forget === true && rules.forget?.(name) === true;
-    if (!rules.unload(name) && !forgotten) throw new WorldError('not_found', `there is no rule set "${name}"; rules_list names them`);
-    return { unloaded: name };
+    return unloadRules(rules, String(args.name), args.forget === true);
   };
 
   const caption = (args: Record<string, unknown>): Record<string, never> => {

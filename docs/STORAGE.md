@@ -9,7 +9,7 @@ between two computers. §9 lists what is left.
 |---|---|
 | `localStorage` (`main.ts`) | display name, backdrop, comfort settings, screens, pinned panels, game shelf and its choices, game table, agent voices muted, forwarded mouse, talk pick, AI agent on, helper opt-in, helper address and **token**, friend log |
 | `localStorage` (other modules) | personas, placements, saved games, body places, puppet voices, dictation history, changes seen and announced, agent **pairing token**, lobby link with its **private key** |
-| IndexedDB `vr-lobby.minimal-bridge.v1` | chat, agent panels, behaviors, memories, wakes, pictures, approvals, sessions, prefs (which hold further bridges and their **tokens**) |
+| IndexedDB `vr-lobby.minimal-bridge.v1` | chat, agent panels, behaviors, the games folder as last read, memories, wakes, pictures, approvals, sessions, prefs (which hold further bridges and their **tokens**) |
 | IndexedDB `vr-lobby.assets`, `vr-lobby.pictures`, `vr-lobby-person` | models, textures and sounds; picture history; the person key |
 | `sessionStorage` | the once-only reload after a live update (stays there) |
 | **Not saved at all** | the room's objects and physics, and running rule sets: they survive a live update, not a reload |

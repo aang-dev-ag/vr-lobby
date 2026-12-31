@@ -28,7 +28,7 @@ are there only while their thing is: a screen, a bridge, a hosted agent.
 |---|---|---|
 | Together | `profile.name`, `room.background`, `room.game_table`\*, `room.ideas` | |
 | | `games.load`, `games.shelf` | yes |
-| | `games.saved.<game>`, `games.delete.<game>` | |
+| | `games.saved.<game>` (also for a game in the games folder), `games.delete.<game>` | |
 | | `share.room`, `share.placement`, `share.persona` | |
 | Services ([SERVICES.md](SERVICES.md)) | `services.<side>.<kind>.<id>.share`, `.default`, `.model`, `.voice`, `.runs_mine`, `.runs_friend`, `.name` | yes |
 | | `speech.stt`, `speech.tts`, `speech.voice.<name>`, `speech.stt.language`, `speech.stt.model`, `speech.tts.voice`, `speech.tts.model`, `agents.agent`, `agents.tools.<name>` | yes |

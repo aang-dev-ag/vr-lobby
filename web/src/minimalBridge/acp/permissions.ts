@@ -20,7 +20,7 @@ import {
   type PermissionOptionKind,
 } from '../../agentUi/types.ts';
 import { isObject, type Json } from './client.ts';
-import { ROOM_SERVER, UNASKED_ROOM_TOOLS } from './roomTools.ts';
+import { readsFile, ROOM_SERVER, UNASKED_ROOM_TOOLS } from './roomTools.ts';
 import { SANDBOX_CLAUDE_TOOLS } from './sandbox.ts';
 
 export { ROOM_SERVER, UNASKED_ROOM_TOOLS };
@@ -555,7 +555,8 @@ export function decide(params: Json, policy: Policy): Decision {
     const source = claude?.mcpServer?.source;
     if (source === undefined || !SANDBOX_MCP_SOURCES.has(source)) return deny('only sandbox MCP servers are allowed');
     const tool = roomTool(toolCall);
-    return tool !== null && policy.ownTools.includes(tool) && once !== null ? { auto: once } : ask();
+    const unasked = tool !== null && policy.ownTools.includes(tool) && !readsFile(toolCall.rawInput);
+    return unasked && once !== null ? { auto: once } : ask();
   }
   if (toolName !== undefined && !SANDBOX_CLAUDE_TOOLS.includes(toolName)) {
     return deny(`tool "${cleanText(toolName, 40)}" is not whitelisted in the sandbox`);

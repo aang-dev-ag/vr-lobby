@@ -295,6 +295,11 @@ that carry the game's tag. This is the one way a set outlives a reload, and it t
 starts by itself. The save is checked before the set is loaded and written only after it loaded, so a set that does
 not run is not kept. Saved games are local to the player whose agent saved them.
 
+**Games as files** (`web/src/minimalBridge/games/`, behind the door `web/src/world/gamesFolder.ts`). A folder `games` that
+the bridge may read is listed with the saved games; format and rules: [the guide](AGENT-WORLD-GUIDE.md#the-games-folder).
+The page reads it with the bridge's `fs.list` and `fs.read`, checks it with the limits of `rules_load` and
+`behavior_save`, and keeps the texts in IndexedDB (`mb.games`), so that a game is there without the bridge too.
+
 **Limits.** 8 sets, 64 rules or 64 KiB of script each, 64 variables, 200 calls a second per set, and 8 rounds of rules
 triggering rules within a frame. What is over is dropped and logged. The set goes on.
 
@@ -340,7 +345,8 @@ through the same `WorldStore` calls a scene interaction uses. One validator ther
   more: it went with the earlier bridges.
 - **Uploading by path makes the bridge read a file.** Without it an agent would have to write a model out as base64,
   token by token. It works only where that bridge's `config.toml` turns `[features.file_read]` on, for files within
-  its `roots`; otherwise the agent sends `data_b64`.
+  its `roots`; otherwise the agent sends `data_b64`. `rules_load` and `behavior_save` take the `path` of a script in the
+  same way.
 - **Speech is written down by the page**, through a program or server the bridge reaches (§10).
 - The tool schemas repeat the limits so that an agent sees them before it tries.
 - Requests and events are queued in the page's MCP server, because an agent asks for them only when it is ready.
