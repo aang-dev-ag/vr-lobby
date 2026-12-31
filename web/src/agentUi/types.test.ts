@@ -253,8 +253,8 @@ describe('readState and the host frames', () => {
     expect(lines.permission!.detail[0]).toHaveLength(200);
     expect(lines.permission!.options).toEqual([]);
     expect(readAgent({ name: 'x', status: 'idle', mode: 'Manual\u202e', auto_approve: true })).toEqual({ name: 'x', status: 'idle', mode: 'Manual' });
-    expect(readAgent({ name: 'x', status: 'idle', auto_approve: 'yes', confirm: { id: 'c1', kind: 'auto_approve' } })).toEqual({ name: 'x', status: 'idle', confirm: { id: 'c1', kind: 'auto_approve' } });
-    for (const confirm of [{ id: 'c1', kind: 'other' }, { id: '', kind: 'auto_approve' }, 'c1']) expect(readAgent({ name: 'x', status: 'idle', confirm })).toEqual({ name: 'x', status: 'idle' });
+    expect(readAgent({ name: 'x', status: 'idle', auto_approve: 'yes', confirm: { id: 'c1', kind: 'permission_mode' } })).toEqual({ name: 'x', status: 'idle', confirm: { id: 'c1', kind: 'permission_mode' } });
+    for (const confirm of [{ id: 'c1', kind: 'other' }, { id: '', kind: 'permission_mode' }, 'c1']) expect(readAgent({ name: 'x', status: 'idle', confirm })).toEqual({ name: 'x', status: 'idle' });
     expect(readChange({ label: 'Added the timer widget', changes: [{ kind: 'added', what: 'widget', id: 'timer' }, 4] })).toEqual({
       label: 'Added the timer widget',
       changes: [{ kind: 'added', what: 'widget', id: 'timer' }],

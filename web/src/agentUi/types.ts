@@ -236,7 +236,7 @@ export interface HostedAgent {
   /** Why the agent is not in the mode chosen for it, and asks every time: it has no such mode, or did not take it. */
   permission_note?: string;
   /** The player is to confirm that the mode of `title` goes on. `title` is the host's own question. */
-  confirm?: { id: string; kind: 'auto_approve'; title?: string };
+  confirm?: { id: string; kind: 'permission_mode'; title?: string };
   /** The player stopped this conversation; queued prompts and wakes wait until it is resumed. */
   paused?: true;
 }
@@ -617,9 +617,9 @@ export function readAgent(raw: unknown): HostedAgent | null {
     if (model) agent.model = model;
     const effort = readConfigSelector(raw.effort, MAX_EFFORT_OPTIONS);
     if (effort) agent.effort = effort;
-    if (isObj(raw.confirm) && raw.confirm.kind === 'auto_approve' && typeof raw.confirm.id === 'string' && raw.confirm.id !== '' && raw.confirm.id.length <= 200) {
+    if (isObj(raw.confirm) && raw.confirm.kind === 'permission_mode' && typeof raw.confirm.id === 'string' && raw.confirm.id !== '' && raw.confirm.id.length <= 200) {
       const title = cleanText(raw.confirm.title, MAX_TEXT);
-      agent.confirm = { id: raw.confirm.id, kind: 'auto_approve', ...(title ? { title } : {}) };
+      agent.confirm = { id: raw.confirm.id, kind: 'permission_mode', ...(title ? { title } : {}) };
     }
     const permissions = readConfigSelector(raw.permissions, MAX_EFFORT_OPTIONS);
     if (permissions) agent.permissions = permissions;

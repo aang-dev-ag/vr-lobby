@@ -72,7 +72,7 @@ interface PersonaFrame {
   prompt?: { id: number } | null;
   assistant?: { agent: { offer: string } };
   running?: Array<{ id: string; convo?: string }>;
-  approvals?: Array<{ persona_id: string; peer: string; auto_approve?: boolean }>;
+  approvals?: Array<{ persona_id: string; peer: string; mode?: string }>;
 }
 
 const quiet = () => new Promise((resolve) => setTimeout(resolve, 150));
@@ -143,7 +143,7 @@ describe('the owner speaks to an empty room', () => {
     own('list my files');
     await vi.waitFor(() => expect(bridge.agents[0]?.prompt).toBeTruthy());
     expect(state()?.approvals).toMatchObject([{ persona_id: ASSISTANT_ID, peer: 'self' }]);
-    expect(state()?.approvals?.[0].auto_approve).not.toBe(true);
+    expect(state()?.approvals?.[0].mode).toBeUndefined();
     const question = bridge.agent.ask({ kind: 'edit', title: 'Edit notes', locations: [{ path: '/work/notes.txt' }], rawInput: { file_path: '/work/notes.txt', new_string: 'hi' } });
     await vi.waitFor(() => expect(link.hostedAgent?.permission).toBeDefined());
     await quiet();

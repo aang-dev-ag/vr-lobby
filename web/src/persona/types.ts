@@ -108,7 +108,6 @@ export function readPersona(v: unknown): PersonaV2 | null {
     mcp: picks,
     ...(color !== undefined ? { color } : {}),
   };
-  if (v.auto_approve === true) persona.auto_approve = true;
   if (isObject(voice) && plain(voice.owner, 44) && plain(voice.offer, 24)) {
     persona.voice = { owner: voice.owner, offer: voice.offer, ...(plain(voice.voice, 64) ? { voice: voice.voice } : {}) };
   }

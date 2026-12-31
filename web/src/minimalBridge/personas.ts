@@ -14,7 +14,7 @@ import type {
   AnswerFrame,
   ApprovalPromptExt,
   AssistantFrame,
-  AutoApproveGrant,
+  ModeGrant,
   DeleteFrame,
   ForgetFrame,
   MoveGrant,
@@ -26,7 +26,7 @@ import type {
   PutAway,
   ResetFrame,
   SayFrame,
-  SetAutoApproveFrame,
+  SetPermissionsFrame,
   StartFrame,
   StartWish,
   StateMessage,
@@ -136,7 +136,9 @@ export async function personaDigest(p: PersonaV2): Promise<string> {
     mcp: p.mcp
       .map((m) => ({ owner: m.owner, offer: m.offer, tools: sortedSet(m.tools) }))
       .sort((a, b) => order(a.owner, b.owner) || order(a.offer, b.offer)),
-    auto_approve: p.auto_approve === true,
+    // A recipe once had a switch of this name. It is gone, and stays here as it was when off, so that every
+    // approval given before still stands. The permission mode is on the approval (`StoredApproval.mode`).
+    auto_approve: false,
   };
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical(same)));
   return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -263,8 +265,6 @@ export interface MinimalPersonaHost extends PersonaHost {
 /** The mode of an approval; one from before modes were chosen stands for the agent's `auto` mode. */
 const modeOfGrant = (g: Pick<StoredApproval, 'mode' | 'auto_approve'> | undefined): string | null => g?.mode ?? (g?.auto_approve === true ? CLASSIFIER_MODE : null);
 
-/** The mode chosen in the approval window; the yes of a page from before modes were chosen stands for the agent's `auto` mode. */
-const modeOfAnswer = (frame: AnswerFrame): string | null => frame.mode ?? (frame.auto_approve === true ? CLASSIFIER_MODE : null);
 
 interface Approval extends StoredApproval {
   persona_name?: string;
@@ -441,7 +441,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       ...(opts.stage?.plain?.().length ? { plain: opts.stage.plain() } : {}),
       ...(opts.memory ? { memories: opts.memory.all().map((m) => ({ instance: m.convo, name: m.name, notes: m.notes })) } : {}),
       approvals: [...grants.values()].map(
-        (g): Grant & MoveGrant & AutoApproveGrant => ({
+        (g): Grant & MoveGrant & ModeGrant => ({
           persona_id: g.persona_id,
           persona_name: g.persona_name ?? g.persona_id,
           rev: g.rev ?? 0,
@@ -584,8 +584,8 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     const offers = offered();
     const lines = [peer.key === SELF ? 'For: you.' : ours(persona.agent.owner) ? `For: ${friendName(peer)}, when they talk to it.` : `For: the persona of ${friendName(peer)}.`];
     const warnings: string[] = [];
-    const canAutoApprove = ours(persona.agent.owner);
-    if (canAutoApprove) {
+    const canChoosePermissions = ours(persona.agent.owner);
+    if (canChoosePermissions) {
       const offer = offers.agents.find((a) => a.id === persona.agent.offer);
       if (!offer) throw new Error('this bridge does not offer what it runs on');
       const { model, effort } = persona.agent;
@@ -626,7 +626,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       lines,
       detail: persona.instructions,
       warnings,
-      ...(canAutoApprove ? { can_auto_approve: true as const, modes: opts.modesOf?.(persona.agent.offer) ?? [] } : {}),
+      ...(canChoosePermissions ? { can_choose_mode: true as const, modes: opts.modesOf?.(persona.agent.offer) ?? [] } : {}),
     };
   };
 
@@ -717,7 +717,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     const helper = assistant();
     if (!helper || checkPersona(helper) !== null) return;
     const digest = await versionOf(helper);
-    if (grants.has(approvalKey(SELF, ASSISTANT_ID, digest))) return setGrantMode({ type: 'persona.auto_approve', persona_id: ASSISTANT_ID, digest, peer: SELF, on, mode });
+    if (grants.has(approvalKey(SELF, ASSISTANT_ID, digest))) return setGrantMode({ type: 'persona.permissions', persona_id: ASSISTANT_ID, digest, peer: SELF, on, mode });
     const choice = on ? choiceOf(ASSISTANT_ID, mode) : null;
     if (!choice || !(await askCall(modeQuestion(helper.name, 'you', choice))).allow) return;
     await grant(helper, digest, { key: SELF, name: 'you' }, false, choice.id);
@@ -725,7 +725,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     tellState();
   };
 
-  const setGrantMode = async (frame: SetAutoApproveFrame): Promise<void> => {
+  const setGrantMode = async (frame: SetPermissionsFrame): Promise<void> => {
     const wanted = frame.mode ?? CLASSIFIER_MODE;
     if (frame.persona_id === ASSISTANT_ID && frame.digest === '') return setAssistantMode(frame.on, wanted);
     const key = approvalKey(frame.peer, frame.persona_id, frame.digest);
@@ -925,7 +925,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
   const handle = async (frame: PageMessage): Promise<void> => {
     if (disposed) return;
     // Only this page's own window sends it: it is not among the `persona.*` frames of linkFrames.ts.
-    const raw = frame as unknown as ForgetFrame | SetAutoApproveFrame;
+    const raw = frame as unknown as ForgetFrame | SetPermissionsFrame;
     if (raw.type === 'persona.forget') {
       // Gone already is as good: the notes' change tells the page.
       if (opts.memory?.all().some((m) => m.convo === raw.instance && m.notes.some((n) => n.name === raw.note))) opts.memory.remove(raw.instance, raw.note);
@@ -945,7 +945,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     if (own.type === 'persona.rename' || own.type === 'persona.adopt') return relabel(own);
     const runsOn = frame as unknown as AssistantFrame;
     if (runsOn.type === 'persona.assistant') return retune(runsOn.agent);
-    if (raw.type === 'persona.auto_approve') {
+    if (raw.type === 'persona.permissions') {
       // Not awaited: turning it on waits for a press that arrives as a later frame on this queue.
       void setGrantMode(raw);
       return;
@@ -956,7 +956,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       case 'persona.ask':
         return ask(frame.persona, frame.for_friend);
       case 'persona.answer':
-        return answer(frame.id, frame.allow, frame.session, modeOfAnswer(frame));
+        return answer(frame.id, frame.allow, frame.session, (frame as AnswerFrame).mode ?? null);
       case 'persona.revoke': {
         const key = approvalKey(frame.peer, frame.persona_id, frame.digest);
         grants.delete(key);

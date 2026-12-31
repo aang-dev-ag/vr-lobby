@@ -1,7 +1,7 @@
 /** What the Assistant runs on: chosen on its page, kept by its own host, and taken by the one in the room. */
 import { permissionChoice } from '../../agentUi/permissionModes.ts';
 import { describe, expect, it } from 'vitest';
-import { ASSISTANT_ID, type AssistantFrame, type PersonaV2, type SetAutoApproveFrame, type StateMessage } from '../../persona/instances.ts';
+import { ASSISTANT_ID, type AssistantFrame, type PersonaV2, type SetPermissionsFrame, type StateMessage } from '../../persona/instances.ts';
 import type { BridgeMessage, PageMessage, Prompt } from '../../world/linkFrames.ts';
 import type { MinimalBridgePrefs, MinimalStorage } from '../contracts.ts';
 import { createPersonaHost, versionOf } from '../personas.ts';
@@ -174,7 +174,7 @@ describe('choosing what the Assistant runs on', () => {
 
 describe('the permission mode on the Assistant’s page', () => {
   /** As the page sends it: a mode of its agent, or without one that it asks again. */
-  const unasked = (on: boolean, mode = 'auto'): SetAutoApproveFrame => ({ type: 'persona.auto_approve', persona_id: ASSISTANT_ID, digest: '', peer: 'self', on, ...(on ? { mode } : {}) });
+  const unasked = (on: boolean, mode = 'auto'): SetPermissionsFrame => ({ type: 'persona.permissions', persona_id: ASSISTANT_ID, digest: '', peer: 'self', on, ...(on ? { mode } : {}) });
 
   it('is asked in the owner’s window, and holds across a change of model', async () => {
     const { send, call, choose, state, prompt, host } = await world();

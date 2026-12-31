@@ -9,7 +9,7 @@ import type { BridgeMessage, LinkContentKind, PageMessage, Picture } from './lin
 import type { AssetInfo, AssetListing } from './assets/worldAssets';
 import type { CaptureView } from '../scene/captureTypes';
 import type { Change, HostedAgent, ProvidersState } from '../agentUi/types';
-import type { AutoApproveWish } from '../agentUi/hostedView';
+import type { PermissionWish } from '../agentUi/hostedView';
 import type { AgentSessions, AgentInfo, AgentRef, ChatMessage } from './agentChat';
 import type { PhysicsConfig, WorldEntity, WorldEvent, WorldStore } from './types';
 import type { SavedGameInfo } from './rules/savedGames';
@@ -379,7 +379,7 @@ export interface AgentLink {
   setAgentConfig(kind: 'model' | 'effort', value: string): boolean;
   answerPermission(id: string, optionId?: string): boolean;
   resolveChange(action: 'keep' | 'undo'): boolean;
-  setAutoApprove(wish: AutoApproveWish): boolean;
+  setPermissionMode(wish: PermissionWish): boolean;
   /** The player put a puppet away: that of a T3 Code thread settles the thread. Only the Minimal Bridge client has such. */
   putAway?(key: string): void;
   /** The bridge can tell its configuration; false unless `connected`, and with an older bridge. */

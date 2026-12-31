@@ -233,14 +233,14 @@ describe('pressing the agent panel', () => {
   it('turns a mode on only through the question, whose buttons are guarded', async () => {
     const s = await setup();
     clock.ms = 1000;
-    s.model.setAgent(readAgent({ name: 'A', status: 'idle', confirm: { id: 'c1', kind: 'auto_approve', title: 'Turn it on?' } }));
+    s.model.setAgent(readAgent({ name: 'A', status: 'idle', confirm: { id: 'c1', kind: 'permission_mode', title: 'Turn it on?' } }));
     s.click('host:confirm:on');
-    expect(s.calls.onAutoApprove).not.toHaveBeenCalled();
+    expect(s.calls.onPermissionMode).not.toHaveBeenCalled();
     clock.ms = 1500;
     s.click('host:confirm:on');
     s.click('host:confirm:cancel');
-    expect(s.calls.onAutoApprove).toHaveBeenCalledTimes(1);
-    expect(s.calls.onAutoApprove).toHaveBeenLastCalledWith({ on: true, id: 'c1' });
+    expect(s.calls.onPermissionMode).toHaveBeenCalledTimes(1);
+    expect(s.calls.onPermissionMode).toHaveBeenLastCalledWith({ on: true, id: 'c1' });
     expect(s.calls.onInput).not.toHaveBeenCalled();
   });
 
@@ -253,21 +253,21 @@ describe('pressing the agent panel', () => {
     s.click('host:pick:mode');
     s.click('host:select:mode:auto');
     // The host asks before one that does not ask about everything goes on: the press only says which.
-    expect(s.calls.onAutoApprove).toHaveBeenLastCalledWith({ on: true, mode: 'auto' });
+    expect(s.calls.onPermissionMode).toHaveBeenLastCalledWith({ on: true, mode: 'auto' });
     expect(s.calls.onSetConfig).not.toHaveBeenCalled();
   });
 
   it('guards the buttons again when a question comes in under the one about a mode, or is left of it', async () => {
     const s = await setup();
-    const confirm = { id: 'c1', kind: 'auto_approve' };
+    const confirm = { id: 'c1', kind: 'permission_mode' };
     s.model.setAgent(readAgent({ name: 'A', status: 'working', confirm }));
     clock.ms = 1000;
     s.model.setAgent(readAgent({ ...PERMISSION_AGENT, confirm }));
     s.click('host:confirm:on-waiting');
-    expect(s.calls.onAutoApprove).not.toHaveBeenCalled();
+    expect(s.calls.onPermissionMode).not.toHaveBeenCalled();
     clock.ms = 2000;
     s.click('host:confirm:on-waiting');
-    expect(s.calls.onAutoApprove).toHaveBeenLastCalledWith({ on: true, id: 'c1', permissionId: 'perm-1' });
+    expect(s.calls.onPermissionMode).toHaveBeenLastCalledWith({ on: true, id: 'c1', permissionId: 'perm-1' });
     s.model.setAgent(readAgent(PERMISSION_AGENT));
     s.click('host:permission:allow');
     expect(s.calls.onPermission).not.toHaveBeenCalled();

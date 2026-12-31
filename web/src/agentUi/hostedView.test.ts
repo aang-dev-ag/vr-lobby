@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LIVE_REPLY_MAX, LiveReply, PanelNews, askKey, autoApproveAsk, canRestart, canResume, canStop, hostedStatusText } from './hostedView.ts';
+import { LIVE_REPLY_MAX, LiveReply, PanelNews, askKey, permissionAsk, canRestart, canResume, canStop, hostedStatusText } from './hostedView.ts';
 import { PERMISSION_AGENT, TIMER_PANEL } from './samples.ts';
 import { readAgent } from './types.ts';
 
@@ -13,24 +13,24 @@ describe('the hosted agent in words', () => {
 });
 
 describe('the question before a mode goes on in which the agent asks less', () => {
-  const confirm = { id: 'c1', kind: 'auto_approve' };
+  const confirm = { id: 'c1', kind: 'permission_mode' };
 
   it('says what it means, and takes a waiting question along only by a button of its own', () => {
-    const alone = autoApproveAsk(readAgent({ name: 'A', status: 'idle', confirm })!)!;
+    const alone = permissionAsk(readAgent({ name: 'A', status: 'idle', confirm })!)!;
     expect(alone).toMatchObject({ heading: 'Permissions', title: 'The agent will ask you about less. Turn it on?' });
     expect(alone.buttons.map((b) => b.wish)).toEqual([{ on: true, id: 'c1' }, { on: false }]);
-    const waiting = autoApproveAsk(readAgent({ ...PERMISSION_AGENT, confirm })!)!;
+    const waiting = permissionAsk(readAgent({ ...PERMISSION_AGENT, confirm })!)!;
     expect(waiting.detail.join(' ')).toContain('npm install left-pad');
     expect(waiting.buttons.map((b) => b.wish)).toEqual([{ on: true, id: 'c1' }, { on: true, id: 'c1', permissionId: 'perm-1' }, { on: false }]);
     const { permission } = PERMISSION_AGENT;
     const forGood = { ...PERMISSION_AGENT, confirm, permission: { ...permission, options: permission.options.slice(1) } };
-    expect(autoApproveAsk(readAgent(forGood)!)!.buttons).toHaveLength(2);
-    expect(autoApproveAsk(readAgent(PERMISSION_AGENT)!)).toBeNull();
+    expect(permissionAsk(readAgent(forGood)!)!.buttons).toHaveLength(2);
+    expect(permissionAsk(readAgent(PERMISSION_AGENT)!)).toBeNull();
   });
 
   it('asks in the host’s words for the mode that was chosen', () => {
     const title = 'In the mode "Auto", Claude will decide routine things itself, using its own safety check, and ask you about the rest. Turn it on?';
-    const ask = autoApproveAsk(readAgent({ name: 'A', status: 'idle', confirm: { ...confirm, title } })!)!;
+    const ask = permissionAsk(readAgent({ name: 'A', status: 'idle', confirm: { ...confirm, title } })!)!;
     expect(ask).toMatchObject({ heading: 'Permissions', title });
     expect(ask.buttons.map((b) => b.wish)).toEqual([{ on: true, id: 'c1' }, { on: false }]);
   });

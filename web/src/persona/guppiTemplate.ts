@@ -115,7 +115,6 @@ export function applyGuppiTemplate(existing: PersonaV2, args: ApplyGuppiTemplate
     ...(voice !== undefined ? { voice: { owner: voice.owner, offer: voice.offer, ...(voice.voice !== undefined ? { voice: voice.voice } : {}) } } : {}),
     room_tools: [...(args.roomTools ?? GUPPI_DEFAULT_ROOM_TOOLS)],
     mcp: existing.mcp.map((m) => ({ ...m, tools: [...m.tools] })),
-    ...(existing.auto_approve !== undefined ? { auto_approve: existing.auto_approve } : {}),
     color: args.color ?? GUPPI_DEFAULT_COLOR,
   };
 }

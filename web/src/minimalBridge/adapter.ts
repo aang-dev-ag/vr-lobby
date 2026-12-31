@@ -536,7 +536,7 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     putAway: (key) => live()?.mcp.hub.putAway(key),
     setAgentConfig: (kind, value) => sendUnlessGone((acp) => acp.setAgentConfig(kind, value)),
     answerPermission: (id, optionId) => sendUnlessGone((acp) => acp.answerPermission(id, optionId)),
-    setAutoApprove: (wish) => sendUnlessGone((acp) => acp.setAutoApprove(wish)),
+    setPermissionMode: (wish) => sendUnlessGone((acp) => acp.setPermissionMode(wish)),
 
     sendUiInput: (input) => live()?.agentUi.sendUiInput(input) ?? false,
     resolveChange: (action) => live()?.agentUi.resolveChange(action) ?? false,

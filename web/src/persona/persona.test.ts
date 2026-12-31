@@ -150,6 +150,12 @@ describe('persona protocol v2 and v1 compatibility', () => {
     expect(peer0.version).toBe(1);
   });
 
+  it('drops the switch a recipe once had: the permission mode is on the owner’s approval', () => {
+    const kept = { id: 'guppi', rev: 3, name: 'GUPPI', instructions: 'Hold station.', agent: { owner: 'o1', offer: 'claude' }, room_tools: [], mcp: [] };
+    expect(readPersona({ ...kept, auto_approve: true })).toEqual(readPersona(kept));
+    expect(readPersona({ ...kept, auto_approve: true })).not.toHaveProperty('auto_approve');
+  });
+
   it('reads and downgrades effort, color, and efforts cleanly', () => {
     expect(normalizePersonaColor('#2EC4B6')).toBe('#2ec4b6');
     expect(normalizePersonaColor('teal')).toBeUndefined();

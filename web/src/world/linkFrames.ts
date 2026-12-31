@@ -55,12 +55,7 @@ rev: number, name: string, instructions: string, agent: AgentPick, voice?: Voice
 /**
  * Ids of [`ToolGroup`]s.
  */
-room_tools: Array<string>, mcp: Array<McpPick>, 
-/**
- * The bridge answers its agent's permission questions itself (`allow_once`), for whoever may
- * talk to it. Part of what its owner approves.
- */
-auto_approve?: boolean, };
+room_tools: Array<string>, mcp: Array<McpPick>, };
 
 /**
  * The other player, as the page has made them prove it.

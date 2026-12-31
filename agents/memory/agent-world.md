@@ -105,8 +105,8 @@ it says otherwise, a point was read from the code.
     twice, as `modes` and as a config option, and reports a change only through the option.
   - `session/set_mode` has an empty answer. An update that follows an answer closely is handled before the answer resolves, so
     modes must be read off the stream, in order, and not from the awaited result.
-  - Auto-approve is a switch of the player's, not a mode: the host chrome's switch and `web/src/minimalBridge/voiceCommands.ts`
-    for speech are the only ways to it, and nothing of the agent's may become a third. Its place in the panel's header is fixed, so that a press meant for Stop or ✕ never
+  - Which permission mode an agent runs in is the player's choice (**Permissions**), and nothing answers a question for them: the host chrome's picker and `web/src/minimalBridge/voiceCommands.ts`
+    for speech ("auto mode on", "ask every time") are the only ways to it, and nothing of the agent's may become a third. Its place in the panel's header is fixed, so that a press meant for Stop or ✕ never
     lands on it.
   - OpenCode without an account offers free hosted models and takes prompts (from its `session/new` answer, 2026-12-27).
   - **Isolation:** the page sets an agent's variables and private folders when it starts it
@@ -148,7 +148,7 @@ it says otherwise, a point was read from the code.
 - **Who a request is from, 2026-12-30** (the owner's ask): every way into an agent is stamped with the player
   (`web/src/ui/guest.ts`). `guestActing()` is only true synchronously, so the stamp is stored where the answer comes
   later: on a queued prompt (`Waiting.player`; before, a friend's queued words ran as the owner's and got their
-  auto-approve), on a rule set (`actor`, its wake) and on a panel timer.
+  permission mode), on a rule set (`actor`, its wake) and on a panel timer.
 
 - **Shared conversation windows, 2026-12-27**: a window is shown to the other player until its owner makes it private (`ChatWindows.privateKeys`; before 2026-12-30 only once they shared it); `ChatShareSender` sends `chat_window` control messages (protocol/README.md) and `FriendChatWindows` draws them read-only at the same scene coordinates, on the assumption that both pages use one room frame, as avatars and world objects do. Seen in `chatWindowPreview.html?friend` with a mouse; not tried between two pages or in a headset. The flat page has no share button, and the agent's widget panel is not shared.
 

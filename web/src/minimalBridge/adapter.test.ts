@@ -198,7 +198,7 @@ describe('the Minimal Bridge link', () => {
         'Auto: decides routine things itself, asks about the rest',
       ]));
       // The friend's words are words for the agent, whatever they say.
-      link.sendRequest('auto approve on', { source: 'voice', player: 'friend' });
+      link.sendRequest('auto mode on', { source: 'voice', player: 'friend' });
       expect(link.hostedAgent?.confirm).toBeUndefined();
       await vi.waitFor(() => expect(link.hostedAgent?.status).toBe('working'));
       expect(shown()).toBe('default');
@@ -206,13 +206,13 @@ describe('the Minimal Bridge link', () => {
       expect(link.setBridgeSetting('permissions', 'auto')).toBe(true);
       expect(shown()).toBe('default');
       const id = link.hostedAgent?.confirm?.id ?? '';
-      expect(link.setAutoApprove({ on: true, id })).toBe(true);
+      expect(link.setPermissionMode({ on: true, id })).toBe(true);
       await vi.waitFor(() => expect(shown()).toBe('auto'));
       expect(link.setBridgeSetting('permissions', 'default')).toBe(true);
       await vi.waitFor(() => expect(shown()).toBe('default'));
       expect(link.setBridgeSetting('permissions', 'bypassPermissions')).toBe(false);
 
-      link.sendRequest('auto approve on', { source: 'voice' });
+      link.sendRequest('auto mode on', { source: 'voice' });
       await vi.waitFor(() => expect(link.hostedAgent?.confirm).toBeDefined());
     } finally {
       FakeAgent.reset();

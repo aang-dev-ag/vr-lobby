@@ -10,7 +10,7 @@ const answer = (text: string): ChatMessage => ({ id: ++serial, at_ms: 0, from: '
 
 describe('a conversation window shown to the other player', () => {
   it('is told in names they can read, without what was the owner\'s business', () => {
-    const chat = [said('make a ball', { taken_by: agent }), answer('Done.'), said('auto approve on', { host: 'auto-approve is on' }), said('lost', { undelivered: true })];
+    const chat = [said('make a ball', { taken_by: agent }), answer('Done.'), said('auto mode on', { host: 'permissions: auto mode asked for' }), said('lost', { undelivered: true })];
     expect(sharedLines(chat, 'Abe')).toEqual([
       { agent: false, who: 'Abe', text: 'make a ball', id: chat[0].id },
       { agent: true, who: 'Claude Code', text: 'Done.', id: chat[1].id },

@@ -38,7 +38,7 @@ export function canRestart(agent: HostedAgent): boolean {
 }
 
 /** Whether its permission mode can be chosen: there is an agent that could ask something. */
-export function canAutoApprove(agent: HostedAgent): boolean {
+export function canChoosePermissions(agent: HostedAgent): boolean {
   return agent.status === 'idle' || canStop(agent);
 }
 
@@ -47,7 +47,7 @@ export function canAutoApprove(agent: HostedAgent): boolean {
  * `id`. `on: false` without either: every agent asks again. `permissionId`: the waiting question they want
  * allowed with it.
  */
-export interface AutoApproveWish {
+export interface PermissionWish {
   on: boolean;
   id?: string;
   permissionId?: string;
@@ -55,19 +55,19 @@ export interface AutoApproveWish {
 }
 
 /** What the host asks before a mode goes on in which the agent asks less. The words are the host's own, never the agent's. */
-export interface AutoApproveAsk {
+export interface PermissionAsk {
   heading: string;
   title: string;
   /** What waits now, in the agent's words. */
   detail: string[];
-  buttons: Array<{ key: 'on' | 'on-waiting' | 'cancel'; label: string; wish: AutoApproveWish }>;
+  buttons: Array<{ key: 'on' | 'on-waiting' | 'cancel'; label: string; wish: PermissionWish }>;
 }
 
-export function autoApproveAsk(agent: HostedAgent): AutoApproveAsk | null {
+export function permissionAsk(agent: HostedAgent): PermissionAsk | null {
   if (!agent.confirm) return null;
   const { id } = agent.confirm;
   const waiting: Permission | undefined = agent.permission;
-  const buttons: AutoApproveAsk['buttons'] = [{ key: 'on', label: 'Turn on', wish: { on: true, id } }];
+  const buttons: PermissionAsk['buttons'] = [{ key: 'on', label: 'Turn on', wish: { on: true, id } }];
   // The one question that waits: once, or not at all.
   if (waiting?.options.some((o) => o.kind === 'allow_once')) {
     buttons.push({ key: 'on-waiting', label: 'Turn on and allow this', wish: { on: true, id, permissionId: waiting.id } });

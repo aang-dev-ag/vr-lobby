@@ -282,12 +282,12 @@ describe('the frame', () => {
     expect(l.hits.map((h) => h.key)).toEqual(['host:select:mode:default', 'host:select:mode:auto', 'host:picker:close']);
     expect(texts(l).map((o) => o.text).join(' ')).toContain('Auto · decides routine things itself');
     // Not while the host's own question about a mode is up, nor of an agent that could ask nothing.
-    expect(content({ name: 'A', status: 'idle', permissions, confirm: { id: 'c1', kind: 'auto_approve', title: 'Turn it on?' } }).chips!.some((b) => b.id.startsWith('pick:mode'))).toBe(false);
+    expect(content({ name: 'A', status: 'idle', permissions, confirm: { id: 'c1', kind: 'permission_mode', title: 'Turn it on?' } }).chips!.some((b) => b.id.startsWith('pick:mode'))).toBe(false);
     expect(of('stopped', { permissions }).chips!.some((b) => b.id.startsWith('pick:mode'))).toBe(false);
   });
 
   it('asks before a mode goes on, with the question of the agent on it', () => {
-    const c = content({ ...PERMISSION_AGENT, confirm: { id: 'c1', kind: 'auto_approve', title: 'In the mode "Auto", A will ask you about the rest. Turn it on?' } });
+    const c = content({ ...PERMISSION_AGENT, confirm: { id: 'c1', kind: 'permission_mode', title: 'In the mode "Auto", A will ask you about the rest. Turn it on?' } });
     const l = layoutElements(c.dialog!, PANEL_PX, measure);
     expect(l.hits.map((h) => h.key)).toEqual(['host:confirm:c1:perm-1:on', 'host:confirm:c1:perm-1:on-waiting', 'host:confirm:c1:perm-1:cancel']);
     const all = texts(l).map((o) => o.text).join(' ');

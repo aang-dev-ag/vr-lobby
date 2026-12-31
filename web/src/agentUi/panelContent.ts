@@ -1,7 +1,7 @@
 import { ownerOnly, type BarButton, type UiContent, type UiElement } from '../ui/elements.ts';
 import { fitText, type Measure } from '../ui/text.ts';
 import { SPACE, TYPE, type Tone } from '../ui/theme.ts';
-import { autoApproveAsk, canAutoApprove, canRestart, canResume } from './hostedView.ts';
+import { permissionAsk, canChoosePermissions, canRestart, canResume } from './hostedView.ts';
 import {
   PANEL_WIDTH,
   formatValue,
@@ -58,7 +58,6 @@ export type HostTarget =
   | 'keep'
   | 'undo'
   | 'close'
-  | 'auto-approve'
   | `confirm:${'on' | 'on-waiting' | 'cancel'}`
   | 'cancel-permission'
   | `permission:${string}`
@@ -115,7 +114,7 @@ export interface ContentInput {
   restarting?: boolean;
   /** Configured ACP providers for the chips and the picker. */
   providers?: ProvidersState;
-  /** The open selector (never over a permission or auto-approve question). */
+  /** The open selector (never over a permission question or the confirmation of a mode). */
   picker?: { kind: PickerKind; page: number } | null;
   /** Leaves the close button out, where the surroundings have one of their own. */
   noClose?: boolean;
@@ -316,7 +315,7 @@ function sessionList(agent: HostedAgent | null, sessions: NonNullable<ContentInp
  */
 function asking(agent: HostedAgent | null, acts: PanelActs): Dialog | null {
   const permission = agent?.status === 'waiting-permission' ? agent.permission : undefined;
-  const confirm = agent ? autoApproveAsk(agent) : null;
+  const confirm = agent ? permissionAsk(agent) : null;
   const ask = confirm ?? permission;
   if (!ask) return null;
   // What it asks for is done on its owner's computer, so its owner answers.
@@ -397,7 +396,7 @@ function chips(input: ContentInput, acts: PanelActs, measure: Measure, permissio
   }
   // Chosen also while it works: the next thing it does goes by it.
   const modes = agent.permissions;
-  if (modes && canAutoApprove(agent) && !agent.confirm) {
+  if (modes && canChoosePermissions(agent) && !agent.confirm) {
     selectors.push({ kind: 'mode', label: `Permissions: ${modes.options.find((o) => o.value === modes.current)?.name ?? modes.current}`, enabled: true, mine: true });
   }
   const picker = input.picker && choices(input.picker.kind, input.providers, agent).length > 0 ? input.picker.kind : null;

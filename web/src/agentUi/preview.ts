@@ -103,7 +103,7 @@ const SAMPLES: Sample[] = [
     name: 'permissions-ask',
     setup: ({ model }) => {
       model.applyUi({ revision: 3, panel: TIMER_PANEL, state: TIMER_STATE, errors: [] });
-      model.setAgent(readAgent({ ...PERMISSION_AGENT, permissions: PERMISSIONS, confirm: { id: 'c1', kind: 'auto_approve', title: 'In the mode "Auto", Claude Code will decide routine things itself, using its own safety check, and ask you about the rest. Turn it on?' } }));
+      model.setAgent(readAgent({ ...PERMISSION_AGENT, permissions: PERMISSIONS, confirm: { id: 'c1', kind: 'permission_mode', title: 'In the mode "Auto", Claude Code will decide routine things itself, using its own safety check, and ask you about the rest. Turn it on?' } }));
     },
   },
   {
@@ -151,7 +151,7 @@ for (const sample of SAMPLES) {
     onPermission: (id, option) => log.push(`permission ${id} ${option}`),
     onChangeAction: (action) => log.push(`change ${action}`),
     onClose: () => log.push('close'),
-    onAutoApprove: (wish) => log.push(`auto-approve ${JSON.stringify(wish)}`),
+    onPermissionMode: (wish) => log.push(`permission mode ${JSON.stringify(wish)}`),
   });
   sample.setup(panel);
   panel.flatShown = true;

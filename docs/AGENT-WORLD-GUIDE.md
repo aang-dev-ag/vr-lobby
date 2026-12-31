@@ -287,8 +287,8 @@ your PC.
 
 An agent that the page [hosts](ACP-AGENT-UI.md) through the bridge asks you before it runs a command. Under **Permissions**, in the drawer
 or on its panel, you pick one of the agent's own modes instead: in Claude's "Auto" it decides routine things itself with its
-safety check and still asks you about the rest. Nothing says yes for you. "Auto approve on" by voice asks for that mode,
-which you confirm on its window; "auto approve off" has every agent ask again at once.
+safety check and still asks you about the rest. Nothing says yes for you. "Auto mode on" by voice asks for that mode,
+which you confirm on its window; "auto mode off" or "ask every time" has every agent ask again at once.
 
 ---
 

@@ -11,7 +11,7 @@ function world() {
   const changes: string[] = [];
   const view = (key: string, label: string): SettingView => ({ key, section: 'Sound & voice', group: 'Voice', label, kind: 'toggle', value: 'off' });
   const access: AgentSettings = {
-    list: () => [view('sound.microphone', 'Your microphone'), view('agents.auto_approve', 'Auto-approve')],
+    list: () => [view('sound.microphone', 'Your microphone'), view('agents.lend', 'Lend to your friend')],
     change: (key, value, who) => {
       changes.push(`${who}: ${key}=${value}`);
       return Promise.resolve(key === 'sound.microphone' ? { ok: true, text: 'done' } : { ok: false, text: 'not allowed' });
@@ -35,18 +35,18 @@ describe('the settings tools', () => {
   it('pass a change on with who asks, and say when it was not made', async () => {
     const { call, changes } = world();
     expect((await call('settings_set', { key: 'sound.microphone', value: 'on' })).isError).toBeUndefined();
-    expect((await call('settings_set', { key: 'agents.auto_approve', value: 'on' })).isError).toBe(true);
+    expect((await call('settings_set', { key: 'agents.lend', value: 'on' })).isError).toBe(true);
     expect((await call('settings_set', { key: 'x', value: 1 })).isError).toBe(true);
-    expect(changes).toEqual(['Scout: sound.microphone=on', 'Scout: agents.auto_approve=on']);
+    expect(changes).toEqual(['Scout: sound.microphone=on', 'Scout: agents.lend=on']);
   });
 });
 
 describe('the assistant template', () => {
-  it('is a persona within the limits, which never approves for itself', () => {
+  it('is a persona within the limits, which says nothing about permissions', () => {
     expect(ASSISTANT_NAME.length).toBeLessThanOrEqual(MAX_NAME);
     expect(ASSISTANT_INSTRUCTIONS.length).toBeLessThanOrEqual(MAX_INSTRUCTIONS);
     const persona = assistantPersona({ offer: 'claude' }, []);
-    expect(persona.auto_approve).toBe(false);
+    expect(persona).not.toHaveProperty('auto_approve');
     expect(persona.voice).toBeUndefined();
   });
 });

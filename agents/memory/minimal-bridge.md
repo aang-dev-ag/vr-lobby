@@ -187,6 +187,12 @@ the plan's audit of the legacy bridge and its research, not measured on this cod
 
 ## Permission modes of a hosted agent (2026-12-31)
 
+- One control, one name: **Permissions**. Nothing in the code is called auto-approve any more but what reads old
+  records: `prefs.auto_approve` and `StoredApproval.auto_approve` (on counts as the mode `auto`, where the agent has
+  one), and the constant `auto_approve: false` in `personaDigest`, which keeps every approval given before standing. A
+  recipe has no such field: `readPersona` drops it. `putAway === null` in the persona views means "no state from the
+  bridge yet", not an older bridge.
+
 - The page answers no permission question for the player any more (it used to answer `allow_once` while Auto-approve
   was on). The owner picks one of the agent's own modes (`web/src/minimalBridge/acp/modeChoice.ts`, kept per agent in
   `prefs.permission_modes`, per persona on the owner's approval as `mode`), and `session.ts` keeps the session in it:

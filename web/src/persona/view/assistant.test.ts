@@ -9,7 +9,7 @@ import type { PanelActions, PanelModel } from './model.ts';
 
 const assistant: PersonaV2 = {
   id: 'player-assistant', rev: 1, name: 'Assistant', instructions: 'The lobby’s own words.',
-  agent: { owner: 'self', offer: 'claude', model: 'opus' }, room_tools: [], mcp: [], auto_approve: false,
+  agent: { owner: 'self', offer: 'claude', model: 'opus' }, room_tools: [], mcp: [],
 };
 
 const MODES = [permissionChoice('default', 'Manual'), permissionChoice('acceptEdits', 'Accept edits'), permissionChoice('auto', 'Auto')];

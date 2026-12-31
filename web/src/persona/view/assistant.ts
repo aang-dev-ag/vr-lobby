@@ -45,7 +45,7 @@ function runsOn(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
       ...agent.efforts.map((level) => pick(effort === level, level, () => on({ ...same, effort: level }))),
     ])));
   }
-  // An empty digest: for what it is now, whichever version that is (instances.ts `SetAutoApproveFrame`).
+  // An empty digest: for what it is now, whichever version that is (instances.ts `SetPermissionsFrame`).
   const now = { persona_id: p.id, digest: '', peer: 'self' } as Grant;
   out.push(Card('Permissions', [
     ...permissionPicker(m.modes[p.agent.offer], m.assistantMode, (mode) => a.setPermissions(now, mode.id, p.agent.offer)),

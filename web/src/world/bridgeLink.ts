@@ -147,7 +147,7 @@ export function createBridgeLink(opts: AgentLinkOptions, load: LoadMinimalBridge
     selectProvider: (id) => active?.selectProvider(id) ?? false,
     setAgentConfig: (kind, value) => active?.setAgentConfig(kind, value) ?? false,
     answerPermission: (id, optionId) => active?.answerPermission(id, optionId) ?? false,
-    setAutoApprove: (wish) => active?.setAutoApprove(wish) ?? false,
+    setPermissionMode: (wish) => active?.setPermissionMode(wish) ?? false,
 
     sendUiInput: (input) => active?.sendUiInput(input) ?? false,
     resolveChange: (action) => active?.resolveChange(action) ?? false,

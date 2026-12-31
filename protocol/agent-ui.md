@@ -167,7 +167,7 @@ HostedAgent = { name: string, status: 'starting' | 'idle' | 'working' | 'waiting
                 mode?: string,                // the agent's own permission mode, as it calls it
                 model?: ConfigSelector,       // selectable ACP models, when exposed by the agent
                 effort?: ConfigSelector,      // selectable ACP effort/thought levels, when exposed by the agent
-                confirm?: { id: string, kind: 'auto_approve', title?: string },   // the player is to confirm that it goes on; `title` is the question, where the host words it
+                confirm?: { id: string, kind: 'permission_mode', title?: string },   // the player is to confirm that it goes on; `title` is the question, where the host words it
                 permissions?: ConfigSelector, // the agent's permission modes the player may choose from; options may carry `note`, what the mode does
                 permission_note?: string,     // why the chosen mode is not the one in use, ≤ 240 characters
                 paused?: true }               // the player stopped this conversation; queued prompts and wakes wait until resumed
@@ -187,7 +187,7 @@ View → host (methods of `AgentLink`):
 | `sendUiInput({ revision, widget, node, value? })` | A press (no `value`), a toggle (boolean) or a slider release (number). The view never sends an action (§4). |
 | `resolveChange('keep' \| 'undo')` | Keeps or undoes the pending change. |
 | `answerPermission(id, optionId?)` | Without `optionId`: cancelled. |
-| `setAutoApprove(wish)` | The player's choice of permission mode, see below. Only the host chrome calls it: no action of a panel and no tool reaches it. |
+| `setPermissionMode(wish)` | The player's choice of permission mode, see below. Only the host chrome calls it: no action of a panel and no tool reaches it. |
 | `cancelAgent()`, `stopConvo(key?)`, `resumeConvo(key?)`, `restartAgent()` | Stop the running turn, pause or resume a conversation, start the agent again. |
 | `openSession(id \| null)`, `frontConvo(key)`, `archiveSession(id, archived)` | Open a conversation or a new one, put an open one in front, put one away or bring it back. |
 | `selectProvider(id)`, `setAgentConfig('model' \| 'effort', value)` | Switch the agent, or its model or effort. |
@@ -200,7 +200,7 @@ other program that connects to `/mcp`.
 **Permissions.** `permissions` are the agent's own permission modes, and the view offers them as a choice in its host
 chrome, where a panel can neither cover nor imitate it. The host answers no permission request in the player's place.
 
-- Choosing one is `setAutoApprove({ on: true, mode: "<value>" })`. A mode that asks about everything, or only plans, is
+- Choosing one is `setPermissionMode({ on: true, mode: "<value>" })`. A mode that asks about everything, or only plans, is
   taken at once. Any other raises a `confirm` whose `title` says what that mode does; the view asks it with the same
   guard against early presses as for a permission. Yes is `on: true` with the `id` of the `confirm`; any other `id`
   does nothing. `on: false` is Cancel while a `confirm` is up, and otherwise puts every agent back to asking.

@@ -109,7 +109,7 @@ comparison in §5, so a bulk delete does not come back from the friend's copy.
 | Placements (`placement`) | `sync`; the `placement` message as before | on, switch |
 | Personas (`persona`) | `sync`; the `persona` `def` message for older pages | on, switch |
 | Everything else | none | |
-| Approvals, permissions, auto-approve, pairing, tokens, keys | **never**: no source for them exists | |
+| Approvals, permission modes, pairing, tokens, keys | **never**: no source for them exists | |
 
 Only a kind with a `Source` in `web/src/sync/sources.ts` can be compared; the three above are all there are. To
 share a new kind, add a source and a switch that **starts off** (`store/sharing.ts`). Approvals stay bound to the

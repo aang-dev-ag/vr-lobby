@@ -57,11 +57,11 @@ describe('the Assistant its owner called by speaking to an empty room', () => {
     const w = await world();
     expect(await w.stood(await w.host.summon(0))).toBeNull();
     expect(w.prompts()).toEqual([]);
-    expect(w.started.map((s) => [s.persona.id, s.persona.instructions, s.persona.auto_approve, s.wish?.summoned])).toEqual([[ASSISTANT_ID, ASSISTANT_INSTRUCTIONS, false, true]]);
+    expect(w.started.map((s) => [s.persona.id, s.persona.instructions, s.wish?.summoned])).toEqual([[ASSISTANT_ID, ASSISTANT_INSTRUCTIONS, true]]);
     // Its owner's yes to it is kept and shown like one they pressed, and is theirs to take back.
     const mine = w.state().approvals.filter((a) => a.persona_id === ASSISTANT_ID);
     expect(mine).toMatchObject([{ peer: 'self', peer_name: 'you' }]);
-    expect((mine[0] as { auto_approve?: boolean }).auto_approve).not.toBe(true);
+    expect((mine[0] as { mode?: string }).mode).toBeUndefined();
     expect(w.state().assistant_mode).toBeUndefined();
     const convo = w.state().running[0].convo!;
     expect(w.host.modeOf(convo)).toBeNull();

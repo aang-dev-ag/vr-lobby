@@ -27,7 +27,7 @@ model, effort, and MCP tools — then press **Refresh GUPPI** at the top of the 
 |---|---|
 | **Name** | `GUPPI` |
 | **Room tools** | `panel`, `windows`, `rules`, `puppets`, `screenshot`, `world` |
-| **Auto-approve** | Off |
+| **Permissions** | Ask every time |
 | **Recommended color** | `#2ec4b6` (Teal) |
 
 ### Character (Books 2–4, default)
@@ -107,7 +107,7 @@ Use [`tools/voice-tts/server.py`](../../tools/voice-tts/server.py) on Apple Sili
 
 If you want GUPPI to inspect or hand off coding work while staying inside Minimal Bridge's sandbox,
 add `t3-code` only inside the isolated agent configuration (`claude-isolated` or `opencode-isolated`)
-and keep **Auto-approve** off. Follow the step-by-step setup in
+and keep **Permissions** on a mode that asks every time. Follow the step-by-step setup in
 [`minimal-bridge/README.md`](../../minimal-bridge/README.md) (Sandboxed Claude Code / Sandboxed OpenCode sections).
 
 ## 10-Point VR Test Checklist

@@ -102,11 +102,13 @@ function setup({ mem = memory(), over = {} as Partial<PersonaHostOptions> } = {}
 afterEach(() => vi.useRealTimers());
 
 describe('the digest', () => {
-  it('does not change with the revision, the order or an auto_approve that is off', async () => {
+  it('does not change with the revision, the order, or the switch a recipe once had', async () => {
     const first = await personaDigest(persona());
     expect(first).toMatch(/^[0-9a-f]{64}$/);
-    const same = persona({ rev: 9, room_tools: ['windows', 'world', 'world'], mcp: [{ tools: ['a', 'b'], offer: 'home', owner: ME }], auto_approve: false });
+    const same = persona({ rev: 9, room_tools: ['windows', 'world', 'world'], mcp: [{ tools: ['a', 'b'], offer: 'home', owner: ME }] });
     expect(await personaDigest(same)).toBe(first);
+    // A recipe kept from then still says it, on or off: it is the same recipe, and its approval stands.
+    for (const auto_approve of [false, true]) expect(await personaDigest({ ...persona(), auto_approve } as Persona)).toBe(first);
   });
 
   it('changes with the recipe', async () => {
@@ -118,7 +120,6 @@ describe('the digest', () => {
       { voice: { owner: ME, offer: 'kokoro' } },
       { room_tools: ['world'] },
       { mcp: [] },
-      { auto_approve: true },
     ];
     for (const change of others) expect(await personaDigest(persona(change))).not.toBe(first);
   });
@@ -445,7 +446,7 @@ describe('refreshing an instance', () => {
   });
 });
 
-describe('step 7: effort, colour, and owner-owned auto-approve', () => {
+describe('step 7: effort, colour, and the permission mode on the owner’s approval', () => {
   it('changes the digest when effort or colour changes and enforces effort offers', async () => {
     const base = persona({ mcp: [] });
     const withEffort = { ...base, agent: { ...base.agent, effort: 'high' } };
@@ -459,19 +460,19 @@ describe('step 7: effort, colour, and owner-owned auto-approve', () => {
   it('keeps the permission mode on the owner’s approval, and asks in the friend’s turns', async () => {
     const t = setup();
     await t.join();
-    await t.send({ type: 'persona.start', persona: persona({ mcp: [], auto_approve: true }) });
-    const prompt = t.last('persona.prompt')!.prompt as { id: number; can_auto_approve?: true; modes?: Array<{ id: string }> };
-    expect(prompt.can_auto_approve).toBe(true);
+    await t.send({ type: 'persona.start', persona: persona({ mcp: [] }) });
+    const prompt = t.last('persona.prompt')!.prompt as { id: number; can_choose_mode?: true; modes?: Array<{ id: string }> };
+    expect(prompt.can_choose_mode).toBe(true);
     // The modes of its agent are there to choose among.
     expect(prompt.modes?.map((m) => m.id)).toEqual(['default', 'acceptEdits', 'auto']);
-    // Answering without a mode leaves it asking, even if the recipe of an older page requested otherwise.
+    // Answering without a mode leaves it asking.
     await t.send({ type: 'persona.answer', id: prompt.id, allow: true, session: false });
     expect(t.host.modeOf('convo-abcd1234')).toBeNull();
 
     // Choosing one that does not ask about everything, under "Allowed", asks the owner to confirm, in words that say what it does.
     const [grant] = t.last('persona.state')!.approvals;
     const choose = (mode: string | null) =>
-      t.send({ type: 'persona.auto_approve', persona_id: grant!.persona_id, digest: grant!.digest, peer: grant!.peer, on: mode !== null, ...(mode !== null ? { mode } : {}) } as never);
+      t.send({ type: 'persona.permissions', persona_id: grant!.persona_id, digest: grant!.digest, peer: grant!.peer, on: mode !== null, ...(mode !== null ? { mode } : {}) } as never);
     await choose('auto');
     expect(t.host.modeOf('convo-abcd1234')).toBeNull();
     expect(t.last('persona.prompt')!.prompt).toMatchObject({
@@ -507,11 +508,17 @@ describe('step 7: effort, colour, and owner-owned auto-approve', () => {
   });
 
   it('takes an approval from before modes were chosen as the agent’s auto mode', async () => {
-    const t = setup();
+    const before = setup();
+    await before.join();
+    await before.send({ type: 'persona.start', persona: persona({ mcp: [] }) });
+    await before.allow();
+    // As it was kept then: no mode, and the old switch on.
+    const kept = [...before.mem.data].filter(([key]) => key.startsWith('approvals/'));
+    expect(kept).toHaveLength(1);
+    for (const [key, value] of kept) before.mem.data.set(key, { ...(value as object), auto_approve: true });
+    const t = setup({ mem: before.mem });
     await t.join();
     await t.send({ type: 'persona.start', persona: persona({ mcp: [] }) });
-    const prompt = t.last('persona.prompt')!.prompt as { id: number };
-    await t.send({ type: 'persona.answer', id: prompt.id, allow: true, session: false, auto_approve: true } as never);
     expect(t.host.modeOf('convo-abcd1234')).toBe('auto');
     expect(t.last('persona.state')!.approvals[0]).toMatchObject({ mode: 'auto' });
   });

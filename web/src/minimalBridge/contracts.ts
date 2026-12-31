@@ -344,7 +344,7 @@ export interface AcpHost
     | 'selectProvider'
     | 'setAgentConfig'
     | 'answerPermission'
-    | 'setAutoApprove'
+    | 'setPermissionMode'
   > {
   /** A request or a wake for the hosted agent. False when there is none. */
   prompt(text: string, about?: { rules?: string; convo?: string }): boolean;

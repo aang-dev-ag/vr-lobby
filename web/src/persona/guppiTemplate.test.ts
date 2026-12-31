@@ -35,7 +35,6 @@ describe('GUPPI persona template', () => {
     expect(persona.room_tools).toEqual(['panel', 'windows', 'rules', 'puppets', 'screenshot', 'world']);
     expect(persona.color).toBe(GUPPI_DEFAULT_COLOR);
     expect(persona.color).toBe('#2ec4b6');
-    expect(persona.auto_approve).toBeUndefined();
     expect(readInstructions(persona.instructions).presets).toEqual(EXPECTED_PRESETS.books2to4);
   });
 
@@ -184,7 +183,6 @@ describe('GUPPI persona template', () => {
       voice: { owner: 'self', offer: 'kokoro-tts', voice: 'af_heart' },
       room_tools: ['panel'],
       mcp: [{ owner: 'self', offer: 't3', tools: ['t3_thread_list'] }],
-      auto_approve: true,
     };
     const updated = applyGuppiTemplate(existing, {
       roomTools: ['panel', 'world'],
@@ -195,7 +193,6 @@ describe('GUPPI persona template', () => {
     expect(updated.name).toBe('Ship Guppy');
     expect(updated.agent).toEqual(existing.agent);
     expect(updated.mcp).toEqual(existing.mcp);
-    expect(updated.auto_approve).toBe(true);
     expect(updated.color).toBe(GUPPI_DEFAULT_COLOR);
     expect(updated.room_tools).toEqual(['panel', 'world']);
     expect(updated.voice).toEqual({ owner: 'self', offer: 'kokoro-tts', voice: 'am_fenrir' });

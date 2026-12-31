@@ -30,7 +30,7 @@ import type {
   RenameFrame,
   ResetFrame,
   SayFrame,
-  SetAutoApproveFrame,
+  SetPermissionsFrame,
   StartFrame,
   StartWish,
   StopFrame,
@@ -229,7 +229,7 @@ export function createPersonas(opts: PersonaOptions) {
     if (!prompt) return void prompts.close(PROMPT);
     const shown = prompt;
     const armed = now() >= armedAt;
-    const autoControl = shown.can_auto_approve
+    const modeControl = shown.can_choose_mode
       ? {
           modes: shown.modes,
           chosen: promptMode,
@@ -240,7 +240,7 @@ export function createPersonas(opts: PersonaOptions) {
           },
         }
       : undefined;
-    const content = approvalWindow(shown, armed ? (allow, session) => answer(shown, allow, session) : undefined, autoControl);
+    const content = approvalWindow(shown, armed ? (allow, session) => answer(shown, allow, session) : undefined, modeControl);
     prompts.show(PROMPT, content, {
       ...headNow(),
       ...(fresh ? { place: 'front' as const } : {}),
@@ -258,7 +258,7 @@ export function createPersonas(opts: PersonaOptions) {
       id: to.id,
       allow,
       session,
-      ...(allow && to.can_auto_approve && promptMode !== null ? { mode: promptMode } : {}),
+      ...(allow && to.can_choose_mode && promptMode !== null ? { mode: promptMode } : {}),
     };
     opts.sendBridge(frame);
     prompt = null;
@@ -672,7 +672,7 @@ export function createPersonas(opts: PersonaOptions) {
       opts.sendBridge({ type: 'persona.revoke', persona_id: grant.persona_id, digest: grant.digest, peer: grant.peer });
     },
     setPermissions(grant: Grant, mode: string | null, offer: string) {
-      const frame: SetAutoApproveFrame = { type: 'persona.auto_approve', persona_id: grant.persona_id, digest: grant.digest, peer: grant.peer, on: mode !== null, ...(mode !== null ? { mode } : {}), offer };
+      const frame: SetPermissionsFrame = { type: 'persona.permissions', persona_id: grant.persona_id, digest: grant.digest, peer: grant.peer, on: mode !== null, ...(mode !== null ? { mode } : {}), offer };
       opts.sendBridge(frame as unknown as PageMessage);
     },
     cleanUp(what, keepTemplates) {

@@ -31,15 +31,15 @@ export function approvalWindow(
           Button('No', press(false, false), 'danger'),
         ];
   // Allowing it with a mode chosen here is the yes to that mode too.
-  const autoControls: UiElement[] =
-    prompt.can_auto_approve && permissions
+  const modeControls: UiElement[] =
+    prompt.can_choose_mode && permissions
       ? [Label('Permissions: how much it does without asking you'), ...permissionPicker(permissions.modes, permissions.chosen, answer ? (m) => permissions.set(m.confirm || m.does !== ASKS_EVERY_TIME ? m.id : null) : undefined)]
       : [];
   return Window('Your approval', [
     Title(prompt.title, 'warn'),
     ...prompt.lines.map((l) => Text(l)),
     ...prompt.warnings.map((w) => Text(w, 'warn')),
-    ...autoControls,
+    ...modeControls,
     ...buttons,
     Divider(),
     Label(prompt.kind === 'call' ? 'With:' : 'Its instructions, in full:'),

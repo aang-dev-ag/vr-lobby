@@ -3,7 +3,7 @@ import { Button, Item, Card, Label, Text, Toggle, Window, ownerOnly, type BarBut
 import { CHARACTER_PRESETS, readInstructions } from '../character.ts';
 import { PERSONA_COLORS } from '../colors.ts';
 import { isGuppiPersona } from '../guppiTemplate.ts';
-import type { PersonaV2 } from '../instances.ts';
+import type { ModeGrant, MoveGrant, PersonaV2 } from '../instances.ts';
 import { chosen, deleteConfirm, field, grid, offered, side, type PanelActions, type PanelModel, type Tab } from './model.ts';
 import { permissionPicker } from './permissions.ts';
 
@@ -94,23 +94,18 @@ function brain(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
   return out;
 }
 
-/** What it may do without asking, and what the other player may do with it. */
+/** What its owner allowed it, with the permission mode for each person, and what the other player may do with it. */
 export function allowed(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
   const out: UiElement[] = [];
   const mineRuns = p.agent.owner === m.me;
   const theirsRuns = m.friend !== null && p.agent.owner === m.friend.key;
-  if (m.putAway === null) {
-    const { auto_approve: auto, ...asking } = p;
-    out.push(ownerOnly(Toggle('Auto-approve', auto === true, (on) => a.edit(on ? { ...asking, auto_approve: true } : asking))));
-    if (auto) out.push(Label('It does what it asks to without asking, once its owner has allowed it so: commands and file changes on their computer too.', 'warn'));
-  }
   for (const g of m.approvals.filter((g) => g.persona_id === p.id)) {
-    const { moves, auto_approve: auto, mode } = g as typeof g & { moves?: true; auto_approve?: true; mode?: string };
-    // How much it does without asking is its owner's to choose, for each person.
-    const modes = !moves && m.putAway !== null ? permissionPicker(m.modes[p.agent.offer], mode ?? null, (to) => a.setPermissions(g, to.id, p.agent.offer)) : [];
+    const { moves, mode } = g as typeof g & MoveGrant & ModeGrant;
+    // Its permission mode is its owner's to choose, for each person.
+    const modes = !moves ? permissionPicker(m.modes[p.agent.offer], mode ?? null, (to) => a.setPermissions(g, to.id, p.agent.offer)) : [];
     const whom = g.peer === 'self' ? 'you' : g.peer_name;
     out.push(Card(`For ${whom}`, [
-      Text(`${moves ? 'May move the bodies of others. ' : `May be run${auto ? ', and runs commands and changes files without asking' : ''}. `}${g.session ? 'For this session.' : 'Until you take it back.'}`, 'muted'),
+      Text(`${moves ? 'May move the bodies of others. ' : 'May be run. '}${g.session ? 'For this session.' : 'Until you take it back.'}`, 'muted'),
       ...modes,
       ownerOnly(Button('Take it back', () => a.revoke(g), 'danger')),
     ]));

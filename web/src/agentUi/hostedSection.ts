@@ -1,5 +1,5 @@
 import { AskGuard } from './askGuard.ts';
-import { askKey, autoApproveAsk, canAutoApprove, canRestart, canResume, canStop, hostedStatusText, type AutoApproveWish, type LiveReply } from './hostedView.ts';
+import { askKey, permissionAsk, canChoosePermissions, canRestart, canResume, canStop, hostedStatusText, type PermissionWish, type LiveReply } from './hostedView.ts';
 import type { AgentConfigSelector, Change, HostedAgent, ProvidersState } from './types.ts';
 
 export interface HostedSectionCallbacks {
@@ -8,7 +8,7 @@ export interface HostedSectionCallbacks {
   onRestart(): void;
   onPermission(id: string, optionId: string | undefined): void;
   onChangeAction(action: 'keep' | 'undo'): void;
-  onAutoApprove(wish: AutoApproveWish): void;
+  onPermissionMode(wish: PermissionWish): void;
   onSelectProvider(id: string): void;
   onSetConfig(kind: 'model' | 'effort', value: string): void;
 }
@@ -44,7 +44,7 @@ export class HostedSection {
     };
     (this.part('permissions') as HTMLSelectElement).onchange = (ev) => {
       const mode = (ev.target as HTMLSelectElement).value;
-      if (mode) callbacks.onAutoApprove({ on: true, mode });
+      if (mode) callbacks.onPermissionMode({ on: true, mode });
     };
     (this.part('model') as HTMLSelectElement).onchange = (ev) => {
       const value = (ev.target as HTMLSelectElement).value;
@@ -105,7 +105,7 @@ export class HostedSection {
     const effort: AgentConfigSelector | undefined = agent?.effort;
     const showModel = this.renderSelect('model', 'model-wrap', 'model', model?.current ?? '', model?.options ?? [], !idle);
     const showEffort = this.renderSelect('effort', 'effort-wrap', 'effort', effort?.current ?? '', effort?.options ?? [], !idle);
-    const modes = agent && canAutoApprove(agent) ? agent.permissions : undefined;
+    const modes = agent && canChoosePermissions(agent) ? agent.permissions : undefined;
     const named = (modes?.options ?? []).map((o) => ({ value: o.value, name: o.note ? `${o.name}: ${o.note}` : o.name }));
     const showModes = this.renderSelect('permissions', 'permissions-wrap', 'permissions', modes?.current ?? '', named, !!agent?.confirm);
     this.part('selectors').classList.toggle('hidden', !(showProvider || showModel || showEffort || showModes));
@@ -147,7 +147,7 @@ export class HostedSection {
     this.asked = key;
     this.guard.ask(key);
     // The host's own question lies over the agent's.
-    const confirm = agent ? autoApproveAsk(agent) : null;
+    const confirm = agent ? permissionAsk(agent) : null;
     const ask = agent?.permission ?? null;
     this.part('ask').classList.toggle('hidden', key === null);
     this.part('ask-title').textContent = confirm ? confirm.title : ask ? ask.title || 'The agent asks for permission' : '';
@@ -173,7 +173,7 @@ export class HostedSection {
         buttons.push(
           button(label, which === 'on', () => {
             this.askDone();
-            this.callbacks.onAutoApprove(wish);
+            this.callbacks.onPermissionMode(wish);
           }),
         );
       }

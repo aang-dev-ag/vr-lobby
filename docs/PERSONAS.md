@@ -260,7 +260,7 @@ Personas window lists it too); it stands in the room and asks what to change.
   agent asks every time for it. That covers what the friend says, what they press and the wakes that follow from it,
   also one that waited behind a turn of the owner's.
 - The owner's choice for an agent (**Bridge ▸ Configure ▸ Permissions**, the **Permissions** chip on its panel, or
-  "auto approve on" by their own voice for the mode `auto`, each confirmed on the agent's window) holds for every
+  "auto mode on" by their own voice for the mode `auto`, each confirmed on the agent's window) holds for every
   conversation of that agent on this page that has no mode of its own. It never holds in a turn of the friend's. It is
   kept in this browser, per agent, and taken up again at the next start. An agent that does not offer the chosen mode,
   refuses it or lands in another is put back to asking, and its panel says so. An old "on" becomes `auto` where the

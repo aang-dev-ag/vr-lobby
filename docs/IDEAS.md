@@ -709,7 +709,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   - **Feasible, medium.** The request path is short. Most of the work is addressing, showing answers, and attribution.
   - **Versioning** ([rule](../protocol/README.md#versioning)): new peer messages need the N-1 case handled (an old friend is never offered). A new request field needs the bridge to say it understands it: the current one ignores unknown fields, so it would take a friend's words as its owner's.
   - **Hosted and MCP agents differ.** A hosted agent gets the request at once or after its turn. An agent that connected by itself gets it only when it calls `lobby_next_request`, and its `lobby_say` does not say whom it answers.
-  - **Permission prompts** of a hosted agent appear only to its owner, so a friend's task can stall until the owner answers. Auto-approve avoids that.
+  - **Permission prompts** of a hosted agent appear only to its owner, so a friend's task can stall until the owner answers. A permission mode that asks less, chosen for the friend too, avoids that for what the mode covers.
   - **Spoken lobby commands:** a spoken request that is wholly a command (such as for the conversations) was carried out by the earlier bridge itself; the page now has [voiceCommands.ts](../web/src/minimalBridge/voiceCommands.ts). Decide whether a friend's words count.
   - **Overlaps:** `IDEA-26` (the friend seeing what an agent is doing) and `IDEA-27` (shared control of its voice).
 - **Probes & Planning Questions:**

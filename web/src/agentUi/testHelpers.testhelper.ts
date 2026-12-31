@@ -70,7 +70,7 @@ export async function harness(panel?: unknown, state?: unknown) {
     onRestart: vi.fn<PanelCallbacks['onRestart']>(),
     onPermission: vi.fn<PanelCallbacks['onPermission']>(),
     onChangeAction: vi.fn<PanelCallbacks['onChangeAction']>(),
-    onAutoApprove: vi.fn<PanelCallbacks['onAutoApprove']>(),
+    onPermissionMode: vi.fn<PanelCallbacks['onPermissionMode']>(),
     onClose: vi.fn<PanelCallbacks['onClose']>(),
     onOpenSession: vi.fn<PanelCallbacks['onOpenSession']>(),
     onArchiveSession: vi.fn<PanelCallbacks['onArchiveSession']>(),

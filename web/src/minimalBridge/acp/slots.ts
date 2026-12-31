@@ -8,7 +8,7 @@ import type { Bring, PutAway, StartWish } from '../../persona/instances.ts';
 import type { AgentRef, SessionState } from '../../world/agentChat.ts';
 import { MAX_SESSIONS, type AgentSessions, type SessionInfo } from '../../world/agentChat.ts';
 import { CLASSIFIER_MODE, confirmWords, type PermissionChoice } from '../../agentUi/permissionModes.ts';
-import type { AutoApproveWish } from '../../agentUi/hostedView.ts';
+import type { PermissionWish } from '../../agentUi/hostedView.ts';
 import type { Mover } from '../moveGate.ts';
 import type { McpIngressManifest } from '../wire.ts';
 import type { AcpCallbacks, AcpHost, MinimalBridgePrefs, MinimalStorage, MinimalTransport } from '../contracts.ts';
@@ -91,7 +91,7 @@ export interface MinimalAcpHost extends AcpHost {
   /** What it is doing; nothing where the conversation is not open. */
   stateOfConvo(convo: string): SessionState | undefined;
   /** Whether any agent here is to run in a mode that does not ask about everything (Bridge, Configure). */
-  readonly autoApprove: boolean;
+  readonly anyUnasked: boolean;
   /** The permission modes to choose among for an agent, and the one chosen; null for one that is not here. */
   permissionsOf(source: string): AgentConfigSelector | null;
   /** What they do, in words, for a picker (agentUi/permissionModes.ts). */
@@ -202,11 +202,11 @@ class Host implements MinimalAcpHost {
     // Before the agent has said which modes it has: what it had last, with the one chosen.
     agent.permissions ??= pickerOf(this.prefs, slot.source);
     const { pending } = this.confirm;
-    if (pending) agent.confirm = { id: pending.id, kind: 'auto_approve', title: confirmWords(pending.choice, pending.source === slot.source ? agent.name : pending.source) };
+    if (pending) agent.confirm = { id: pending.id, kind: 'permission_mode', title: confirmWords(pending.choice, pending.source === slot.source ? agent.name : pending.source) };
     return agent;
   }
 
-  get autoApprove(): boolean {
+  get anyUnasked(): boolean {
     return anyUnasked(this.prefs);
   }
 
@@ -865,7 +865,7 @@ class Host implements MinimalAcpHost {
    * (`id`), or has every agent ask again (`on: false`). A mode that does not ask about everything goes on
    * only with the confirmation, which is shown on the agent's window.
    */
-  setAutoApprove({ on, id, permissionId, mode }: AutoApproveWish): boolean {
+  setPermissionMode({ on, id, permissionId, mode }: PermissionWish): boolean {
     if (!this.connected) return false;
     const front = this.frontSlot;
     if (!on) {

@@ -282,15 +282,19 @@ describe('what the friend who is shown the window may not press', () => {
     newPersona();
     const { id } = t.personas.store.list()[0]!;
     expect(found(content().footer!, 'Delete persona')!.ownerOnly).toBeUndefined();
+    // Before anything was allowed there is no switch of the recipe's own: the permission mode is chosen on what was allowed.
+    t.personas.actions.open({ at: 'edit', id, tab: 'allowed' });
+    expect(found(content().children, 'Auto-approve')).toBeUndefined();
+    expect(content().children.filter((e) => e.type === 'Toggle')).toEqual([]);
     t.personas.frame({
       type: 'persona.state',
       running: [],
       put_away: [],
-      approvals: [{ persona_id: id, persona_name: 'New persona', rev: 1, digest: 'd', peer: 'self', peer_name: 'you', session: false, auto_approve: true } as never],
+      approvals: [{ persona_id: id, persona_name: 'New persona', rev: 1, digest: 'd', peer: 'self', peer_name: 'you', session: false } as never],
     } as StateMessage);
     t.personas.actions.open({ at: 'edit', id, tab: 'allowed' });
     expect(found(content().children, 'Take it back')!.ownerOnly).toBe(true);
-    // How much it does without asking is its owner's to choose.
+    // Its permission mode is its owner's to choose.
     expect(found(content().children, 'Ask every time')!.ownerOnly).toBe(true);
     t.personas.actions.open({ at: 'list' });
     expect(found(content().children, '+ Add')!.ownerOnly).toBeUndefined();
@@ -537,7 +541,7 @@ describe('outdated instances and their notes', () => {
 });
 
 describe('step 7 UI controls on minimal bridge', () => {
-  it('shows effort and colour choices, hides recipe auto-approve, and toggles it on approval and grants', async () => {
+  it('shows effort and colour choices, and the permission modes on the approval and on what was allowed', async () => {
     const t = await page();
     t.personas.frame({
       type: 'persona.offers',
@@ -554,8 +558,6 @@ describe('step 7 UI controls on minimal bridge', () => {
     } as StateMessage);
     t.personas.open();
     newPersona();
-    // Recipe auto-approve toggle is hidden on Minimal Bridge.
-    expect(toggle('Auto-approve')).toBeUndefined();
     press('personas', 'Teal');
     t.personas.actions.open({ at: 'edit', id: t.personas.store.list()[0]!.id, tab: 'brain' });
     press('personas', 'high');
@@ -566,7 +568,7 @@ describe('step 7 UI controls on minimal bridge', () => {
     // The armed approval window lets the owner choose a permission mode of its agent right in the prompt.
     t.personas.frame({
       type: 'persona.prompt',
-      prompt: { id: 9, kind: 'persona', title: 'Allow GUPPI?', lines: [], detail: '', warnings: [], can_auto_approve: true, modes: MODES } as Prompt,
+      prompt: { id: 9, kind: 'persona', title: 'Allow GUPPI?', lines: [], detail: '', warnings: [], can_choose_mode: true, modes: MODES } as Prompt,
     });
     t.pass(ARM_MS);
     expect(buttons((shown.get('approval')!.content as UiContent).children).map((b) => b.label)).toEqual(expect.arrayContaining(['Manual', 'Accept edits', 'Auto']));
@@ -582,7 +584,7 @@ describe('step 7 UI controls on minimal bridge', () => {
     // The mode that asks is no mode: the next approval is answered without one.
     t.personas.frame({
       type: 'persona.prompt',
-      prompt: { id: 10, kind: 'persona', title: 'Allow GUPPI?', lines: [], detail: '', warnings: [], can_auto_approve: true, modes: MODES } as Prompt,
+      prompt: { id: 10, kind: 'persona', title: 'Allow GUPPI?', lines: [], detail: '', warnings: [], can_choose_mode: true, modes: MODES } as Prompt,
     });
     t.pass(ARM_MS);
     press('approval', 'Auto');
@@ -601,7 +603,7 @@ describe('step 7 UI controls on minimal bridge', () => {
     } as StateMessage);
     t.personas.actions.open({ at: 'edit', id, tab: 'allowed' });
     press('personas', 'Accept edits');
-    expect(t.sent.at(-1)).toEqual({ type: 'persona.auto_approve', persona_id: id, digest: 'd1', peer: 'self', on: true, mode: 'acceptEdits', offer: 'oc' });
+    expect(t.sent.at(-1)).toEqual({ type: 'persona.permissions', persona_id: id, digest: 'd1', peer: 'self', on: true, mode: 'acceptEdits', offer: 'oc' });
   });
 
   it('creates a valid GUPPI persona from the template button and opens the editor', async () => {
@@ -773,7 +775,7 @@ describe('instances that were in the room when the page was left', () => {
 });
 
 describe('the Assistant’s own page', () => {
-  const assistant = { id: 'player-assistant', rev: 1, name: 'Assistant', instructions: 'The lobby’s.', agent: { owner: 'self', offer: 'oc' }, room_tools: [], mcp: [], auto_approve: false };
+  const assistant = { id: 'player-assistant', rev: 1, name: 'Assistant', instructions: 'The lobby’s.', agent: { owner: 'self', offer: 'oc' }, room_tools: [], mcp: [] };
 
   it('opens from the list, and sends what is chosen there to the page’s own host alone', async () => {
     const sendPeer = vi.fn();
@@ -794,7 +796,7 @@ describe('the Assistant’s own page', () => {
     expect(t.sent.slice(-3)).toEqual([
       { type: 'persona.assistant', agent: { offer: 'oc', effort: 'high' } },
       { type: 'persona.assistant', agent: { offer: 'oc', model: 'm2' } },
-      { type: 'persona.auto_approve', persona_id: 'player-assistant', digest: '', peer: 'self', on: true, mode: 'default', offer: 'oc' },
+      { type: 'persona.permissions', persona_id: 'player-assistant', digest: '', peer: 'self', on: true, mode: 'default', offer: 'oc' },
     ]);
     // It is not one of the shared personas: nothing is kept with them, and the other player is told nothing.
     expect(t.personas.store.list()).toEqual([]);

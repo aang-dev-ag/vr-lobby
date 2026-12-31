@@ -62,16 +62,14 @@ export type OffersV2 = Omit<Offers, 'agents'> & { agents: AgentOfferV2[] };
 
 export interface ApprovalPromptExt {
   /** Whether the owner can choose a permission mode for it right in the approval window. */
-  can_auto_approve?: true;
+  can_choose_mode?: true;
   /** The modes of the agent it runs on, to choose among there. */
   modes?: PermissionChoice[];
 }
 
-export interface AutoApproveGrant {
+export interface ModeGrant {
   /** The permission mode the owner allowed for this persona + person, by the agent's id of it; without one it asks. */
   mode?: string;
-  /** Granted before there were modes to choose: read as the mode `auto`. */
-  auto_approve?: true;
 }
 
 /** One that was put away, to be brought back. */
@@ -133,7 +131,7 @@ export interface MoveGrant {
 
 export type StartFrame = Extract<PageMessage, { type: 'persona.start' }> & StartWish;
 /** `mode`: the permission mode the owner chose for it in the approval window. */
-export type AnswerFrame = Extract<PageMessage, { type: 'persona.answer' }> & { auto_approve?: boolean; mode?: string };
+export type AnswerFrame = Extract<PageMessage, { type: 'persona.answer' }> & { mode?: string };
 /** Without `instance`, all of the persona's. */
 export type StopFrame = Extract<PageMessage, { type: 'persona.stop' }> & { instance?: string };
 export type StateMessage = Extract<BridgeMessage, { type: 'persona.state' }> & InstanceState;
@@ -157,8 +155,8 @@ export interface ResetFrame {
  * that it asks again. For the Assistant with an empty `digest`, on what it is now: where it was not
  * allowed yet, the confirmation allows it too.
  */
-export interface SetAutoApproveFrame {
-  type: 'persona.auto_approve';
+export interface SetPermissionsFrame {
+  type: 'persona.permissions';
   persona_id: string;
   digest: string;
   peer: string;

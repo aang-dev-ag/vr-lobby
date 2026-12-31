@@ -72,6 +72,5 @@ export function assistantPersona(pick: AssistantPick, roomTools: readonly ToolGr
     agent,
     room_tools: [...roomTools],
     mcp: [],
-    auto_approve: false,
   };
 }

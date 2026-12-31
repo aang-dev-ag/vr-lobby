@@ -5,7 +5,7 @@ import { retuneSlot } from './slotLifecycle.ts';
 
 const slot = (setConfig?: (kind: string, value: string) => Promise<boolean>): Slot =>
   ({
-    persona: { id: 'player-assistant', version: 'v', name: 'Assistant', instructions: '', model: 'opus', autoApprove: false },
+    persona: { id: 'player-assistant', version: 'v', name: 'Assistant', instructions: '', model: 'opus' },
     session: setConfig ? { setConfig } : null,
   }) as unknown as Slot;
 

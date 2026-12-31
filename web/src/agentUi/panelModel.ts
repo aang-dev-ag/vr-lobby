@@ -1,7 +1,7 @@
 import type { UiContent } from '../ui/elements.ts';
 import type { Measure } from '../ui/text.ts';
 import { AskGuard } from './askGuard.ts';
-import { askKey, autoApproveAsk, type AutoApproveWish } from './hostedView.ts';
+import { askKey, permissionAsk, type PermissionWish } from './hostedView.ts';
 import { PICKER_ROWS, panelContent, type HostTarget, type PanelActs, type PickerKind, type Sessions, type SessionsMode } from './panelContent.ts';
 import {
   cleanText,
@@ -30,7 +30,7 @@ export interface PanelCallbacks {
   onPermission(id: string, optionId: string | undefined): void;
   onChangeAction(action: 'keep' | 'undo'): void;
   /** The switch, or the answer to the host's question before it goes on. */
-  onAutoApprove(wish: AutoApproveWish): void;
+  onPermissionMode(wish: PermissionWish): void;
   /** Switch active configured ACP provider. */
   onSelectProvider?(id: string): void;
   /** Change the active session's model or effort/thought level. */
@@ -390,10 +390,10 @@ export class PanelModel {
       case 'confirm:on-waiting':
       case 'confirm:cancel': {
         const agent = this.hostedAgent;
-        const button = agent && autoApproveAsk(agent)?.buttons.find((b) => `confirm:${b.key}` === target);
+        const button = agent && permissionAsk(agent)?.buttons.find((b) => `confirm:${b.key}` === target);
         if (!button || agent.confirm?.id === this.confirmed) return;
         this.confirmed = agent.confirm!.id;
-        return cb.onAutoApprove?.(button.wish);
+        return cb.onPermissionMode?.(button.wish);
       }
       default: {
         if (target.startsWith('archive:')) return cb.onArchiveSession?.(target.slice('archive:'.length), true);
@@ -426,8 +426,8 @@ export class PanelModel {
           this.picker = null;
           this.touch();
           if (kind === 'provider') return cb.onSelectProvider?.(value);
-          // A mode that does not ask about everything is confirmed before it goes on (hostedView.ts `autoApproveAsk`).
-          if (kind === 'mode') return cb.onAutoApprove?.({ on: true, mode: value });
+          // A mode that does not ask about everything is confirmed before it goes on (hostedView.ts `permissionAsk`).
+          if (kind === 'mode') return cb.onPermissionMode?.({ on: true, mode: value });
           return cb.onSetConfig?.(kind, value);
         }
         const id = this.hostedAgent?.permission?.id;

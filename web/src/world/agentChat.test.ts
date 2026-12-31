@@ -34,7 +34,7 @@ describe('agent chat', () => {
       id: 4, at_ms: 0, from: 'player', text: 'x', spoken: true, taken_by: builder,
     });
     expect(readChatMessage({ id: 5, from: 'player', text: 'x', panel: true })).toMatchObject({ panel: true });
-    expect(readChatMessage({ id: 5, from: 'player', text: 'x', spoken: true, host: 'auto-approve\nis off' })).toMatchObject({ host: 'auto-approve is off' });
+    expect(readChatMessage({ id: 5, from: 'player', text: 'x', spoken: true, host: 'permissions: every agent\nasks again' })).toMatchObject({ host: 'permissions: every agent asks again' });
     expect(readChatMessage({ id: 5, from: 'agent', text: 'x', host: 'y' })).not.toHaveProperty('host');
     expect(readChatMessage({ id: 5, from: 'player', text: 'x', panel: 'yes' })).not.toHaveProperty('panel');
   });
@@ -121,7 +121,7 @@ describe('agent chat', () => {
     });
     // The hosted agent takes one request at a time and is still there when it refuses one.
     expect(chatLine(player(1, { agent: { id: 'acp', name: 'Mock' }, undelivered: true })).status).toBe('not delivered: Mock is not running, or too many were waiting');
-    expect(chatLine(player(1, { spoken: true, host: 'auto-approve is off' }))).toMatchObject({ who: 'You → lobby', status: 'spoken · auto-approve is off', failed: false });
+    expect(chatLine(player(1, { spoken: true, host: 'permissions: every agent asks again' }))).toMatchObject({ who: 'You → lobby', status: 'spoken · permissions: every agent asks again', failed: false });
     expect(chatLine(player(1, { undelivered: true })).status).toBe('not delivered: too many were waiting');
     expect(chatLine({ id: 2, at_ms: 0, from: 'agent', text: 'Done.', agent: builder })).toEqual({
       who: 'Builder', text: 'Done.', status: '', failed: false,

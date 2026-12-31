@@ -8,7 +8,7 @@
  */
 
 export type VoiceCommand =
-  | { action: 'auto_approve.on' | 'auto_approve.off' }
+  | { action: 'permissions.auto' | 'permissions.ask' }
   | { action: 'agent.stop' | 'agent.pause' | 'agent.resume' }
   | { action: 'speech.stop' }
   | { action: 'change.keep' | 'change.undo' };
@@ -17,14 +17,16 @@ export type VoiceCommand =
 const MAX_CHARS = 200;
 
 const SESSION = '(?:session|conversation|chat)';
-const AUTO = '(?:auto (?:approve|approval)|autoapprove|autoapproval)';
+/** The agent's own `auto` permission mode, and the permissions as such. */
+const AUTO = 'auto mode';
+const PERMISSIONS = '(?:the )?permissions?(?: mode)?';
 
 const whole = (...ways: string[]): RegExp => new RegExp(`^(?:${ways.join('|')})$`, 'u');
 
 /** The first that fits is the one. */
 const COMMANDS: ReadonlyArray<readonly [VoiceCommand['action'], RegExp]> = [
-  ['auto_approve.on', whole(`(?:turn on|enable) ${AUTO}`, `${AUTO} on`)],
-  ['auto_approve.off', whole(`(?:turn off|disable) ${AUTO}`, `${AUTO} off`)],
+  ['permissions.auto', whole(`(?:turn on|enable) ${AUTO}`, `${AUTO} on`, `(?:set )?${PERMISSIONS}(?: to)? auto`)],
+  ['permissions.ask', whole(`(?:turn off|disable) ${AUTO}`, `${AUTO} off`, `(?:set )?${PERMISSIONS}(?: to)? ask(?: every time)?`, 'ask(?: me)? every time')],
   ['speech.stop', whole('be quiet', 'stop talking', 'stop speaking', 'quiet')],
   ['agent.stop', whole('stop', 'stop it', 'stop that', 'stop working', 'stop the agent', 'cancel that')],
   ['agent.pause', whole(`pause(?: (?:it|that|the agent|(?:the|this) ${SESSION}))?`)],

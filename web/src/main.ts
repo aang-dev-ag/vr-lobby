@@ -144,7 +144,7 @@ import { PanelStack } from './scene/panelStack.ts';
 import { hostedPanelSource } from './agentUi/hostedPanelSource.ts';
 import { AgentPanel, type PanelPlace } from './agentUi/agentPanel.ts';
 import { HostedSection } from './agentUi/hostedSection.ts';
-import { LiveReply, PanelNews, askKey, canRestart, type AutoApproveWish } from './agentUi/hostedView.ts';
+import { LiveReply, PanelNews, askKey, canRestart, type PermissionWish } from './agentUi/hostedView.ts';
 import { blobToBase64 } from './world/base64.ts';
 import { CAPTION_MS, CaptionPanel } from './world/captionPanel.ts';
 import { createRoomUi } from './world/roomUi.ts';
@@ -1711,8 +1711,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     onRestart: restartAiAgent,
     onPermission: answerAiPermission,
     onChangeAction: (action: 'keep' | 'undo') => void aiLink.resolveChange(action),
-    onAutoApprove: (wish: AutoApproveWish) => {
-      aiSwitchPressed = aiLink.setAutoApprove(wish) && wish.on && wish.id === undefined;
+    onPermissionMode: (wish: PermissionWish) => {
+      aiSwitchPressed = aiLink.setPermissionMode(wish) && wish.on && wish.id === undefined;
     },
     onOpenSession: (id: string | null) => void aiLink.openSession(id),
     onArchiveSession: (id: string, archived: boolean) => void aiLink.archiveSession(id, archived),
