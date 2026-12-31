@@ -592,3 +592,95 @@ describe('a page where players meet only personas', () => {
     expect(p.host.putAway()[0]?.name).toBe('Scout');
   });
 });
+
+describe('a persona on a page that is loaded again', () => {
+  const only = { personasOnly: true };
+  const whole = { ...scout(), recipe: { id: 'scout', name: 'Scout' } as never };
+  const back = (p: Page, instance: string) => p.host.openPersona('claude', whole, true, { instance, quiet: true });
+
+  /** Two instances, the first one turned to last, and the page left at once. */
+  async function left(storage: MinimalStorage = memoryStorage(), leaving: () => void = () => {}) {
+    const bridge = new FakeBridge();
+    const first = page(bridge, storage, only);
+    await first.host.attach();
+    const a = await first.host.openPersona('claude', whole, true);
+    await ready(first);
+    await answer(first, await ask(first, 'the north door'), 'north');
+    const b = await first.host.openPersona('claude', whole, true, { fresh: true });
+    await ready(first);
+    await answer(first, await ask(first, 'the south door'), 'south');
+    leaving();
+    first.host.frontConvo(a);
+    first.host.dispose();
+    return { bridge, storage, a, b };
+  }
+
+  async function loaded(bridge: FakeBridge, storage: MinimalStorage): Promise<Page> {
+    const p = page(bridge, storage, only);
+    await p.host.attach();
+    return p;
+  }
+
+  it('has asked for every write by the time it is gone', async () => {
+    const storage = memoryStorage();
+    const put = storage.put.bind(storage);
+    const written: unknown[] = [];
+    let record = false;
+    storage.put = (store, key, value) => {
+      if (record && store === 'sessions') written.push(value);
+      return put(store, key, value);
+    };
+    const { a, b } = await left(storage, () => (record = true));
+    expect(written).toEqual(
+      expect.arrayContaining([expect.objectContaining({ key: a, front: true, standing: true }), expect.objectContaining({ key: b, front: false, standing: true })]),
+    );
+  });
+
+  it.each([[['a', 'b']], [['b', 'a']]])('stands them as they were listed, the same one in front, asked for in the order %s', async (order) => {
+    const { bridge, storage, a, b } = await left();
+    const p = await loaded(bridge, storage);
+    expect(p.host.putAway().map((x) => x.live)).toEqual([true, true]);
+    for (const which of order) await back(p, which === 'a' ? a : b);
+    expect(p.seen.sessions?.open.map((o) => o.key)).toEqual([a, b]);
+    expect(p.seen.sessions?.front).toBe(a);
+    expect(p.host.returning).toBeNull();
+  });
+
+  it('has what is said wait for the one that was in front', async () => {
+    const { bridge, storage, a, b } = await left();
+    const p = await loaded(bridge, storage);
+    let arrived = false;
+    void p.host.returning?.then(() => (arrived = true));
+    await back(p, b);
+    expect(arrived).toBe(false);
+    await back(p, a);
+    expect(arrived).toBe(true);
+  });
+
+  it('waits no longer once the player turns to another', async () => {
+    const { bridge, storage, a, b } = await left();
+    const p = await loaded(bridge, storage);
+    await back(p, b);
+    p.host.frontConvo(b);
+    expect(p.host.returning).toBeNull();
+    await back(p, a);
+    expect(p.seen.sessions?.front).toBe(b);
+  });
+
+  it('stands them again when the bridge has lost their processes', async () => {
+    const { storage, a, b } = await left();
+    const p = await loaded(new FakeBridge(), storage);
+    expect(Object.fromEntries(p.host.putAway().map((x) => [x.instance, x.live ?? false]))).toEqual({ [a]: true, [b]: true });
+  });
+
+  it('does not stand one that was put away', async () => {
+    const { bridge, storage, a, b } = await left();
+    const p = await loaded(bridge, storage);
+    await back(p, a);
+    await back(p, b);
+    p.host.closePersona(b);
+    p.host.dispose();
+    const next = await loaded(bridge, storage);
+    expect(Object.fromEntries(next.host.putAway().map((x) => [x.instance, x.live ?? false]))).toEqual({ [a]: true, [b]: false });
+  });
+});

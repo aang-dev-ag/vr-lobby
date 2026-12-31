@@ -18,6 +18,7 @@ import { introductionOf, lobbyContext, withContext } from './prompts.ts';
 import { openSetup, playerInstructions, record, wire, type ActivityKind } from './setup.ts';
 import { defaultPrefs, updatePrefs } from '../storage.ts';
 import { Records, type AcpRecord } from './records.ts';
+import { Comeback } from './comeback.ts';
 import { AcpSession, DEFAULT_TIMEOUTS, type LiveState, type PastLine, type SessionEvent, type Timeouts } from './session.ts';
 import { agentRef, isBlank, isBusy, isDown, isUntouched, nameOf, newSlot, openConvo, personaOf, stateOf, viewOf, type PersonaTalk, type Slot } from './slot.ts';
 import type { PlayerSide } from '../../ui/guest.ts';
@@ -82,6 +83,8 @@ export interface MinimalAcpHost extends AcpHost {
   /** The conversation whose agent has the MCP sessions of this `?tag=`. */
   convoOfMcpTag(tag: string): string | null;
   prompt(text: string, about?: { rules?: string; convo?: string; notes?: readonly string[]; player?: PlayerSide }): boolean;
+  /** After a reload: resolves when the one that had the front is there again; null when none is waited for. */
+  readonly returning: Promise<void> | null;
   /** Who a conversation is heard as; null when it is not open. */
   agentOf(convo: string): AgentRef | null;
   /** Which instance a conversation is, as the gate for moving others' bodies asks about it (moveGate.ts). */
@@ -113,6 +116,7 @@ export function createAcpHost(opts: AcpHostOptions): MinimalAcpHost {
 class Host implements MinimalAcpHost {
   private readonly router: ExecRouter;
   private readonly records: Records;
+  private readonly comeback: Comeback;
   private readonly timeouts: Timeouts;
   private readonly auto: AutoApprove;
   private readonly off: () => void;
@@ -141,6 +145,7 @@ class Host implements MinimalAcpHost {
   constructor(private readonly opts: AcpHostOptions) {
     this.router = new ExecRouter(opts.transport);
     this.records = new Records(opts.storage);
+    this.comeback = new Comeback(this.records);
     this.timeouts = { ...DEFAULT_TIMEOUTS, ...opts.timeouts };
     this.auto = new AutoApprove(this.timeouts.confirm, () => this.publish());
     this.off = opts.transport.onState((state) => {
@@ -186,6 +191,10 @@ class Host implements MinimalAcpHost {
 
   get canControlConvo(): boolean {
     return this.connected && this.active !== null;
+  }
+
+  get returning(): Promise<void> | null {
+    return this.comeback.returning;
   }
 
   private titleOf(slot: Slot): string {
@@ -262,7 +271,9 @@ class Host implements MinimalAcpHost {
 
   private save(slot: Slot, now = false): void {
     if (slot.acpId === null || !this.slots.includes(slot)) return;
-    const record = buildRecord(slot, this.titleOf(slot), slot.key === this.front, this.records.get(slot.acpId), slot.session?.snapshot() ?? null);
+    // One that only stands in until the one that had the front is back is not written down as front.
+    const front = slot.key === this.front && !this.comeback.pending;
+    const record = buildRecord(slot, this.titleOf(slot), front, this.records.get(slot.acpId), slot.session?.snapshot() ?? null);
     this.records.put(record, now);
   }
 
@@ -307,7 +318,7 @@ class Host implements MinimalAcpHost {
       if (record.place !== undefined) slot.place = record.place;
       if (record.label !== undefined) slot.label = record.label;
     }
-    this.slots.push(slot);
+    this.slots.splice(this.comeback.placeIn(this.slots, slot.key), 0, slot);
     return slot;
   }
 
@@ -428,6 +439,7 @@ class Host implements MinimalAcpHost {
     slot.waiting = [];
     this.save(slot);
     this.slots.splice(at, 1);
+    this.comeback.left(slot.key);
     slot.session?.close();
     slot.session = null;
     if (slot.acpId === null) return;
@@ -438,7 +450,7 @@ class Host implements MinimalAcpHost {
     }
     const record = this.records.get(slot.acpId);
     if (!record) return;
-    const { live: _live, front: _front, ...kept } = record;
+    const { live: _live, front: _front, standing: _standing, ...kept } = record;
     this.records.put(kept, true);
   }
 
@@ -627,8 +639,9 @@ class Host implements MinimalAcpHost {
     const before = this.frontSlot;
     this.front = slot.key;
     // A new one in which nothing was asked is not kept.
+    // Who is in front is written at once: a page that is reloaded right after may not get to write it later.
     if (before && isBlank(before)) this.closeSlot(before);
-    else if (before) this.save(before);
+    else if (before) this.save(before, true);
     slot.usedAt = Date.now();
     // The list and the agent shown are those of the one the player turned to.
     if (!slot.persona && slot.source !== this.active) {
@@ -638,7 +651,7 @@ class Host implements MinimalAcpHost {
     }
     if (slot.parked) void this.launch(slot);
     this.opts.callbacks.onAgentReply?.(slot.lastReply ?? { turn: 0, text: '', done: true });
-    this.changed(slot);
+    this.changed(slot, true);
   }
 
   /** Makes room for one more instance: the conversation left alone longest that has nothing to do goes. */
@@ -674,6 +687,7 @@ class Host implements MinimalAcpHost {
   frontConvo(key: string): boolean {
     const slot = this.connected ? this.slot(key) : undefined;
     if (!slot) return false;
+    this.comeback.giveUp();
     this.bring(slot);
     return true;
   }
@@ -843,7 +857,10 @@ class Host implements MinimalAcpHost {
     const running = await this.running();
     const there = wish.instance === undefined ? undefined : this.slot(wish.instance);
     if (there) {
-      if (front) this.bring(there);
+      if (front) {
+        this.comeback.giveUp();
+        this.bring(there);
+      }
       return there.key;
     }
     const replaced = wish.refresh === undefined ? null : findReplaceable(this.records, this.slots, talk, wish.refresh);
@@ -876,9 +893,17 @@ class Host implements MinimalAcpHost {
       this.drain(slot);
       return true;
     };
+    const awaited = this.comeback.awaits(wish.instance);
     const launched = kept && live ? resume(kept.id, live) : this.launch(slot);
-    if (front) this.bring(slot);
+    // One that comes back by itself (`quiet`) takes the front only if it had it, or nobody has it yet.
+    if (front) {
+      if (awaited) this.comeback.taken();
+      else if (!wish.quiet) this.comeback.giveUp();
+      if (awaited || !wish.quiet || this.front === null) this.bring(slot);
+      else this.publish();
+    }
     const ready = await launched;
+    if (awaited) this.comeback.arrived();
     if (!this.slots.includes(slot)) throw new Error('it was stopped');
     if (!ready) {
       const why = viewOf(slot).error?.message;
@@ -942,6 +967,7 @@ class Host implements MinimalAcpHost {
       this.auto.on = this.prefs.auto_approve;
       await this.records.load();
       this.serial = Math.max(this.serial, this.prefs.conversations ?? 0, this.records.claimKeys());
+      this.comeback.expect();
       this.loaded = true;
     }
     this.sources = agentSources(this.opts.transport.manifest, this.prefs.agent);
@@ -1055,7 +1081,11 @@ class Host implements MinimalAcpHost {
 
   /** Puts a conversation in front: the one the player was in last, or a new one. */
   private openFront(): void {
-    if (this.opts.personasOnly) this.front = [...this.slots].sort((a, b) => b.usedAt - a.usedAt)[0]?.key ?? null;
+    if (this.opts.personasOnly) {
+      this.front = [...this.slots].sort((a, b) => b.usedAt - a.usedAt)[0]?.key ?? null;
+      const next = this.frontSlot;
+      if (next) this.save(next, true);
+    }
     if (this.active === null || this.opts.personasOnly) {
       this.publish();
       return;
@@ -1075,6 +1105,7 @@ class Host implements MinimalAcpHost {
     this.saveAll();
     this.records.flush();
     this.disposed = true;
+    this.comeback.dispose();
     clearInterval(this.parker);
     this.auto.drop();
     this.off();

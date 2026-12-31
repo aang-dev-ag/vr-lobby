@@ -679,3 +679,21 @@ describe('conversations from before there were only personas', () => {
     expect(t.sent.filter((f) => (f.type as string) === 'persona.adopt')).toHaveLength(1);
   });
 });
+
+describe('instances that were in the room when the page was left', () => {
+  const stood = (instance: string) => ({ instance, persona: { id: 'scout', rev: 0, name: 'Scout', instructions: '', agent: { owner: 'me', offer: 'oc' }, room_tools: [], mcp: [] }, name: 'Scout', title: '', live: true });
+  const state = { type: 'persona.state', running: [], put_away: [stood('c12'), stood('c3')], approvals: [] } as unknown as StateMessage;
+  const starts = (sent: PageMessage[]) => sent.filter((f) => f.type === 'persona.start').map((f) => (f as { instance?: string }).instance);
+
+  it('are asked for once the link is up, in the order they were made', async () => {
+    const t = await page();
+    // The host tells of them while the link is still coming up.
+    t.personas.bridge(false);
+    t.personas.frame(state);
+    expect(starts(t.sent)).toEqual([]);
+    t.personas.bridge(true);
+    t.personas.frame(state);
+    t.personas.frame(state);
+    expect(starts(t.sent)).toEqual(['c3', 'c12']);
+  });
+});

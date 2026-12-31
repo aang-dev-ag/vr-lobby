@@ -348,7 +348,7 @@ describe('what a running persona borrows', () => {
     expect(t.host.callTool('convo-abcd1234', 'world_spawn', {})).toBeNull();
   });
 
-  it('stops everything when disposed', async () => {
+  it('leaves who stands in the room to the next page when disposed', async () => {
     const t = setup();
     await t.join();
     await t.send({ type: 'persona.start', persona: mixed });
@@ -356,7 +356,8 @@ describe('what a running persona borrows', () => {
     const pending = expect(t.host.speak('convo-abcd1234', 'Hi')).rejects.toThrow('gone');
     t.host.dispose();
     await pending;
-    expect(t.stage.stop).toHaveBeenCalledWith('convo-abcd1234');
+    // Not put away: a reload stands it up again.
+    expect(t.stage.stop).not.toHaveBeenCalled();
     expect(t.bridge).toHaveBeenLastCalledWith(false);
     expect(t.host.sendPersona({ type: 'persona.stop', persona_id: 'abcd1234' })).toBe(false);
   });

@@ -895,7 +895,8 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       unwatch?.();
       dropPrompts();
       for (const [req, done] of borrows) done({ req, ok: false, error: 'the bridge is gone' });
-      for (const r of [...running]) takeOff(r);
+      // Left in the room, not put away: they stand again for the next page.
+      running.length = 0;
       endSession();
       emit({ type: 'persona.prompt', prompt: null });
       disposed = true;
