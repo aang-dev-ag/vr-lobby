@@ -265,10 +265,6 @@ export class WebRTCPeer {
     this.voiceSender = null;
     this.pendingIce = [];
     this.inactive = true;
-    this.ignoreOffer = false;
-    this.offerPending = false;
-    this.makingOffer = false;
-    this.hostOffered = false;
     return handoff;
   }
 
@@ -400,7 +396,11 @@ export class WebRTCPeer {
       if (this.inactive) return;
       this.ensurePeerConnection();
       this.setupHostDataChannels();
-      await this.screens.refresh();
+      // Screens go in the first offer, but must not hold it back: whatever is late follows in another.
+      await new Promise((done) => {
+        void this.screens.refresh().then(done);
+        setTimeout(done, 1000);
+      });
       if (this.inactive) return;
       this.hostOffered = true;
       await this.renegotiate();
@@ -450,13 +450,12 @@ export class WebRTCPeer {
     const pc = this.ensurePeerConnection();
     if (msg.sdp_type === 'offer') {
       const offerCollision = this.makingOffer || pc.signalingState !== 'stable';
-      const polite = this.role === 'guest';
-      this.ignoreOffer = !polite && offerCollision;
+      // The host is the impolite side.
+      this.ignoreOffer = this.role === 'host' && offerCollision;
       if (this.ignoreOffer) return;
-      if (polite && offerCollision) {
-        await pc.setLocalDescription({ type: 'rollback' });
-        this.offerPending = true;
-      }
+      // Ours gives way: applying theirs takes it back, also while it is still being made, when an explicit
+      // rollback would throw and leave their offer unanswered. It is made again after our answer.
+      this.offerPending ||= offerCollision;
       await pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
       this.remoteDescSet = true;
       await this.flushPendingIce();
@@ -986,10 +985,6 @@ export class WebRTCPeer {
     this.pendingIce = [];
     this.remoteDescSet = false;
     this.inactive = true;
-    this.ignoreOffer = false;
-    this.offerPending = false;
-    this.makingOffer = false;
-    this.hostOffered = false;
     this.reportWorldClosed();
     this.reportAssetsClosed();
   }
