@@ -22,6 +22,9 @@ pub const USAGE: &str = "Usage: frame-communicator [options]
       --size N              side of that icon in pixels (default 256)
   --dump-frame-timings [S]  print SteamVR's raw frame timings for S seconds (default 5)
   --debug-dump              print the running copy's sources, read counts and every metric
+  --mcp                     talk MCP on stdio with the running copy (to troubleshoot and configure it)
+  --type TEXT               type TEXT into the app in front, to check that typing works
+  --transcribe FILE         write down a 16 kHz mono WAV file through the dictation bridge
   --contrast-report         print the contrast of every text and background colour pair
   --config PATH             the config file (default ~/.config/frame-communicator/config.json)
   --version                 print the version
@@ -36,6 +39,9 @@ pub enum Mode {
     DumpSettingsPng(PathBuf),
     DumpFrameTimings,
     DebugDump,
+    Mcp,
+    Type(String),
+    Transcribe(PathBuf),
     ContrastReport,
     Help,
     Version,
@@ -74,6 +80,9 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
                 seconds = args.next_if(|a| !a.starts_with('-')).map(|s| number::<f64>(&s)).transpose()?.or(seconds);
             }
             "--debug-dump" => options.mode = Mode::DebugDump,
+            "--mcp" => options.mode = Mode::Mcp,
+            "--type" => options.mode = Mode::Type(value()?),
+            "--transcribe" => options.mode = Mode::Transcribe(value()?.into()),
             "--contrast-report" => options.mode = Mode::ContrastReport,
             "--help" | "-h" => options.mode = Mode::Help,
             "--version" => options.mode = Mode::Version,

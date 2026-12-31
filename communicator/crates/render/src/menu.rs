@@ -27,6 +27,8 @@ pub struct MenuButton {
 pub struct Menu {
     pub lines: Vec<String>,
     pub agents: Vec<MenuButton>,
+    /// The row for dictating into the app in front.
+    pub dictation: Vec<MenuButton>,
     pub buttons: Vec<MenuButton>,
 }
 
@@ -34,6 +36,7 @@ pub struct Menu {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Press {
     Agent(usize),
+    Dictate(usize),
     Button(usize),
 }
 
@@ -46,7 +49,7 @@ impl Menu {
     }
 
     pub fn height(&self) -> i32 {
-        let rows = i32::from(!self.agents.is_empty()) + i32::from(!self.buttons.is_empty());
+        let rows: i32 = [&self.agents, &self.dictation, &self.buttons].map(|r| i32::from(!r.is_empty())).iter().sum();
         self.text_height() + rows * ROW_HEIGHT
     }
 }
@@ -63,7 +66,8 @@ type Row<'a> = (&'a [MenuButton], fn(usize) -> Press);
 /// The button at `(x, y)`, `y` counted from the menu's top.
 pub(crate) fn hit(menu: &Menu, width: f64, x: f64, y: f64) -> Option<Press> {
     let mut top = f64::from(menu.text_height());
-    let rows: [Row; 2] = [(&menu.agents, Press::Agent), (&menu.buttons, Press::Button)];
+    let rows: [Row; 3] =
+        [(&menu.agents, Press::Agent), (&menu.dictation, Press::Dictate), (&menu.buttons, Press::Button)];
     for (row, press) in rows {
         if row.is_empty() {
             continue;
@@ -109,7 +113,7 @@ pub(crate) fn draw(pen: &Pen, top: f64, width: f64, menu: &Menu) {
         }
     }
     let mut row = top + text;
-    for buttons in [&menu.agents, &menu.buttons] {
+    for buttons in [&menu.agents, &menu.dictation, &menu.buttons] {
         if !buttons.is_empty() {
             draw_row(pen, row, width, buttons);
             row += f64::from(ROW_HEIGHT);

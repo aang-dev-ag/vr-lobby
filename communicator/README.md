@@ -28,15 +28,30 @@ entry, icons, and a Steam Library non-Steam shortcut with custom artwork when St
   button. Launching it via the shortcut strips Steam's runtime overrides and runs it as `frame-communicator.service`
   outside Steam's reaper; starting it again shows or hides the panel.
 - **The panel:** on the left wrist. It shows only while you look at it: wrist turned your way, your head towards your
-  hand, and the hand close. The *Visibility* page sets the three limits and the delay, records your own wrist pose, or
+  hand, and the hand close. The *Visibility* page sets the three limits and the delay, records your own wrist pose (with how far down you look at it and how far you hold it), or
   keeps it up always. It also stays up while you are on the *Placement* or *Layout* page. Aim the other controller at it and pull
   the trigger to press **Mute**, **Leave**/**Join** or **Settings**. While you aim at it the game does not get the
   controllers. Head, right wrist and room placements are on the *Placement* page; only a wrist panel has buttons.
+- **MCP server:** the running app answers an agent with `status`, `watch` (the wrist readings over a few seconds),
+  `get_config`, `set_config`, `record_pose` and `logs`, to troubleshoot and set it up. It listens on a socket only
+  your user can open; from another computer: `claude mcp add frame-communicator -- ssh frame
+  .local/share/frame-communicator/frame-communicator --mcp`.
+- **The friend's voice** goes through a small jitter buffer: packets are put in order, a late one is waited for and a
+  lost one filled in. The cushion starts at 60 ms and grows on an uneven connection. The log says every 30 s how many
+  packets came, were lost or left a gap.
+- **Dictation:** **Dictate** on the wrist records, the Mac writes it down, and **Type it** puts it into the app in
+  front (through Gamescope's input method, as [frame-yap](https://github.com/baketnk/frame-yap) does); **Enter**
+  submits. It asks a minimal bridge of its own, set as `dictation.url` (`ws://<host>:<port>/minimal/v1`) with its token
+  in `dictation.token` beside the config. Give it a separate bridge (its own `--config` folder with only the speech
+  endpoint): a bridge takes one client at a time, so the lobby page's would be pushed off, and the token then reaches
+  speech to text only. Works out of the lobby too; in the lobby your friend does not hear what you dictate.
 - **Agents:** those your friend's lobby runs and lets you speak to have an **Ask** button above the row (up to three).
   Press it, talk, and press **Send**; your friend does not hear that part. What was heard and the answer show as text,
   with a sound when the answer arrives. Agents of your own lobby page are not there: that page is not in this lobby.
 - **Settings:** the *Communicator* tab in the SteamVR dashboard: Lobby, Placement, Layout, Profiles, Logs. Also
   `~/.config/frame-communicator/config.json`, read again when it changes.
+- **Joining:** the app starts out of the lobby, with the microphone closed, until you press **Join lobby** on the
+  wrist panel (or set `lobby.auto_join`).
 - **Lobby:** with an invite link typed in (or in `lobby.invite`) it joins that lobby; without one it hosts its own and
   shows the link. `install.sh` takes the link from `~/.config/vr-lobby/launcher.env` the first time, if it is there.
 - **Switching from the browser:** close the lobby's tab. While the tab is connected the host keeps the other caller

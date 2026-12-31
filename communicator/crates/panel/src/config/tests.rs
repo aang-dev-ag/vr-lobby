@@ -12,7 +12,13 @@ fn saved_settings_come_back() {
         ..Config::default()
     };
     config.detached_pose = DetachedPose { valid: true, m: [[0.5, 0.0, 0.866025, 1.25]; 3] };
-    config.lobby = LobbySettings { enabled: false, name: "a \"name\"".into(), invite: "tcXYZ".into(), muted: true };
+    config.lobby = LobbySettings {
+        enabled: false,
+        auto_join: true,
+        name: "a \"name\"".into(),
+        invite: "tcXYZ".into(),
+        muted: true,
+    };
     config.thresholds.temp_warn_c = 65.0;
     let text = to_json(&config);
     let parsed = parse(&text).unwrap();

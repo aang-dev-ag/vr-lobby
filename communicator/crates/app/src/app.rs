@@ -17,6 +17,7 @@ use comm_render::{Fonts, GridRenderer, WidgetContext};
 use comm_system::logs::service::SessionService;
 
 use crate::autostart::Switch;
+use crate::dictate::Dictation;
 use crate::link::Link;
 use crate::recording::Recording;
 use crate::screen::Screen;
@@ -55,6 +56,9 @@ pub struct App {
     /// The panel's button the laser is on.
     pub menu_hover: Option<comm_render::Press>,
     pub recording: Option<Recording>,
+    pub dictation: Dictation,
+    /// Wakes the main loop from another thread.
+    pub wake: Sender<Wake>,
     /// The headset is off the head.
     pub away: bool,
     /// The dashboard tab needs drawing.
@@ -76,6 +80,13 @@ impl App {
             // Written out so it can be edited.
             if let Err(error) = watcher.save(&config) {
                 log::warn!("config: not written: {error}");
+            }
+        }
+        // Out of the lobby until asked: the microphone does not open by itself.
+        if config.lobby.enabled != config.lobby.auto_join {
+            config.lobby.enabled = config.lobby.auto_join;
+            if let Err(error) = watcher.save(&config) {
+                log::warn!("config: not saved: {error}");
             }
         }
         let fonts = Fonts::load(&config.font, &config.font_bold);
@@ -102,7 +113,9 @@ impl App {
             keyboard: None,
             autostart: Switch::new(),
             updates: Updates::new(wake.clone()),
-            link: Link::new(wake, dir.clone())?,
+            link: Link::new(wake.clone(), dir.clone())?,
+            dictation: Dictation::default(),
+            wake,
             lobby: LobbyView::default(),
             screen: None,
             grab: Grab::default(),

@@ -40,12 +40,17 @@ impl App {
                 Call::Mute if lobby.muted => ("Unmute", true),
                 Call::Mute => ("Mute", false),
                 Call::Voice if lobby.enabled => ("Leave", false),
-                Call::Voice => ("Join", true),
+                Call::Voice => ("Join lobby", true),
                 Call::Settings => ("Settings", false),
             };
             MenuButton { label: label.into(), on, hover: self.menu_hover == Some(Press::Button(k)) }
         });
-        Menu { lines: chat.lines(now), agents: agents.collect(), buttons: buttons.collect() }
+        let mut lines = self.dictation_lines(now);
+        if lines.is_empty() {
+            lines = chat.lines(now);
+        }
+        let dictation = self.dictation_buttons();
+        Menu { lines, agents: agents.collect(), dictation, buttons: buttons.collect() }
     }
 
     /// The laser on the panel. True if a setting changed.
@@ -59,8 +64,15 @@ impl App {
                     let press = match self.renderer.menu_at(x, y) {
                         Some(Press::Agent(k)) => {
                             if let Some(id) = self.link.chat.agents.get(k).map(|a| a.id.clone()) {
+                                if self.dictation.name() == "listening" {
+                                    continue;
+                                }
                                 self.link.press_agent(&id, now);
                             }
+                            continue;
+                        }
+                        Some(Press::Dictate(k)) => {
+                            self.press_dictate(k, now);
                             continue;
                         }
                         Some(Press::Button(k)) => PRESSES[k],

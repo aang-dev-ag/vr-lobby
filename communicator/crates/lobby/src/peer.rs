@@ -279,7 +279,7 @@ impl Peer<'_> {
                 MediaKind::Video => state.video.push(added.mid),
             },
             Event::MediaData(data) if Some(data.mid) == state.audio => {
-                let _ = self.events.send(LobbyEvent::Voice(data.data.to_vec()));
+                let _ = self.events.send(LobbyEvent::Voice(**data.seq_range.start(), data.data.to_vec()));
             }
             Event::ChannelOpen(id, label) => match label.as_str() {
                 "avatar" => state.avatar = Some(id),
@@ -353,6 +353,9 @@ fn media_lines(sdp: &str) -> String {
 
 fn new_state(sockets: &Sockets, now: Instant) -> Result<State> {
     let mut config = Rtc::builder().set_crypto_provider(Arc::new(str0m::crypto::from_feature_flags()));
+    // Voice is handed over as it arrives. Held back to be put in order, one lost packet held up the next 15, which
+    // then came all at once and overran the player; the app's jitter buffer orders them instead.
+    config = config.set_reordering_size_audio(0);
     let codecs = config.codec_config();
     codecs.clear();
     codecs.enable_opus(true, false);

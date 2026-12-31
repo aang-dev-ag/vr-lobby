@@ -97,12 +97,21 @@ pub fn to_json(config: &Config) -> String {
     }
     let lobby = &config.lobby;
     out.push(format!(
-        "  \"lobby\": {{ \"enabled\": {}, \"name\": {}, \"invite\": {}, \"muted\": {} }}",
+        "  \"lobby\": {{ \"enabled\": {}, \"auto_join\": {}, \"name\": {}, \"invite\": {}, \"muted\": {} }}",
         lobby.enabled,
+        lobby.auto_join,
         string(&lobby.name),
         string(&lobby.invite),
         lobby.muted
     ));
+    let dictation = &config.dictation;
+    if !dictation.url.is_empty() {
+        out.push(format!(
+            "  \"dictation\": {{ \"url\": {}, \"endpoint\": {} }}",
+            string(&dictation.url),
+            string(&dictation.endpoint)
+        ));
+    }
     out.push(format!("  \"active_profile\": {}", string(&config.active_profile)));
     out.push(format!("  \"layout\": {}", config.layout.to_json(2)));
     format!("{{\n{}\n}}\n", out.join(",\n"))

@@ -63,7 +63,25 @@ pub fn reading(panel: &Mat34, head: &Mat34, face_dir: [f64; 3]) -> Option<Readin
     })
 }
 
+/// Room around a recorded pose, and the tightest it sets a limit.
+const POSE_SLACK_DEG: f64 = 15.0;
+const POSE_SLACK_M: f64 = 0.15;
+const POSE_LEAST_LOOK_DEG: f64 = 35.0;
+const POSE_LEAST_DISTANCE_M: f64 = 0.6;
+
 impl WristShow {
+    /// Makes the pose held now one that shows the panel: the wrist's turn, and how far down it is looked at and how
+    /// far it is held, each with some room. Returns what was measured.
+    pub fn take_pose(&mut self, panel: &Mat34, head: &Mat34) -> Option<Reading> {
+        let dir = face_direction(panel, head)?;
+        let at = reading(panel, head, dir)?;
+        self.face_dir = dir;
+        self.look_deg = (at.look_deg + POSE_SLACK_DEG).ceil().clamp(POSE_LEAST_LOOK_DEG, 90.0);
+        self.distance_m =
+            ((at.distance_m + POSE_SLACK_M) * 100.0).ceil().clamp(POSE_LEAST_DISTANCE_M * 100.0, 200.0) / 100.0;
+        Some(at)
+    }
+
     pub fn met(&self, at: Reading, shown: bool) -> bool {
         let (deg, m) = if shown { (KEEP_DEG, KEEP_M) } else { (0.0, 0.0) };
         at.face_deg <= self.face_deg + deg && at.look_deg <= self.look_deg + deg && at.distance_m <= self.distance_m + m
@@ -128,6 +146,16 @@ mod tests {
         assert!(reading(&turned, &HEAD, [0.0, 0.0, 1.0]).unwrap().face_deg > 80.0);
         let own = face_direction(&turned, &HEAD).unwrap();
         assert!(reading(&turned, &HEAD, own).unwrap().face_deg < 0.1);
+    }
+
+    #[test]
+    fn a_recorded_pose_meets_every_limit() {
+        // Low and far, seen out of the bottom of the view.
+        let low: Mat34 = [[1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, -0.6], [0.0, -1.0, 0.0, -0.4]];
+        let mut show = WristShow::default();
+        assert!(!show.met(reading(&low, &HEAD, show.face_dir).unwrap(), false));
+        show.take_pose(&low, &HEAD).unwrap();
+        assert!(show.met(reading(&low, &HEAD, show.face_dir).unwrap(), false), "{show:?}");
     }
 
     #[test]

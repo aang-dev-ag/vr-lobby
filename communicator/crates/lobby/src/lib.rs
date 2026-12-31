@@ -76,8 +76,8 @@ pub enum LobbyEvent {
     FriendMuted(bool),
     FriendPose(pose::FriendPose),
     Layout(LobbyLayout),
-    /// One Opus packet of the friend's voice.
-    Voice(Vec<u8>),
+    /// One Opus packet of the friend, with its number in the stream.
+    Voice(u64, Vec<u8>),
     Status(String),
     /// About the agents the friend runs.
     Agent(AgentEvent),

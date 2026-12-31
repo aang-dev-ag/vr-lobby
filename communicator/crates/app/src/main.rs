@@ -7,6 +7,7 @@ mod autostart;
 mod chat;
 mod cli;
 mod clock;
+mod dictate;
 mod dump;
 mod fake;
 mod frames;
@@ -14,6 +15,8 @@ mod game;
 mod gpu;
 mod instance;
 mod link;
+mod mcp;
+mod mcp_tools;
 mod menu;
 mod profiles;
 mod quiet;
@@ -53,7 +56,9 @@ impl log::Log for Log {
         // The libraries underneath say little worth keeping below a warning.
         let ours = record.target().starts_with("comm") || record.target().starts_with("frame_communicator");
         if self.enabled(record.metadata()) && (ours || record.level() <= log::Level::Warn) {
-            eprintln!("{} {}", record.level(), record.args());
+            let line = format!("{} {}", record.level(), record.args());
+            eprintln!("{line}");
+            mcp::remember(line);
         }
     }
 
@@ -94,6 +99,10 @@ fn overlay(options: &Options) -> Result<ExitCode> {
             }
         }
     };
+    // Without it the app works as before.
+    if let Err(error) = mcp::serve(wake.clone()) {
+        log::warn!("mcp: {error:#}");
+    }
     let mut app = app::App::new(ConfigWatcher::new(options.config.clone()), wake)?;
     let exit = run::run(&mut app, woken);
     drop(app);
@@ -168,6 +177,12 @@ fn main() -> ExitCode {
         Mode::DumpSettingsPng(path) => dump::tab_png(&options, path),
         Mode::DumpFrameTimings => dump::frame_timings(&options),
         Mode::DebugDump => debug_dump(),
+        Mode::Mcp => mcp::bridge(),
+        Mode::Type(text) => comm_dictate::type_text(text),
+        Mode::Transcribe(file) => {
+            let config = ConfigWatcher::new(options.config.clone()).load_initial();
+            dictate::transcribe_file(&config, &options.config, file).map(|text| println!("{text}"))
+        }
     };
     done.map_or_else(failed, |()| ExitCode::SUCCESS)
 }

@@ -74,11 +74,28 @@ impl Default for WristPose {
     }
 }
 
+/// Dictating through a minimal bridge of this app's own (its token is in `dictation.token`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DictationSettings {
+    /// `ws://<host>:<port>/minimal/v1`; empty for no dictation.
+    pub url: String,
+    /// The bridge's speech-to-text endpoint.
+    pub endpoint: String,
+}
+
+impl Default for DictationSettings {
+    fn default() -> Self {
+        Self { url: String::new(), endpoint: "fluidvoice-stt".into() }
+    }
+}
+
 /// The voice connection to VR lobby.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LobbySettings {
-    /// Off closes the connection; the panel stays.
+    /// Off closes the connection; the panel stays. Set by the Join and Leave buttons.
     pub enabled: bool,
+    /// Join as soon as the app starts. Off, it starts out of the lobby and waits for Join.
+    pub auto_join: bool,
     /// The name the friend sees.
     pub name: String,
     /// The friend's invite link or address. Empty opens a lobby of our own.
@@ -89,7 +106,7 @@ pub struct LobbySettings {
 
 impl Default for LobbySettings {
     fn default() -> Self {
-        Self { enabled: true, name: "Steam Frame".into(), invite: String::new(), muted: false }
+        Self { enabled: true, auto_join: false, name: "Steam Frame".into(), invite: String::new(), muted: false }
     }
 }
 
@@ -143,6 +160,7 @@ pub struct Config {
     /// Crash Record: the 1 Hz ring on disk.
     pub crash_recorder: bool,
     pub lobby: LobbySettings,
+    pub dictation: DictationSettings,
 }
 
 impl Default for Config {
@@ -181,6 +199,7 @@ impl Default for Config {
             session_logs: false,
             crash_recorder: false,
             lobby: LobbySettings::default(),
+            dictation: DictationSettings::default(),
         }
     }
 }

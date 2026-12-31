@@ -1,7 +1,8 @@
 //! Capture, encode, decode, play.
 
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::time::Duration;
 
 use comm_lobby::LobbyCommand;
 use tokio::sync::mpsc::UnboundedSender;
@@ -11,11 +12,12 @@ use vr_lobby_voice::{
 };
 
 use super::gate::Gate;
+use super::playout::Playout;
 use super::{Heard, VoiceIn};
 
 const BITRATE: i32 = 40_000;
-/// The longest Opus frame at 48 kHz (120 ms).
-const MAX_SAMPLES: usize = 5760;
+/// How often the speakers are looked at while the friend is heard.
+const FEED_EVERY: Duration = Duration::from_millis(5);
 
 struct Engine<'a> {
     heard: &'a Heard,
@@ -23,6 +25,7 @@ struct Engine<'a> {
     encoder: OpusEncoder,
     decoder: OpusDecoder,
     playback: Option<SpatialPlayback>,
+    playout: Playout,
     gate: Gate,
     muted: bool,
     /// A game's own voice chat has the microphone.
@@ -71,13 +74,31 @@ pub(super) fn run(rx: Receiver<VoiceIn>, tx: Sender<VoiceIn>, heard: &Heard) {
         log::error!("voice: no microphone thread: {error}");
         heard.say("no microphone");
     }
-    let mut engine =
-        Engine { heard, lobby: None, encoder, decoder, playback, gate: Gate::default(), muted: false, paused: false };
-    for message in &rx {
-        if matches!(message, VoiceIn::Stop) {
-            break;
+    let mut engine = Engine {
+        heard,
+        lobby: None,
+        encoder,
+        decoder,
+        playback,
+        playout: Playout::default(),
+        gate: Gate::default(),
+        muted: false,
+        paused: false,
+    };
+    loop {
+        let message = if engine.playout.idle() {
+            rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
+        } else {
+            rx.recv_timeout(FEED_EVERY)
+        };
+        match message {
+            Ok(VoiceIn::Stop) | Err(RecvTimeoutError::Disconnected) => break,
+            Ok(message) => engine.take(message),
+            Err(RecvTimeoutError::Timeout) => {}
         }
-        engine.take(message);
+        if let Some(playback) = &mut engine.playback {
+            engine.playout.feed(&mut engine.decoder, playback);
+        }
     }
     heard.talking.store(false, Ordering::Relaxed);
     // The receiver goes first, so that the forwarder is not left waiting on it while the worker stops.
@@ -89,7 +110,11 @@ impl Engine<'_> {
     fn take(&mut self, message: VoiceIn) {
         match message {
             VoiceIn::Lobby(lobby) => self.lobby = Some(lobby),
-            VoiceIn::Friend(packet) => self.play(&packet),
+            VoiceIn::Friend(number, packet) => {
+                if !self.paused && self.playback.is_some() {
+                    self.playout.push(number, packet);
+                }
+            }
             VoiceIn::Muted(muted) => self.muted = muted,
             VoiceIn::Ears(ears) => {
                 if let Some(playback) = &mut self.playback {
@@ -111,6 +136,9 @@ impl Engine<'_> {
             PwEvent::MicFrame(samples) => self.mic(&samples),
             PwEvent::HandoffChanged(state) => {
                 self.paused = state.paused;
+                if state.paused {
+                    self.playout.clear();
+                }
                 if let Some(playback) = &mut self.playback {
                     playback.set_silenced(state.paused);
                 }
@@ -143,21 +171,6 @@ impl Engine<'_> {
                 let _ = lobby.send(LobbyCommand::Voice(packet[..length].to_vec()));
             }
             Err(error) => log::debug!("voice: not encoded: {error:#}"),
-        }
-    }
-
-    fn play(&mut self, packet: &[u8]) {
-        if self.paused {
-            return;
-        }
-        let mut samples = [0i16; MAX_SAMPLES];
-        match self.decoder.decode_i16(packet, &mut samples) {
-            Ok(length) => {
-                if let Some(playback) = &mut self.playback {
-                    playback.push_pcm_i16(&samples[..length]);
-                }
-            }
-            Err(error) => log::debug!("voice: a packet was not decoded: {error:#}"),
         }
     }
 }

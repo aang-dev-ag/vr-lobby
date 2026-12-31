@@ -158,6 +158,8 @@ impl Loop {
                 }
                 Wake::Signal(SIGUSR2) => self.dump = true,
                 Wake::Signal(_) => {}
+                Wake::Mcp(request) => app.mcp(request, now),
+                Wake::Dictation(done) => app.dictated(done, now),
                 Wake::Lobby(generation, event) => app.link.event(generation, event, now),
                 Wake::Update(done) => {
                     if app.updates.done(done) {

@@ -188,7 +188,11 @@ pub fn apply(config: &mut Config, action: Action, angle_step: f64) -> bool {
         Action::LookLimit(by) => step_limit(&mut config.wrist_show.look_deg, by, LIMIT_STEP_DEG, (10.0, 90.0)),
         Action::DistanceLimit(by) => step_limit(&mut config.wrist_show.distance_m, by, DISTANCE_STEP_M, (0.2, 2.0)),
         Action::Delay(by) => step_limit(&mut config.wrist_show.delay_s, by, DELAY_STEP_S, (0.0, 2.0)),
-        Action::ForgetPose => config.wrist_show.face_dir = WristShow::default().face_dir,
+        Action::ForgetPose => {
+            let d = WristShow::default();
+            let show = &mut config.wrist_show;
+            (show.face_dir, show.look_deg, show.distance_m) = (d.face_dir, d.look_deg, d.distance_m);
+        }
         Action::MuteWhenAway(on) => config.mute_when_away = on,
         Action::Warnings(on) => config.warning_colors = on,
         Action::Transparent(on) => config.transparent = on,

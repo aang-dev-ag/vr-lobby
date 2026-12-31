@@ -11,6 +11,7 @@ ash = "0.38"
 cairo-rs = { version = "0.22.11", features = ["freetype", "png"] }
 comm-core = { path = "../core" }
 comm-dashboard = { path = "../dashboard" }
+comm-dictate = { path = "../dictate" }
 comm-lobby = { path = "../lobby" }
 comm-openvr = { path = "../openvr" }
 comm-panel = { path = "../panel" }

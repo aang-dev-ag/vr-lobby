@@ -98,6 +98,16 @@ impl Screen {
         Some((compose(&controller, &self.placement.transform), self.vr.device_pose(DEVICE_HMD)?))
     }
 
+    /// The other controller is aimed at the wrist panel, which holds it up.
+    pub fn pointed(&self) -> bool {
+        self.pointed
+    }
+
+    /// The panel is kept up whatever the glance says, because it is being adjusted.
+    pub fn forced(&self) -> bool {
+        self.preview
+    }
+
     pub fn panel_shown(&self) -> bool {
         self.placement.presentation.shown()
     }

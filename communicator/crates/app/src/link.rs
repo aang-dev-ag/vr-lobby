@@ -47,6 +47,8 @@ pub struct Link {
     status: String,
     seat: Option<Seat>,
     pub chat: Chat,
+    /// The microphone for a recording while we are out of the lobby.
+    solo: Option<Voice>,
 }
 
 /// What the lobby is started with; a change of these restarts it.
@@ -74,7 +76,38 @@ impl Link {
             status: String::new(),
             seat: None,
             chat: Chat::default(),
+            solo: None,
         })
+    }
+
+    /// Records from the lobby's microphone, which the friend then does not hear, or opens one of its own.
+    pub fn start_recording(&mut self) {
+        match &self.running {
+            Some(running) => running.voice.start_recording(),
+            None => {
+                let voice = Voice::start();
+                voice.start_recording();
+                self.solo = Some(voice);
+            }
+        }
+    }
+
+    /// What was said (16 kHz mono, 16 bit); a microphone opened for it is closed.
+    pub fn stop_recording(&mut self) -> Vec<u8> {
+        match (self.solo.take(), &self.running) {
+            (Some(voice), _) => voice.stop_recording(),
+            (None, Some(running)) => running.voice.stop_recording(),
+            (None, None) => Vec::new(),
+        }
+    }
+
+    pub fn recording_has_sound(&self) -> bool {
+        let voice = self.solo.as_ref().or(self.running.as_ref().map(|r| &r.voice));
+        voice.is_some_and(Voice::recording_has_sound)
+    }
+
+    pub fn spawn(&self, task: impl std::future::Future<Output = ()> + Send + 'static) {
+        self.runtime.spawn(task);
     }
 
     pub fn connected(&self) -> bool {
@@ -190,7 +223,7 @@ impl Link {
                 }
             }
             // Routed to the audio and the pose before they get here.
-            LobbyEvent::Voice(_) | LobbyEvent::FriendPose(_) => {}
+            LobbyEvent::Voice(..) | LobbyEvent::FriendPose(_) => {}
         }
     }
 
@@ -282,7 +315,7 @@ async fn route(
 ) {
     while let Some(event) = events.recv().await {
         match event {
-            LobbyEvent::Voice(packet) => voice.friend(packet),
+            LobbyEvent::Voice(number, packet) => voice.friend(number, packet),
             LobbyEvent::FriendPose(pose) => {
                 if let Ok(mut friend) = friend.lock() {
                     *friend = Some(pose);

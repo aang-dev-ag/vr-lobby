@@ -1,7 +1,5 @@
 //! Recording the wrist pose that shows the panel.
 
-use comm_panel::show::face_direction;
-
 use crate::app::App;
 
 /// Time to get the hand up and look at it.
@@ -25,12 +23,16 @@ impl App {
         match self.recording {
             Some(Recording::Counting(due)) if now >= due => {
                 let poses = self.screen.as_mut().and_then(|s| s.wrist_and_head(&self.config, now));
-                let dir = poses.and_then(|(panel, head)| face_direction(&panel, &head));
-                if let Some(dir) = dir {
-                    self.config.wrist_show.face_dir = dir;
+                let taken = poses.and_then(|(panel, head)| self.config.wrist_show.take_pose(&panel, &head));
+                if let Some(at) = taken {
+                    log::info!(
+                        "panel: pose recorded, looked at {:.0}° down and held {:.2} m away",
+                        at.look_deg,
+                        at.distance_m
+                    );
                     self.save_config();
                 }
-                self.recording = Some(Recording::Done { until: now + RESULT_S, saved: dir.is_some() });
+                self.recording = Some(Recording::Done { until: now + RESULT_S, saved: taken.is_some() });
                 self.next_panel = now;
                 self.tab_dirty = true;
             }

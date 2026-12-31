@@ -46,7 +46,7 @@ async fn main() -> anyhow::Result<()> {
                 }
             }
             Some(event) = lobby.events.recv() => match event {
-                LobbyEvent::Voice(_) => voice += 1,
+                LobbyEvent::Voice(..) => voice += 1,
                 LobbyEvent::FriendPose(_) => poses += 1,
                 // Two seconds of silence for an agent that is not there: the page answers that it is not, which
                 // shows that it took our proof and put the pieces together.

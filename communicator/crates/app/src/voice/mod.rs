@@ -5,6 +5,10 @@
 mod engine;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod gate;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod jitter;
+#[cfg(target_os = "linux")]
+mod playout;
 pub mod seats;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,8 +23,8 @@ use tokio::sync::mpsc::UnboundedSender;
 pub(crate) enum VoiceIn {
     /// Where the microphone goes.
     Lobby(UnboundedSender<LobbyCommand>),
-    /// One Opus packet of the friend.
-    Friend(Vec<u8>),
+    /// One Opus packet of the friend, with its number in the stream.
+    Friend(u64, Vec<u8>),
     Muted(bool),
     /// Where the listener is and where the friend speaks from, in the room.
     Ears(seats::Ears),
@@ -60,8 +64,8 @@ pub struct Voice {
 pub struct VoiceSender(Sender<VoiceIn>);
 
 impl VoiceSender {
-    pub fn friend(&self, packet: Vec<u8>) {
-        let _ = self.0.send(VoiceIn::Friend(packet));
+    pub fn friend(&self, number: u64, packet: Vec<u8>) {
+        let _ = self.0.send(VoiceIn::Friend(number, packet));
     }
 }
 
@@ -121,6 +125,10 @@ impl Voice {
     /// What was said since [`Voice::start_recording`].
     pub fn stop_recording(&self) -> Vec<u8> {
         self.heard.recording.lock().ok().and_then(|mut r| r.take()).unwrap_or_default()
+    }
+
+    pub fn recording_has_sound(&self) -> bool {
+        self.heard.recording.lock().is_ok_and(|r| r.as_ref().is_some_and(|pcm| !pcm.is_empty()))
     }
 
     pub fn talking(&self) -> bool {

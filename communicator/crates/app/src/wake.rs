@@ -10,4 +10,8 @@ pub enum Wake {
     Lobby(u64, LobbyEvent),
     /// The update check or install finished.
     Update(crate::updates::Done),
+    /// An MCP tool call to answer.
+    Mcp(crate::mcp::Request),
+    /// The speech server answered, or typing ended.
+    Dictation(crate::dictate::Done),
 }

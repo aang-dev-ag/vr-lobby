@@ -66,7 +66,7 @@ impl Chat {
 }
 
 /// Words to lines of about the panel's width; what does not fit ends in "…".
-fn wrap(text: &str) -> Vec<String> {
+pub(crate) fn wrap(text: &str) -> Vec<String> {
     let mut lines = vec![String::new()];
     for word in text.split_whitespace() {
         let mut word: String = word.into();

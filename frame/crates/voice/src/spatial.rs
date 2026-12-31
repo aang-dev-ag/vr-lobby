@@ -328,6 +328,17 @@ impl SpatialPlayback {
         }
     }
 
+    /// How many pushed frames of the friend's voice are still to be played.
+    pub fn queued_frames(&self) -> usize {
+        let (mut queued, mut processed): (c_int, c_int) = (0, 0);
+        unsafe {
+            alcMakeContextCurrent(self.context);
+            alGetSourcei(self.source, AL_BUFFERS_QUEUED, &mut queued);
+            alGetSourcei(self.source, AL_BUFFERS_PROCESSED, &mut processed);
+        }
+        usize::try_from(queued - processed).unwrap_or(0)
+    }
+
     pub fn push_pcm_i16(&mut self, samples_48k: &[i16]) {
         if samples_48k.is_empty() {
             return;
