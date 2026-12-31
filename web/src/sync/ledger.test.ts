@@ -68,4 +68,27 @@ describe('merging shared things', () => {
     expect([c.born, d.born]).toEqual(['c', 'c']);
     expect(conflicts(c)).toEqual(['n']);
   });
+
+  it('keeps a thing removed that was made and removed more often than removals are remembered', () => {
+    // A game builds its things anew at every start: one id, many lives. `born` in an order that is not the order of time.
+    const lives = Array.from({ length: 20 }, (_, n) => `${(n * 7) % 20}`.padStart(2, '0'));
+    let a: Entry | undefined;
+    let b: Entry | undefined;
+    for (const born of lives) {
+      a = bury(observe(a, item({ shape: 'rung' }, born), 'a'), born);
+      expect(removed(a), born).toBe(true);
+      [a, b] = [merge(a, b ?? a), merge(b, a)];
+      expect(removed(a), born).toBe(true);
+      expect(removed(b), born).toBe(true);
+      expect(same(a, b)).toBe(true);
+    }
+    // The other side removes the last life too, having heard of other removals: still removed, on both.
+    const last = '99';
+    a = observe(a, item({ shape: 'rung' }, last), 'a');
+    b = bury(merge(b, a), last);
+    for (const born of ['a0', 'a1', 'a2']) b = { ...b, dead: [...b.dead, born] };
+    [a, b] = exchange(a, b);
+    expect(removed(a)).toBe(true);
+    expect(removed(b)).toBe(true);
+  });
 });

@@ -140,6 +140,8 @@ function roomSource({ store, isHost, world }: SourcePage): Source {
           return;
         }
         let thing: SavedThing;
+        // Nothing but an id is no object: it would stand in the room as an empty thing, in place of the real one.
+        if (item && Object.keys(item.fields).length === 0) return;
         if (item) {
           const { pos, rot } = before?.entity ?? world().get(id) ?? {};
           const spec = validateEntitySpec({ ...(pos ? { pos } : {}), ...(rot ? { rot } : {}), ...item.fields, id });
