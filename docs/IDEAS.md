@@ -4,7 +4,7 @@
 
 Tracks candidate initiatives to **probe → plan → execute** (and potentially shelve). This document is distinct from confirmed v1 requirements ([REQUIREMENTS.md](../REQUIREMENTS.md)), the current v1 architecture ([ARCHITECTURE.md](ARCHITECTURE.md)), and dated platform history ([NOTES.md](../NOTES.md)).
 
-> **Current focus (2026-12-29):** Stabilize `web/` first; native Rust Steam Frame client (`frame/`) work is on the back burner, and [Minimal Bridge](MINIMAL-BRIDGE-PLAN.md) (`IDEA-38`) is replacing `bridge/`, per [AGENTS.md](../AGENTS.md). Where an older entry plans new work in `bridge/` or `frame/`, this comes first.
+> **Current focus (2026-12-30):** Stabilize `web/`. The native Rust Steam Frame client (`frame/`) and the earlier Rust bridge (`bridge/`, `vr-lobby-bridge`) were removed on 2026-12-30; the only bridge is the [Minimal Bridge](MINIMAL-BRIDGE-PLAN.md) (`IDEA-38`), per [AGENTS.md](../AGENTS.md). Older entries were written while both existed: where the notes of one still name `frame/`, `bridge/` or `vr-lobby-bridge`, that is how things stood then, not something to build on. New bridge work is forwarding only, in `minimal-bridge/`; everything else goes to `web/src/minimalBridge/`.
 
 ---
 
@@ -27,44 +27,44 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 
 | ID | Priority | Title | Status | Primary Scope | Linked Plan / Doc |
 |---|---|---|---|---|---|
-| `IDEA-01` | `TBD` | Full native Moonlight/Sunshine/Apollo integration (video, input control, multi-device cross-share & native permissions) | `In Progress` | `sidecars/moonlight/`, `frame/`, `bridge/`, `web/`, `protocol/` | [sidecars/moonlight/README.md](../sidecars/moonlight/README.md), [SCREEN-AUDIO-ARCHITECTURE.md](SCREEN-AUDIO-ARCHITECTURE.md) |
-| `IDEA-02` | `TBD` | Clean-sheet Rust lobby bridge v2 (user-space tray app, unified remote endpoint, streaming STT & video forwarder) | `Parked` | `bridge/`, `tools/desktop-agent/`, `sidecars/moonlight/`, `frame/`, `web/` | [RUST-LOBBY-BRIDGE-PLAN.md](RUST-LOBBY-BRIDGE-PLAN.md), [2026-12-28-idea02-windows-probes.md](probes/2026-12-28-idea02-windows-probes.md) |
-| `IDEA-03` | `TBD` | Game engine, multiplayer netcode & physics architecture review / redesign (Bevy, Fyrox, Lightyear, GGRS + Matchbox) | `Idea` | `frame/`, `web/`, `protocol/world.md` | [WORLD-PHYSICS.md](WORLD-PHYSICS.md) |
-| `IDEA-04` | `TBD` | Full architecture review, hygiene & maintenance plan (defences against code sprawl & anti-patterns) | `In Progress` | Whole repo (`web/`, `frame/`, `tools/`, `sidecars/`, `protocol/`, `.github/`, `docs/`) | [agent-world.md](../agents/memory/agent-world.md) |
-| `IDEA-05` | `TBD` | Release and auto-update of the Rust binaries (Minimal Bridge; Steam Frame parked) | `In Progress` | `minimal-bridge-tray/`, `.github/workflows/release-minimal-bridge.yml`, `frame/crates/update/` | [Tray icon and updates](../minimal-bridge/README.md#tray-icon-and-updates) |
-| `IDEA-06` | `TBD` | Configuration engine & pluggable feature flags (realtime VR wrist config, P2P sync protocol & static bridge config) | `Idea` | `protocol/`, `web/`, `frame/`, `bridge/` | [config.rs](../bridge/crates/vr-lobby-bridge/src/config.rs), [wristMenu.ts](../web/src/xr/wristMenu.ts) |
-| `IDEA-07` | `TBD` | ACP agent as T3 Code MCP orchestrator (self-evolution coding harness for `vr-lobby`) | `In Progress` | `bridge/`, `docs/ACP-AGENT-UI.md`, `IDEA-06` | [ACP-AGENT-UI.md](ACP-AGENT-UI.md) |
-| `IDEA-08` | `TBD` | Core vs. pluggable architecture split (hardened hangout core + fault-isolated feature plugins) | `Idea` | `protocol/`, `web/`, `frame/`, `bridge/` | [protocol/README.md](../protocol/README.md), [hotUpdate.ts](../web/src/live/hotUpdate.ts) |
+| `IDEA-01` | `TBD` | Full native Moonlight/Sunshine/Apollo integration (video, input control, multi-device cross-share & native permissions) | `In Progress` | `sidecars/moonlight/`, `minimal-bridge/`, `web/`, `protocol/` | [sidecars/moonlight/README.md](../sidecars/moonlight/README.md), [SCREEN-AUDIO-ARCHITECTURE.md](SCREEN-AUDIO-ARCHITECTURE.md) |
+| `IDEA-02` | `TBD` | Clean-sheet Rust lobby bridge v2 (user-space tray app, unified remote endpoint, streaming STT & video forwarder) | `Parked` | `bridge/` (removed 2026-12-30) | [2026-12-28-idea02-windows-probes.md](probes/2026-12-28-idea02-windows-probes.md) |
+| `IDEA-03` | `TBD` | Game engine, multiplayer netcode & physics architecture review / redesign (Bevy, Fyrox, Lightyear, GGRS + Matchbox) | `Idea` | `web/`, `protocol/world.md` | [WORLD-PHYSICS.md](WORLD-PHYSICS.md) |
+| `IDEA-04` | `TBD` | Full architecture review, hygiene & maintenance plan (defences against code sprawl & anti-patterns) | `In Progress` | Whole repo (`web/`, `tools/`, `sidecars/`, `protocol/`, `.github/`, `docs/`) | [agent-world.md](../agents/memory/agent-world.md) |
+| `IDEA-05` | `TBD` | Release and auto-update of the Rust binaries (Minimal Bridge) | `In Progress` | `minimal-bridge-tray/`, `.github/workflows/release-minimal-bridge.yml` | [Tray icon and updates](../minimal-bridge/README.md#tray-icon-and-updates) |
+| `IDEA-06` | `TBD` | Configuration engine & pluggable feature flags (realtime VR wrist config, P2P sync protocol & static bridge config) | `Idea` | `protocol/`, `web/`, `minimal-bridge/` | [config.rs](../minimal-bridge/crates/vr-lobby-minimal-bridge/src/config.rs), [wristMenu.ts](../web/src/xr/wristMenu.ts) |
+| `IDEA-07` | `TBD` | ACP agent as T3 Code MCP orchestrator (self-evolution coding harness for `vr-lobby`) | `In Progress` | `web/src/minimalBridge/`, `docs/ACP-AGENT-UI.md`, `IDEA-06` | [ACP-AGENT-UI.md](ACP-AGENT-UI.md) |
+| `IDEA-08` | `TBD` | Core vs. pluggable architecture split (hardened hangout core + fault-isolated feature plugins) | `Idea` | `protocol/`, `web/` | [protocol/README.md](../protocol/README.md), [hotUpdate.ts](../web/src/live/hotUpdate.ts) |
 | `IDEA-09` | **`P0 (Highest)`** | Install & run `kunchenguid/vision` skill to establish `VISION.md` (shared session) | `In Progress` | Repo skills, `VISION.md`, `AGENTS.md` | [kunchenguid/vision](https://github.com/kunchenguid/vision) |
-| `IDEA-10` | `TBD` | `kunchenguid/lavish-axi` presentation layer & shared interactive VR HTML review board | `Idea` | Repo skills, `AGENTS.md`, `bridge/`, `web/`, `frame/`, `protocol/` | [kunchenguid/lavish-axi](https://github.com/kunchenguid/lavish-axi), [chatWindow.ts](../web/src/world/chatWindow.ts) |
+| `IDEA-10` | `TBD` | `kunchenguid/lavish-axi` presentation layer & shared interactive VR HTML review board | `Idea` | Repo skills, `AGENTS.md`, `web/`, `protocol/` | [kunchenguid/lavish-axi](https://github.com/kunchenguid/lavish-axi), [chatWindow.ts](../web/src/world/chatWindow.ts) |
 | `IDEA-11` | `TBD` | `kunchenguid/chrome-devtools-axi` skill & live Chrome DevTools wiring for agent debugging | `Idea` | Repo skills, `AGENTS.md`, `web/`, Windows VR Chrome setup | [kunchenguid/chrome-devtools-axi](https://github.com/kunchenguid/chrome-devtools-axi) |
-| `IDEA-12` | `TBD` | Universal context-aware VR speech-to-text (targeted dictation, drag-select voice editing & clear) | `In Progress` | `web/src/audio/`, `web/src/world/`, `web/src/scene/`, `frame/`, `bridge/` | [clipRecorder.ts](../web/src/audio/clipRecorder.ts), [agentLink.ts](../web/src/world/agentLink.ts) |
-| `IDEA-13` | `TBD` | Voice-driven shared-desktop control via `walidboulanouar/freefall` (instant commands & fast model) | `Idea` | `bridge/`, `web/`, `frame/`, `IDEA-01`, `IDEA-12` | [walidboulanouar/freefall](https://github.com/walidboulanouar/freefall) |
-| `IDEA-14` | `TBD` | Shared cinema / living room mode (synchronized video streaming with DRM playback) | `Idea` | `web/`, `frame/`, `protocol/`, `bridge/`, `IDEA-01`, `IDEA-08` | [SCREEN-AUDIO-ARCHITECTURE.md](SCREEN-AUDIO-ARCHITECTURE.md) |
-| `IDEA-15` | `Contingent` | Self-hosted ephemeral GitHub Actions runners via `kunchenguid/runner-up` (if Actions limits hit) | `Parked` | `.github/workflows/`, local Mac/Windows/Linux CI hosts | [kunchenguid/runner-up](https://github.com/kunchenguid/runner-up), [release-bridge.yml](../.github/workflows/release-bridge.yml) |
+| `IDEA-12` | `TBD` | Universal context-aware VR speech-to-text (targeted dictation, drag-select voice editing & clear) | `In Progress` | `web/src/audio/`, `web/src/world/`, `web/src/scene/` | [clipRecorder.ts](../web/src/audio/clipRecorder.ts), [agentLink.ts](../web/src/world/agentLink.ts) |
+| `IDEA-13` | `TBD` | Voice-driven shared-desktop control via `walidboulanouar/freefall` (instant commands & fast model) | `Idea` | `web/`, `IDEA-01`, `IDEA-12` | [walidboulanouar/freefall](https://github.com/walidboulanouar/freefall) |
+| `IDEA-14` | `TBD` | Shared cinema / living room mode (synchronized video streaming with DRM playback) | `Idea` | `web/`, `protocol/`, `IDEA-01`, `IDEA-08` | [SCREEN-AUDIO-ARCHITECTURE.md](SCREEN-AUDIO-ARCHITECTURE.md) |
+| `IDEA-15` | `Contingent` | Self-hosted ephemeral GitHub Actions runners via `kunchenguid/runner-up` (if Actions limits hit) | `Parked` | `.github/workflows/`, local Mac/Windows/Linux CI hosts | [kunchenguid/runner-up](https://github.com/kunchenguid/runner-up), [release-minimal-bridge.yml](../.github/workflows/release-minimal-bridge.yml) |
 | `IDEA-16` | `TBD` | Migrate ideas/tasks backlog to structured `kunchenguid/tasks-axi` CLI + skill | `Idea` | `docs/IDEAS.md` → `backlog.md`, repo skills, `AGENTS.md`, `IDEA-07` | [kunchenguid/tasks-axi](https://github.com/kunchenguid/tasks-axi) |
-| `IDEA-17` | `TBD` | Forward Steam Frame eye tracking (gaze & hardware blinks) into the `web/` client | `Idea` | `web/src/avatar/`, `bridge/`, Steam Frame helper/OSC | [06-avatars-and-speech-facial-animation.md](research/06-avatars-and-speech-facial-animation.md), [minimalBustRenderer.ts](../web/src/avatar/minimalBustRenderer.ts) |
-| `IDEA-18` | `TBD` | "Reuse before reinventing" rule & curated pluggable library catalog (e.g. `storytold/craft-libs`) | `Idea` | `AGENTS.md`, `VISION.md`, `web/`, `bridge/`, `frame/` | [storytold/craft-libs](https://github.com/storytold/craft-libs) |
-| `IDEA-19` | `TBD` | Stronger OS-level agent sandboxing & cloud/WSL2 runners via `strands-agents/box` (T3 Code + Claude sub) | `Idea` | `bridge/`, remote Linux/WSL2 runners, `IDEA-06`, `IDEA-07` | [strands-agents/box](https://github.com/strands-agents/box/blob/main/docs/cli/how-box-works.md), [isolation.rs](../bridge/crates/vr-lobby-bridge/src/acp/isolation.rs) |
+| `IDEA-17` | `TBD` | Forward Steam Frame eye tracking (gaze & hardware blinks) into the `web/` client | `Idea` | `web/src/avatar/`, Steam Frame helper/OSC | [06-avatars-and-speech-facial-animation.md](research/06-avatars-and-speech-facial-animation.md), [minimalBustRenderer.ts](../web/src/avatar/minimalBustRenderer.ts) |
+| `IDEA-18` | `TBD` | "Reuse before reinventing" rule & curated pluggable library catalog (e.g. `storytold/craft-libs`) | `Idea` | `AGENTS.md`, `VISION.md`, `web/` | [storytold/craft-libs](https://github.com/storytold/craft-libs) |
+| `IDEA-19` | `TBD` | Stronger OS-level agent sandboxing & cloud/WSL2 runners via `strands-agents/box` (T3 Code + Claude sub) | `Idea` | `web/src/minimalBridge/`, remote Linux/WSL2 runners, `IDEA-06`, `IDEA-07` | [strands-agents/box](https://github.com/strands-agents/box/blob/main/docs/cli/how-box-works.md), [launch.ts](../web/src/minimalBridge/acp/launch.ts) |
 | `IDEA-20` | `TBD` | Provision dedicated high-spec machine as sandboxed agent runner, CI runner & shared compute host | `Idea` | Infrastructure (external host), `IDEA-15`, `IDEA-19`, `IDEA-02` | [runner-up](https://github.com/kunchenguid/runner-up), [strands-agents/box](https://github.com/strands-agents/box) |
 | `IDEA-21` | `Contingent` | Agent-managed Tailscale IaC backbone (personal accounts, shared machines/services, ACL grants) | `Idea` | External private infra repo, `IDEA-20`, `IDEA-19`, `IDEA-02`, `IDEA-01` | Private infra repo (TBD); pairs with `IDEA-20` |
-| `IDEA-22` | `TBD` | Standard, agent-friendly framework for spawned VR objects & windows (composable primitives, 2D content surfaces) | `In Progress` *(first slice built; not yet tried in a headset)* | `web/`, `frame/`, `protocol/`, `bridge/` | [COMMON-UI.md](COMMON-UI.md), [agent-ui.md](../protocol/agent-ui.md) |
-| `IDEA-23` | `TBD` | See a private, shared ideas repo inside the lobby (agent-edited, no screen share) | `In Progress` | `bridge/`, `web/`, `protocol/` | [bridge README](../bridge/README.md), [chatWindow.ts](../web/src/world/chatWindow.ts) |
-| `IDEA-24` | `TBD` | Puppets / NPCs as small robots: own neural network for movement, LLM for high-level actions | `Idea` | `web/`, `protocol/world.md`, `bridge/`, `IDEA-03` | [WORLD-PHYSICS.md](WORLD-PHYSICS.md), [AGENT-WORLD.md](AGENT-WORLD.md) |
-| `IDEA-25` | `TBD` | Puppets and embodied agents: heads in the room that agents and scripts move, a body for every agent, chosen to talk to by facing it, hands, games playable by agents, agent against agent | `In Progress` *(all five steps built; not yet tried in a headset)* | `web/src/world/`, `bridge/`, `protocol/world.md` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
-| `IDEA-26` | `TBD` | Puppet thought bubbles: the attached session's thinking and activity shown live above the puppet's head, under its name | `Idea` | `web/src/world/`, `bridge/`, `protocol/world.md`, `IDEA-25` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
+| `IDEA-22` | `TBD` | Standard, agent-friendly framework for spawned VR objects & windows (composable primitives, 2D content surfaces) | `In Progress` *(first slice built; not yet tried in a headset)* | `web/`, `protocol/` | [COMMON-UI.md](COMMON-UI.md), [agent-ui.md](../protocol/agent-ui.md) |
+| `IDEA-23` | `TBD` | See a private, shared ideas repo inside the lobby (agent-edited, no screen share) | `In Progress` | `minimal-bridge/`, `web/`, `protocol/` | [bridge README](../minimal-bridge/README.md#ideas-repository), [chatWindow.ts](../web/src/world/chatWindow.ts) |
+| `IDEA-24` | `TBD` | Puppets / NPCs as small robots: own neural network for movement, LLM for high-level actions | `Idea` | `web/`, `protocol/world.md`, `IDEA-03` | [WORLD-PHYSICS.md](WORLD-PHYSICS.md), [AGENT-WORLD.md](AGENT-WORLD.md) |
+| `IDEA-25` | `TBD` | Puppets and embodied agents: heads in the room that agents and scripts move, a body for every agent, chosen to talk to by facing it, hands, games playable by agents, agent against agent | `In Progress` *(all five steps built; not yet tried in a headset)* | `web/src/world/`, `web/src/minimalBridge/`, `protocol/world.md` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
+| `IDEA-26` | `TBD` | Puppet thought bubbles: the attached session's thinking and activity shown live above the puppet's head, under its name | `Idea` | `web/src/world/`, `web/src/minimalBridge/`, `protocol/world.md`, `IDEA-25` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
 | `IDEA-27` | `TBD` | Slap a puppet on the head: it falls silent for both players, and a hosted agent stops its turn | `In Progress` | `web/src/world/`, `web/src/minimalBridge/`, `web/src/main.ts`, `protocol/world.md` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
-| `IDEA-28` | `TBD` | Talk to each other's agents: say or type to the friend's agent, give it tasks and hear back | `In Progress` | `web/src/world/`, `web/src/protocol/`, `web/src/main.ts`, `protocol/`, `bridge/`, `IDEA-25` | [bridge-v2.md](../protocol/bridge-v2.md), [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
+| `IDEA-28` | `TBD` | Talk to each other's agents: say or type to the friend's agent, give it tasks and hear back | `In Progress` | `web/src/world/`, `web/src/protocol/`, `web/src/main.ts`, `protocol/`, `IDEA-25` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
 | `IDEA-29` | `TBD` | Saved places for puppets: send an agent's body back to a spot such as "next to my screen" from the wrist menu | `Idea` | `web/src/world/`, `web/src/xr/`, `web/src/main.ts`, `IDEA-25` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
 | `IDEA-30` | `TBD` | Replay a proud shot in the redneck golf game (`rgolf`) as a ghost for both players | `Idea` | `rgolf` saved game (rule script), `web/src/world/rules/` if made general | [AGENT-WORLD.md §8](AGENT-WORLD.md) |
 | `IDEA-31` | `TBD` | Puppet voices follow your gaze: full when you look towards the puppet, quiet when you look away | `In Progress` | `web/src/world/agentVoice.ts`, `web/src/main.ts` | [EMBODIED-AGENTS.md §5](EMBODIED-AGENTS.md) |
 | `IDEA-32` | `TBD` | In-room change board: after a live update, show both players what changed, when, what to try and who pushed it | `In Progress` | `web/vite.config.ts`, `web/src/live/`, `web/src/world/`, `.github/workflows/deploy-pages.yml` | [board.ts](../web/src/changes/board.ts) |
-| `IDEA-33` | `TBD` | Tell the player when T3 Code threads the lobby agent started have finished, and talk over what next | `In Progress` | `bridge/`, T3 Code MCP tools, `IDEA-07` | [ACP-AGENT-UI.md](ACP-AGENT-UI.md) |
-| `IDEA-34` | `TBD` | Remove the desktop helper's mouse forwarding for the shared browser screen, now that Moonlight control works | `Idea` | `tools/desktop-agent/`, `web/src/screen/`, `web/src/main.ts`, `IDEA-01` | [desktop-agent README](../tools/desktop-agent/README.md), [bridge video](../bridge/README.md#video) |
+| `IDEA-33` | `TBD` | Tell the player when T3 Code threads the lobby agent started have finished, and talk over what next | `In Progress` | `web/src/minimalBridge/`, T3 Code MCP tools, `IDEA-07` | [ACP-AGENT-UI.md](ACP-AGENT-UI.md) |
+| `IDEA-34` | `TBD` | Remove the desktop helper's mouse forwarding for the shared browser screen, now that Moonlight control works | `Idea` | `tools/desktop-agent/`, `web/src/screen/`, `web/src/main.ts`, `IDEA-01` | [desktop-agent README](../tools/desktop-agent/README.md), [bridge video](../minimal-bridge/README.md#video) |
 | `IDEA-35` | `TBD` | Portals that let the players step into other rooms | `Idea` | `web/`, `protocol/`, `IDEA-03` | [AGENT-WORLD.md](AGENT-WORLD.md) |
-| `IDEA-36` | `TBD` | Send a forwarded screen to the friend without encoding it a second time | `Idea` | `web/`, `bridge/`, `protocol/`, `IDEA-01` | [bridge video](../bridge/README.md#video), [screen-share-cost.md](../agents/memory/screen-share-cost.md) |
-| `IDEA-37` | `TBD` | Edit what was said by voice ("scratch that"); the current speech API cannot do it | `Idea` | `web/`, `bridge/` | — |
-| `IDEA-38` | `TBD` | Finish the move to Minimal Bridge and retire `bridge/` | `In Progress` | `minimal-bridge/`, `minimal-bridge-tray/`, `web/src/minimalBridge/`, `bridge/` | [MINIMAL-BRIDGE-PLAN.md](MINIMAL-BRIDGE-PLAN.md) |
+| `IDEA-36` | `TBD` | Send a forwarded screen to the friend without encoding it a second time | `Idea` | `web/`, `minimal-bridge/`, `protocol/`, `IDEA-01` | [bridge video](../minimal-bridge/README.md#video), [screen-share-cost.md](../agents/memory/screen-share-cost.md) |
+| `IDEA-37` | `TBD` | Edit what was said by voice ("scratch that"); the current speech API cannot do it | `Idea` | `web/` | — |
+| `IDEA-38` | `TBD` | Finish the move to Minimal Bridge and retire `bridge/` | `In Progress` | `minimal-bridge/`, `minimal-bridge-tray/`, `web/src/minimalBridge/` | [MINIMAL-BRIDGE-PLAN.md](MINIMAL-BRIDGE-PLAN.md) |
 | `IDEA-39` | `TBD` | Headset and two-player check of what is built but not seen in a headset | `Idea` | `web/`, `agents/memory/` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md), [COMMON-UI.md](COMMON-UI.md) |
 | `IDEA-40` | `TBD` | Trigger word for personas: look at one and say its name, no push-to-talk | `Idea` | `web/`, `minimal-bridge/`, `IDEA-12` | — |
 | `IDEA-41` | `TBD` | VR physics game arena for AIs: each AI scripts a team of puppets and plays another AI (e.g. six-a-side soccer) | `Idea` | `web/`, puppets, script sandbox | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md), [WORLD-PHYSICS.md](WORLD-PHYSICS.md) |
@@ -76,17 +76,17 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 ### `IDEA-01` — Full Native Moonlight / Sunshine / Apollo Integration (Video, Input Control, Multi-Device Cross-Share & Native Permissions)
 
 - **Status:** `In Progress` *(2026-12-30: forwarded screens with mouse control, and typing by dictation where the Apollo device has Keyboard Input, are in the lobby (`IDEA-12`); still open: a full keyboard, cross-player control, screen audio)*
-- **Scope:** `sidecars/moonlight/`, `frame/`, `bridge/` (see `IDEA-02`), `web/`, `protocol/`
+- **Scope:** `sidecars/moonlight/`, `minimal-bridge/`, `web/`, `protocol/`
 - **Proposed Goal:** Replace ad-hoc desktop sharing and custom PowerShell mouse forwarding ([desktop-agent.ps1](../tools/desktop-agent/desktop-agent.ps1)) with full native Moonlight/Sunshine/Apollo integration supporting bidirectional video and input control (mouse, keyboard, scroll, touch/gamepad), simultaneous multi-device sharing per player, cross-player control of shared desktops in VR, and host-enforced native permissions.
 - **Current State & Links:**
-  - [sidecars/moonlight/README.md](../sidecars/moonlight/README.md) (`vr-lobby-moonlight`, GPL-3.0-or-later standalone workspace pinning `moonlight-common-rust` + vendored `moonlight-common-proto` idle-frame patch) already implements `info`, `pair`, `apps`, `stream`, `cancel`, `0600` certs, and zero-transcode H.264 Annex-B video-only Unix socket IPC ([ipc.rs](../sidecars/moonlight/src/ipc.rs)) into `vr-lobby-daemon` (hardware-verified on Steam Frame against Apollo `7.1.431.-1`).
+  - [sidecars/moonlight/README.md](../sidecars/moonlight/README.md) (`vr-lobby-moonlight`, GPL-3.0-or-later standalone workspace pinning `moonlight-common-rust` + vendored `moonlight-common-proto` idle-frame patch) already implements `info`, `pair`, `apps`, `stream`, `cancel`, `0600` certs, and zero-transcode H.264 Annex-B video-only Unix socket IPC ([ipc.rs](../sidecars/moonlight/src/ipc.rs)) into `vr-lobby-daemon` (hardware-verified on Steam Frame against Apollo `7.1.431.-1`; that daemon was removed on 2026-12-30, and the Minimal Bridge now runs the sidecar).
   - Windows desktop control currently lives in [tools/desktop-agent/README.md](../tools/desktop-agent/README.md) (own screen only; friend screens are view-only).
   - Shared-screen audio architecture is drafted in [SCREEN-AUDIO-ARCHITECTURE.md](SCREEN-AUDIO-ARCHITECTURE.md).
 - **Research Notes & Constraints:**
   - **Input packets already exist in our vendored crate:** [input_batcher.rs](../sidecars/moonlight/vendor/moonlight-common-proto/src/stream/control/input_batcher.rs) already implements `ClientInputEvent` / `ControlPacket` for `MouseMoveAbsolute`, `MouseMoveRelative`, `MouseButton`, `MouseScrollVertical`, `MouseScrollHorizontal`, `Keyboard`, and `Touch`. Wiring these through `DaemonToSidecar` IPC avoids reinventing OS input injection.
   - **Permissions layer nuance (Sunshine vs. Apollo):** Stock **Sunshine** only exposes global input toggles (`mouse`/`keyboard` applied to all clients). **Apollo** adds per-client identities, granular per-device permissions (the first paired client gets full control; secondary clients default to view/list-apps only, with per-client toggles for mouse, keyboard, gamepad, launch apps, clipboard, and touch/pen), and SudoVDA virtual displays. Treat Apollo's per-client permission model as the reference capability and handle stock Sunshine safely (explicit fallback/warning).
   - **Multi-device & multi-client cursor collision:** `moonlight-common-rust` is Sans-IO, enabling multiple simultaneous Moonlight client sessions in one process (e.g., a player sharing a desktop + laptop + handheld). However, standard Windows/Linux desktops merge all inputs onto a single OS cursor and focus, so simultaneous remote inputs collide unless arbitrated (floor control / explicit control handoff) or isolated onto separate sessions/virtual displays.
-  - **GPL-3.0 licensing & cross-platform IPC:** Keep `moonlight-common-rust` isolated inside the out-of-process `vr-lobby-moonlight` sidecar so MIT crates (`frame/`, `bridge/`) stay GPL-free. Extend [ipc.rs](../sidecars/moonlight/src/ipc.rs) beyond Unix sockets (Named Pipes or loopback TCP on Windows) so Windows clients/bridges can drive it too.
+  - **GPL-3.0 licensing & cross-platform IPC:** Keep `moonlight-common-rust` isolated inside the out-of-process `vr-lobby-moonlight` sidecar so MIT crates (`minimal-bridge/`, `crates/`) stay GPL-free. Extend [ipc.rs](../sidecars/moonlight/src/ipc.rs) beyond Unix sockets (Named Pipes or loopback TCP on Windows) so Windows clients/bridges can drive it too.
 - **Probes & Planning Questions:**
   1. Prototype `ControlPacket` mouse/scroll/keyboard injection from `vr-lobby-moonlight` against both Apollo (including SudoVDA virtual display) and stock Sunshine, mapping VR ray UVs to absolute coordinates.
   2. Probe cross-player control topology: **(A) direct per-player Moonlight pairing to Apollo** (native per-client permissions; requires reachability e.g. Tailnet; check simultaneous dual-client stream support) vs. **(B) owner-brokered forwarding** (owner's `vr-lobby-moonlight`/bridge fans out H.264 over WebRTC and arbitrates/forwards authorized remote input packets with floor control).
@@ -96,11 +96,11 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 
 ### `IDEA-02` — Rust Rewrite of Lobby Bridge as a User-Space Tray App & Cross-Machine Video Stream Forwarder
 
-- **Status:** `Parked` *(2026-12-30: superseded by `IDEA-38`. `bridge/` was built and released and the Node bridge removed; it now takes only urgent fixes and compatibility work per [AGENTS.md](../AGENTS.md), so what was left to verify here is not planned)*
-- **Scope:** `bridge/`, `tools/desktop-agent/` (bridge launcher retired), `sidecars/moonlight/`, `frame/`, `web/`
+- **Status:** `Parked` *(2026-12-30: dropped. `bridge/` was built and released, was then replaced by the Minimal Bridge (`IDEA-38`), and was removed from the repository on 2026-12-30 together with its plan. The research and probe outcomes below are kept for what they found)*
+- **Scope:** `bridge/` (removed 2026-12-30)
 - **Proposed Goal:** Replace the deprecated, removed Node.js bridge (`tools/lobby-bridge/`) and its ad-hoc relays with a **clean-sheet, standards-based Rust v2 backbone** (`vr-lobby-bridge`, plus Windows GUI launcher `vr-lobby-bridge-tray.exe`) serving two first-class roles from **one binary**: (1) a **user-space always-on VR Node with system tray** on Windows/Linux/Steam Frame (with **Open Config File**, **Reload Config**, self-update, and cross-machine video stream forwarding via out-of-process `vr-lobby-moonlight`), and (2) a **unified Remote Endpoint** (`vr-lobby-bridge endpoint`) on a MacBook, Linux workstation, or dedicated compute host (`IDEA-20`) forwarding local ACP agents, streaming STT, and optional video over one port with zero hardcoded DHCP IPs. **No backwards compatibility with Node wire formats, `acp-relay`, `stt-relay`, `config.json`, or `VRLobbyHelper` `bridge.json` is kept.**
 - **Current State & Links:**
-  - Clean-sheet v2 architecture and M0–M7 build plan: [RUST-LOBBY-BRIDGE-PLAN.md](RUST-LOBBY-BRIDGE-PLAN.md) (generated `/v2/page` schema, `yamux` + `AcpHttpServer`, pure-MCP `ui_*` authoring, Deepgram `/v1/listen` streaming STT, unified `endpoint` mode, Windows tray, `vr-lobby-updater`, video forwarder, and 12-item review of retired experimental conflicts).
+  - Clean-sheet v2 architecture and M0–M7 build plan: `docs/RUST-LOBBY-BRIDGE-PLAN.md`, removed with the bridge on 2026-12-30 (generated `/v2/page` schema, `yamux` + `AcpHttpServer`, pure-MCP `ui_*` authoring, Deepgram `/v1/listen` streaming STT, unified `endpoint` mode, Windows tray, `vr-lobby-updater`, video forwarder, and 12-item review of retired experimental conflicts).
   - Windows 11 probe evidence (2026-12-28): [2026-12-28-idea02-windows-probes.md](probes/2026-12-28-idea02-windows-probes.md).
 - **Research & Probe Outcomes (2026-12-28):**
   1. **ACP Ecosystem & Remote Transport (settled):** No off-the-shelf Rust remote ACP relay exists that supports multi-agent serving + reverse MCP tunneling for today's agents (`sacp` is deprecated/merged; `craft-agent` is non-ACP; `agent-client-protocol-polyfill` enforces stateless MCP `2026-07-28`, rejecting older MCP versions with `-32022` and stdio-only agents like `pi-acp`, with a `1 MiB` cap). Adopt official **`agent-client-protocol 5.10.0`** + **`agent-client-protocol-http 5.10.0`** (`/agents/{id}/acp`) + **`rmcp 3.17.0`** + **`yamux 0.14.1`** over WS (`/bridge`: Stream 0 = ACP `ByteStreams`, Reverse Streams 1..N = MCP HTTP/TCP). Move Agent UI authoring to **pure-MCP `ui_*` tools**, eliminating `syncTree`, `pathMap`, `fs.watch`, `sync_flush`, and remote disk write auto-approvals.
@@ -114,19 +114,18 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   1. ~~Prototype Windows 11 tray shell, OS integration, Job Objects, self-update, secrets, and `auth.json` links.~~ **Done (2026-12-28).**
   2. ~~Prototype `vr-lobby-moonlight` Windows build + `str0m` vs. WebCodecs WS in Chrome `159`.~~ **Done (2026-12-28).**
   3. ~~Research existing Rust ACP bridge/proxy crates, standard streaming STT protocols/crates, and live MacBook ↔ Windows endpoint topology.~~ **Done (2026-12-28).**
-  4. ~~Redesign [RUST-LOBBY-BRIDGE-PLAN.md](RUST-LOBBY-BRIDGE-PLAN.md) as clean-sheet v2 backbone (M0–M7, zero Node compat).~~ **Done (2026-12-28).**
-  5. **Remaining before M7 cutover:** decide permanent `examples/` path (`D16`: `bridge/examples/` vs. `protocol/examples/`) and verify live `vr-lobby-moonlight.exe` → Named Pipe → `vr-lobby-bridge` → Chrome `web/` WebXR playback in M6.
+  4. ~~Redesign `RUST-LOBBY-BRIDGE-PLAN.md` as clean-sheet v2 backbone (M0–M7, zero Node compat).~~ **Done (2026-12-28).**
 
 ---
 
 ### `IDEA-03` — Game Engine, Multiplayer Netcode & Physics Architecture Review / Redesign (Bevy, Fyrox, Lightyear, GGRS + Matchbox)
 
-- **Status:** `Idea` *(needs breadth/depth research & hardware performance probes)*
-- **Scope:** `frame/`, `web/`, `protocol/world.md`
+- **Status:** `Idea` *(needs breadth/depth research & hardware performance probes; 2026-12-30: the native client `frame/` is removed, so only the `web/` side of the question is left)*
+- **Scope:** `web/`, `protocol/world.md`
 - **Proposed Goal:** Conduct a structured architectural review and benchmark-driven evaluation of replacing or unifying `vr-lobby`'s custom scene/physics/sync stack with established Rust game-engine, physics, and multiplayer netcode ecosystems (e.g., Bevy, Fyrox, Rapier/Avian, Lightyear, GGRS + Matchbox) — deciding whether to redesign only the shared simulation/physics/netcode core or adopt a full engine for native/cross-platform clients.
 - **Current State & Links:**
-  - Two separate hand-rolled client engines: TypeScript + Three.js ([lobbyScene.ts](../web/src/scene/lobbyScene.ts)) and custom Rust `openxrs` + `ash` Vulkan ([vk_renderer.rs](../frame/crates/xr-app/src/vk_renderer.rs), measured at `0.65 ms` worn app CPU / `3.61 ms` app GPU @ 72 Hz `1728×1728` 4× MSAA on Steam Frame per [project-state.md](../agents/memory/project-state.md)).
-  - Current Agent World physics ([WORLD-PHYSICS.md](WORLD-PHYSICS.md), [runtime.rs](../frame/crates/world/src/runtime.rs), [protocol/world.md](../protocol/world.md)): hot-swappable `none` / `simple` / `rapier` (`@dimforge/rapier3d-compat` ~4.3 MB WASM on web, `rapier3d` native on Frame) with owner-authoritative 30 Hz `world-state` and receiver-side dynamic prediction — untested under real WAN latency or mixed-owner stacks, with known edge cases on 300 ms ownership handover and near-equal-speed contact disagreements.
+  - One hand-rolled client engine: TypeScript + Three.js ([lobbyScene.ts](../web/src/scene/lobbyScene.ts)). The second, a custom Rust `openxrs` + `ash` Vulkan client (`frame/`, removed 2026-12-30), was measured at `0.65 ms` worn app CPU / `3.61 ms` app GPU @ 72 Hz `1728×1728` 4× MSAA on Steam Frame per [project-state.md](../agents/memory/project-state.md).
+  - Current Agent World physics ([WORLD-PHYSICS.md](WORLD-PHYSICS.md), [protocol/world.md](../protocol/world.md)): hot-swappable `none` / `simple` / `rapier` (`@dimforge/rapier3d-compat` ~4.3 MB WASM on web) with owner-authoritative 30 Hz `world-state` and receiver-side dynamic prediction — untested under real WAN latency or mixed-owner stacks, with known edge cases on 300 ms ownership handover and near-equal-speed contact disagreements.
 - **Research Notes & Constraints:**
   - **Fyrox:** Mature Unity/Godot-style scene graph and editor for desktop/WASM, **but lacks native OpenXR and WebXR support** (no built-in stereoscopic XR rendering pipeline or VR controller tracking). Unlikely to fit VR rendering without heavy custom work.
   - **Bevy (`0.16`–`0.18`+):** Strong modular ECS with active community native OpenXR (**`bevy_mod_xr` / `bevy_mod_openxr`**), **but WebXR (`wasm32`) support lags significantly** (no mature turnkey `bevy_mod_webxr` tracking current Bevy). Also requires probing GPU/CPU overhead on Snapdragon 8 Gen 3 / Adreno 750 and zero-copy V4L2 `iris` DMA-BUF import via `wgpu-hal`/Vulkan interop against our current `0.65 ms` CPU / `3.61 ms` GPU custom Vulkan baseline.
@@ -146,19 +145,19 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 ### `IDEA-04` — Full Architecture Review, Hygiene & Maintenance Plan (Defences Against Code Sprawl & Anti-Patterns)
 
 - **Status:** `In Progress` *(2026-12-30: CI, linting, dependency checks and file length limits are in; [main.ts](../web/src/main.ts) is being split as it is edited, 3,988 lines with a lint limit of 3,386 that skips blank and comment lines; [lobbyScene.ts](../web/src/scene/lobbyScene.ts) is down to 770. The metrics and missing gates below are as found on 2026-12-28)*
-- **Scope:** Whole repository (`web/`, `frame/`, `tools/`, `sidecars/`, `protocol/`, `.github/`, `docs/`)
+- **Scope:** Whole repository (`web/`, `tools/`, `sidecars/`, `protocol/`, `.github/`, `docs/`)
 - **Proposed Goal:** Perform a full architecture and code-health audit across the monorepo, refactor growing monoliths into clear module boundaries, eliminate manual cross-language protocol drift, and put automated CI defences in place so rapid agent-assisted development cannot accumulate code sprawl or anti-patterns.
-- **Current State & Repo Metrics (measured 2026-12-28):**
+- **Current State & Repo Metrics (measured 2026-12-28; `frame/` and `tools/lobby-bridge/` have since been removed):**
   - Rapid expansion has brought source code to **~124,776 LOC** across `web/src`, `frame/crates`, `tools/`, and `sidecars/moonlight/src`.
-  - **Oversized orchestration / god files already present:** [web/src/main.ts](../web/src/main.ts) (`3,830` LOC), [frame/crates/xr-app/src/main.rs](../frame/crates/xr-app/src/main.rs) (`2,801` LOC), [frame/crates/rules/src/host.rs](../frame/crates/rules/src/host.rs) (`2,487` LOC), [frame/crates/xr-app/src/vk_renderer.rs](../frame/crates/xr-app/src/vk_renderer.rs) (`2,460` LOC), [frame/crates/net/src/webrtc.rs](../frame/crates/net/src/webrtc.rs) (`1,901` LOC), [frame/crates/daemon/src/main.rs](../frame/crates/daemon/src/main.rs) (`1,890` LOC), [web/src/scene/lobbyScene.ts](../web/src/scene/lobbyScene.ts) (`1,881` LOC), [tools/desktop-agent/desktop-agent.ps1](../tools/desktop-agent/desktop-agent.ps1) (`1,472` LOC).
+  - **Oversized orchestration / god files already present:** [web/src/main.ts](../web/src/main.ts) (`3,830` LOC), `frame/crates/xr-app/src/main.rs` (`2,801` LOC), `frame/crates/rules/src/host.rs` (`2,487` LOC), `frame/crates/xr-app/src/vk_renderer.rs` (`2,460` LOC), `frame/crates/net/src/webrtc.rs` (`1,901` LOC), `frame/crates/daemon/src/main.rs` (`1,890` LOC), [web/src/scene/lobbyScene.ts](../web/src/scene/lobbyScene.ts) (`1,881` LOC), [tools/desktop-agent/desktop-agent.ps1](../tools/desktop-agent/desktop-agent.ps1) (`1,472` LOC).
   - **Manual cross-language duplication:** [agent-world.md](../agents/memory/agent-world.md) tracks 7 sets of manually duplicated schemas/limits across TS, JS, and Rust — 3 of which currently have zero automated parity checks.
   - **Missing CI & static-analysis gates:** `web/package.json` runs only `vitest` and `tsc --noEmit` (no ESLint/Biome linter, no module-boundary enforcement); `.github/workflows/` only has `deploy-pages.yml` and tag-triggered `release-frame.yml` (no PR/push CI checking `frame/`, `sidecars/moonlight/`, or `tools/lobby-bridge/`).
   - **Doc/status drift:** [README.md](../README.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [ACP-AGENT-UI.md](ACP-AGENT-UI.md) have minor status lags behind [project-state.md](../agents/memory/project-state.md).
 - **Proposed Defence Layers:**
-  1. **Monolith decomposition (concrete TS scope now; Rust `frame/` deferred — see below):** Break oversized "composition + state + logic" files into thin composition roots plus cohesive feature modules with explicit, typed interfaces.
+  1. **Monolith decomposition (TS scope):** Break oversized "composition + state + logic" files into thin composition roots plus cohesive feature modules with explicit, typed interfaces.
   2. **Single source of truth for contracts:** Generate or schema-test shared constants/wire types directly from [schema.json](../protocol/schema.json) and [agent-ui-vectors.json](../protocol/agent-ui-vectors.json) across TS and Rust (closing the 3 unchecked duplication gaps).
   3. **Automated CI guardrails:**
-     - Unified PR/push GitHub Actions CI covering `web/`, `frame/`, `sidecars/moonlight/`, and `tools/lobby-bridge/` (and future `bridge/`).
+     - Unified PR/push GitHub Actions CI covering `web/`, `sidecars/moonlight/` and the Rust workspaces.
      - TS/JS linting & architectural rules: Biome or ESLint with `max-lines` / complexity ratchets (preventing oversized files from growing further) + `dependency-cruiser` (enforcing layer boundaries, e.g., `web/` never imports `tools/`, avatar/physics stay behind subsystem interfaces).
      - Rust hygiene: workspace `clippy` thresholds (`too_many_lines`, `cognitive_complexity`), `cargo-deny` (automated license gate proving GPL-3.0 never leaks out of `sidecars/moonlight/` into MIT crates), and unused-dependency checks (`cargo-machete`).
   4. **Living architecture hygiene:** Lightweight ADRs for major design pivots + scheduled doc-sync checks (`README.md`, `AGENTS.md`, `agents/memory/`).
@@ -174,13 +173,8 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
       - `app/wristState.ts` — pure aggregator producing `MenuState` from controller snapshots for straightforward unit testing
     - **[web/src/scene/lobbyScene.ts](../web/src/scene/lobbyScene.ts)** (`1,881` LOC) → extract `scene/xrSessionManager.ts` (WebXR entry/adopt/end, eye resolution, `XRQuadLayer`/`XRCylinderLayer`), `scene/xrInputController.ts` (25-joint hands, pointer/laser hit-testing, locomotion, talk button, wrist menu aim), and `scene/flatInputController.ts` (mouse look, WASD/QE, flatscreen raycasts), leaving `lobbyScene.ts` focused on the Three.js scene graph, seats, avatars, screens, and render loop.
     - **Execution approach & guardrails:** Use strangler extraction (one feature seam per PR, adding focused controller unit tests and lowering the CI `max-lines` ratchet cap after each extraction). Prefer plain TS factories/classes with explicit typed wiring — no heavy DI framework, no 10-line file fragmentation, and no big-bang rewrite. Prioritize `screenController.ts` and `aiAgentController.ts` (or `gameShelfController.ts` as the lowest-risk pilot) to directly unblock `IDEA-01`, `IDEA-02`, `IDEA-06`, and `IDEA-07`.
-  - **Deferred — Rust `frame/` decomposition:**
-    - Parked until after the TS decomposition lands and/or `IDEA-03` engine/architecture decisions settle (preserving hot-loop zero-allocation Vulkan/physics code when revisited):
-      - [frame/crates/xr-app/src/main.rs](../frame/crates/xr-app/src/main.rs) (`2,268`-line `main()`) → `XrApp` struct + `ipc_handler.rs`, `input_router.rs`, `agent_bridge.rs`, and `frame_scene.rs`
-      - [frame/crates/xr-app/src/vk_renderer.rs](../frame/crates/xr-app/src/vk_renderer.rs) (`782`-line `VkRenderer::new()`) → `vk/{device,pipelines,sky,passes}.rs`, sharing draw recording between `render_frame` and `render_offscreen_capture` while keeping `videos: &[]` screenshot privacy enforced
-      - [frame/crates/daemon/src/main.rs](../frame/crates/daemon/src/main.rs) (`1,491`-line `main()` `tokio::select!`) → typed `NetRouter`, `AudioService`, `AssetService`, `ShelfService`, `MoonlightFanout`, and `XrLink` subsystems
 - **Probes & Audits Needed:**
-  1. Generate a module coupling / extraction-order map for [web/src/main.ts](../web/src/main.ts) and [web/src/scene/lobbyScene.ts](../web/src/scene/lobbyScene.ts) to pick the safest first seam (`gameShelfController.ts` vs. `screenController.ts`); defer the `frame/` coupling audit with the Rust decomposition above.
+  1. Generate a module coupling / extraction-order map for [web/src/main.ts](../web/src/main.ts) and [web/src/scene/lobbyScene.ts](../web/src/scene/lobbyScene.ts) to pick the safest first seam (`gameShelfController.ts` vs. `screenController.ts`).
   2. Audit the 7 duplicated contract rows in [agent-world.md](../agents/memory/agent-world.md) and design automated parity tests or codegen.
   3. Prototype a non-blocking CI hygiene workflow with ratchet caps so existing large files are tracked and shrunk over time without halting feature work.
 
@@ -188,24 +182,21 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 
 ### `IDEA-05` — Finish Rust Binaries Auto-Release & Auto-Update (Steam Frame & Windows)
 
-- **Status:** `In Progress` *(2026-12-30: Minimal Bridge has a tray with a manual **Update Now** and a release workflow for Windows and ARM Linux, not macOS ([setup](../minimal-bridge/README.md#tray-icon-and-updates)); its first release run had not finished when this was written, and no update has been tried. The Steam Frame client is no longer built or released, so that half is parked. The notes below are from before this)*
-- **Scope:** `minimal-bridge-tray/`, `.github/workflows/release-minimal-bridge.yml`, `frame/crates/update/` (parked)
+- **Status:** `In Progress` *(2026-12-30: Minimal Bridge has a tray with a manual **Update Now** and a release workflow for Windows and ARM Linux, not macOS ([setup](../minimal-bridge/README.md#tray-icon-and-updates)); its first release run had not finished when this was written, and no update has been tried. The native Steam Frame client was removed on 2026-12-30, so that half is dropped. The notes below are from before this)*
+- **Scope:** `minimal-bridge-tray/`, `.github/workflows/release-minimal-bridge.yml`, `crates/updater/`
 - **Proposed Goal:** Complete end-to-end signed auto-release and safe atomic auto-update for all shipped Rust binaries (`vr-lobby-daemon`, `vr-lobby-xr`, `vr-lobby-update`, `vr-lobby-moonlight`, and the upcoming `vr-lobby-bridge`) across both **Steam Frame (Linux ARM64)** and **Windows (x64/ARM64)**, including live verification, in-VR update UX, and service restart handling.
 - **Current State & Links:**
-  - Steam Frame updater crate: [frame/crates/update/src/lib.rs](../frame/crates/update/src/lib.rs) (`16/16` container tests, wraps `self_update` 1.4, enforces `https://` + GitHub allowlist, SHA-256 + Ed25519 `SHA256SUMS.sig` verification, symlink-safe extraction, transactional `MoveAll`, and `systemctl --user restart vr-lobby-daemon.service`).
+  - Updater crate: `crates/updater/`, which the tray uses. The Steam Frame updater, `frame/crates/update/`, was removed with the native client on 2026-12-30.
   - Frame release workflow: `release-frame.yml` (since removed; it built on `ubuntu-24.04-arm` on `frame-v*` tags, bundles `vr-lobby-moonlight` and launcher scripts, optionally signs with `secrets.VR_LOBBY_RELEASE_SIGNING_KEY`).
-  - Web client already has seamless live updates ([hotUpdate.ts](../web/src/live/hotUpdate.ts)), and [RUST-LOBBY-BRIDGE-PLAN.md](RUST-LOBBY-BRIDGE-PLAN.md) §7.1 sketches `release-bridge.yml` (`bridge-v*`).
+  - Web client already has seamless live updates ([hotUpdate.ts](../web/src/live/hotUpdate.ts)).
 - **Research Notes & Constraints:**
-  - **Steam Frame gaps:** No `frame-v*` tag (> `0.1.0`) has been cut yet; GitHub `VR_LOBBY_RELEASE_SIGNING_KEY` secret and `VR_LOBBY_RELEASE_PUBKEY` repo variable need provisioning; live hardware test on Steam Frame has never run; no automatic background check or in-VR Wrist Menu / Lobby Drawer prompt triggers `vr-lobby-update` yet.
   - **Windows gaps & OS pitfalls:**
-    - [frame/crates/update/src/lib.rs](../frame/crates/update/src/lib.rs) currently hardcodes `.tar.gz`, `~/Applications/vr-lobby`, and Linux `systemctl`. Windows needs `.zip` archives, `%LOCALAPPDATA%` user-space install paths (no UAC/admin elevation needed since `vr-lobby-bridge` runs in user space per `IDEA-02`), and clean tray-app stop/swap/relaunch coordination (triggered from the tray's "Check for Updates" menu item or background check).
+    - The removed `frame/crates/update` hardcoded `.tar.gz`, `~/Applications/vr-lobby`, and Linux `systemctl`. Windows needs `.zip` archives, `%LOCALAPPDATA%` user-space install paths (no UAC/admin elevation needed since the bridge runs in user space), and clean tray-app stop/swap/relaunch coordination (triggered from the tray's "Check for Updates" menu item or background check).
     - **Locked running `.exe` files:** Windows forbids overwriting or deleting a running executable. Atomic self-update requires renaming the running `.exe` to `.old` (or staging via a tiny helper/updater process), placing the new `.exe`, verifying `--version` / healthcheck, restarting the service/process, and cleaning up `.old` on next boot (with automatic rollback if the new binary fails startup).
     - **Windows SmartScreen / Defender:** Unsigned `.exe` downloads frequently trigger SmartScreen or AV blocks; evaluate code signing (e.g., SignPath OSS or cert) vs. documented local setup.
-  - **Shared updater crate:** Extract the generic signed-release download/verify/swap logic from `frame/crates/update` into a shared cross-platform crate reused by `vr-lobby-update` (Frame), `vr-lobby-bridge update` (Windows/macOS/Linux), and `vr-lobby-moonlight`.
 - **Probes & Planning Questions:**
-  1. Provision Ed25519 release signing keys in GitHub Actions, cut a real `frame-v0.2.0` test release, and run an end-to-end live update on Steam Frame hardware (verifying signature enforcement, `MoveAll`, and `vr-lobby-daemon.service` restart).
-  2. Probe Windows user-space self-update while running as the tray app (`IDEA-02`), including locked-`.exe` rename-to-`.old`, `--version`/healthcheck verification, relaunch, and rollback on crash.
-  3. Decide tag/release-channel architecture (independent `frame-v*` / `bridge-v*` / `moonlight-v*` vs. unified manifest, plus opt-in `beta`/`canary` channel).
+  1. Probe Windows user-space self-update while running as the tray app, including locked-`.exe` rename-to-`.old`, `--version`/healthcheck verification, relaunch, and rollback on crash.
+  2. Decide tag/release-channel architecture (independent tags per program vs. unified manifest, plus opt-in `beta`/`canary` channel).
 
 ---
 
@@ -213,20 +204,19 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 
 - **Status:** `Idea`
 - **Update (2026-12-30):** the wrist menu has a **Bridge** tab, and [Minimal Bridge](MINIMAL-BRIDGE-PLAN.md) allows neither runtime preferences in its config nor remote config editing: page settings belong to the page. What is left of this idea is page settings, settings the players share, and feature flags.
-- **Scope:** `protocol/`, `web/`, `frame/`, `bridge/`
+- **Scope:** `protocol/`, `web/`, `minimal-bridge/`
 - **Proposed Goal:** Replace scattered `localStorage` keys, URL flags, ad-hoc control packets, and CLI flags with a cohesive, schema-validated **configuration engine** and **feature-flag system** spanning three layers: (1) realtime in-VR configuration on the Wrist Menu / Settings drawer, (2) a typed P2P configuration-sync protocol between players, and (3) static/reloadable infrastructure configuration for the user-space Rust bridge (directly openable in the user's text editor via the tray icon menu in `IDEA-02`) — plus pluggable feature flags that let players safely try new implementations and instantly fall back to the previous working version.
 - **Current State & Links:**
   - `web/`: scattered `localStorage` keys (`vr-lobby.*`), query params (`?autoupdate=0`, `?gfx=frame`), ad-hoc control messages (`backdrop_change`, `room_tool`, `screen_limits`), and [wristMenu.ts](../web/src/xr/wristMenu.ts) (already has `games`, `backgrounds`, and `agent` drawers).
-  - `frame/`: CLI flags + `~/.config/vr-lobby/voice-handoff.toml` + `LobbyDrawer`.
-  - Bridge: [config.rs](../bridge/crates/vr-lobby-bridge/src/config.rs) (`config.toml`).
+  - Bridge: [config.rs](../minimal-bridge/crates/vr-lobby-minimal-bridge/src/config.rs) (`config.toml`).
 - **Research Notes & Constraints:**
   - **Three distinct config scopes (keep strictly separated):**
-    1. **`Local-Static` (User-space bridge config, e.g. `config.toml`):** Deployment and security-sensitive settings read at startup (with safe hot-reload via tray **Reload Config** / file watcher), opened directly via the tray menu's **Open Config File** button (`IDEA-02`): STT endpoint/protocol (`http-multipart`, `http-raw-wav`, `relay`, `local-cmd`), ACP provider endpoints and transports (`stdio`, `relay`, `ws`, `http`), explicit env allowlists, credential references (Windows Credential Manager / DPAPI / `0600` secret files — never plaintext in logs or browser), sandboxing/isolation profiles (generalizing [isolation.rs](../bridge/crates/vr-lobby-bridge/src/acp/isolation.rs) toward OS sandboxes like `bwrap`/AppContainer/Job Objects), Moonlight/video-forwarding sources, and TLS/Tailnet bind policy.
+    1. **`Local-Static` (User-space bridge config, e.g. `config.toml`):** Deployment and security-sensitive settings read at startup (with safe hot-reload via tray **Reload Config** / file watcher), opened directly via the tray menu's **Open Config File** button (`IDEA-02`): STT endpoint/protocol (`http-multipart`, `http-raw-wav`, `relay`, `local-cmd`), ACP provider endpoints and transports (`stdio`, `relay`, `ws`, `http`), explicit env allowlists, credential references (Windows Credential Manager / DPAPI / `0600` secret files — never plaintext in logs or browser), sandboxing/isolation profiles (generalizing the page's [launch.ts](../web/src/minimalBridge/acp/launch.ts) toward OS sandboxes like `bwrap`/AppContainer/Job Objects), Moonlight/video-forwarding sources, and TLS/Tailnet bind policy.
     2. **`Local-Runtime` (In-VR Wrist Menu & Settings Drawer):** Schema-driven toggles/sliders/selectors hot-applied in real time without restarting XR (audio/voice preferences, graphics/quality overrides, local feature flags, active ACP provider/model/effort). Keep the Wrist Menu compact (quick toggles + slide-out Settings drawer) so it never bloats.
     3. **`Room-Synced` (P2P Config Sync Protocol):** A versioned `protocol/` config-sync message family with explicit authority rules (`host_wins` vs. `last_writer_with_seq` vs. `capability_negotiated`) for shared room state (backdrop, spatial template, active physics engine, enabled room tools, negotiated feature flags), strictly excluding player-private settings.
-  - **Feature flags with safe fallback:** Define a typed registry of flags (`flag_id`, `scope`, `default`, `stability`, `requires_peer_support`, `fallback_impl`) wired into clean subsystem seams (e.g., Moonlight input vs. `desktop-agent`, new physics/netcode backend vs. `simple`/`rapier`, new avatar renderer vs. voxel bust, T3 Code ACP orchestrator mode in `IDEA-07`). When peers disagree on a flag requiring mutual support, negotiate down to the safe common fallback and surface a clear status badge (building on `frame/`'s Fallback Notice Board pattern).
+  - **Feature flags with safe fallback:** Define a typed registry of flags (`flag_id`, `scope`, `default`, `stability`, `requires_peer_support`, `fallback_impl`) wired into clean subsystem seams (e.g., Moonlight input vs. `desktop-agent`, new physics/netcode backend vs. `simple`/`rapier`, new avatar renderer vs. voxel bust, T3 Code ACP orchestrator mode in `IDEA-07`). When peers disagree on a flag requiring mutual support, negotiate down to the safe common fallback and surface a clear status badge.
 - **Probes & Planning Questions:**
-  1. Design the shared config & feature-flag schema (single JSON/TOML schema verified across `web/`, `frame/`, and `bridge/`) and P2P capability-negotiation handshake.
+  1. Design the shared config & feature-flag schema (single JSON/TOML schema verified across `web/` and `minimal-bridge/`) and P2P capability-negotiation handshake.
   2. Probe user-space secret storage (Windows Credential Manager / DPAPI directly accessible from the user-space tray app without Session-0 workarounds vs. ACL-locked `0600`-equivalent key files) for STT/ACP/relay credentials.
   3. Define Wrist Menu ergonomics budget (which settings stay 1-tap on the wrist vs. a dedicated Settings drawer / floating panel) so the menu stays legible at 20 PPD / 13–14 PPD.
 
@@ -234,11 +224,11 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 
 ### `IDEA-07` — ACP Agent as T3 Code MCP Orchestrator (Self-Evolution Coding Harness for `vr-lobby`)
 
-- **Status:** `In Progress` *(2026-12-30: on Minimal Bridge the Assistant hands work to T3 Code with its own T3 tools and, with `IDEA-33`, is told when it is done; the Research Notes below were written for the legacy bridge)*
-- **Scope:** `bridge/`, `docs/ACP-AGENT-UI.md`, `IDEA-06` (per-player config & feature flag)
+- **Status:** `In Progress` *(2026-12-30: on Minimal Bridge the Assistant hands work to T3 Code with its own T3 tools and, with `IDEA-33`, is told when it is done; the Research Notes below were written for the earlier bridge, removed on 2026-12-30)*
+- **Scope:** `web/src/minimalBridge/`, `docs/ACP-AGENT-UI.md`, `IDEA-06` (per-player config & feature flag)
 - **Proposed Goal:** Add an opt-in, per-player configurable (and feature-flagged) **Orchestrator Mode** for the VR-hosted ACP agent that attaches the **T3 Code MCP server** as its coding harness for modifying `vr-lobby` (or other chosen repos) — instructing the ACP agent to delegate coding tasks to T3 Code threads/subagents, track ongoing session/thread progress, surface blockers or approvals inside VR, and report results back to the player without editing source trees directly itself.
 - **Current State & Links:**
-  - Hosted ACP setup: [ACP-AGENT-UI.md](ACP-AGENT-UI.md), [hosted/](../bridge/crates/vr-lobby-bridge/src/hosted/), [host.rs](../bridge/crates/vr-lobby-bridge/src/acp/host.rs) (already injects an `mcpServers` array on `session/new`), [permissions.rs](../bridge/crates/vr-lobby-bridge/src/acp/permissions.rs) (fail-closed permission classifier), [isolation.rs](../bridge/crates/vr-lobby-bridge/src/acp/isolation.rs) (currently strips user MCPs for OpenCode), and [AGENTS.md](../bridge/crates/vr-lobby-bridge/assets/seed/AGENTS.md) (currently confines the hosted agent strictly to `ui/`).
+  - Hosted ACP setup: [ACP-AGENT-UI.md](ACP-AGENT-UI.md) and, in the page, [session.ts](../web/src/minimalBridge/acp/session.ts), [permissions.ts](../web/src/minimalBridge/acp/permissions.ts) (fail-closed permission classifier) and [launch.ts](../web/src/minimalBridge/acp/launch.ts) (how an agent is set up and isolated).
   - T3 Code MCP primitives available for orchestration: `orchestrator_capabilities`, `delegate_task`, `task_status`, `task_cancel`, `t3_thread_list`, `t3_thread_read`, `t3_thread_send`, `t3_thread_wait`, `t3_thread_interrupt`, `t3_thread_search`, `t3_thread_configure`, `t3_project_*`, `t3_worktree_*`, `pull_request_*`.
 - **Research Notes & Constraints:**
   - **Clean role separation:** Keeping the VR-hosted ACP agent strictly as a lightweight **orchestrator** keeps VR voice/chat responsive and lets T3 Code manage isolated git worktrees, model/provider selection, builds/tests, long-running multi-file edits, and PRs. Paired with [hotUpdate.ts](../web/src/live/hotUpdate.ts) (and `IDEA-05`), merged `web/` fixes can even live-reload into the active VR session.
@@ -255,12 +245,11 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 ### `IDEA-08` — Core vs. Pluggable Architecture Split (Hardened Hangout Core & Fault-Isolated Feature Plugins)
 
 - **Status:** `Idea` *(builds directly on TS monolith decomposition in `IDEA-04` and feature flags in `IDEA-06`)*
-- **Scope:** `protocol/`, `web/`, `frame/`, `bridge/`
+- **Scope:** `protocol/`, `web/`
 - **Proposed Goal:** Split `vr-lobby` into a **strictly versioned, fault-tolerant Core ("microkernel")** — owning P2P connectivity, spatial voice chat, lobby avatars, and basic environment synchronization — and **pluggable, guardrail-wrapped feature modules** (screen sharing/Moonlight, Game Shelf, Agent World, hosted ACP/UI panels, T3 Code orchestrator, etc.) so that no optional feature crash, latency spike, protocol mismatch, or bad update can ever break or interrupt the core VR hangout.
 - **Current State & Links:**
   - Wire contract ([protocol/README.md](../protocol/README.md)): Agent World already separates its traffic onto additive DataChannels (`world`, `world-state`, `world-assets`) with a "nothing below depends on them" rule, **but** the frozen v1 `"control"` channel currently mixes core messages (`peer_info`, `layout_change`, `backdrop_change`, `voice_state`, `rtc_signal`) with optional feature messages (`screen_state`, `screen_limits`, `pointer`, `game_library`, `game_art`, `cartridge`, `room_tool`, `chat_window`, `chat_scroll`).
   - Web client ([web/src/main.ts](../web/src/main.ts), [web/src/scene/lobbyScene.ts](../web/src/scene/lobbyScene.ts), [hotUpdate.ts](../web/src/live/hotUpdate.ts)): all features share one JS main thread, one `mountApp()` closure, and one `renderFrame()` loop with no per-feature error boundaries or frame-time circuit breakers — an uncaught throw in any optional feature can stall rendering or disrupt voice/avatars.
-  - Native Frame client ([frame/crates/daemon/src/main.rs](../frame/crates/daemon/src/main.rs), [frame/crates/xr-app/src/main.rs](../frame/crates/xr-app/src/main.rs)): the `vr-lobby-daemon` / `vr-lobby-xr` split originally protected voice across game/XR restarts, but Wave 2 parity moved `AssetTransfer`, `WorldStore`, `AgentLink`, and SteamOS shelf scans into `vr-lobby-daemon`, widening the critical voice process's blast radius.
 - **Research Notes & Guardrail Architecture:**
   - **Strict Core boundary (frozen, SemVer-governed, highest release bar):**
     1. Serverless P2P transport & signaling (`tailcat`, WebRTC `RTCPeerConnection` / `str0m`, TURN, `rtc_signal`).
@@ -270,15 +259,14 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   - **Pluggable feature modules (loaded via a narrow, versioned `CoreHostApi`):**
     - Screen sharing & desktop control (`getDisplayMedia`, `desktop-agent`, Moonlight `IDEA-01`), Game Shelf / Desk, Agent World + physics/rules/assets (`IDEA-03`), Hosted ACP Agent / VR Panel / Conversation Windows / STT / T3 Code orchestrator (`IDEA-07`).
   - **Concrete guardrails that prevent plugins from breaking Core:**
-    1. **One-way dependency law (compile/CI enforced):** Core has zero imports from plugins; plugins depend only on a small, versioned `CoreHostApi` (enforced via `dependency-cruiser` in `web/` and separate Cargo crate boundaries in `frame/`).
+    1. **One-way dependency law (compile/CI enforced):** Core has zero imports from plugins; plugins depend only on a small, versioned `CoreHostApi` (enforced via `dependency-cruiser` in `web/`).
     2. **Runtime fault containment & circuit breaker:** Core wraps every plugin lifecycle and tick hook (`mount`, `onFrame`, `onMessage`, `onInteract`, `dispose`) in error boundaries + per-plugin frame-time watchdogs. Repeated exceptions or budget overruns automatically quarantine/unload only that plugin, clean up its dedicated Three.js scene group / DataChannels / Wrist Menu slot / DOM mount, and display a non-intrusive status notice — leaving voice, avatars, and the room untouched.
     3. **Protocol & channel isolation:** Keep Core wire traffic on strictly versioned core channels; give each plugin its own capability handshake (`IDEA-06`) and isolated DataChannel (or versioned plugin envelope) so mismatched, missing, or faulted plugins degrade gracefully without breaking peer connectivity.
-    4. **Blast-radius isolation on Frame & Web updates:** Keep `vr-lobby-daemon` lean (core net + voice + minimal router) or isolate heavy optional services out-of-process; in `web/`, investigate dynamic ES chunk loading for plugins + independent Core vs. Plugin release/verification gates (headset soak required for Core version bumps; fast iteration with instant fallback for plugins via `IDEA-06`).
+    4. **Blast-radius isolation on Web updates:** In `web/`, investigate dynamic ES chunk loading for plugins + independent Core vs. Plugin release/verification gates (headset soak required for Core version bumps; fast iteration with instant fallback for plugins via `IDEA-06`).
 - **Probes & Planning Questions:**
   1. Define the exact `CoreHostApi` v1 surface (what primitives a plugin may request: scene group mount, ray/grab interaction slot, Wrist Menu entry, namespaced DataChannel, capability negotiation, audio earcon/source handle, and read-only peer/seat/head pose).
   2. Design the plugin lifecycle + circuit-breaker contract (`init → active → faulted/quarantined → disabled`, clean Three.js/WebGL resource disposal on crash, and hot-reload without restarting Core).
   3. Decide how to migrate existing non-core messages (`game_*`, `cartridge`, `chat_window`, `screen_*`) cleanly without breaking frozen v1 wire interop (e.g., Core v2 capability-negotiated plugin channels while preserving a v1 compatibility shim).
-  4. Evaluate whether `vr-lobby-daemon` on Steam Frame should shed non-core services (e.g., moving Agent World bridge/assets/shelf into a separate optional helper or isolated Tokio/process boundary) so core voice never shares crash fate with experimental features.
 
 ---
 
@@ -302,7 +290,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 
 - **Priority:** `TBD`
 - **Status:** `Idea`
-- **Scope:** Repo skills, [AGENTS.md](../AGENTS.md), `bridge/` (MCP), `web/`, `frame/`, `protocol/`, `IDEA-07`, `IDEA-08`
+- **Scope:** Repo skills, [AGENTS.md](../AGENTS.md), `web/src/minimalBridge/` (MCP), `web/`, `protocol/`, `IDEA-07`, `IDEA-08`
 - **Proposed Goal:**
   1. **Preferred Agent Presentation Layer:** Add the [`kunchenguid/lavish-axi`](https://github.com/kunchenguid/lavish-axi) skill to the repository and update [AGENTS.md](../AGENTS.md) so HTML review pages via `lavish-axi` are the preferred visual presentation layer for communicating plans, comparisons, diagrams, and design reviews with people — used directly by Claude Code and T3 Code coding agents now, and later presented via the **ACP Orchestrator (`IDEA-07`)** acting as the middleman.
   2. **Shared Interactive VR HTML Board ("Toolpost"):** Add an MCP endpoint on the lobby bridge so agents can summon and update an interactive **VR HTML window** visible to **both players** in the lobby to inspect, discuss, scroll, and annotate together — pinnable as a static room board with laser pointers, clickable/scrollable interaction, and optional shared scrolling.
@@ -312,7 +300,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 - **Research Notes & Constraints:**
   - **How `lavish-axi` works:** Local-first AXI CLI (`npx -y lavish-axi <page.html>`, skill install `npx skills add kunchenguid/lavish-axi --skill lavish`) serving standalone HTML inside a sandboxed iframe with an injected review SDK (click-to-annotate elements, text-range highlights, Mermaid → Excalidraw whiteboards, structured TOON feedback polling, WS hot-reload, optional Tailscale binding — note non-loopback binding has no login; `LAVISH_AXI_TELEMETRY=0` disables anonymous telemetry).
   - **Critical WebXR / Native VR HTML rendering constraint:** Neither WebXR/Three.js nor native Vulkan can render a live HTML `<iframe>` directly into a 3D WebGL/Vulkan texture (browsers block reading iframe/`foreignObject` pixels into WebGL, and WebXR DOM Overlay is handheld-AR only). `IDEA-22`'s research (2026-12-28) found that Chrome 157 ships [HTML-in-Canvas](https://www.infoq.com/news/2026/12/chrome-html-in-canvas/), which draws live DOM into canvas and WebGL. It excludes cross-origin content, its use in WebXR is unverified, and it does not help native Vulkan, so probe it before relying on the paths below for `web/`. `IDEA-22` also lists existing VR window and agent-authored UI frameworks relevant to this board. Three concrete paths to evaluate:
-    1. **Offscreen Chromium/CDP Compositor Stream (Recommended):** Bridge/companion renders the live `lavish-axi` page in a headless Chromium viewport, streams crisp H.264/WebRTC (or dirty-rect PNG/WebP tiles for static boards) onto a shared 3D VR quad for **both** players, and forwards VR laser pointers, clicks, text selections, scroll, and STT input (`IDEA-12`) back via CDP / Lavish SDK. Works identically on `web/` and `frame/` while preserving the invariant that untrusted HTML/JS never executes inside VR clients.
+    1. **Offscreen Chromium/CDP Compositor Stream (Recommended):** Bridge/companion renders the live `lavish-axi` page in a headless Chromium viewport, streams crisp H.264/WebRTC (or dirty-rect PNG/WebP tiles for static boards) onto a shared 3D VR quad for **both** players, and forwards VR laser pointers, clicks, text selections, scroll, and STT input (`IDEA-12`) back via CDP / Lavish SDK. Works in `web/` while preserving the invariant that untrusted HTML/JS never executes inside VR clients.
     2. **Moonlight/Apollo Virtual Display (`IDEA-01` + `IDEA-02`):** Display `lavish-axi` on a dedicated virtual screen pinned in the room with cross-player input & dual laser dots (fast MVP once `IDEA-01` lands).
     3. **Sanitized Canvas Fallback:** Static card/markdown renderer on `Canvas2D`/`tiny-skia` (loses full Lavish interactivity/whiteboards; fallback only).
   - **Multi-user discussion ergonomics:** Support pinning the board statically in room space, rendering each player's laser pointer UV on the surface, toggling **Shared Scroll** (reusing the 0.5 s local-scroll grace from `chatShare.ts`), and tagging Lavish annotations with the authoring player's name.
@@ -350,16 +338,16 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 - **Built (2026-12-28, web and bridge):** push-to-talk dictates into the page's focused text field (flatscreen; the
   agent's message box only once it has text) or, aimed at your own shared screen, types into that computer (Windows
   helper 8, or a bridge-forwarded screen whose Apollo device has Keyboard Input), with Undo and Clear on the page and
-  the wrist menu. Otherwise the words go to the agent as before. No new transcribe op was needed: `/v1/listen` already
+  the wrist menu. Otherwise the words go to the agent as before. No new transcribe op was needed: the speech stream already
   returns the text to the page. Code: [dictation.ts](../web/src/audio/dictation.ts),
   [dictationControl.ts](../web/src/audio/dictationControl.ts).
 - **Not built:** drag-highlighting with word snapping in our own VR text boxes (there are none yet; on a shared screen
-  a trigger drag selects and dictation replaces the selection), `IDEA-10` boards, ducking room voice, `frame/`,
+  a trigger drag selects and dictation replaces the selection), `IDEA-10` boards, ducking room voice,
   latency measurements, and a headset or Windows run.
-- **Scope:** `web/src/audio/`, `web/src/world/`, `web/src/scene/`, `frame/crates/{voice,ui,xr-app}/`, `bridge/`, `IDEA-01`, `IDEA-10`
+- **Scope:** `web/src/audio/`, `web/src/world/`, `web/src/scene/`, `web/src/minimalBridge/speech/`, `IDEA-01`, `IDEA-10`
 - **Proposed Goal:** Evolve Speech-to-Text (STT) from an agent-only voice prompt channel into a **universal, intuitive VR dictation and voice-editing input method** that targets whatever surface the player is aiming at or has focused — AI agents, shared desktops (`IDEA-01`), interactive VR HTML boards (`IDEA-10`), and in-VR text fields — supporting pointer-to-dictate insertion, an **Edit Mode** where drag-highlighting a span lets speech replace only that selection, and quick **Clear / Delete** (plus Undo) controls.
 - **Current State & Links:**
-  - Earlier, [clipRecorder.ts](../web/src/audio/clipRecorder.ts) + [clip.ts](../web/src/audio/clip.ts) captured 16 kHz mono WAV clips (≤ 30 s) forwarded to the retired Node bridge's `transcribe.js` (now replaced by [stt/](../bridge/crates/vr-lobby-bridge/src/stt/) in `bridge/`).
+  - Earlier, [clipRecorder.ts](../web/src/audio/clipRecorder.ts) + [clip.ts](../web/src/audio/clip.ts) captured 16 kHz mono WAV clips (≤ 30 s) forwarded to the retired Node bridge's `transcribe.js` (now replaced by the page's [sttClient.ts](../web/src/minimalBridge/speech/sttClient.ts) and its backends).
   - Per [REQUIREMENTS.md](../REQUIREMENTS.md) §3.5, speech stays live in room voice chat unless the player is muted.
 - **Research Notes & Constraints:**
   - **Decouple transcription from agent routing:** Add a pure `transcribe` RPC on the bridge (`/page` `transcribe` op returning `{ text }` directly without creating an agent prompt) so any VR surface can consume STT; benchmark fast local STT models (e.g., FluidAudio / `whisper.cpp` / Moonshine) so short 1–5 word edit replacements finish in `< 500 ms`.
@@ -383,7 +371,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 
 - **Priority:** `TBD` *(early exploratory idea)*
 - **Status:** `Idea`
-- **Scope:** `bridge/`, `web/`, `frame/`, `IDEA-01`, `IDEA-06`, `IDEA-08`, `IDEA-12`
+- **Scope:** `web/`, `IDEA-01`, `IDEA-06`, `IDEA-08`, `IDEA-12`
 - **Proposed Goal:** Explore integrating [`walidboulanouar/freefall`](https://github.com/walidboulanouar/freefall) (MIT) as an optional **voice-driven control layer for shared desktops in VR** — replacing tedious laser-clicking on small desktop UI elements with either Freefall's zero-model ~1 ms **instant command grammar** (`"scroll down"`, `"next tab"`, `"zoom in"`, `"open …"`, `"again"`) or a **lightweight, fast vision/decision model** that sees the shared screen and executes actions safely on voice command.
 - **Research Notes & Constraints:**
   - **Why Freefall fits VR shared desktops:**
@@ -406,7 +394,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 
 - **Priority:** `TBD`
 - **Status:** `Idea`
-- **Scope:** `web/`, `frame/`, `protocol/`, `bridge/`, `IDEA-01`, `IDEA-06`, `IDEA-08`
+- **Scope:** `web/`, `protocol/`, `IDEA-01`, `IDEA-06`, `IDEA-08`
 - **Proposed Goal:** Add a dedicated **Shared Video / Watch-Together Mode** where one player picks a video or stream and plays it synchronously for both players on a large central screen inside a **virtual cinema or cozy living room** environment — with spatialized stereo movie audio alongside clear HRTF voice chat, shared transport controls (play/pause/seek), and a legitimate playback strategy that handles **DRM-protected services** (Netflix, Apple TV+, Disney+, Prime Video) as well as non-DRM streams and local media.
 - **Current State & Links:**
   - Spatial stereo screen-audio architecture (virtual left/right screen speakers, voice-vs-media mixing/ducking, and WebRTC/Moonlight audio transport) is already designed in [SCREEN-AUDIO-ARCHITECTURE.md](SCREEN-AUDIO-ARCHITECTURE.md).
@@ -424,7 +412,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   1. **DRM & platform compatibility matrix probe:** Test Netflix, Apple TV+, Disney+, and YouTube playback across **(a)** Windows Chrome/Edge/Firefox (capture + EME limits), **(b)** native SteamVR/OpenXR overlay compositing on Windows, and **(c)** SteamOS Chromium/Firefox + `DRI3` on Steam Frame — recording actual achievable resolution, audio sync, and whether black-screen triggers occur.
   2. **Playback clock-sync protocol probe:** Prototype P2P timestamp sync + soft playback-rate nudging (comparing host-authoritative clock vs. NTP-style RTT offset estimation) over an unreliable/reliable DataChannel and measure steady-state sync drift (`< 50 ms` target).
   3. **Spatial cinema audio MVP:** Implement the stereo screen-audio path from [SCREEN-AUDIO-ARCHITECTURE.md](SCREEN-AUDIO-ARCHITECTURE.md) with independent movie/voice gain and optional voice-activity ducking.
-  4. **Environment & seat preset probe:** Measure GPU cost on Steam Frame (`vr-lobby-xr`) for a minimalist baked-lighting living room / cinema scene + large curved screen quad (`XRQuadLayer` / `XRCylinderLayer` vs. inline mipmapped quad).
+  4. **Environment & seat preset probe:** Measure GPU cost on Steam Frame for a minimalist baked-lighting living room / cinema scene + large curved screen quad (`XRQuadLayer` / `XRCylinderLayer` vs. inline mipmapped quad).
 
 ---
 
@@ -436,14 +424,14 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 - **Proposed Goal:** If `vr-lobby`'s CI and cross-platform Rust release matrix (ARM64 Steam Frame, Windows, macOS, and Linux builds) starts hitting GitHub Actions free-tier limits or long queues, adopt [`kunchenguid/runner-up`](https://github.com/kunchenguid/runner-up) (MIT) to run ephemeral, isolated GitHub Actions runners across our own hardware (Apple Silicon Mac, Windows PC, Linux box) with zero cloud CI bill and no Kubernetes overhead.
 - **Current State & Links:**
   - Today, `.github/workflows/` runs [deploy-pages.yml](../.github/workflows/deploy-pages.yml) on push and `release-frame.yml` (since removed) on `ubuntu-24.04-arm` for `frame-v*` tags.
-  - Planned expansion in `IDEA-04` (PR/push CI across `web/`, `frame/`, `sidecars/moonlight/`, `bridge/`), `IDEA-05` (Frame + Windows releases), and [RUST-LOBBY-BRIDGE-PLAN.md](RUST-LOBBY-BRIDGE-PLAN.md) §7.1 (6-target release matrix including `macos-14` at 10× minute multiplier and `windows-latest` at 2×) is where free-tier limits would first bite.
+  - Planned expansion in `IDEA-04` (PR/push CI across `web/`, `sidecars/moonlight/` and the Rust workspaces) and `IDEA-05` (releases; a `macos-14` runner counts at a 10× minute multiplier and `windows-latest` at 2×) is where free-tier limits would first bite.
   - **Available hardware:** We already own an idle, dedicated high-spec machine (`IDEA-20`) ready to serve as our primary ephemeral Docker/KVM `runner-up` host if GitHub Actions limits or slow queues become a bottleneck.
 - **Research Notes & Constraints:**
   - **How `runner-up` works:** Single Go coordinator using GitHub runner scale sets + SSH dispatch — spawns **one fresh isolated container or VM per job** and destroys it when done (Docker or KVM on Linux; `tart` macOS VM or Apple's native Linux container guest on Apple Silicon Mac — natively great for `aarch64` Steam Frame builds; fresh Windows account or Hyper-V VM on Windows).
   - **Operational ergonomics:** Resource budgets reserve host headroom (CPU/RAM); pool labels separate OSes in `runs-on`; hot-reloads config without stopping running jobs; recovers cleanly across coordinator restarts and offline machines; stores **no static GitHub token** (queries `gh auth token` per session).
   - **Public-repo security guardrails (critical):** `vr-lobby` may be public ([agents/memory/README.md](../agents/memory/README.md)). Keep `runner-up`'s default **refuse pull requests from forks** enabled on every provider so untrusted fork PRs never execute on personal hardware; scope signing secrets (`VR_LOBBY_RELEASE_SIGNING_KEY`) strictly to tag-triggered release workflows on protected branches/tags.
 - **Activation Probes (When Triggered):**
-  1. Benchmark `frame/` ARM64 (`glibc <= 2.39`) and `bridge/` multi-target builds on local Mac (`apple-container` / `tart`) and Windows (`Hyper-V` / isolated account) pools vs. GitHub-hosted runners.
+  1. Benchmark ARM64 (`glibc <= 2.39`) and multi-target Rust builds on local Mac (`apple-container` / `tart`) and Windows (`Hyper-V` / isolated account) pools vs. GitHub-hosted runners.
   2. Configure separate per-OS pools (`vrlobby-linux-arm64`, `vrlobby-linux-x64`, `vrlobby-windows`, `vrlobby-macos`) and keep hosted fallback workflows if personal machines are offline.
 
 ---
@@ -455,12 +443,12 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 - **Scope:** `docs/IDEAS.md` (migration target: `backlog.md`), repo skills, [AGENTS.md](../AGENTS.md), `IDEA-07`
 - **Proposed Goal:** Replace manual Markdown editing of `docs/IDEAS.md` with [`kunchenguid/tasks-axi`](https://github.com/kunchenguid/tasks-axi) (MIT) so both humans and coding agents manage `vr-lobby`'s ideas, probes, plans, dependencies, and holds through a human-readable `backlog.md` backed by terse, idempotent, low-token CLI mutations (`add`, `ready`, `start`, `block`, `hold`, `done --pr`, `show --full`, `prune`).
 - **Current State & Links:**
-  - Ideas are currently maintained by hand in `docs/IDEAS.md` (dozens of entries, with cross-references like `IDEA-04` → `IDEA-08`, `IDEA-01` → `IDEA-12`/`IDEA-13`, and contingent/deferred holds like `IDEA-15` and `frame/` decomposition).
+  - Ideas are currently maintained by hand in `docs/IDEAS.md` (dozens of entries, with cross-references like `IDEA-04` → `IDEA-08`, `IDEA-01` → `IDEA-12`/`IDEA-13`, and contingent/deferred holds like `IDEA-15`).
   - Sibling AXI tools already in this backlog: `vision` (`IDEA-09`), `lavish-axi` (`IDEA-10`), and `chrome-devtools-axi` (`IDEA-11`).
 - **Research Notes & Constraints:**
   - **Markdown stays the source of truth:** `tasks-axi` edits `backlog.md` in place with a byte-exact round-trip (and supports pluggable backends such as SQLite or remote trackers if ever needed), keeping git diffs clean and readable by humans.
   - **Token-efficient & safe agent mutations:** Uses compact TOON output (or `--json`), truncates long bodies on `list` (read full notes on demand with `show <id> --full`, deliberate replacement via `update --body-file --archive-body` into `note-archive.md`), and guarantees idempotent writes — avoiding full-file LLM rewrites that risk dropped or reordered items.
-  - **First-class dependency graph & holds:** Native `block <id> --by <dep>` + `ready` queue + structured `hold <id> --reason "..." --until YYYY-MM-DD` (excluded from `ready` by default) directly model our cross-idea dependencies and deferred/contingent items (e.g., `IDEA-15` on Actions limits, deferred Rust `frame/` decomposition in `IDEA-04`).
+  - **First-class dependency graph & holds:** Native `block <id> --by <dep>` + `ready` queue + structured `hold <id> --reason "..." --until YYYY-MM-DD` (excluded from `ready` by default) directly model our cross-idea dependencies and deferred/contingent items (e.g., `IDEA-15` on Actions limits).
   - **Agent integration & VR orchestrator synergy:** Installs cleanly via `npx skills add kunchenguid/tasks-axi --skill tasks-axi` (Node 20+ via `npx -y tasks-axi`), with optional `tasks-axi setup hooks` (`SessionStart` hook for Claude Code, Codex, OpenCode) that surfaces the live `in_flight` / `ready` / `queued` dashboard automatically. Pairs naturally with `IDEA-07` (ACP Orchestrator in VR can query `tasks-axi ready` / `list` and display a live task queue on the VR Agent Panel).
 - **Probes & Migration Questions:**
   1. Install the `tasks-axi` skill (repo-local or global) and decide canonical file placement (`backlog.md` at repo root vs. `docs/backlog.md`) and `kind` taxonomy (e.g., `idea`, `probe`, `plan`, `ship`).
@@ -473,7 +461,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 
 - **Priority:** `TBD`
 - **Status:** `Idea`
-- **Scope:** `web/src/avatar/`, `bridge/`, optional lightweight Steam Frame forwarder / OSC receiver (`IDEA-02`, `IDEA-06`, `IDEA-08`)
+- **Scope:** `web/src/avatar/`, optional lightweight Steam Frame forwarder / OSC receiver (`IDEA-02`, `IDEA-06`, `IDEA-08`)
 - **Proposed Goal:** Stream live eye-tracking data (gaze yaw/pitch and, where available, eyelid blink/openness) from a Valve Steam Frame headset into the `web/` client — whether `web/` is running on Windows Chrome over Steam Link or directly in Steam Frame's Chromium `157+` — so avatars in the web client display genuine eye contact and blinks instead of procedural gaze alone.
 - **Current State & Links:**
   - Wire protocol and `web/` avatar rendering are **already eye-gaze ready**: [protocol/README.md](../protocol/README.md) (`0xA1` avatar packet: `AVATAR_FLAG_HAS_EYE_GAZE = 0x02`, `eye_gaze` `2×i8` `±60°`, `blink_flags` left/right/openness, plus ARKit-52), [jitterBuffer.ts](../web/src/avatar/jitterBuffer.ts) interpolates `eyeGazeDeg`, and [minimalBustRenderer.ts](../web/src/avatar/minimalBustRenderer.ts) already animates pupils from `eyeGazeDeg`.
@@ -483,7 +471,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   - **Why forwarding is required for `web/`:** Mainstream Chrome/Chromium WebXR does **not** expose raw `eye_gaze` / eye-tracking coordinates to browser JavaScript (neither over SteamVR on Windows nor in Steam Frame Chromium `157+`) due to W3C biometric privacy restrictions. Therefore, getting Steam Frame eye tracking into `web/` requires an opt-in local/bridge side-channel feeding `FaceDriver`.
   - **Two forwarding inputs to evaluate (can share one bridge input schema):**
     1. **OSC / VRCFT-style UDP bridge (Recommended first probe — unlocks hardware blinks too):** Community Steam Frame eye-tracking forwarders (such as `frameeyeosc` reading `/dev/shm/eye-server.mmap` or Steam Link OSC forwarding) emit gaze plus eyelid openness / hardware blinks over UDP OSC. Adding an opt-in **OSC listener** to `lobby-bridge` (`IDEA-02`) that forwards normalized `{ yawDeg, pitchDeg, leftBlink, rightBlink, openness }` over `/page` into `web/`'s `FaceDriver` works on Windows PCVR + Steam Link *and* generalizes to other eye-tracking headsets (Quest Pro, Bigscreen Beyond 2e, Vive Pro Eye).
-    2. **Public OpenXR (`XR_EXT_eye_gaze_interaction`) lightweight forwarder:** Clean official Valve/Khronos API with zero private-ABI fragility, returning a single combined gaze ray (no hardware blinks/openness, so paired with procedural blinks). Can run as a tiny standalone helper without reviving the full native Rust `frame/` XR renderer.
+    2. **Public OpenXR (`XR_EXT_eye_gaze_interaction`) lightweight forwarder:** Clean official Valve/Khronos API with zero private-ABI fragility, returning a single combined gaze ray (no hardware blinks/openness, so paired with procedural blinks). Can run as a tiny standalone helper without a full native XR renderer (the Rust `frame/` client was removed on 2026-12-30).
   - **Privacy & fallback guardrails:** Eye tracking is biometric — keep it strictly **opt-in per player** (Wrist Menu toggle / `IDEA-06`), never auto-probe, keep traffic local/Tailnet-only, and fall back seamlessly to procedural gaze/blinks whenever the feed stops or is toggled off.
 - **Probes & Planning Questions:**
   1. Verify what Steam Frame / Steam Link exposes natively to a Windows PCVR host (SteamVR OpenXR `XR_EXT_eye_gaze_interaction` vs. Steam Link / `frameeyeosc` OSC UDP) and measure end-to-end gaze latency and jitter.
@@ -496,7 +484,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 
 - **Priority:** `TBD`
 - **Status:** `Idea`
-- **Scope:** [AGENTS.md](../AGENTS.md), `VISION.md` (`IDEA-09`), `web/`, `bridge/` (`IDEA-02`), `frame/`, `IDEA-04`, `IDEA-06`, `IDEA-08`
+- **Scope:** [AGENTS.md](../AGENTS.md), `VISION.md` (`IDEA-09`), `web/`, `IDEA-04`, `IDEA-06`, `IDEA-08`
 - **Proposed Goal:** Establish an explicit project rule (in [AGENTS.md](../AGENTS.md) and/or `VISION.md`) requiring both humans and coding agents to **evaluate well-maintained existing libraries before writing custom infrastructure from scratch**, backed by a curated reference catalog of vetted pluggable components — using [`storytold/craft-libs`](https://github.com/storytold/craft-libs) as a flagship Rust reference catalog alongside vetted TypeScript/Web equivalents for `web/`.
 - **Research Notes & Constraints:**
   - **What [`storytold/craft-libs`](https://github.com/storytold/craft-libs) offers:** An **Apache-2.0** Rust workspace (`278` crate manifests, Rust `1.95+`, edition `2024`, resolver `3`, Git-pinned rather than crates.io yet) built for the ArtCraft app suite with clean separation of pure library logic from app policy. Directly relevant crates for `vr-lobby`'s roadmap include:
@@ -512,7 +500,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
     - **Keep pluggable seams (`IDEA-08`):** Wrap adopted third-party libraries behind small internal adapter interfaces so they remain swappable if an upstream library stalls or changes direction.
 - **Probes & Planning Questions:**
   1. Draft a concise "Check Existing Implementations First" rule for [AGENTS.md](../AGENTS.md) (defining when to adopt vs. when to keep a small custom implementation, e.g., bundle-size/license/security triggers) and align it with `VISION.md` in tonight's `IDEA-09` session.
-  2. Maintain a short curated "Approved / Reference Libraries" table (covering both `web/` TS packages and Rust catalogs like `storytold/craft-libs`), auditing specific candidates (`craft-settings`, `craft-atomic`, `craft-ai-core`) ahead of `IDEA-02` (`vr-lobby-bridge`) and `IDEA-06` (config engine).
+  2. Maintain a short curated "Approved / Reference Libraries" table (covering both `web/` TS packages and Rust catalogs like `storytold/craft-libs`), auditing specific candidates (`craft-settings`, `craft-atomic`, `craft-ai-core`) ahead of `IDEA-06` (config engine).
 
 ---
 
@@ -521,25 +509,25 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 - **Priority:** `TBD`
 - **Status:** `Idea`
 - **Update (2026-12-30):** Minimal Bridge now sandboxes hosted Claude Code and OpenCode by default (limited tools, private folders, a clean environment). That is containment by the agent's own settings and the environment, not by the operating system, which this idea is still about.
-- **Scope:** `bridge/` (`IDEA-02`), static bridge sandboxing profiles (`IDEA-06`), T3 Code remote environments (`IDEA-07`), remote Linux cloud runners / Windows WSL2
+- **Scope:** `web/src/minimalBridge/acp/`, `minimal-bridge/`, static bridge sandboxing profiles (`IDEA-06`), T3 Code remote environments (`IDEA-07`), remote Linux cloud runners / Windows WSL2
 - **Proposed Goal:** Upgrade agent containment from advisory ACP permission prompts and env-only isolation to **true OS-enforced sandboxing with default-deny egress/tool policies and out-of-box secret injection** (modeled on or wrapping [`strands-agents/box`](https://github.com/strands-agents/box/blob/main/docs/cli/how-box-works.md)) — both to harden `vr-lobby`'s hosted ACP agents and to provide a self-hosted **sandboxed cloud-runner workflow** so Windows users (e.g., friends currently using Claude Cloud in the Claude Windows app) can switch cleanly to **T3 Code + their Claude subscription** with safe autonomous ("YOLO") execution on remote Linux/cloud runners or WSL2.
 - **Current State & Links:**
-  - Today [ACP-AGENT-UI.md](ACP-AGENT-UI.md) §6.4 and [RUST-LOBBY-BRIDGE-PLAN.md](RUST-LOBBY-BRIDGE-PLAN.md) §1 explicitly document that ACP permission requests are **advisory only**; the bridge only enforces its own `fs/*` and `ui/` checks.
-  - [isolation.rs](../bridge/crates/vr-lobby-bridge/src/acp/isolation.rs) isolates OpenCode's `HOME`/`XDG`/env/MCP config, **not** OS-level filesystem boundaries, localhost port access, arbitrary shell commands, or network egress.
+  - Today [ACP-AGENT-UI.md](ACP-AGENT-UI.md) §6.4 explicitly documents that ACP permission requests are **advisory only**; the bridge only enforces its own `fs/*` and `ui/` checks.
+  - The page's [launch.ts](../web/src/minimalBridge/acp/launch.ts) isolates OpenCode's `HOME`/`XDG`/env/MCP config, **not** OS-level filesystem boundaries, localhost port access, arbitrary shell commands, or network egress.
 - **Research Notes & Constraints:**
   - **What [`strands-agents/box`](https://github.com/strands-agents/box) gives us (Apache-2.0, Rust):**
     - **OS sandbox + external policy engine:** Restricts the agent's own file reads/writes at the OS level (blocking unrelated host files, keys, and `localhost` services) while checking every shell command, network host request, and **MCP tool call** against default-deny [Dogwood](https://dogwood-policy.github.io/dogwood/) (`policy.dw`) rules evaluated *outside* the model (including stateful rules such as hourly call caps), with full decision logs (`box runs history`).
     - **Zero-trust credential injection:** Secrets never enter the sandbox — the agent sees placeholders and Box injects real credentials only as approved requests leave the box.
-    - **Composable profiles & packs (`@box/claude`, `@box/git`, `@box/npm`, Codex, Pi)** plus an embeddable Rust **`Box Core`** engine (`IDEA-18` reuse candidate for `vr-lobby-bridge`).
+    - **Composable profiles & packs (`@box/claude`, `@box/git`, `@box/npm`, Codex, Pi)** plus an embeddable Rust **`Box Core`** engine (`IDEA-18` reuse candidate for the bridge).
   - **Critical platform caveat (macOS + Linux only today):** `strands-agents/box` currently supports **macOS 15+ (Apple Silicon)** and **Linux ARM64 / x86-64** — **not native Windows**. That maps cleanly onto two strong paths for Windows users:
-    1. **Sandboxed Linux Cloud/VPS Runners + Windows T3 Code (replaces Claude Cloud):** Run `box` (optionally inside a lightweight container/VM) on a remote Linux host — **our idle dedicated high-spec machine (`IDEA-20`) can serve as this self-hosted runner with zero ongoing VPS cost** — and connect the Windows T3 Code client via T3 Code's linked remote environments and/or `vr-lobby-bridge acp-relay` (`IDEA-02`). Gives autonomous cloud-runner ergonomics directly inside T3 Code without exposing the user's Windows PC.
+    1. **Sandboxed Linux Cloud/VPS Runners + Windows T3 Code (replaces Claude Cloud):** Run `box` (optionally inside a lightweight container/VM) on a remote Linux host — **our idle dedicated high-spec machine (`IDEA-20`) can serve as this self-hosted runner with zero ongoing VPS cost** — and connect the Windows T3 Code client via T3 Code's linked remote environments and/or a bridge on that machine. Gives autonomous cloud-runner ergonomics directly inside T3 Code without exposing the user's Windows PC.
     2. **Local WSL2 Linux Runner on Windows:** Run `box` inside WSL2 Ubuntu for low-latency local sandboxing while isolating agents from the Windows host filesystem (`C:\Users\...`) and credentials.
-    3. **Native Windows bridge hardening (complementary):** For local Windows ACP subprocesses spawned directly by `vr-lobby-bridge` (`IDEA-02`), pair Windows Job Objects with restricted tokens / AppContainer (configured via `IDEA-06`'s static sandboxing profiles).
+    3. **Native Windows bridge hardening (complementary):** For local Windows ACP subprocesses spawned directly by the bridge, pair Windows Job Objects with restricted tokens / AppContainer (configured via `IDEA-06`'s static sandboxing profiles).
   - **Claude subscription compatibility check:** Verify how `@box/claude` works with a **Claude Pro/Max subscription (OAuth)** vs. API keys / Bedrock — specifically whether Box's egress credential-injection proxy handles OAuth token refresh cleanly or keeps OAuth inside profile-scoped storage.
 - **Probes & Planning Questions:**
   1. **Claude subscription probe:** Test `box profile create claude` + `box run claude` on Linux (x86-64/ARM64) and macOS using a **Claude subscription login** (not just Bedrock/API key) and verify MCP pass-through (`vr-lobby` MCP + T3 Code MCP).
   2. **Windows T3 Code → Sandboxed Cloud Runner / WSL2 probe:** Connect a Windows T3 Code instance to a Linux cloud VPS (and WSL2) running `box`-wrapped Claude Code, testing autonomous runs, git worktrees/PR pushes, and Dogwood policy enforcement (blocking secret exfiltration and unauthorized hosts).
-  3. **Bridge integration probe (`IDEA-02` / `IDEA-06`):** Evaluate wrapping `acp-relay` / local Linux/macOS ACP spawns in `box run` (or embedding `Box Core` in Rust `vr-lobby-bridge`), plus scoping native Windows AppContainer/restricted-token fallbacks for non-WSL2 users.
+  3. **Bridge integration probe (`IDEA-02` / `IDEA-06`):** Evaluate wrapping `acp-relay` / local Linux/macOS ACP spawns in `box run` (or embedding `Box Core` in the Rust bridge), plus scoping native Windows AppContainer/restricted-token fallbacks for non-WSL2 users.
 
 ---
 
@@ -550,7 +538,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 - **Scope:** Dedicated off-repo compute host (Tailnet-attached), `IDEA-21` (Tailscale IaC backbone), `IDEA-19` (sandboxed agents), `IDEA-15` (`runner-up` CI), `IDEA-02` (`acp-relay` / `stt-relay`), `IDEA-10` (VR board compositor), `IDEA-13` (local models)
 - **Proposed Goal:** Set up our currently empty, dedicated high-spec machine as an always-available **private compute, sandboxed coding-agent runner, and self-hosted CI host** on our Tailnet — absorbing heavy build/test/AI workloads off our personal VR PCs and laptops and serving as a zero-VPS-cost private "cloud runner" when needed.
 - **Candidate Workloads:**
-  - **Sandboxed coding-agent runners (`IDEA-19`):** Linux + `strands-agents/box` (or isolated per-user VMs/containers) linked into Windows/macOS T3 Code remote environments and `vr-lobby-bridge acp-relay` (`IDEA-02`), giving Windows users an on-demand private alternative to Claude Cloud using their own Claude subscription.
+  - **Sandboxed coding-agent runners (`IDEA-19`):** Linux + `strands-agents/box` (or isolated per-user VMs/containers) linked into Windows/macOS T3 Code remote environments and a bridge on that machine, giving Windows users an on-demand private alternative to Claude Cloud using their own Claude subscription.
   - **Self-hosted ephemeral GitHub Actions CI (`IDEA-15`):** `kunchenguid/runner-up` with Docker or KVM ephemeral runners whenever GitHub Actions free-tier limits or slow Rust/Playwright queues bite (`IDEA-04`, `IDEA-05`).
   - **Shared low-latency side services:** Local `stt-relay` (Whisper/Parakeet/Canary for `IDEA-12`), local LLMs (Ollama for Freefall `IDEA-13` or fast helper tasks), offscreen Chromium rendering for shared VR `lavish-axi` boards (`IDEA-10`), and unattended Playwright/soak test runs.
 - **Security & Hygiene Guardrails:**
@@ -590,7 +578,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 
 - **Priority:** `TBD`
 - **Status:** `In Progress` *(2026-12-29: windows agents write in OpenUI Lang, notices in VR and object prototypes are built; not yet tried in a headset)*
-- **Scope:** `web/`, `frame/`, `protocol/`, `bridge/`, `IDEA-01`, `IDEA-08`, `IDEA-10`
+- **Scope:** `web/`, `protocol/`, `IDEA-01`, `IDEA-08`, `IDEA-10`
 - **Proposed Goal:** Give everything spawned in VR one standard framework of reusable, composable primitives that agents can easily build with. The first example is standard window handling: a window that can be spawned and resized, with any 2D content pushed into it, such as a screen share, an HTML page renderer or a Markdown renderer (something like [`thesysdev/openui`](https://github.com/thesysdev/openui)).
 - **Standard bubbles and status (added 2026-12-29):** the common interface elements are reworked into one standard set too, starting with the bubbles. One of them shows status, including the typing status, so that every feature says what it is doing the same way. Bubbles today are each drawn by their own code, for example the talk and dictation strip ([talkIndicator.ts](../web/src/world/talkIndicator.ts)) and the captions ([captionPanel.ts](../web/src/world/captionPanel.ts)); `IDEA-26`'s thought bubbles should use the same element. Open: which states it covers (listening, transcribing, typing into a field, agent working, errors), and whether it sits in view or beside what it is about.
 - **Scope clarified (2026-12-29):** the framework is for all UI elements, not only the bubbles, with something like OpenUI as the basis for how elements are created.
@@ -608,17 +596,16 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 
 - **Priority:** `TBD`
 - **Status:** `In Progress` *(2026-12-30: minimal version built, Minimal Bridge only; not yet tried with a real clone or on a headset)*
-- **Scope:** `bridge/`, `web/`, `protocol/`, `IDEA-02`, `IDEA-10`, `IDEA-22`
+- **Scope:** `minimal-bridge/`, `web/`, `protocol/`, `IDEA-10`, `IDEA-22`
 - **Proposed Goal:** The two players keep private ideas in a separate private Git repository and want to read them together in VR without sharing a screen. The repository stays private, and each player's agent is how it is edited.
 - **Decided (2026-12-28):** each player may keep a local clone, synced with their already signed-in GitHub CLI. The lobby page never talks to GitHub or holds a token.
 - **Current State & Links:**
   - **Built:** one player's bridge reads the local clone and pulls it on demand ([setup](../minimal-bridge/README.md#ideas-repository)); the page lists the Markdown files and shows one at a time in a window ([ideasViewerImpl.ts](../web/src/world/ideasViewerImpl.ts)), which the owner can share with the other player. No bridge code or protocol change.
-  - `node.projects` already gives the hosted agent a folder beside its workspace ([bridge README](../bridge/README.md#the-hosted-agent)).
   - A conversation window can already be shown to the other player, with shared scrolling ([chatWindow.ts](../web/src/world/chatWindow.ts), [chatShare.ts](../web/src/world/chatShare.ts)).
 - **Research Notes & Constraints** *(quick look, 2026-12-28; nothing below has been tried)*:
   - **Nothing private may enter this repository** or its Pages deploy, which are public: no content, snapshots or test fixtures from the private one.
-  - **Try first, no code:** each player clones the private repository (`gh repo clone`), runs `gh auth setup-git` once so that plain `git pull` and `git push` use that sign-in, adds `<clone>` to `node.projects` in `config.toml`, asks the agent to pull and list the ideas, and shows that conversation window to the other. What is shown goes to the other player over the peer connection.
-  - **An isolated OpenCode agent does not see that sign-in:** the bridge gives it its own `HOME` ([isolation.rs](../bridge/crates/vr-lobby-bridge/src/acp/isolation.rs)), so it cannot pull or push without extra setup.
+  - **Try first, no code:** each player clones the private repository (`gh repo clone`), runs `gh auth setup-git` once so that plain `git pull` and `git push` use that sign-in, makes the clone a folder the agent may work in, asks the agent to pull and list the ideas, and shows that conversation window to the other. What is shown goes to the other player over the peer connection.
+  - **An isolated OpenCode agent does not see that sign-in:** the page gives it its own `HOME` ([launch.ts](../web/src/minimalBridge/acp/launch.ts)), so it cannot pull or push without extra setup.
   - **Likely next step, a read-only ideas board:** the bridge reads the Markdown from the local clone, pulls now and then, and sends it to its own player's page, which draws a scrollable window. No agent turn is needed to look, and since each player loads their own copy, the lobby protocol need not carry the content. Edits still go through the agent.
   - **The agent panel is a poor fit for a long list:** v1 has no list or scrolling and caps a widget at 2 000 characters ([agent-ui.md](../protocol/agent-ui.md)).
   - **Both routes need a bridge** that the player's page can reach, with the clone on the bridge's computer.
@@ -634,7 +621,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 
 - **Priority:** `TBD`
 - **Status:** `Idea`
-- **Scope:** `web/`, `protocol/world.md`, `bridge/`, `IDEA-03`
+- **Scope:** `web/`, `protocol/world.md`, `IDEA-03`
 - **Proposed Goal:** Puppets or NPCs in the room that behave like small robots: each has its own neural network that moves its body, and an LLM chooses its high-level actions ("go to the table", "wave", "pick up the ball").
 - **Current State & Links:**
   - Agents can already build in the room and run scripts there ([AGENT-WORLD.md](AGENT-WORLD.md), [guide](AGENT-WORLD-GUIDE.md)).
@@ -656,7 +643,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 
 - **Priority:** `TBD`
 - **Status:** `In Progress` *(all five steps built; not yet tried in a headset)*
-- **Scope:** `web/src/world/`, `bridge/`, `web/src/minimalBridge/`, `protocol/world.md`
+- **Scope:** `web/src/world/`, `web/src/minimalBridge/`, `protocol/world.md`
 - **Proposed Goal:** Heads in the room that agents and scripts move and see from, one of which can be an agent's body, as steps towards agents that play games.
 - **Current State & Links:** Design, status, open questions and research: [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md). The headset check is part of `IDEA-39`.
 
@@ -666,12 +653,12 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 
 - **Priority:** `TBD`
 - **Status:** `Idea`
-- **Scope:** `web/src/world/`, `bridge/`, `protocol/world.md`, `IDEA-25`
+- **Scope:** `web/src/world/`, `web/src/minimalBridge/`, `protocol/world.md`, `IDEA-25`
 - **Proposed Goal:** Each puppet shows its name above its head. When a puppet is attached to an agent session, what that session is doing (thinking, running commands, searching, writing its answer and so on) appears live in a thought bubble above the head, so the agent's work can be seen in the world.
 - **Decided (2026-12-29):** the friend sees the bubbles too, not only the puppet's owner.
 - **Current State & Links** *(read from the code, 2026-12-29)*:
   - The name over a puppet's head already exists, and so does a plate with what the agent says (`lobby_say` and a turn's answer), shown for 8 seconds to the puppet's owner only ([actorView.ts](../web/src/world/actorView.ts), [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) §3). A body otherwise shows only that it is `working` or `asking`.
-  - For a hosted (ACP) session the bridge already receives thought chunks, tool calls with their titles, and answer chunks ([host.rs](../bridge/crates/vr-lobby-bridge/src/acp/host.rs)). Thoughts and answer chunks reach the owner's page as `agent_reply` ([agent-ui.md](../protocol/agent-ui.md)), and the current tool title is kept as the session's `activity`. So the owner's own view may need no new protocol.
+  - For a hosted (ACP) session the page already receives thought chunks, tool calls with their titles, and answer chunks ([session.ts](../web/src/minimalBridge/acp/session.ts)), and the current tool title is kept as the session's `activity`. So the owner's own view may need no new protocol.
 - **Research Notes & Constraints:**
   - **Agents that connect by themselves over MCP** send the bridge only their tool calls to it, not their thoughts, commands or searches. Showing those would need something on the agent's side that reports them (such as harness hooks or a new tool). Not researched.
   - **Showing bubbles to the friend** needs a new message under the [one-version-back rule](../protocol/README.md#versioning). Thoughts and command lines can hold private paths, file contents or secrets, and today what an agent says over its body is for its owner only ([EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) §1 and §7, to be updated when this is built).
@@ -687,7 +674,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 
 - **Priority:** `TBD`
 - **Status:** `In Progress` *(built 2026-12-30, tested with fakes; not tried in a headset)*
-- **Scope:** `web/src/world/`, `web/src/minimalBridge/`, `web/src/main.ts`, `protocol/world.md`, `protocol/schema.json`. No bridge change. Not `frame/`.
+- **Scope:** `web/src/world/`, `web/src/minimalBridge/`, `web/src/main.ts`, `protocol/world.md`, `protocol/schema.json`. No bridge change.
 - **What it does:** Either player slaps either player's puppet on the head ([slap.ts](../web/src/world/slap.ts)). It falls silent for both, what was waiting or being made of its voice is dropped, its words over the head go. A conversation the page hosts also has its turn stopped, and messages that waited for it run next, so a kind word said meanwhile is what it goes on with.
 - **Decided (2026-12-30):** a slap stops and discards; it does not pause and resume, as planned on 2026-12-28.
 - **What is stopped:** only the turn of a conversation the page hosts (ACP cancel). A T3 Code thread's puppet is only silenced and the thread goes on working (Karel, 2026-12-30), as is a program that connected by itself.
@@ -700,11 +687,11 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 
 - **Priority:** `TBD`
 - **Status:** `In Progress` *(2026-12-30: on Minimal Bridge the friend can face a persona and talk or type to it, and can use a panel its owner shares. Agents that are no personas are spoken to the same way, and nothing is allowed first, as decided below; only the old bridge still asks for its personas. What runs commands on the owner's computer is still theirs to approve. An agent is told who spoke or pressed, by name, and decides for itself what to do about the friend's requests; an agent that asks with `lobby_next_request` gets it as `from`. The notes below are from before this)*
-- **Scope:** `web/src/world/`, `web/src/protocol/`, `web/src/main.ts`, `protocol/` (peer and page-to-bridge), `bridge/`. Not `frame/`.
+- **Scope:** `web/src/world/`, `web/src/protocol/`, `web/src/main.ts`, `protocol/` (peer and page-to-bridge).
 - **Proposed Goal:** Each player can talk or type to the other player's agent: tell it what to work on, give it instructions or pass it a message, and see or hear what it answers.
 - **Decided (2026-12-28):** high trust between friends. Assume both are happy for either to talk to their agent: no permissions, consent gates or abuse measures for now.
 - **Current State & Links:**
-  - **An agent only hears its own player.** A request goes page to bridge as `acp.request` ([agentLink.ts](../web/src/world/agentLink.ts), [bridge-v2.md](../protocol/bridge-v2.md)), and the two bridges never talk to each other. The friend needs no bridge at all today.
+  - **An agent only hears its own player.** When this was written, a request went page to bridge as `acp.request` (`protocol/bridge-v2.md`, removed 2026-12-30; the page's side is [agentLink.ts](../web/src/world/agentLink.ts)), and the two bridges never talk to each other. The friend needs no bridge at all today.
   - **The friend hears you talk to your agent** ([AGENT-WORLD.md](AGENT-WORLD.md)), but their agent is not given it. [world.md](../protocol/world.md) still says the voice track is silent then, which looks out of date.
   - **The friend can already see some of it:** a chat window you choose to share, read and scroll only ([chatShare.ts](../web/src/world/chatShare.ts)), your puppets ([actors.ts](../web/src/world/actors.ts)), and your agent's spoken voice from its body if they turned voices on ([voiceShare.ts](../web/src/world/voiceShare.ts)). The words over a puppet's head are for its owner only.
   - **Choosing whom to talk to** works by the `To:` control, a chat window, or pointing at one of your own bodies ([actorView.ts](../web/src/world/actorView.ts)). The friend's bodies cannot be pointed at.
@@ -716,14 +703,14 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   - **What crosses between pages:** which of my agents can be talked to (puppet or conversation, name, busy or not); a request (target, text, typed or spoken); and an answer saying delivered, waiting or why not. A page that does not know a `control` message drops it, so without that answer a request would vanish silently.
   - **Speech:** the speaker's own bridge writes it down, as now, and only the text is sent. A speaker without speech to text types.
   - **Who said it:** `peer_id` is in the request, but the hosted agent's prompt and the chat line do not say who spoke. The bridge should pass the friend's name ("Abe says: …") and keep it on the chat line.
-  - **Which conversation:** `PageRequest` has `to` (an agent) but no conversation, and a hosted request goes to the conversation in front ([player.rs](../bridge/crates/vr-lobby-bridge/src/hosted/player.rs)). Without a new field, the friend would get whatever the owner last looked at, or the owner's view would have to jump.
+  - **Which conversation:** `PageRequest` has `to` (an agent) but no conversation, and a hosted request goes to the conversation in front (so it was in the earlier bridge, removed 2026-12-30). Without a new field, the friend would get whatever the owner last looked at, or the owner's view would have to jump.
   - **The answer back:** voice from the body works already (when voices are on). Text needs either the words over the puppet's head sent to the friend, or the conversation's window shared with them.
 - **Research Notes & Constraints:**
   - **Feasible, medium.** The request path is short. Most of the work is addressing, showing answers, and attribution.
   - **Versioning** ([rule](../protocol/README.md#versioning)): new peer messages need the N-1 case handled (an old friend is never offered). A new request field needs the bridge to say it understands it: the current one ignores unknown fields, so it would take a friend's words as its owner's.
   - **Hosted and MCP agents differ.** A hosted agent gets the request at once or after its turn. An agent that connected by itself gets it only when it calls `lobby_next_request`, and its `lobby_say` does not say whom it answers.
   - **Permission prompts** of a hosted agent appear only to its owner, so a friend's task can stall until the owner answers. Auto-approve avoids that.
-  - **Spoken lobby commands:** a spoken request that is wholly a command (such as for the conversations) is carried out by the bridge itself ([host_commands.rs](../bridge/crates/vr-lobby-bridge/src/host_commands.rs)). Decide whether a friend's words count.
+  - **Spoken lobby commands:** a spoken request that is wholly a command (such as for the conversations) was carried out by the earlier bridge itself; the page now has [voiceCommands.ts](../web/src/minimalBridge/voiceCommands.ts). Decide whether a friend's words count.
   - **Overlaps:** `IDEA-26` (the friend seeing what an agent is doing) and `IDEA-27` (shared control of its voice).
 - **Probes & Planning Questions:**
   1. How does a player choose the friend's agent: point at its body and hold the talk control, the `To:` control, its shared chat window, or all three?
@@ -741,7 +728,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 - **Priority:** `TBD`
 - **Status:** `Idea` *(probed by reading the code, 2026-12-28; nothing built)*
 - **Update (2026-12-30):** players can now move puppets by their handle, and a body's place survives a reload. What is left is named spots to send one back to; the statements below that a player cannot move a puppet and that nothing is kept are out of date.
-- **Scope:** `web/src/world/`, `web/src/xr/`, `web/src/main.ts`. No protocol or bridge change for a first step. Not `frame/`.
+- **Scope:** `web/src/world/`, `web/src/xr/`, `web/src/main.ts`. No protocol or bridge change for a first step.
 - **Proposed Goal:** A player saves where an agent's puppet belongs and sends it back there when they like, such as a wrist-menu "Next to my screen", without asking the agent each time.
 - **Current State & Links:**
   - **Puppets are moved by agents and scripts only** ([actors.ts](../web/src/world/actors.ts): `moveTo`, `lookAt`, `setPose`). A player can make one a conversation's body and take it away again, but cannot move it. A new body appears where the conversation's window stands, or 1.2 m ahead (`toggleBody` in [main.ts](../web/src/main.ts)).
@@ -816,7 +803,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 
 - **Priority:** `TBD`
 - **Status:** `In Progress` *(2026-12-28: built in `web/` with the falloff below and unit tests; not yet heard on a headset or in a browser, so the numbers are untuned)*
-- **Scope:** `web/src/world/agentVoice.ts` and its test, `web/src/main.ts`. No bridge, voice server or protocol change. Not `frame/`, which plays no agent voices.
+- **Scope:** `web/src/world/agentVoice.ts` and its test, `web/src/main.ts`. No bridge, voice server or protocol change.
 - **Proposed Goal:** Puppet voices get loud and talk over each other and over the players. A player hears a puppet in full when looking towards it, within a generous cone, and quietly when looking away.
 - **Current State & Links:**
   - Built in [agentVoice.ts](../web/src/world/agentVoice.ts) (`gazeGain`, one gain node per voice from a body), for this player's agents and the friend's puppets ([voiceShare.ts](../web/src/world/voiceShare.ts)). `main.ts` passes the head from `lobbyScene.getListenerPose()`. Described in [EMBODIED-AGENTS.md §5](EMBODIED-AGENTS.md).
@@ -841,7 +828,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 
 - **Priority:** `TBD`
 - **Status:** `In Progress` *(2026-12-29: built, and a second board sums up the newer features; no headset check recorded, see `IDEA-39`)*
-- **Scope:** `web/vite.config.ts`, `web/src/live/`, `web/src/world/`, `web/src/main.ts`, `.github/workflows/deploy-pages.yml`. Not `frame/`.
+- **Scope:** `web/vite.config.ts`, `web/src/live/`, `web/src/world/`, `web/src/main.ts`, `.github/workflows/deploy-pages.yml`.
 - **Proposed Goal:** The page updates itself when new work is pushed, but players cannot tell what arrived. A separate panel or board in the room, seen by both players, lists the new changes: what changed, when, a short summary of what to expect or try, and which player pushed it.
 - **Current State & Links:**
   - **Built:** [vite.config.ts](../web/vite.config.ts) bakes the last 30 commits that touch the page into each build, and [board.ts](../web/src/changes/board.ts) shows them on a board that stands at a fixed place left of the desk, for both players to walk up to. A live update brings its own list, with no fetch and no protocol change.
@@ -858,12 +845,12 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 
 - **Priority:** `TBD`
 - **Status:** `In Progress` *(2026-12-30: built in the page for Minimal Bridge ([t3/](../web/src/minimalBridge/t3/), option B with the page as watcher; [setup](../minimal-bridge/README.md#being-told-about-t3-code-threads)); tried from the page's code through a Minimal Bridge against a real T3 Code; not yet with a hosted agent in a headset)*
-- **Scope:** `bridge/`, the lobby agent's instructions and its T3 Code MCP tools. Related: `IDEA-07`.
+- **Scope:** `web/src/minimalBridge/`, the lobby agent's instructions and its T3 Code MCP tools. Related: `IDEA-07`.
 - **Proposed Goal:** When the lobby agent, or an orchestrator thread working for it, starts T3 Code threads, something watches them. When one reports back, the agent is woken, tells the player whether it needs them, and they work out follow-up questions and next steps together.
 - **Current State & Links:**
   - **T3 Code tools:** `t3_thread_launch` has `notifyOnCompletion`, which wakes the caller once when the new thread's first run ends, best effort. `t3_thread_wait` waits at most 45 s a call. `schedule_task` offers timed runs and webhooks.
-  - **Speaking into the lobby from outside already works:** a program on the bridge's computer can call the `say` op ([bridge-v2.md](../protocol/bridge-v2.md) §1, with the pairing token).
-  - **Waking an agent from outside does not:** an agent gets a turn from what the player says or from a rule set's wake (`acp.wake`, sent by the page). There is no such route for another program ([http.rs](../bridge/crates/vr-lobby-bridge/src/http.rs)).
+  - **Speaking into the lobby from outside:** the earlier bridge let a program on its computer call the `say` op over plain HTTP; that route went with it on 2026-12-30. What is left is MCP: a client of the bridge's `/mcp` has `lobby_say`.
+  - **Waking an agent from outside does not:** an agent gets a turn from what the player says or from a rule set's wake (`acp.wake`, sent by the page). There is no such route for another program.
 - **Ways to Do It (options):**
   - **A. The starting thread reports:** the agent or orchestrator that is a T3 thread uses `notifyOnCompletion`, then tells the player with `lobby_say`. Least work. Questions reach that thread only if it is also the one in the lobby.
   - **B. A bridge route that wakes the lobby agent:** a watcher posts "thread X finished" and the bridge gives the agent a turn, marked as not from the player. Fits a bridge-hosted agent; needs bridge work.
@@ -888,7 +875,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 - **Scope:** `tools/desktop-agent/`, `web/src/screen/desktopAgent.ts`, `web/src/main.ts`, docs. Related: `IDEA-01`.
 - **Proposed Goal:** Moonlight control of a computer works for one player (reported 2026-12-28). Once it works for both, remove the custom mouse forwarding that was built for the browser's screen share.
 - **Prerequisite:** the other player confirms that Moonlight mouse and keyboard control works for them. Nothing is removed before that.
-- **What Replaces It:** the lobby bridge's [forwarded screen](../bridge/README.md#video) (Sunshine or Apollo through `vr-lobby-moonlight`), where clicking, dragging and scrolling move the computer's mouse.
+- **What Replaces It:** the lobby bridge's [forwarded screen](../minimal-bridge/README.md#video) (Sunshine or Apollo through `vr-lobby-moonlight`), where clicking, dragging and scrolling move the computer's mouse.
 - **To Remove (mouse forwarding only):**
   - **Helper** ([desktop-agent.ps1](../tools/desktop-agent/desktop-agent.ps1)): the target messages and window or monitor mapping (`Set-Target`, `Get-TargetRect` and the two rect functions), and the input injection (`Send-Mouse`, `Send-MouseAt`, `Move-Pointer`, `Focus-Target`, `Release-Buttons`).
   - **Page** ([desktopAgent.ts](../web/src/screen/desktopAgent.ts)): `describeCaptureTarget`, `encodeAgentInput` and sending input. In [main.ts](../web/src/main.ts): `syncAgentTarget`, the helper branch of `routeScreenInput`, and starting the helper just because a screen is shared.
@@ -900,7 +887,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 - **Research Notes & Constraints:**
   - **The forwarded screen is local only:** the friend does not see it, a headset on another computer cannot watch it, and it has no sound yet. The browser share stays for showing a screen.
   - **It needs more setup:** a lobby bridge, the sidecar and Sunshine or Apollo, paired, on each computer to be controlled.
-  - **Keyboard:** the forwarded screen has none ([bridge README](../bridge/README.md#video)), and neither has the helper. Keyboard control checked in a Moonlight app does not mean the lobby has it.
+  - **Keyboard:** the forwarded screen has none ([bridge README](../minimal-bridge/README.md#video)), and neither has the helper. Keyboard control checked in a Moonlight app does not mean the lobby has it.
   - **Versioning:** installed helpers update separately from the page. Follow the [one-version-back rule](../AGENTS.md): a page one version old must not break against the trimmed helper, nor the new page against an old helper.
 - **Probes & Planning Questions:**
   1. Was it tested through the lobby's forwarded screen or a Moonlight app? The first is what replaces the helper.
@@ -932,10 +919,10 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 
 - **Priority:** `TBD`
 - **Status:** `Idea`
-- **Scope:** `web/`, `bridge/`, `protocol/`; `frame/` later.
+- **Scope:** `web/`, `minimal-bridge/`, `protocol/`.
 - **Proposed Goal:** The friend gets the H.264 that the Moonlight host encoded, unchanged, so a forwarded screen looks as sharp to them as to its owner.
 - **Current State & Links:**
-  - The bridge passes the host's pictures to the owner's page without transcoding, over WebRTC on `127.0.0.1` ([peer.rs](../bridge/crates/vr-lobby-bridge/src/video/peer.rs)) or the `/v2/video/ws` socket ([bridge video](../bridge/README.md#video)).
+  - The bridge passes the host's pictures to the owner's page without transcoding, over WebRTC on `127.0.0.1` ([peer.rs](../minimal-bridge/crates/vr-lobby-minimal-bridge/src/video/peer.rs)) or a `/minimal/v1/video/` socket ([bridge video](../minimal-bridge/README.md#video)).
   - The page then shares the decoded picture like a captured screen ([main.ts](../web/src/main.ts), `onBridgeVideo`), so the owner's browser encodes it again for the friend. Reported 2026-12-28 as visibly softer than the old Chrome desktop share. As a stopgap that second encode gets up to 12 Mbps instead of 6 ([shareQuality.ts](../web/src/screen/shareQuality.ts)), not yet checked by eye.
 - **Research Notes & Constraints:**
   - Three routes, none tried: (a) the bridge is itself a WebRTC peer of the friend, signalled through the two pages; today it only listens to its own computer and is ICE-lite, so it would need STUN/TURN and a full ICE agent; (b) the page takes the access units from `/v2/video/ws` and relays them over a data channel, and the friend decodes with WebCodecs; (c) the page swaps the encoded frames into its WebRTC sender with encoded transforms, if browsers allow it well enough.
@@ -953,10 +940,10 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 
 - **Priority:** `TBD`
 - **Status:** `Idea`
-- **Scope:** `web/src/audio/`, `web/src/world/`, `bridge/crates/vr-lobby-bridge/src/stt/`, maybe `protocol/`
+- **Scope:** `web/src/audio/`, `web/src/world/`, `web/src/minimalBridge/speech/`, maybe `protocol/`
 - **Proposed Goal:** While talking or dictating in VR, take back or change what was said with a spoken command, for example "scratch that" or "remove the sentence about the table", instead of starting over.
 - **Current State & Links:**
-  - **Not supported natively by the current API.** The bridge can use FluidVoice's local API (`openai-batch`, [bridge speech](../bridge/README.md#speech)), which only turns audio into text, with filler-word removal and the user's dictionary.
+  - **Not supported natively by the current API.** The page can use FluidVoice's local API through the bridge (`openai-batch`, [sttBackends.ts](../web/src/minimalBridge/speech/sttBackends.ts)), which only turns audio into text, with filler-word removal and the user's dictionary.
   - FluidVoice's own Edit Mode (select text in a Mac app, press a shortcut, speak an instruction) has no route in that API, and does not run its AI cleanup model on uploads either (FluidVoice source read 2026-12-29).
 - **Research Notes & Constraints:**
   - It has to be built on our side: recognise the command, then edit the text that has not been sent yet.
@@ -973,14 +960,13 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 ### `IDEA-38` — Finish the Move to Minimal Bridge and Retire `bridge/`
 
 - **Priority:** `TBD`
-- **Status:** `In Progress` *(2026-12-30: built, with a tray, and in use by one player on two computers; `bridge/` is still in the repository)*
-- **Scope:** `minimal-bridge/`, `minimal-bridge-tray/`, `web/src/minimalBridge/`, `bridge/`
-- **Proposed Goal:** Both players run the forwarder-only bridge, its logic lives in the page, and `bridge/` can be removed.
+- **Status:** `In Progress` *(2026-12-30: built, with a tray, and in use by one player on two computers. `bridge/` and the page's client for it were removed on 2026-12-30, so this is the only bridge; questions 1 and 2 below are still open)*
+- **Scope:** `minimal-bridge/`, `minimal-bridge-tray/`, `web/src/minimalBridge/`
+- **Proposed Goal:** Both players run the forwarder-only bridge, its logic lives in the page, and `bridge/` is removed.
 - **Current State & Links:** [MINIMAL-BRIDGE-PLAN.md](MINIMAL-BRIDGE-PLAN.md), [protocol](../protocol/minimal-bridge-v1.md), [setup](../minimal-bridge/README.md), [agent memory](../agents/memory/minimal-bridge.md). Releases are under `IDEA-05`.
 - **Probes & Planning Questions:**
-  1. What must the page still do before the friend can switch? The [agent memory](../agents/memory/minimal-bridge.md) lists what was not carried over from `bridge/`.
+  1. What must the page still do before the friend can use it? The [agent memory](../agents/memory/minimal-bridge.md) lists what was not carried over from `bridge/`.
   2. How does a player on a Mac update, with no macOS release?
-  3. When is `bridge/` removed, and what happens to a page one version old that still speaks to it ([one version back](../AGENTS.md))?
 
 ---
 

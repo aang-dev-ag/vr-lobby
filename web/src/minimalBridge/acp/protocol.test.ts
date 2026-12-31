@@ -284,7 +284,7 @@ describe('Claude Agent startup mode sync', () => {
         ingress: MANIFEST.mcp_ingress,
         tag: 'acp-test',
         timeouts: DEFAULT_TIMEOUTS,
-        autoApprove: () => false,
+        mode: () => null,
         next: () => 1,
         emit: () => {},
       },
@@ -309,7 +309,6 @@ describe('Claude Agent startup mode sync', () => {
             permissions: {
               defaultMode: 'default',
               disableBypassPermissionsMode: 'disable',
-              disableAutoMode: 'disable',
               blockReadsOutsideWorkingDirectories: true,
               blockWritesOutsideWorkingDirectories: true,
             },
@@ -322,6 +321,15 @@ describe('Claude Agent startup mode sync', () => {
     expect(view.mode).toBe('Manual');
     expect(view.model?.options.map((o) => o.value)).toEqual(['default', 'sonnet']);
     expect(view.effort?.options.map((o) => o.value)).toEqual(['default', 'high']);
+    // The modes to choose among are the agent's own, under its names; levels of thinking are not among them.
+    expect(view.permissions).toEqual({
+      current: 'default',
+      options: [
+        { value: 'default', name: 'Manual', note: 'asks every time' },
+        { value: 'auto', name: 'Auto', note: 'decides routine things itself, asks about the rest' },
+        { value: 'plan', name: 'Plan', note: 'plans only' },
+      ],
+    });
     expect(session.trace().some((p) => p.kind === 'note' && p.text.includes('put back'))).toBe(false);
     session.close();
   });
@@ -352,7 +360,7 @@ describe('Claude Agent startup mode sync', () => {
             listener = to;
           },
         },
-        { name: providerId, providerId, ingress: MANIFEST.mcp_ingress, tag: 't', timeouts: DEFAULT_TIMEOUTS, autoApprove: () => false, next: () => 1, emit: () => {} },
+        { name: providerId, providerId, ingress: MANIFEST.mcp_ingress, tag: 't', timeouts: DEFAULT_TIMEOUTS, mode: () => null, next: () => 1, emit: () => {} },
       );
       return { session, sent };
     };

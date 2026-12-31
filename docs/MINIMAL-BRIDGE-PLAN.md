@@ -1,14 +1,14 @@
 # Minimal Bridge — Strict Forwarder Architecture & Parallel Execution Plan
 
-*Created: 2026-12-29. Alternative side-by-side reimplementation of [`bridge/`](../bridge/README.md) under strict thin-forwarder constraints.*
+*Created: 2026-12-29, as a reimplementation of the Rust bridge `bridge/` (`vr-lobby-bridge`, protocol v2) under strict thin-forwarder constraints. Built the same day. Since 2026-12-30, when `bridge/` was removed, it is the lobby's only bridge. §2.1 and §4 are kept as the reasons and as the record of how it was built; "the existing bridge" there is the removed one.*
 
-*Companion to [AGENTS.md](../AGENTS.md), [ARCHITECTURE.md](ARCHITECTURE.md), [AGENT-WORLD.md](AGENT-WORLD.md), [ACP-AGENT-UI.md](ACP-AGENT-UI.md), [PERSONAS.md](PERSONAS.md), [RUST-BRIDGE-GUARDRAILS.md](RUST-BRIDGE-GUARDRAILS.md), and [RUST-LOBBY-BRIDGE-PLAN.md](RUST-LOBBY-BRIDGE-PLAN.md).*
+*Companion to [AGENTS.md](../AGENTS.md), [ARCHITECTURE.md](ARCHITECTURE.md), [AGENT-WORLD.md](AGENT-WORLD.md), [ACP-AGENT-UI.md](ACP-AGENT-UI.md), and [PERSONAS.md](PERSONAS.md).*
 
 ---
 
 ## 1. Charter & Non-Negotiable Constraints
 
-**Minimal Bridge** (`minimal-bridge/`) is an alternative, clean-sheet Rust bridge built alongside the existing `bridge/` workspace (`vr-lobby-bridge`, protocol v2) so both can coexist during development, migration, and verification. Every design and code-review decision for `minimal-bridge/` must satisfy two hard invariants:
+**Minimal Bridge** (`minimal-bridge/`) is the lobby's bridge: a clean-sheet Rust program that only forwards. The shared Rust crates are in `crates/`: the bridge uses `proto`, its tray `updater`. Every design and code-review decision for `minimal-bridge/` must satisfy two hard invariants:
 
 1. **Sole Responsibility — Native Forwarding Only:** The bridge forwards **only** capabilities that cannot execute inside a web browser environment (spawning allowlisted local executables, listening on loopback TCP for local MCP clients, connecting to non-CORS / raw-TCP / secret-authenticated endpoints, supervising the out-of-process GPL-3.0 `vr-lobby-moonlight` sidecar + loopback WebRTC, injecting OS secrets, and optional opt-in CORS-free raw fetch / desktop `open_url` / scoped read-only file access). **All application logic, orchestration, UI state, prompts, schemas, audio DSP, text processing, and social features live in `web/`.**
 2. **Sole Configuration — Declarative Capability Manifest Only:** `config.toml` declares **only** which features are enabled on the bridge, which URLs/protocols or executables back each feature, and minimal host security boundaries (`bind`, `origins`, `tls`, `secret_ref`, allowed `cwd`/`roots`, Moonlight `control`). No UI preferences, no runtime stream/model/voice/language knobs, no persisted agent policy switches, and no remote config rewriting from the web page.
@@ -30,10 +30,12 @@
 
 ## 2. Research Background & Audit Findings
 
-### 2.1 Why the Existing Rust Bridge Overgrew (`bridge/` Audit, 2026-12-29)
+### 2.1 Why the Earlier Rust Bridge Overgrew (`bridge/` Audit, 2026-12-29)
+*The audited bridge was removed on 2026-12-30. The paths in this section are its, and no longer exist.*
+
 An exhaustive audit of `bridge/crates/` measured **59,115 total lines** (**47,180** source/asset lines + **11,935** test lines across 4 crates and 169 Rust files), of which **~65–75% is application/product logic** that can run in `web/` or only exists to work around product logic having been compiled into Rust:
 
-| Existing `bridge/` Subsystem | Total LOC | Why It Violates Minimal Bridge Constraints | Target Home |
+| Removed `bridge/` Subsystem | Total LOC | Why It Violates Minimal Bridge Constraints | Target Home |
 |---|---:|---|---|
 | `src/ext/`, `overrides.rs`, `host_commands.rs`, `assets/{commands,strings}.toml` | ~8,680 | Embedded Rhai VM, signed remote pack updater, phrase matcher, i18n strings, script approval gate — exists only because product logic was compiled into Rust. | `web/src/minimalBridge/` (phrase matcher + strings only; packs/Rhai/overrides deleted) |
 | `src/hosted/`, `src/acp/` (except raw spawn/stdio), `assets/agents.json` | ~10,665 | 4-slot conversation manager, prompt engineering, 1,012-LOC permission classifier, 435-LOC mode heuristics, 8-agent catalog, OpenCode isolation, Claude Desktop handoff. | `web/src/minimalBridge/acp/` (Claude Desktop handoff deleted; Rust keeps raw `exec` only) |
@@ -45,7 +47,7 @@ An exhaustive audit of `bridge/crates/` measured **59,115 total lines** (**47,18
 | `src/settings.rs`, `src/config_store.rs` | ~807 | Hardcoded VR settings UI copy/dropdowns and runtime `toml_edit` mutation of `config.toml`. | Browser IndexedDB preferences + read-only capability manifest from bridge |
 | `src/endpoint/`, `tunnel.rs`, `tray/`, `crates/updater/`, `service.rs`, `autostart.rs`, bloated `cli.rs` | ~5,500+ | Two-role cluster + `yamux` + third-party `AcpHttpServer` + mDNS + cross-platform GUI tray + self-updater + OS service manager + 15 CLI subcommands. | Eliminated from `minimal-bridge/` (see §3.4 for zero-`yamux` cross-machine forwarding) |
 
-Dead/unimplemented stubs also identified in `bridge/crates/vr-lobby-bridge/src/config.rs` (must not be carried forward): `video.default_mode`, `video.playout_delay_hint_ms`, `SourceKind::Relay`, `features.t3_orchestrator`, `features.eye_tracking_osc`, and `providers[].sandbox`.
+Dead/unimplemented stubs also identified in its `config.rs` (must not be carried forward): `video.default_mode`, `video.playout_delay_hint_ms`, `SourceKind::Relay`, `features.t3_orchestrator`, `features.eye_tracking_osc`, and `providers[].sandbox`.
 
 ### 2.2 Verified Technical Constraints, Browser Physics & Accepted Trade-Offs
 All of the following technical realities were verified against the codebase and explicitly accepted as design boundaries:
@@ -63,7 +65,7 @@ All of the following technical realities were verified against the codebase and 
    - Moving ACP permission classification, asking-mode checks, tool allowlists, and Persona approvals into `web/` means the bridge trusts the paired `web/` page to drive any capability declared in `config.toml`.
    - The bridge strictly enforces the **host boundary**: only allowlisted executables, URLs, protocols, Moonlight `control` flags, and `file_read` roots can be invoked; OS secrets (`keyring:`/`file:`/`env:`) are injected server-side and never sent to `web/`.
 5. **WebXR Performance Gate (`>72 FPS`, `<= 1.5 ms/frame` JS) & Bundle Budget (`<= 200 KiB` Gzipped):**
-   - `web/scripts/check-bundle.mjs` enforces `index-*.js <= 204,800 bytes` gzipped (`web/perf-budgets.json`). **All `web/src/minimalBridge/` code MUST live behind dynamic `import()`**, loaded only when connecting to a minimal bridge.
+   - `web/scripts/check-bundle.mjs` enforces `index-*.js <= 204,800 bytes` gzipped (`web/perf-budgets.json`). **All `web/src/minimalBridge/` code MUST live behind dynamic `import()`**, loaded at the first connection to a bridge (`web/src/world/bridgeLink.ts`).
    - Audio DSP (16→24 kHz resampling, WAV encoding, pause detection) and HTML-to-Markdown parsing MUST execute off the WebXR render thread (in Web Workers / AudioWorklets).
 6. **Browser Storage Quotas (`IndexedDB`, Not `localStorage`):**
    - `localStorage` is capped at ~5 MiB per origin (already shared with `savedGames.ts`). All migrated bridge persistence (chat history, agent UI panels/state/snapshots, saved behaviors, cached screenshots as `Blob`s, persona approvals, conversation archive/titles) MUST live in **IndexedDB** (`vr-lobby.minimal-bridge.v1`), with single-active-tab coordination.
@@ -72,7 +74,7 @@ All of the following technical realities were verified against the codebase and 
    - **OpenCode isolation:** Handled outside the bridge via user-configured wrapper script or `env` map in `[[features.executables]]` if desired.
    - **Local `path` asset uploads & local link reading:** Supported via optional opt-in `[features.file_read]` (`roots = [...]`, default `false`); agents can always send `data_b64` without it.
    - **Loopback picture HTTP URLs (`/v2/pictures/{id}`):** Replaced by inline MCP `ContentBlock::image` / `data_b64` from `web/`.
-   - **Steam Frame (`frame/`):** Per `AGENTS.md`, `web/` is the sole focus; do not block on or port to `frame/`.
+   - **Steam Frame:** the native client `frame/` was removed on 2026-12-30; `web/` is the sole focus.
 
 ---
 
@@ -222,12 +224,9 @@ No `role = "endpoint"` mode, no `yamux`, and no mDNS are needed:
 2. **If MacBook has WSS (e.g., Tailscale HTTPS cert):** `web/` opens a second Minimal Bridge WS directly to `wss://macbook.example.ts.net:47815/minimal/v1`.
 3. **If MacBook is plain LAN `ws://` (no TLS):** Windows minimal bridge declares one `[[features.endpoints]]` (`id = "mac-bridge"`, `protocol = "ws"`, `url = "ws://macbook.local:47815/minimal/v1"`, `secret_ref = "keyring:mac_token"`). `web/` opens a `stream.open` to `mac-bridge` and speaks `/minimal/v1` directly to the MacBook bridge inside that stream—automatically bypassing HTTPS mixed-content AND carrying reverse MCP JSON-RPC calls from MacBook ACP agents back to `web/`!
 
-### 3.5 Side-by-Side Coexistence with Existing `bridge/`
-- Existing `bridge/` stays on default port **`47810`** (`/v2/page`, `vr-lobby-bridge`) and remains untouched.
-- Minimal Bridge uses default port **`47815`** (`/minimal/v1`, `vr-lobby-minimal-bridge`), with pairing link `#agent=ws%3A%2F%2F127.0.0.1%3A47815%2Fminimal%2Fv1%3Ftoken%3D...` (or explicit `?bridge=minimal`).
-- In `web/`, `agentLink` inspects the configured bridge URL path:
-  - `/v2/page` → existing v2 client (`web/src/world/agentLink.ts`, unchanged).
-  - `/minimal/v1` → dynamically imports `web/src/minimalBridge/adapter.ts` (`import('../minimalBridge/adapter.ts')`), exposing the exact same `AgentLink` interface to `web/src/main.ts`.
+### 3.5 Address and the Page's Client
+- Minimal Bridge uses default port **`47815`** (`/minimal/v1`, `vr-lobby-minimal-bridge`), with pairing link `#agent=ws%3A%2F%2F127.0.0.1%3A47815%2Fminimal%2Fv1%3Ftoken%3D...`.
+- In `web/`, `web/src/world/bridgeLink.ts` dynamically imports `web/src/minimalBridge/adapter.ts` (`import('../minimalBridge/adapter.ts')`) at the first `connect`, and gives `web/src/main.ts` the `AgentLink` interface. There is no other client and no routing by URL.
 
 ---
 
@@ -243,8 +242,7 @@ One dedicated **Orchestrator** thread coordinates all waves, never writes large 
 5. **Re-Plan / Stop Triggers:** Pause and escalate to the user if:
    - Any Rust file in `minimal-bridge/` needs a crate on the anti-scope-creep banlist,
    - `index-*.js` gzip size exceeds `200 KiB` despite dynamic `import()`,
-   - Headless WebXR `pnpm check:perf` regresses any budget in `web/perf-budgets.json`, or
-   - Any `bridge/` v2 test or `bridgeV2Parity.test.ts` breaks.
+   - Headless WebXR `pnpm check:perf` regresses any budget in `web/perf-budgets.json`.
 
 ### 4.2 Execution DAG & Waves
 
@@ -283,7 +281,7 @@ One dedicated **Orchestrator** thread coordinates all waves, never writes large 
   - `protocol/minimal-bridge-v1.schema.json`, `web/src/minimalBridge/wire.ts`
   - `web/src/minimalBridge/contracts.ts` (shared TypeScript interfaces for W1–W6)
   - `scripts/check-minimal-bridge.mjs`, `scripts/check-hygiene.mjs`, `.githooks/pre-push`, `web/.dependency-cruiser.cjs`, `.github/workflows/minimal-bridge-ci.yml`
-  - Documentation & `AGENTS.md` updates specified in §6.
+  - Documentation & `AGENTS.md` updates (done; the section that listed them was removed on 2026-12-30).
 - **Gate:** `cargo test` in `minimal-bridge/`, `export_schema --check`, `cargo deny check`, `node scripts/check-minimal-bridge.mjs --self-test`, `node scripts/check-hygiene.mjs`, `(cd web && pnpm typecheck && pnpm check:deps)`.
 
 #### Wave 1 — Parallel Rust `minimal-bridge/` Sub-Agents (5 Parallel Agents)
@@ -305,12 +303,12 @@ One dedicated **Orchestrator** thread coordinates all waves, never writes large 
 | **W3** | Browser ACP Client & Multi-Slot Conversations | `web/src/minimalBridge/acp/{client,slots,modes,options,permissions,prompts}.ts` + `*.test.ts` | Full ACP v1 JSON-RPC client over `exec.*` (`stdio-lines`) and `http`/`ws` endpoints; lenient `session/update` parser; up to 4 concurrent slots with configurable idle parking, 20-request queue, pause/resume, archive/custom titles in IndexedDB, `exec.attach` reload recovery; asking-mode classifier & `auto_approve` switch; fail-closed `rawInput` permission classifier; onboarding/persona prompts + `ownWords` stripping. **Zero Claude Desktop handoff code.** |
 | **W4** | Browser Agent UI Compiler, Runtime, Timers & Keep/Undo | `web/src/minimalBridge/agentUi/{validator,composer,runtime,changes,recipes,tools}.ts` + `*.test.ts` | Single-source-of-truth panel validator/composer reusing `web/src/agentUi/types.ts` and passing all **284 test vectors** from `protocol/agent-ui-vectors.json`; IndexedDB-backed scalar state store; UTC-deadline timers; button/toggle/slider dispatch with rate-limiting and `world.invoke` allowlist; per-turn diff Keep/Undo snapshots; bundled `AGENTS.md` + 5 recipes; 8 `ui_*` MCP tool handlers. |
 | **W5** | STT/TTS Workers, Wyoming, Voice Commands & Link Reader | `web/src/minimalBridge/speech/{sttClient,sttWorker,wyoming,ttsClient,sentences,spokenText}.ts`, `web/src/minimalBridge/{voiceCommands,linkReader,linkWorker}.ts` + `*.test.ts` | Worker-backed STT client implementing `ListenStream` across all 5 backend types (Deepgram WS, OpenAI Realtime + 16→24 kHz Worker resample, OpenAI Batch WAV + pause-cut preview loop, Wyoming TCP over binary stream, CLI `oneshot-file`); TTS client (OpenAI HTTP, Wyoming TCP, CLI `oneshot-file`) + Markdown/URL stripper + streaming sentence splitter + playback pacing + per-puppet voices wired to `AgentVoice`; whole-utterance `voiceCommands.ts` (no desktop handoff); Worker-backed HTML-to-Markdown + image data-URI check + `:line:col` local slicer (`linkReader.ts`). |
-| **W6** | Browser Personas Engine & Video Adapter | `web/src/minimalBridge/{personas,videoAdapter}.ts` + `*.test.ts` | Moves persona digest, IndexedDB approvals keyed by ECDSA peer key, owner prompt queue (using existing `web/src/approval/` tamper-resistant window set), up to 4 persona ACP slots, friend `say` routing, and cross-player voice/MCP borrowing relay into `web/` (replacing bridge `persona.*` frames); adapts minimal `video.*` frames + browser-stored resolution/fps/bitrate/app prefs to `BridgeVideo`. |
+| **W6** | Browser Personas Engine & Video Adapter | `web/src/minimalBridge/{personas,videoAdapter}.ts` + `*.test.ts` | Moves persona digest, IndexedDB approvals keyed by ECDSA peer key, owner prompt queue (using the tamper-resistant approval window set), up to 4 persona ACP slots, friend `say` routing, and cross-player voice/MCP borrowing relay into `web/` (replacing bridge `persona.*` frames); adapts minimal `video.*` frames + browser-stored resolution/fps/bitrate/app prefs to `BridgeVideo`. |
 
 #### Wave 3 — Orchestrator Integration & End-to-End Verification (`V1`)
 - **Orchestrator tasks:**
   1. Wire `minimal-bridge/crates/vr-lobby-minimal-bridge/src/http.rs` dispatch to R2–R5 modules.
-  2. Create `web/src/minimalBridge/adapter.ts` implementing the `AgentLink` surface and add the thin URL-path router (`/v2/page` vs `/minimal/v1` dynamic `import()`) in `web/src/world/agentLink.ts` + `web/src/main.ts` (keeping `main.ts` edits minimal and below its line limit!).
+  2. Create `web/src/minimalBridge/adapter.ts` implementing the `AgentLink` surface and add the lazy loader (dynamic `import()`, now `web/src/world/bridgeLink.ts`) (keeping `main.ts` edits minimal and below its line limit!).
   3. Update the wrist menu Bridge tab (`web/src/xr/menu/bridgePage.ts` / `web/src/world/bridgeSettings.ts`) to display the read-only capability manifest when connected to Minimal Bridge and route runtime knobs (video quality, STT language, TTS voice, persona lending) to browser IndexedDB preferences.
 - **Verifier Sub-Agent (`V1`) tasks:**
   1. Build Rust mock-fixture integration tests + headless Chromium Playwright E2E tests covering: ACP stdio + page-reload `exec.attach`, tunneled second-bridge federation (MacBook→Windows simulation), inbound `/mcp` + `ui_*` Keep/Undo, Moonlight video WebRTC + `control = false` enforcement, STT/TTS (all protocols incl. mock Wyoming TCP), voice commands, Personas 2-tab P2P, and Link Reader.
@@ -318,7 +316,6 @@ One dedicated **Orchestrator** thread coordinates all waves, never writes large 
      - `node scripts/check-hygiene.mjs`
      - `node scripts/check-minimal-bridge.mjs --cargo`
      - `(cd minimal-bridge && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo nextest run --locked && cargo deny check && cargo run --locked -p vr-lobby-minimal-bridge-proto --bin export_schema -- --check)`
-     - `(cd bridge && cargo test --locked)` (confirming legacy v2 bridge untouched)
      - `(cd web && pnpm test && pnpm typecheck && pnpm lint && pnpm check:deps && pnpm build && pnpm check:perf)`
 
 ---
@@ -353,7 +350,6 @@ One dedicated **Orchestrator** thread coordinates all waves, never writes large 
   - No circular value imports (`pnpm check:deps`). Keep `src/scene/`, `src/xr/`, `src/ui/`, `src/net/`, `src/protocol/` completely free of imports from `src/minimalBridge/`.
 - **Reusable UI components (`docs/UI-COMPONENTS.md`):** Any new window, notice, or control (e.g., minimal-bridge connection/capability view or browser-owned settings controls) MUST use `web/src/ui/` components (`web/src/ui/reuse.test.ts` fails on hand drawing).
 - **IndexedDB & multi-tab safety:** Store binary pictures as `Blob`/`Uint8Array` in IndexedDB, never base64 in `localStorage`. Guard against two tabs mutating the same IndexedDB records concurrently (pair with single-active-page `4409` semantics).
-- **Keep legacy v2 green:** Do not break `web/src/world/bridgeV2Parity.test.ts` or `/v2/page` while `bridge/` remains active as the existing alternative.
 
 ### 5.3 Mandatory Sub-Agent Prompt Template (For Orchestrator Use)
 Include this block verbatim in every Wave 1–3 sub-agent prompt:
@@ -362,61 +358,3 @@ Include this block verbatim in every Wave 1–3 sub-agent prompt:
 - **Repo guardrails:** Include the full `Guardrail: build from the reusable components` and `Guardrail: file length limits` sections from `AGENTS.md` (strictly `<= 500` code lines per file in `minimal-bridge/`, `<= 1000` in `web/`).
 - **Verification & handback:** Require running the package's exact lint/test/typecheck commands before returning, and reporting touched files, test output, and any blockers or design questions back to the Orchestrator.
 
----
-
-## 6. Instructions for `AGENTS.md` and Repository References
-
-When Wave 0 begins (or as soon as the Minimal Bridge branch opens), update the following files so **every future coding agent and CI check enforces the stricter Minimal Bridge boundaries automatically**:
-
-### 6.1 [`AGENTS.md`](../AGENTS.md)
-1. **Update `## Current Focus`:**
-   - Add a bullet stating that **`minimal-bridge/`** (`vr-lobby-minimal-bridge`, protocol `minimal/v1`) is the strict, forwarder-only alternative to the legacy `bridge/` (`vr-lobby-bridge`, protocol v2), documented in [docs/MINIMAL-BRIDGE-PLAN.md](docs/MINIMAL-BRIDGE-PLAN.md).
-   - State explicitly: **Do not add new product features to legacy `bridge/`** (only bug fixes or parity maintenance while migrating); new bridge-backed capabilities must fit the Minimal Bridge constraints and implement their product logic in `web/src/minimalBridge/`.
-2. **Add new section `## Guardrail: Minimal Bridge strict scope (minimal-bridge/)`:**
-   ```markdown
-   ## Guardrail: Minimal Bridge strict scope (`minimal-bridge/`)
-
-   `minimal-bridge/` exists so the Rust bridge never regrows into an application server. Two constraints are
-   non-negotiable ([docs/MINIMAL-BRIDGE-PLAN.md](docs/MINIMAL-BRIDGE-PLAN.md)):
-
-   1. **Forward only what a web browser cannot execute.** Allowed primitives: authenticated loopback/TLS link & OS secret
-      injection, allowlisted executable spawning (`stdio-lines` with reconnectable grace TTL and `oneshot-file`),
-      transparent inbound `/mcp` (+ `mcp-stdio`) JSON-RPC forwarding, allowlisted `http`/`ws`/`tcp` endpoint forwarding,
-      `vr-lobby-moonlight` sidecar supervision + `str0m` WebRTC/input forwarding, and opt-in raw `web_fetch` / `open_url` /
-      scoped `file_read`.
-   2. **Config declares capabilities only.** `config.toml` lists only which features are enabled, their backing URLs,
-      protocols, or executables, and minimal host security boundaries (`bind`, `origins`, `tls`, `secret_ref`, `cwd`,
-      `roots`, `control`). Never add UI labels, runtime model/voice/language/resolution knobs, or remote config mutation.
-
-   **Never add to `minimal-bridge/`:** scripting engines (`rhai`), remote packs/extensions/overrides, `agent-ui`
-   validation/runtime/timers, ACP orchestration/prompts/permissions/modes/catalogs, Claude Desktop handoff, OpenCode
-   isolation hacks, Persona logic/approvals, room tool schemas (`tools.json`), chat/behavior/picture stores,
-   HTML-to-Markdown conversion, STT/TTS DSP or sentence splitting, two-role `endpoint`/`yamux`/mDNS clustering, tray
-   GUIs, self-updaters, or OS service installers. All of that belongs in `web/src/minimalBridge/` (or is eliminated).
-
-   Enforced automatically by [`scripts/check-minimal-bridge.mjs`](scripts/check-minimal-bridge.mjs) (file cap `500` code
-   lines, crate banlist, total LOC ceiling, `cargo-deny`).
-   ```
-3. **Update `## Guardrail: file length limits`:**
-   - Add `scripts/check-minimal-bridge.mjs` (`500` code-line cap, zero overrides) alongside `web/.oxlintrc.json` and `scripts/check-rust-bridge.mjs`.
-4. **Update `## Guardrail: build from the reusable components`:**
-   - Note in the final bullet that under Minimal Bridge, the hosted agent's instructions live in `web/src/minimalBridge/acp/prompts.ts` (not in Rust).
-5. **Update the doc index & verification commands at the bottom of `AGENTS.md`:**
-   - Add `[docs/MINIMAL-BRIDGE-PLAN.md](docs/MINIMAL-BRIDGE-PLAN.md)` and `[protocol/minimal-bridge-v1.md](protocol/minimal-bridge-v1.md)`.
-   - Add: *"Before pushing changes to `minimal-bridge/`: `cargo clippy --locked --all-targets -- -D warnings && cargo nextest run --locked && cargo deny check` (in `minimal-bridge/`), `node scripts/check-minimal-bridge.mjs --cargo` from the repo root, and `pnpm test && pnpm typecheck && pnpm lint && pnpm check:deps && pnpm build` in `web/` if protocol types changed."*
-
-### 6.2 Other Repository Files to Update / Add
-
-| File | Exact Update |
-|---|---|
-| [`agents/memory/README.md`](../agents/memory/README.md) & new `agents/memory/minimal-bridge.md` | Add a table row for `minimal-bridge.md` ("Touching `minimal-bridge/` or `web/src/minimalBridge/`") and record verified traps (HTTPS mixed content, `exec.attach` TTL, Windows `.cmd`/Job Objects, `str0m` multi-interface ICE-Lite, dynamic `import()` bundle ceiling, Worker offloading, IndexedDB quota). |
-| [`agents/memory/agent-world.md`](../agents/memory/agent-world.md) | Note that under Minimal Bridge, `web/src/minimalBridge/` is the single source of truth for tool schemas, agent UI, chat, and behaviors (no Rust duplication), and Claude Desktop handoff is eliminated. |
-| [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md) | Add `minimal-bridge/` and `web/src/minimalBridge/` to the §2 Monorepo Layout tree alongside legacy `bridge/`. |
-| [`docs/RUST-LOBBY-BRIDGE-PLAN.md`](../docs/RUST-LOBBY-BRIDGE-PLAN.md) & [`bridge/README.md`](../bridge/README.md) | Add a top callout banner clarifying that `bridge/` is the legacy full-featured v2 implementation kept as an alternative during transition, and pointing to `docs/MINIMAL-BRIDGE-PLAN.md` for the strict forwarder-only bridge. |
-| [`docs/BRIDGE-EXTENSIONS.md`](../docs/BRIDGE-EXTENSIONS.md), [`docs/PERSONAS.md`](../docs/PERSONAS.md), [`docs/ACP-AGENT-UI.md`](../docs/ACP-AGENT-UI.md), [`docs/AGENT-WORLD.md`](../docs/AGENT-WORLD.md) | Add brief top callouts distinguishing legacy `bridge/` (v2) ownership from Minimal Bridge (`web/src/minimalBridge/` ownership; extensions/Rhai/packs are v2-only; Claude Desktop handoff eliminated). |
-| [`protocol/README.md`](../protocol/README.md) | Register `protocol/minimal-bridge-v1.md` and `protocol/minimal-bridge-v1.schema.json`. |
-| New `scripts/check-minimal-bridge.mjs` | Zero-dependency sensor mirroring `scripts/check-rust-bridge.mjs` with stricter rules: `MAX_CODE_LINES = 500` (zero ratchets), total `vr-lobby-minimal-bridge/src/` code-line ceiling (`<= 6,000`), forbidden crate list (`rhai`, `tray-icon`, `muda`, `mdns-sd`, `self_update`, `toml_edit`, `agent-client-protocol`, `agent-client-protocol-http`, `jsonschema`, `openssl-sys`, `native-tls`, `chrono`, `directories`), forbidden domain terms/assets check (`assets/` dir forbidden in `minimal-bridge/`), zero non-test `.unwrap()`, documented `SAFETY:` on `unsafe`, `#![forbid(unsafe_code)]` on `minimal-bridge-proto`, and `--self-test`. |
-| [`scripts/check-hygiene.mjs`](../scripts/check-hygiene.mjs) | Invoke `runMinimalBridgeScan` automatically whenever `minimal-bridge/Cargo.toml` exists. |
-| [`.githooks/pre-push`](../.githooks/pre-push) | Trigger `minimal-bridge/` formatting, `check-minimal-bridge.mjs --cargo`, `clippy`, `test`, `export_schema --check`, and `cargo deny check` whenever `minimal-bridge/**`, `protocol/minimal-bridge-v1*`, or `frame/crates/proto/**` change. |
-| [`web/.dependency-cruiser.cjs`](../web/.dependency-cruiser.cjs) | Add boundary rule keeping `src/scene/`, `src/xr/`, `src/ui/`, `src/net/`, and `src/protocol/` free of imports from `src/minimalBridge/`. |
-| New `.github/workflows/minimal-bridge-ci.yml` | Dedicated CI workflow (`ubuntu-24.04-arm`, `windows-latest`, `cargo-deny`, `check-minimal-bridge.mjs --cargo`, `cargo nextest`) triggered on `minimal-bridge/**`, `protocol/minimal-bridge-v1*`, `web/src/minimalBridge/wire.ts`, and `scripts/check-minimal-bridge.mjs`. |

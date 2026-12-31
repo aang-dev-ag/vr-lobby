@@ -1,6 +1,5 @@
 /**
- * The conversation between the player and their agents, which the legacy bridge kept in memory: here
- * it is in IndexedDB (the `chat` store), so it is still there after a reload. There is one for each
+ * The conversation between the player and their agents. It is in IndexedDB (the `chat` store), so it is still there after a reload. There is one for each
  * provider of the hosted agent (`bucket`), for what is of no conversation, and one for each conversation
  * of its own (`keep`), each of at most `MAX_CHAT_MESSAGES` lines. All of them together hold at most
  * `MAX_STORED_LINES`: the oldest go first.

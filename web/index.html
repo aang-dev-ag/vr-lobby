@@ -95,7 +95,7 @@
       <div id="ai-drawer" class="turn-drawer ai-drawer hidden">
         <button id="btn-ai-toggle" class="primary">Turn personas on</button>
         <span id="ai-status" class="status" role="status"></span>
-        <input id="ai-pairing" type="password" placeholder="Paste the pairing link or token from the bridge" title="Get it from the bridge: vr-lobby-bridge pair, or Copy Pairing Link in its tray menu. It is kept in this browser; do not share it." autocomplete="off" />
+        <input id="ai-pairing" type="password" placeholder="Paste the pairing link or token from the bridge" title="Get it from the bridge: run vr-lobby-minimal-bridge pair on this PC. It is kept in this browser; do not share it." autocomplete="off" />
         <div id="ai-video" class="ai-video hidden">
           <span class="ai-target-label">Screens from your bridge</span>
           <span id="ai-video-list" class="ai-video-list"></span>
@@ -106,7 +106,6 @@
               <span class="ai-hosted-dot"></span>
               <strong data-part="name"></strong>
               <span data-part="status" class="status" role="status"></span>
-              <button data-part="auto" class="hidden" title="Whether the bridge allows what your agent asks for, without asking you. It is off again when the agent or the bridge starts anew."></button>
               <button data-part="stop" class="hidden" title="Stops what the agent is doing now and holds queued turns">Stop</button>
               <button data-part="resume" class="hidden primary" title="Continues where the agent left off">Resume</button>
               <button data-part="restart" class="hidden" title="Starts the agent again. Your panel stays as it is.">Restart</button>
@@ -116,10 +115,8 @@
               <select id="ai-session" title="Which conversation of your agent you are in. Choosing another, or a new one, starts the agent again in it; it remembers what was said there."></select>
               <button id="ai-session-new" title="Starts a new conversation with your agent. The one you leave is kept, and goes on with what it is doing.">+ New</button>
               <button id="ai-session-archive" title="Puts the conversation you are in away: it is kept, but no longer listed. You can bring it back.">Archive</button>
-              <button id="ai-session-desktop" class="hidden" title="Opens the conversation you are in as a session in the Claude desktop app, which goes on with it. It takes nothing here meanwhile, and comes back when you archive it there.">To desktop</button>
               <select id="ai-session-archived" class="hidden" title="Conversations you have put away. Choose one to bring it back into the list."></select>
             </div>
-            <div data-part="auto-on" class="ai-auto-on hidden" role="status">auto-approve ON: your agent runs commands and changes files without asking you</div>
             <div data-part="selectors" class="ai-hosted-selectors hidden">
               <label data-part="provider-wrap" class="ai-selector hidden">
                 <span>Provider</span>
@@ -128,6 +125,10 @@
               <label data-part="model-wrap" class="ai-selector hidden">
                 <span>Model</span>
                 <select data-part="model" title="Choose the active ACP model (available while idle)"></select>
+              </label>
+              <label data-part="permissions-wrap" class="ai-selector hidden">
+                <span>Permissions</span>
+                <select data-part="permissions" title="How much your agent does without asking you: one of its own permission modes. One that does not ask about everything is confirmed first. In your friend's turns it always asks."></select>
               </label>
               <label data-part="effort-wrap" class="ai-selector hidden">
                 <span>Effort</span>

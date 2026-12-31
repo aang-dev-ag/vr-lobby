@@ -31,5 +31,4 @@ jobs:
       - name: Run hygiene self-test and scan
         run: |
           node scripts/check-hygiene.mjs --self-test
-          node scripts/check-rust-bridge.mjs --self-test
           node scripts/check-hygiene.mjs

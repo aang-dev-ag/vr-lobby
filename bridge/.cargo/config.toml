@@ -1,4 +1,0 @@
-# Windows: the C runtime is linked in. Without this the programs need VCRUNTIME140.dll, which a
-# Windows without the Visual C++ redistributable does not have.
-[target.'cfg(all(windows, target_env = "msvc"))']
-rustflags = ["-C", "target-feature=+crt-static"]

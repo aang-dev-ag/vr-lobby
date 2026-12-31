@@ -1,6 +1,6 @@
 # vr-lobby-minimal-bridge
 
-The strict, forwarder-only alternative to [`bridge/`](../bridge/README.md): it gives the lobby page what a web browser
+The lobby's bridge, a strict forwarder: it gives the lobby page what a web browser
 cannot do itself, and nothing else. Plan: [docs/MINIMAL-BRIDGE-PLAN.md](../docs/MINIMAL-BRIDGE-PLAN.md). Protocol:
 [protocol/minimal-bridge-v1.md](../protocol/minimal-bridge-v1.md).
 
@@ -19,7 +19,7 @@ Two rules, checked by [`scripts/check-minimal-bridge.mjs`](../scripts/check-mini
 2. **`config.toml` declares capabilities only**: which features are on, the URLs, protocols or programs behind them,
    and the host's security boundaries.
 
-It listens on port `47815`, so that it can run beside the legacy bridge on `47810`.
+It listens on port `47815`.
 
 ## Layout
 
@@ -45,7 +45,7 @@ keyring, which does not outlive a reboot.
 
 ```sh
 cargo build
-cargo fmt -p vr-lobby-minimal-bridge-proto -p vr-lobby-minimal-bridge -p xtask --check   # not --all: that reformats frame/
+cargo fmt -p vr-lobby-minimal-bridge-proto -p vr-lobby-minimal-bridge -p xtask --check   # not --all: that reformats crates/proto too
 cargo clippy --locked --all-targets -- -D warnings
 cargo nextest run --locked                                                      # or: cargo test --locked
 cargo deny check

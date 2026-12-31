@@ -10,6 +10,14 @@ interface Sample {
   setup(panel: AgentPanel): void;
 }
 
+const PERMISSIONS = {
+  current: 'auto',
+  options: [
+    { value: 'default', name: 'Manual', note: 'asks every time' },
+    { value: 'auto', name: 'Auto', note: 'decides routine things itself, asks about the rest' },
+  ],
+};
+
 const SAMPLES: Sample[] = [
   {
     name: 'timer',
@@ -85,17 +93,17 @@ const SAMPLES: Sample[] = [
     },
   },
   {
-    name: 'auto-approve',
+    name: 'permissions',
     setup: ({ model }) => {
       model.applyUi({ revision: 3, panel: TIMER_PANEL, state: TIMER_STATE, errors: [] });
-      model.setAgent(readAgent({ name: 'Claude Code', status: 'working', activity: 'approved: Run `npm test`', auto_approve: true }));
+      model.setAgent(readAgent({ name: 'Claude Code', status: 'working', activity: 'Run `npm test`', permissions: PERMISSIONS }));
     },
   },
   {
-    name: 'auto-approve-ask',
+    name: 'permissions-ask',
     setup: ({ model }) => {
       model.applyUi({ revision: 3, panel: TIMER_PANEL, state: TIMER_STATE, errors: [] });
-      model.setAgent(readAgent({ ...PERMISSION_AGENT, confirm: { id: 'c1', kind: 'auto_approve' } }));
+      model.setAgent(readAgent({ ...PERMISSION_AGENT, permissions: PERMISSIONS, confirm: { id: 'c1', kind: 'auto_approve', title: 'In the mode "Auto", Claude Code will decide routine things itself, using its own safety check, and ask you about the rest. Turn it on?' } }));
     },
   },
   {

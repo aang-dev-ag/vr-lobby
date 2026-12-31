@@ -116,7 +116,7 @@ function harnessSource() {
   const src = (path) => JSON.stringify(join(WEB, 'src', path));
   return `
 import { parseAgentFragment } from ${src('world/agentLink.ts')};
-import { createBridgeLink } from ${src('world/bridgeRouter.ts')};
+import { createBridgeLink } from ${src('world/bridgeLink.ts')};
 import { createWorldStore } from ${src('world/worldStore.ts')};
 import { createPersonas } from ${src('persona/controller.ts')};
 import { indexedKeyStorage, loadPersonKey } from ${src('persona/identity.ts')};
@@ -396,9 +396,6 @@ roots = [${JSON.stringify(root)}]
     assert.equal(facts['MCP address'], `http://127.0.0.1:${port}/mcp`);
     assert.equal(facts['Also allowed'], 'reading web pages, reading files');
     passed(`bridgeConfig.facts come from the bridge's manifest: ${JSON.stringify(facts)}`);
-    assert.equal(await browser.run(() => window.e2e.link.desktopConvo('c1')), false);
-    assert.equal(await browser.run(() => window.e2e.link.answerScript({ id: 'x', allow: true })), false);
-    passed('desktopConvo() and answerScript() are false');
 
     // 2. An empty room: no agent runs by itself, and none for words that are not the owner's own.
     const inRoom = () => browser.run(() => (window.e2e.link.sessions?.open ?? []).map((o) => ({ key: o.key, name: o.name })));
@@ -438,7 +435,7 @@ roots = [${JSON.stringify(root)}]
     assert.deepEqual(await browser.run(() => window.e2e.told.filter((t) => t.includes('calling your Assistant'))), ['Nobody is in the room: calling your Assistant.']);
     const called = await browser.run(() => window.e2e.link.chat.filter((m) => m.text.endsWith(' words')).map((m) => ({ text: m.text, lost: m.undelivered === true, to: m.convo === window.e2e.link.sessions.front })));
     assert.deepEqual(called, [{ text: 'first words', lost: false, to: true }, { text: 'second words', lost: false, to: true }]);
-    assert.deepEqual(await browser.run(() => window.e2e.state().approvals.map((a) => [a.persona_id, a.peer, a.auto_approve === true])), [['player-assistant', 'self', false]]);
+    assert.deepEqual(await browser.run(() => window.e2e.state().approvals.map((a) => [a.persona_id, a.peer, a.mode ?? null])), [['player-assistant', 'self', null]]);
     await until(() => browser.run(() => window.e2e.link.hostedAgent?.status === 'idle'), 'the Assistant to be ready');
     passed('the owner’s own words to an empty room call the Assistant without a question; it hears them first, in order, and may not act unasked');
 
@@ -508,17 +505,17 @@ roots = [${JSON.stringify(root)}]
     passed('/mcp refuses a request with an Origin (403)');
 
     // 5. A setting is the browser's alone.
-    assert.equal(await browser.run(() => window.e2e.link.setBridgeSetting('lend', 'on')), true);
+    assert.equal(await browser.run(() => window.e2e.link.setBridgeSetting('agent', 'agent')), true);
     const stored = () =>
       browser.run(async () => {
         const storage = await (await window.e2e.storage()).openMinimalStorage();
         const prefs = await storage.get('prefs', 'prefs');
         storage.close();
-        return prefs?.lend === true;
+        return prefs?.agent === 'agent';
       });
     await until(stored, 'the preference to be stored');
     assert.ok(readFileSync(configPath).equals(configBytes), 'config.toml was changed');
-    passed('setBridgeSetting("lend","on") is in IndexedDB; config.toml is byte-for-byte unchanged');
+    passed('setBridgeSetting("agent","agent") is in IndexedDB; config.toml is byte-for-byte unchanged');
 
     // 4 (through the page's reader, which converts in the link worker).
     const read = await browser.run(() => window.e2e.link.fetchLink('hello.txt', true));
@@ -547,8 +544,8 @@ roots = [${JSON.stringify(root)}]
     await open();
     await browser.run(({ url, token: t }) => window.e2e.link.connect(url, t), pairing);
     await until(() => browser.run(() => window.e2e.link.state === 'connected'), 'the link to connect again');
-    const lend = await browser.run(() => window.e2e.link.bridgeConfig.settings.find((s) => s.key === 'lend').value);
-    assert.equal(lend, 'on');
+    const chosen = await browser.run(() => window.e2e.link.bridgeConfig.settings.find((s) => s.key === 'agent').value);
+    assert.equal(chosen, 'agent');
     await until(() => browser.run(() => Boolean(window.e2e.state()?.assistant)), 'the Assistant to be offered again');
     assert.deepEqual(await runsOn(), { owner: 'self', offer: 'agent', model: 'large', effort: 'high' });
     passed('after a page reload the setting is still on, and the Assistant runs on what was chosen');

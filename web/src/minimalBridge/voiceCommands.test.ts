@@ -32,16 +32,4 @@ describe('spoken commands', () => {
       expect(readVoiceCommand(said), said).toBeNull();
     }
   });
-
-  it('knows no hand-over to a desktop app', () => {
-    for (const said of [
-      'open this on the desktop',
-      'send it over to my Claude desktop app',
-      'put the conversation in the desktop app',
-      'hand this chat to the desktop',
-      'show this conversation in Claude desktop',
-    ]) {
-      expect(readVoiceCommand(said), said).toBeNull();
-    }
-  });
 });

@@ -113,7 +113,8 @@ export interface VoiceHearerOptions {
   /** Whether it is there to hear the friend. */
   allowed: (id: string) => boolean;
   /** The owner's bridge, writing down; null when it cannot. */
-  listen: () => TalkStream | null;
+  /** For the persona `id`, or for the speech to text it names (services/store.ts). */
+  listen: (id: string) => TalkStream | null;
   say: (id: string, body: string, text: string) => void;
   answer: (message: HeardMessage) => void;
 }
@@ -129,7 +130,7 @@ export function createVoiceHearer(opts: VoiceHearerOptions) {
       const samples = decodeVoice(audio);
       if (!samples) return refuse('The recording did not arrive whole.');
       if (hearing.size >= MAX_HEARING) return refuse('It is still hearing what you said before.');
-      const stream = opts.listen();
+      const stream = opts.listen(id);
       if (!stream) return refuse('Their lobby bridge cannot write down speech.');
       hearing.add(stream);
       try {

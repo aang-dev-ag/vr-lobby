@@ -17,31 +17,12 @@ export interface TraceEntry {
 export const TRACE_MAX_ENTRIES = 200;
 /** Of a long thought the end is kept. */
 export const TRACE_MAX_TEXT = 4000;
-const KINDS: readonly string[] = ['thought', 'tool', 'note', 'error'];
 
 /** A piece as it comes: with `append`, more of the entry `seq`; otherwise the whole of it. */
 export type TracePiece = TraceEntry & { append?: true };
 
 const clean = (text: string): string => text.replace(/[^\P{C}\n]+/gu, ' ');
 const tail = (text: string): string => (text.length > TRACE_MAX_TEXT ? `…${text.slice(1 - TRACE_MAX_TEXT)}` : text);
-
-/** The `entries` of an `acp.trace` frame. What is not usable in it is left out. */
-export function readTrace(raw: unknown): TracePiece[] {
-  if (!Array.isArray(raw)) return [];
-  const out: TracePiece[] = [];
-  for (const item of raw.slice(-TRACE_MAX_ENTRIES)) {
-    const e = item as Partial<Record<string, unknown>> | null;
-    if (!e || typeof e.seq !== 'number' || !Number.isFinite(e.seq) || typeof e.text !== 'string' || typeof e.kind !== 'string' || !KINDS.includes(e.kind)) continue;
-    out.push({
-      seq: e.seq,
-      at_ms: typeof e.at_ms === 'number' && Number.isFinite(e.at_ms) ? e.at_ms : 0,
-      kind: e.kind as TraceKind,
-      text: tail(clean(e.text)),
-      ...(e.append === true ? { append: true as const } : {}),
-    });
-  }
-  return out;
-}
 
 const NONE: readonly TraceEntry[] = [];
 

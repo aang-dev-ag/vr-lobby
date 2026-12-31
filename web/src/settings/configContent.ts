@@ -1,5 +1,6 @@
 /** The config menu as a window's content: one section of the config map, under the tabs of all of them. */
 import { Button, Card, Column, Label, Slider, Text, Toggle, Window, type UiContent, type UiElement } from '../ui/elements.ts';
+import { servicesBody, type ServicesModel } from '../services/view.ts';
 import { readSetting, SECTIONS, type SectionId, type Setting } from './registry.ts';
 
 /** The text setting being typed into. */
@@ -17,9 +18,12 @@ export interface ConfigActions {
   select: (start: number, end: number) => void;
   clear: () => void;
   done: () => void;
+  /** Opens a service's page, or with null the list of them. */
+  service: (ref: string | null) => void;
 }
 
 export interface ConfigModel {
+  services: ServicesModel;
   section: SectionId;
   settings: readonly Setting[];
   editing: Editing | null;
@@ -107,11 +111,13 @@ export function configContent(model: ConfigModel, actions: ConfigActions): UiCon
     if (group) group.push(setting);
     else groups.set(setting.group, [setting]);
   }
+  const row = (s: Setting): UiElement => line(s, model.settings.filter((other) => other.beside === s.key), model, actions);
+  const body =
+    model.section === 'services'
+      ? servicesBody(model.services, model.settings, actions.service, row)
+      : [...groups].map(([group, settings]) => Card(group, settings.map(row)));
   return {
-    ...Window(
-      'Settings',
-      [...groups].map(([group, settings]) => Card(group, settings.map((s) => line(s, model.settings.filter((other) => other.beside === s.key), model, actions)))),
-    ),
+    ...Window('Settings', body),
     chips: SECTIONS.map(({ id, label }) => ({ id, label, on: id === model.section, press: () => actions.section(id) })),
     ...(model.problem ? { header: [Text(model.problem, 'warn')] } : {}),
   };
@@ -122,5 +128,5 @@ export function configKey(model: ConfigModel): string {
   const shown = model.settings
     .filter((s) => s.section === model.section)
     .map((s) => [s.key, s.group, s.label, s.help, s.kind === 'action' ? s.button() : readSetting(s), s.kind === 'choice' ? s.options().map((o) => [o.value, o.name, o.look?.picture !== undefined]) : null]);
-  return JSON.stringify([model.section, model.editing, model.problem, shown]);
+  return JSON.stringify([model.section, model.editing, model.problem, shown, model.section === 'services' ? model.services : null]);
 }

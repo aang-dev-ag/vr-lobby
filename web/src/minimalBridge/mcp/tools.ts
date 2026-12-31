@@ -1,6 +1,6 @@
 /**
  * The room tools: what is offered to an agent, and how a call is carried out, by one of the page's ops
- * (`RoomPage`) or by what the legacy bridge did itself.
+ * (`RoomPage`) or by the stores of this folder.
  */
 import { MAX_AGENT_NAME_CHARS } from '../../world/agentChat.ts';
 import { sniffMime } from '../../world/assets/sniff.ts';

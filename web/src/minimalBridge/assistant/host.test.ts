@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ASSISTANT_ID, type StateMessage } from '../../persona/instances.ts';
-import type { BridgeMessage, Persona, Prompt } from '../../world/bridgeV2.ts';
+import type { BridgeMessage, Persona, Prompt } from '../../world/linkFrames.ts';
 import type { MinimalStorage } from '../contracts.ts';
 import { createPersonaHost } from '../personas.ts';
 import { ASSISTANT_INSTRUCTIONS, assistantPersona } from './template.ts';

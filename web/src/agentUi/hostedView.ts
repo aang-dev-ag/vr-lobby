@@ -37,19 +37,24 @@ export function canRestart(agent: HostedAgent): boolean {
   return agent.status === 'error' || agent.status === 'stopped';
 }
 
-/** Whether auto-approve can be switched: there is an agent that could ask something. */
+/** Whether its permission mode can be chosen: there is an agent that could ask something. */
 export function canAutoApprove(agent: HostedAgent): boolean {
   return agent.status === 'idle' || canStop(agent);
 }
 
-/** The player's switch, or their answer to the confirmation `id`. `permissionId`: the waiting question they want allowed with it. */
+/**
+ * The player's choice of a permission mode (`mode`, the agent's id of it), or their answer to the confirmation
+ * `id`. `on: false` without either: every agent asks again. `permissionId`: the waiting question they want
+ * allowed with it.
+ */
 export interface AutoApproveWish {
   on: boolean;
   id?: string;
   permissionId?: string;
+  mode?: string;
 }
 
-/** What the host asks before it answers in the player's place. The words are the host's own, never the agent's. */
+/** What the host asks before a mode goes on in which the agent asks less. The words are the host's own, never the agent's. */
 export interface AutoApproveAsk {
   heading: string;
   title: string;
@@ -63,14 +68,14 @@ export function autoApproveAsk(agent: HostedAgent): AutoApproveAsk | null {
   const { id } = agent.confirm;
   const waiting: Permission | undefined = agent.permission;
   const buttons: AutoApproveAsk['buttons'] = [{ key: 'on', label: 'Turn on', wish: { on: true, id } }];
-  // As auto-approve itself does: once, or not at all.
+  // The one question that waits: once, or not at all.
   if (waiting?.options.some((o) => o.kind === 'allow_once')) {
     buttons.push({ key: 'on-waiting', label: 'Turn on and allow this', wish: { on: true, id, permissionId: waiting.id } });
   }
   buttons.push({ key: 'cancel', label: 'Cancel', wish: { on: false } });
   return {
-    heading: 'Auto-approve',
-    title: 'The agent will run commands and change files without asking you. Turn on?',
+    heading: 'Permissions',
+    title: agent.confirm.title ?? 'The agent will ask you about less. Turn it on?',
     detail: waiting ? [`A question is waiting: ${waiting.title}`, ...waiting.detail] : [],
     buttons,
   };

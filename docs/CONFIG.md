@@ -8,7 +8,7 @@ three:
   the player's alone: the friend does not see it, and no agent's window op reaches it.
 - **The Quick tab of the wrist menu**: the settings marked `quick`.
 - **The agents' tools** `settings_get` and `settings_set`, offered to every agent of the player through the Minimal
-  Bridge. The legacy bridge has no settings tools.
+  Bridge.
 
 ## Values and asking
 
@@ -30,16 +30,16 @@ are there only while their thing is: a screen, a bridge, a hosted agent.
 | | `games.load`, `games.shelf` | yes |
 | | `games.saved.<game>`, `games.delete.<game>` | |
 | | `share.room`, `share.placement`, `share.persona` | |
+| Services ([SERVICES.md](SERVICES.md)) | `services.<side>.<kind>.<id>.share`, `.default`, `.model`, `.voice`, `.runs_mine`, `.runs_friend`, `.name` | yes |
+| | `speech.stt`, `speech.tts`, `speech.voice.<name>`, `speech.stt.language`, `speech.stt.model`, `speech.tts.voice`, `speech.tts.model`, `agents.agent`, `agents.tools.<name>` | yes |
 | Screens | `screens.mouse_control`\*, `screens.show.<source>`\*, `screens.shared.<screen>`, `screens.sound` | yes |
 | | `screens.quality` | |
 | Sound & voice | `sound.microphone` | yes |
 | | `sound.friend_volume`\*, `sound.persona_voices`\*, `sound.announcements`, `sound.announcement_volume`, `sound.thing.<thing>` | |
-| | `speech.stt` | yes |
-| | `speech.tts`, `speech.voice.<name>`, `speech.stt.language`, `speech.stt.model`, `speech.tts.voice`, `speech.tts.model` | |
 | Comfort | `comfort.turning`, `.snap_angle`, `.turn_speed`, `.walking`, `.walking_speed`, `.forward`, `.walking_stick`, `.wrist_rotation`, `.vignette`, `.blink`, `.personal_space`, `.height_cm`, `.recentre`\*, `.reset` | |
 | Personas | `agents.on`, `agents.manage`, `agents.voices`, `agents.talk_to`, `agents.assistant`, `agents.model`, `agents.effort` | |
-| | `agents.agent`, `agents.auto_approve`, `agents.lend`, `agents.tools.<name>`, `agents.bridge.<name>` | yes |
-| PC & connection | `pc.pairing`, `pc.helper_update`, `pc.helper_address`, `pc.helper_token`, `bridge.<key>` | yes |
+| | `agents.permissions` | yes |
+| PC & connection | `agents.bridge.<name>`, `pc.pairing`, `pc.helper_update`, `pc.helper_address`, `pc.helper_token`, `bridge.<key>` | yes |
 | | `pc.fact.<n>`, `pc.reload`, `pc.bridge` | |
 
 \* also on the Quick tab.

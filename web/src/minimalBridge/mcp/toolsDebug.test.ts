@@ -16,7 +16,7 @@ const sessions: AgentSessions = {
   sessions: [],
   current: null,
   can: true,
-  open: [{ key: 'c1', id: 'acp-1', name: 'Scout', title: `${SECRET} title`, state: 'ready', canDesktop: false, persona: true, home: 'instance:c1' }],
+  open: [{ key: 'c1', id: 'acp-1', name: 'Scout', title: `${SECRET} title`, state: 'ready', persona: true, home: 'instance:c1' }],
   front: 'c1',
   archived: [],
   canArchive: true,

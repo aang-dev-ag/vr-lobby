@@ -1,7 +1,9 @@
+import { permissionChoice } from '../agentUi/permissionModes.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { BridgeMessage, LendCall, PageMessage, Persona } from '../world/bridgeV2.ts';
+import type { BridgeMessage, LendCall, PageMessage, Persona } from '../world/linkFrames.ts';
 import type { StartFrame, StartWish, StopFrame } from '../persona/instances.ts';
 import type { MinimalBridgePrefs, MinimalStorage } from './contracts.ts';
+import { createServiceStore } from '../services/store.ts';
 import { checkPersona, createPersonaHost, hasRoomTool, personaDigest, type PersonaHostOptions } from './personas.ts';
 
 const ME = 'me-key';
@@ -30,9 +32,9 @@ const offers = () => ({
   ],
 });
 
-function memory(lend: boolean) {
+function memory() {
   const data = new Map<string, unknown>();
-  data.set('prefs/prefs', { version: 1, video: {}, auto_approve: false, lend, remotes: [] } satisfies MinimalBridgePrefs);
+  data.set('prefs/prefs', { version: 1, video: {}, auto_approve: false, lend: false, remotes: [] } satisfies MinimalBridgePrefs);
   const storage: MinimalStorage = {
     get: async (store, key) => data.get(`${store}/${key}`) as never,
     put: async (store, key, value) => void data.set(`${store}/${key}`, value),
@@ -45,7 +47,8 @@ function memory(lend: boolean) {
 
 type Of<T extends BridgeMessage['type']> = Extract<BridgeMessage, { type: T }>;
 
-function setup({ lend = true, mem = memory(lend), over = {} as Partial<PersonaHostOptions> } = {}) {
+function setup({ mem = memory(), over = {} as Partial<PersonaHostOptions> } = {}) {
+  const shares = createServiceStore(null);
   const frames: BridgeMessage[] = [];
   const bridge = vi.fn();
   const opened = new Map<string, number>();
@@ -59,17 +62,23 @@ function setup({ lend = true, mem = memory(lend), over = {} as Partial<PersonaHo
     }),
     stop: vi.fn(),
     say: vi.fn(),
+    forget: vi.fn(),
+    syncModes: vi.fn(),
+    history: vi.fn(() => [{ from: 'agent' as const, text: 'Ready.' }]),
+    state: vi.fn(() => 'working' as const),
   };
   const lender = {
     speak: vi.fn(async () => ({ audio_b64: 'AAAA', mime: 'audio/wav' })),
     tool: vi.fn(async () => 'done'),
   };
   const host = createPersonaHost({
+    modesOf: () => [permissionChoice('default', 'Manual'), permissionChoice('acceptEdits', 'Accept edits'), permissionChoice('auto', 'Auto')],
     storage: mem.storage,
     callbacks: { onPersona: (f) => frames.push(f), onPersonaBridge: bridge },
     offers,
     stage,
     lender,
+    shares,
     ...over,
   });
   const last = <T extends BridgeMessage['type']>(type: T): Of<T> | undefined => frames.filter((f): f is Of<T> => f.type === type).at(-1);
@@ -87,7 +96,7 @@ function setup({ lend = true, mem = memory(lend), over = {} as Partial<PersonaHo
     await send({ type: 'persona.answer', id: prompt!.id, allow: true, session });
   };
   const join = () => send({ type: 'persona.people', self: ME, peer: ANN });
-  return { host, frames, bridge, stage, lender, mem, last, send, allow, join, settle };
+  return { host, shares, frames, bridge, stage, lender, mem, last, send, allow, join, settle };
 }
 
 afterEach(() => vi.useRealTimers());
@@ -131,7 +140,6 @@ describe('the frames of the page', () => {
     expect(t.bridge).toHaveBeenCalledWith(true);
     expect(t.last('persona.offers')!.offers.room_tools.map((g) => g.id)).toContain('screenshot');
     expect(t.last('persona.state')).toMatchObject({ running: [], approvals: [] });
-    expect(t.host.sendPersona({ type: 'link.open', url: 'https://example.com' })).toBe(false);
   });
 
   it('asks before it starts, then starts and names the conversation', async () => {
@@ -251,41 +259,80 @@ describe('a tool source whose program is closed', () => {
   });
 });
 
-describe('lending to the friend’s persona', () => {
-  it('lends a voice only with approval', async () => {
+describe('what is shared with the friend’s persona', () => {
+  const tool: LendCall = { kind: 'tool', offer: 'home', tool: 'a', args: { on: true } };
+
+  it('lends a voice only while it is shared', async () => {
     const t = setup();
     await t.join();
     await t.send({ type: 'persona.lend', req: 'r1', persona: theirs, call: speak });
-    expect(t.last('persona.lent')!.lent).toMatchObject({ req: 'r1', ok: false });
-    await t.send({ type: 'persona.ask', persona: theirs, for_friend: true });
-    await t.allow();
-    expect(t.stage.start).not.toHaveBeenCalled();
+    expect(t.last('persona.lent')!.lent).toMatchObject({ req: 'r1', ok: false, error: 'its owner does not share that' });
+    t.shares.share('tts', 'kokoro', true);
     await t.send({ type: 'persona.lend', req: 'r2', persona: theirs, call: speak });
     expect(t.last('persona.lent')!.lent).toEqual({ req: 'r2', ok: true, audio_b64: 'AAAA', mime: 'audio/wav' });
+    t.shares.share('tts', 'kokoro', false);
+    await t.send({ type: 'persona.lend', req: 'r3', persona: theirs, call: speak });
+    expect(t.last('persona.lent')!.lent).toMatchObject({ req: 'r3', ok: false });
   });
 
-  it('asks about each tool call', async () => {
+  it('asks about each tool call unless the friend’s run unasked', async () => {
     const t = setup();
+    t.shares.share('tool', 'home', true);
     await t.join();
-    await t.send({ type: 'persona.ask', persona: theirs, for_friend: true });
-    await t.allow();
-    await t.send({ type: 'persona.lend', req: 'r1', persona: theirs, call: { kind: 'tool', offer: 'home', tool: 'a', args: { on: true } } });
+    await t.send({ type: 'persona.lend', req: 'r1', persona: theirs, call: tool });
     expect(t.last('persona.prompt')!.prompt).toMatchObject({ kind: 'call' });
     expect(t.lender.tool).not.toHaveBeenCalled();
-    await t.allow();
+    await t.send({ type: 'persona.answer', id: t.last('persona.prompt')!.prompt!.id, allow: false, session: false });
+    expect(t.last('persona.lent')!.lent).toMatchObject({ req: 'r1', ok: false, error: 'the owner of the tool did not allow it' });
+    t.shares.setUnasked('friend', 'tool', 'home', true);
+    await t.send({ type: 'persona.lend', req: 'r2', persona: theirs, call: tool });
     expect(t.lender.tool).toHaveBeenCalledWith('home', 'a', { on: true });
-    expect(t.last('persona.lent')!.lent).toEqual({ req: 'r1', ok: true, text: 'done' });
   });
 
-  it('does not run a tool call its owner said no to', async () => {
+  it('runs a shared agent for the friend without a question, and stops it when unshared', async () => {
     const t = setup();
+    t.shares.share('agent', 'oc', true);
+    t.shares.share('tool', 'home', true);
     await t.join();
-    await t.send({ type: 'persona.ask', persona: theirs, for_friend: true });
+    await t.send({ type: 'persona.ask', persona: persona(), for_friend: true });
+    expect(t.last('persona.prompt')?.prompt ?? null).toBeNull();
+    expect(t.stage.start).toHaveBeenCalledTimes(1);
+    expect(t.host.modeOf('convo-abcd1234')).toBeNull();
+    // The agent's switch for the friend's requests: its own auto mode, and no other.
+    t.shares.setUnasked('friend', 'agent', 'oc', true);
+    t.host.setTurnBy('convo-abcd1234', 'friend');
+    expect(t.host.modeOf('convo-abcd1234')).toBe('auto');
+    t.host.setTurnBy('convo-abcd1234');
+    expect(t.host.modeOf('convo-abcd1234')).toBeNull();
+    t.shares.share('agent', 'oc', false);
+    await t.settle();
+    expect(t.stage.stop).toHaveBeenCalledWith('convo-abcd1234');
+  });
+
+  it('lets the friend run, read and delete their own instances, and nobody else’s', async () => {
+    const t = setup();
+    t.shares.share('agent', 'oc', true);
+    t.shares.share('tts', 'kokoro', true);
+    t.shares.share('tool', 'home', true);
+    await t.join();
+    const guest = (frame: object) => t.send({ type: 'persona.guest', ...frame } as unknown as PageMessage);
+    await t.send({ type: 'persona.ask', persona: persona(), for_friend: false });
     await t.allow();
-    await t.send({ type: 'persona.lend', req: 'r1', persona: theirs, call: { kind: 'tool', offer: 'home', tool: 'a', args: {} } });
-    await t.send({ type: 'persona.answer', id: t.last('persona.prompt')!.prompt!.id, allow: false, session: false });
-    expect(t.lender.tool).not.toHaveBeenCalled();
-    expect(t.last('persona.lent')!.lent).toMatchObject({ req: 'r1', ok: false, error: 'the owner of the tool did not allow it' });
+    await guest({ op: 'add', persona: persona() });
+    expect(t.last('persona.state')!.running).toMatchObject([{ convo: 'convo-abcd1234' }, { convo: 'convo-abcd1234-2', for: ANN.key }]);
+    // The owner's own one is not theirs to read or stop.
+    await guest({ op: 'read', instance: 'convo-abcd1234' });
+    await guest({ op: 'delete', instance: 'convo-abcd1234' });
+    expect(t.frames.some((f) => (f.type as string) === 'persona.history')).toBe(false);
+    expect(t.stage.forget).not.toHaveBeenCalled();
+    await guest({ op: 'read', instance: 'convo-abcd1234-2' });
+    expect(t.frames.at(-1)).toEqual({ type: 'persona.history', convo: 'convo-abcd1234-2', lines: [{ from: 'agent', text: 'Ready.' }], state: 'working' });
+    await t.send({ type: 'persona.say', persona_id: persona().id, text: 'Hi' });
+    expect(t.stage.say).toHaveBeenLastCalledWith('convo-abcd1234-2', 'Hi', expect.any(String));
+    await guest({ op: 'delete', instance: 'convo-abcd1234-2' });
+    expect(t.stage.forget).toHaveBeenCalledWith('convo-abcd1234-2');
+    expect(t.stage.stop).toHaveBeenCalledWith('convo-abcd1234-2');
+    expect(t.shares.servedFor('convo-abcd1234-2')).toBeUndefined();
   });
 
   it('asks before one moves the body of another, and keeps an "always"', async () => {
@@ -316,24 +363,6 @@ describe('lending to the friend’s persona', () => {
     expect(t.host.moves.now(guest, { id: 'b3', name: 'Another' })).toBe(true);
   });
 
-  it('lends nothing with `lend` off', async () => {
-    const on = setup();
-    await on.join();
-    await on.send({ type: 'persona.ask', persona: theirs, for_friend: true });
-    await on.allow();
-    // Approved while lending was on, then switched off.
-    const prefs = on.mem.data.get('prefs/prefs') as MinimalBridgePrefs;
-    on.mem.data.set('prefs/prefs', { ...prefs, lend: false });
-    await on.send({ type: 'persona.lend', req: 'r1', persona: theirs, call: speak });
-    expect(on.last('persona.lent')!.lent.ok).toBe(false);
-    expect(on.lender.speak).not.toHaveBeenCalled();
-
-    const off = setup({ lend: false });
-    await off.join();
-    await off.send({ type: 'persona.ask', persona: theirs, for_friend: true });
-    expect(off.last('persona.prompt')!.prompt).toBeNull();
-    expect(off.last('persona.notice')!.text).toContain('do not lend');
-  });
 });
 
 describe('what a running persona borrows', () => {
@@ -427,31 +456,63 @@ describe('step 7: effort, colour, and owner-owned auto-approve', () => {
     expect(checkPersona(withColor)).toBeNull();
   });
 
-  it('stores auto-approve on the owner grant and checks friend turns', async () => {
+  it('keeps the permission mode on the owner’s approval, and asks in the friend’s turns', async () => {
     const t = setup();
     await t.join();
     await t.send({ type: 'persona.start', persona: persona({ mcp: [], auto_approve: true }) });
-    const prompt = t.last('persona.prompt')!.prompt as { id: number; can_auto_approve?: true };
+    const prompt = t.last('persona.prompt')!.prompt as { id: number; can_auto_approve?: true; modes?: Array<{ id: string }> };
     expect(prompt.can_auto_approve).toBe(true);
-    // Answering without auto_approve keeps it off even if the recipe requested it.
+    // The modes of its agent are there to choose among.
+    expect(prompt.modes?.map((m) => m.id)).toEqual(['default', 'acceptEdits', 'auto']);
+    // Answering without a mode leaves it asking, even if the recipe of an older page requested otherwise.
     await t.send({ type: 'persona.answer', id: prompt.id, allow: true, session: false });
-    expect(t.host.autoApproves('convo-abcd1234')).toBe(false);
+    expect(t.host.modeOf('convo-abcd1234')).toBeNull();
 
-    // Turning on from "What I allowed" asks the owner to confirm.
+    // Choosing one that does not ask about everything, under "Allowed", asks the owner to confirm, in words that say what it does.
     const [grant] = t.last('persona.state')!.approvals;
-    await t.send({ type: 'persona.auto_approve', persona_id: grant!.persona_id, digest: grant!.digest, peer: grant!.peer, on: true } as never);
-    expect(t.host.autoApproves('convo-abcd1234')).toBe(false);
+    const choose = (mode: string | null) =>
+      t.send({ type: 'persona.auto_approve', persona_id: grant!.persona_id, digest: grant!.digest, peer: grant!.peer, on: mode !== null, ...(mode !== null ? { mode } : {}) } as never);
+    await choose('auto');
+    expect(t.host.modeOf('convo-abcd1234')).toBeNull();
+    expect(t.last('persona.prompt')!.prompt).toMatchObject({
+      title: 'Let "Quizmaster" run in the mode "Auto"?',
+      detail: 'In the mode "Auto", this persona will decide routine things itself, using its own safety check, and ask you about the rest.',
+    });
     await t.allow();
-    expect(t.host.autoApproves('convo-abcd1234')).toBe(true);
+    expect(t.host.modeOf('convo-abcd1234')).toBe('auto');
+    expect(t.last('persona.state')!.approvals[0]).toMatchObject({ mode: 'auto' });
+    expect(t.stage.syncModes).toHaveBeenCalled();
 
-    // Friend-triggered turn requires friend's grant to allow auto-approve too.
+    // A turn of the friend's asks, unless the owner chose a mode for the friend too.
     t.host.setTurnBy('convo-abcd1234', 'friend');
-    expect(t.host.autoApproves('convo-abcd1234')).toBe(false);
+    expect(t.host.modeOf('convo-abcd1234')).toBeNull();
     t.host.setTurnBy('convo-abcd1234');
-    expect(t.host.autoApproves('convo-abcd1234')).toBe(true);
+    expect(t.host.modeOf('convo-abcd1234')).toBe('auto');
 
-    // Turning off takes effect immediately without a confirmation prompt.
-    await t.send({ type: 'persona.auto_approve', persona_id: grant!.persona_id, digest: grant!.digest, peer: grant!.peer, on: false } as never);
-    expect(t.host.autoApproves('convo-abcd1234')).toBe(false);
+    // Another mode is asked about again; one the agent has not got is not taken.
+    await choose('acceptEdits');
+    expect(t.host.modeOf('convo-abcd1234')).toBe('auto');
+    await t.allow();
+    expect(t.host.modeOf('convo-abcd1234')).toBe('acceptEdits');
+    await choose('bypassPermissions');
+    expect(t.host.modeOf('convo-abcd1234')).toBe('acceptEdits');
+
+    // The mode that asks, and no mode, take effect at once without a question.
+    await choose('default');
+    expect(t.host.modeOf('convo-abcd1234')).toBeNull();
+    await choose('acceptEdits');
+    await t.allow();
+    await choose(null);
+    expect(t.host.modeOf('convo-abcd1234')).toBeNull();
+  });
+
+  it('takes an approval from before modes were chosen as the agent’s auto mode', async () => {
+    const t = setup();
+    await t.join();
+    await t.send({ type: 'persona.start', persona: persona({ mcp: [] }) });
+    const prompt = t.last('persona.prompt')!.prompt as { id: number };
+    await t.send({ type: 'persona.answer', id: prompt.id, allow: true, session: false, auto_approve: true } as never);
+    expect(t.host.modeOf('convo-abcd1234')).toBe('auto');
+    expect(t.last('persona.state')!.approvals[0]).toMatchObject({ mode: 'auto' });
   });
 });

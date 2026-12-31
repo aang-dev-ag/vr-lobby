@@ -1,6 +1,6 @@
 # vr-lobby Wire Protocol v2
 
-Version 2 of the wire contract shared by the static TypeScript client (`web/`) and the future native ARM64 Rust client (`frame/crates/proto`).
+Version 2 of the wire contract shared by the static TypeScript client (`web/`) and the Rust crate `crates/proto`, which the Frame Communicator (`communicator/`) and the Minimal Bridge (`minimal-bridge/`) use.
 
 ## Versioning
 
@@ -14,7 +14,7 @@ Version 2 of the wire contract shared by the static TypeScript client (`web/`) a
   the connection's version: the newer side sends the older form.
 
 **Version 2** (2026-12-29) adds any number of shared screens: the `screens` message, `pointer.screen_id` and
-`peer_info.version`. To a version 1 peer (the native client, and older web builds) a version 2 sender shares only its
+`peer_info.version`. To a version 1 peer (older web builds) a version 2 sender shares only its
 first screen, with `screen_state` and one video track as before, and takes a `pointer` without `screen_id` to mean that
 player's first screen. Until the peer's version is known it is taken to be 1.
 
@@ -24,13 +24,12 @@ The `persona` control message carries the two pages' talk about [personas](../do
 chunks and with a version of its own. A build without personas drops it, so the connection's version stays.
 So does `sync`: a build without it drops it, and goes on getting `placement` and `persona` `def` from the newer side.
 
-See [schema.json](schema.json) for the JSON Schema (Draft 2020-12) covering all signaling and control payloads plus binary packet metadata, and [test-vectors.json](test-vectors.json) for deterministic byte-for-byte test vectors verified by Vitest (and future `cargo test`).
+See [schema.json](schema.json) for the JSON Schema (Draft 2020-12) covering all signaling and control payloads plus binary packet metadata, and [test-vectors.json](test-vectors.json) for deterministic byte-for-byte test vectors verified by Vitest (and by `cargo test` in `crates/proto`).
 
 The agent world (shared objects and physics that the players' AI agents build) has three data channels of its own, `world`, `world-state` and `world-assets`: see [world.md](world.md). They are an addition; nothing below depends on them.
 
-What a lobby client and the local lobby bridge say to each other is not part of this contract and
-never reaches the other player: see [bridge-v2.md](bridge-v2.md). The strict forwarder-only bridge (`minimal-bridge/`) has
-a protocol of its own, [minimal-bridge-v1.md](minimal-bridge-v1.md), with the generated schema
+What a lobby client and the local lobby bridge (`minimal-bridge/`) say to each other is not part of this contract and
+never reaches the other player: see [minimal-bridge-v1.md](minimal-bridge-v1.md), with the generated schema
 [minimal-bridge-v1.schema.json](minimal-bridge-v1.schema.json).
 
 ## 1. Signaling Channel (Tailcat `BrowserConn` Port `100`)

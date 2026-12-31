@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ASSISTANT_ID, type StartWish, type StateMessage } from '../../persona/instances.ts';
-import type { BridgeMessage, Persona } from '../../world/bridgeV2.ts';
+import type { BridgeMessage, Persona } from '../../world/linkFrames.ts';
 import { COMEBACK_WAIT_MS } from '../acp/comeback.ts';
 import type { MinimalStorage } from '../contracts.ts';
 import { createPersonaHost, type PersonaStage, type Summoned } from '../personas.ts';
@@ -62,9 +62,9 @@ describe('the Assistant its owner called by speaking to an empty room', () => {
     const mine = w.state().approvals.filter((a) => a.persona_id === ASSISTANT_ID);
     expect(mine).toMatchObject([{ peer: 'self', peer_name: 'you' }]);
     expect((mine[0] as { auto_approve?: boolean }).auto_approve).not.toBe(true);
-    expect(w.state().assistant_unasked).not.toBe(true);
+    expect(w.state().assistant_mode).toBeUndefined();
     const convo = w.state().running[0].convo!;
-    expect(w.host.autoApproves(convo)).toBe(false);
+    expect(w.host.modeOf(convo)).toBeNull();
   });
 
   it('is not started a second time while it stands', async () => {

@@ -1,9 +1,9 @@
 /**
  * Who hears you: the "To" list on the page.
  *
- * With a Minimal Bridge (`personasOnly`) there are only personas' instances in the room, and the guests that
- * connected by themselves. Choosing an instance turns to it, so nobody else is named as the target. With the legacy
- * bridge it is the list of agents.
+ * With `personasOnly` there are only personas' instances in the room, and the guests that
+ * connected by themselves. Choosing an instance turns to it, so nobody else is named as the target. Without it
+ * the list is that of the agents.
  */
 import { HOSTED_AGENT_ID, agentActivity, agentLabel, type AgentInfo, type AgentRef } from './agentChat.ts';
 import type { AgentLink } from './agentLink.ts';

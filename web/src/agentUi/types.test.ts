@@ -11,7 +11,6 @@ import {
   readChange,
   readErrors,
   readPanel,
-  readProviders,
   readState,
   type ContainerNode,
   type PanelNode,
@@ -253,7 +252,7 @@ describe('readState and the host frames', () => {
     expect(lines.permission!.detail).toHaveLength(8);
     expect(lines.permission!.detail[0]).toHaveLength(200);
     expect(lines.permission!.options).toEqual([]);
-    expect(readAgent({ name: 'x', status: 'idle', mode: 'Manual\u202e', auto_approve: true, confirm: { id: 'c1', kind: 'auto_approve' } })).toEqual({ name: 'x', status: 'idle', mode: 'Manual', auto_approve: true });
+    expect(readAgent({ name: 'x', status: 'idle', mode: 'Manual\u202e', auto_approve: true })).toEqual({ name: 'x', status: 'idle', mode: 'Manual' });
     expect(readAgent({ name: 'x', status: 'idle', auto_approve: 'yes', confirm: { id: 'c1', kind: 'auto_approve' } })).toEqual({ name: 'x', status: 'idle', confirm: { id: 'c1', kind: 'auto_approve' } });
     for (const confirm of [{ id: 'c1', kind: 'other' }, { id: '', kind: 'auto_approve' }, 'c1']) expect(readAgent({ name: 'x', status: 'idle', confirm })).toEqual({ name: 'x', status: 'idle' });
     expect(readChange({ label: 'Added the timer widget', changes: [{ kind: 'added', what: 'widget', id: 'timer' }, 4] })).toEqual({
@@ -263,25 +262,7 @@ describe('readState and the host frames', () => {
     expect(readChange(null)).toBeNull();
   });
 
-  it('reads providers and agent model/effort selectors', () => {
-    expect(readProviders({
-      active: 'oc',
-      providers: [
-        { id: 'oc', name: 'OpenCode', transport: 'relay' },
-        { id: 'bad id', name: 'Bad', transport: 'stdio' },
-        { id: 'pi', name: 'Pi', transport: 'unknown' },
-      ],
-    })).toEqual({
-      active: 'oc',
-      providers: [
-        { id: 'oc', name: 'OpenCode', transport: 'relay' },
-        { id: 'pi', name: 'Pi', transport: 'stdio' },
-      ],
-    });
-    expect(readProviders({ active: 'missing', providers: [{ id: 'a', name: 'A', transport: 'ws' }] })).toEqual({
-      active: null,
-      providers: [{ id: 'a', name: 'A', transport: 'ws' }],
-    });
+  it('reads the agent model/effort selectors', () => {
     const ag = readAgent({
       name: 'OpenCode',
       status: 'idle',

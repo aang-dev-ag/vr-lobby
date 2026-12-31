@@ -1,11 +1,12 @@
 /**
  * What the parts of the Minimal Bridge client share (docs/MINIMAL-BRIDGE-PLAN.md §4, W1 to W6). The
- * bridge only forwards, so what the legacy bridge did itself happens behind these interfaces. The
+ * bridge only forwards, so everything else happens in the page, behind these interfaces. The
  * adapter puts them together into the `AgentLink` that the rest of the page already knows.
  *
  * Everything in src/minimalBridge/ is loaded with a dynamic `import()`: nothing outside it may import
  * a value from it statically. The wire types are wire.ts, generated from the bridge's.
  */
+import type { PermissionChoice } from '../agentUi/permissionModes.ts';
 import type { ListenStream } from '../audio/listenStream.ts';
 import type { PanelState } from '../agentUi/types.ts';
 import type { AgentRef, ChatMessage } from '../world/agentChat.ts';
@@ -134,7 +135,12 @@ export interface StoredApproval {
   /** Of what was approved: a changed persona is asked about again. */
   digest: string;
   at_ms: number;
-  /** Owner-granted auto-approve for this persona + person (step 7). */
+  /**
+   * The permission mode the owner allowed this persona for this person, by the agent's id of it; without
+   * one it asks. Only the owner's own computer keeps it.
+   */
+  mode?: string;
+  /** From before a mode was chosen: on counts as the agent's `auto` mode, where it has one. */
   auto_approve?: boolean;
 }
 
@@ -172,7 +178,7 @@ export interface MinimalStorage {
   close(): void;
 }
 
-// --- The preferences the browser keeps, which the legacy bridge had in config.toml.
+// --- The preferences the browser keeps: the bridge's config.toml has none of them.
 
 export interface VideoStreamPrefs {
   width: number;
@@ -262,7 +268,15 @@ export interface MinimalBridgePrefs {
   effort?: string;
   /** The number of the last conversation: none is given twice. */
   conversations?: number;
+  /**
+   * The old switch for all agents, from before a mode was chosen for each: on counts as the agent's `auto`
+   * mode for an agent that nothing was chosen for since (acp/modeChoice.ts `chosenMode`).
+   */
   auto_approve: boolean;
+  /** The permission mode the owner chose for each agent, by the agent's id of it; empty: one that asks. */
+  permission_modes?: Record<string, string>;
+  /** The modes each agent last offered, to choose among before it has started. */
+  agent_modes?: Record<string, PermissionChoice[]>;
   /** Whether personas of the friend may be offered what this bridge has. */
   lend: boolean;
   remotes: RemoteBridge[];
@@ -354,10 +368,11 @@ export interface AgentUiHost extends Pick<AgentLink, 'agentChange' | 'sendUiInpu
 
 /**
  * `listen` gives the page's own `ListenStream`, which keeps the recording until its text is there:
- * give it a `connect` that answers as the legacy `/v1/listen` socket did, from the speech worker.
+ * give it a `connect` that answers as a Deepgram-style listen socket does, from the speech worker.
  */
 export interface SpeechHost extends Pick<AgentLink, 'canListen'> {
-  listen(onText?: (text: string) => void): ListenStream | null;
+  /** `prefs`: instead of the player's own speech to text, as for what the friend borrows. */
+  listen(onText?: (text: string) => void, prefs?: SpeechToTextPrefs): ListenStream | null;
   /** Says what an agent said, sentence by sentence, through `play`; in `voice`, else in the player's usual one. */
   speak(text: string, about?: { agent?: AgentRef; convo?: string }, voice?: string): Promise<void>;
   /** Of one speaker (its conversation's key, or else its agent's id), or of all. */
@@ -380,7 +395,7 @@ export interface LinkReaderHost extends Pick<AgentLink, 'canFetchLinks' | 'fetch
 
 export type PersonaCallbacks = Pick<AgentLinkOptions, 'onPersona' | 'onPersonaBridge'>;
 
-/** Speaks the persona frames of the legacy protocol with the page, which stays as it is. */
+/** Speaks the `persona.*` frames (world/linkFrames.ts) with the page. */
 export interface PersonaHost extends Pick<AgentLink, 'sendPersona'> {
   dispose(): void;
 }

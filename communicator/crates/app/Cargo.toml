@@ -22,7 +22,7 @@ log.workspace = true
 serde_json.workspace = true
 signal-hook = "0.3"
 tokio.workspace = true
-vr-lobby-updater = { path = "../../../bridge/crates/updater" }
+vr-lobby-updater = { path = "../../../crates/updater" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-vr-lobby-voice = { path = "../../../frame/crates/voice" }
+vr-lobby-voice = { path = "../../../crates/voice" }

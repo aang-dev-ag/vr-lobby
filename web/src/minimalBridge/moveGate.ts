@@ -1,10 +1,10 @@
 /**
  * The owner's yes for one agent to move the body of another (docs/AGENT-LAYERS.md §5): it keeps agents out
  * of each other's way, and what either player or a script of the friend's does needs none. Its own body and spare
- * puppets need none either; the caller finds that out. The question is its own: auto-approve, which answers the
- * agent program's questions, never sees it.
+ * puppets need none either; the caller finds that out. The question is its own: the agent's permission mode, which
+ * is about the agent program's questions, has no part in it.
  */
-import type { Prompt } from '../world/bridgeV2.ts';
+import type { Prompt } from '../world/linkFrames.ts';
 import type { MoveQuestion } from '../persona/instances.ts';
 import type { OpCaller } from '../world/agentBodies.ts';
 import { HOSTED_AGENT_ID, type AgentRef } from '../world/agentChat.ts';

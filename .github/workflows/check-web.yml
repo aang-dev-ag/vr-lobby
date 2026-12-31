@@ -16,7 +16,6 @@ on:
       - "!**/*.md"
       - "!docs/**"
       - "!agents/**"
-      - "!frame/**"
       - "!sidecars/**"
       - "web/**"
       # Checked against the code by web tests.

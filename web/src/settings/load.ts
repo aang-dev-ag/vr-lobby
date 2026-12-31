@@ -2,6 +2,8 @@
  * Everything of the config map that is not needed for the page's first download (lazy.ts): the map itself,
  * what the agents and the wrist menu have of it, and the config menu.
  */
+import { serviceCatalog } from '../services/catalog.ts';
+import { services } from '../services/store.ts';
 import { createAgentSettings, type Question } from './agentAccess.ts';
 import { createConfigDoor, type ConfigDoorPage } from './configDoor.ts';
 import { createPageSettings, type PageAccess } from './pageSettings.ts';
@@ -21,6 +23,10 @@ export function makeSettings(page: SettingsPage) {
     registry,
     agents: createAgentSettings(registry, page.ask),
     quick: () => quickSettings(registry),
-    door: createConfigDoor({ stage: page.stage, registry }),
+    door: createConfigDoor({
+      stage: page.stage,
+      registry,
+      services: () => ({ list: serviceCatalog(page.link().bridgeConfig), friend: services.friend?.name ?? null }),
+    }),
   };
 }

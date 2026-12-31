@@ -1,14 +1,16 @@
 /** The question only the player answers. */
-import { Button, Divider, Label, Text, Title, Toggle, Window, type UiContent, type UiElement } from '../../ui/elements.ts';
-import type { Prompt } from '../../world/bridgeV2.ts';
+import { ASKS_EVERY_TIME, type PermissionChoice } from '../../agentUi/permissionModes.ts';
+import { Button, Divider, Label, Text, Title, Window, type UiContent, type UiElement } from '../../ui/elements.ts';
+import type { Prompt } from '../../world/linkFrames.ts';
 import type { ApprovalPromptExt, MoveQuestion } from '../instances.ts';
 import { wholeText } from './model.ts';
+import { permissionPicker } from './permissions.ts';
 
 /** The question the owner's bridge asks. `answer` is absent while the buttons are not yet armed. */
 export function approvalWindow(
   prompt: Prompt & MoveQuestion & ApprovalPromptExt,
   answer?: (allow: boolean, session: boolean) => void,
-  autoApprove?: { on: boolean; set: (on: boolean) => void },
+  permissions?: { modes?: readonly PermissionChoice[] | undefined; chosen: string | null; set: (mode: string | null) => void },
 ): UiContent {
   const press = (allow: boolean, session: boolean): (() => void) | undefined => (answer ? () => answer(allow, session) : undefined);
   if (prompt.moves) {
@@ -28,14 +30,10 @@ export function approvalWindow(
           Button('Allow for this session', press(true, true)),
           Button('No', press(false, false), 'danger'),
         ];
+  // Allowing it with a mode chosen here is the yes to that mode too.
   const autoControls: UiElement[] =
-    prompt.can_auto_approve && autoApprove
-      ? [
-          Toggle('Auto-approve its tool calls', autoApprove.on, answer ? autoApprove.set : undefined),
-          ...(autoApprove.on
-            ? [Label('Commands and file changes it asks for will run without asking you.', 'warn')]
-            : []),
-        ]
+    prompt.can_auto_approve && permissions
+      ? [Label('Permissions: how much it does without asking you'), ...permissionPicker(permissions.modes, permissions.chosen, answer ? (m) => permissions.set(m.confirm || m.does !== ASKS_EVERY_TIME ? m.id : null) : undefined)]
       : [];
   return Window('Your approval', [
     Title(prompt.title, 'warn'),

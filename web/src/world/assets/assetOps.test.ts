@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import bridgeAssets from '../../../../bridge/crates/vr-lobby-bridge/src/assets.rs?raw';
-import bridgeTools from '../../../../bridge/crates/vr-lobby-bridge/assets/tools.json';
+import { ROOM_TOOLS } from '../../minimalBridge/mcp/tools.ts';
 import * as types from '../types.ts';
 import { createWorldStore } from '../worldStore.ts';
 import { createAssetCache, memoryStorage } from './assetCache.ts';
@@ -56,16 +55,9 @@ describe('asset ops', () => {
   });
 });
 
-describe('the bridge', () => {
-  it('has the same limits and types', () => {
-    const [, expression = ''] = /pub const MAX_ASSET_BYTES: usize = ([\d *]+);/.exec(bridgeAssets) ?? [];
-    expect(expression.split('*').reduce((n, factor) => n * Number(factor), 1)).toBe(types.WORLD_MAX_ASSET_BYTES);
-    const listed = Array.from(bridgeAssets.matchAll(/"([a-z-]+\/[a-z-]+)",/g), (m) => m[1]);
-    expect([...new Set(listed)].sort()).toEqual(Object.keys(types.WORLD_ASSET_TYPES).sort());
-  });
-
-  it('tells agents the same limits', () => {
-    const tool = (name: string) => bridgeTools.room.find((t) => t.name === name)!;
+describe('the room tools', () => {
+  it('tell agents the same limits', () => {
+    const tool = (name: string) => ROOM_TOOLS.find((t) => t.name === name)!;
     const spawn = tool('world_spawn').inputSchema as unknown as { properties: Record<string, { properties: Record<string, object> }> };
     expect(spawn.properties.model.properties.scale).toMatchObject({ minimum: types.WORLD_MIN_MODEL_SCALE, maximum: types.WORLD_MAX_MODEL_SCALE });
     expect(spawn.properties.sound.properties.ref_distance).toMatchObject({

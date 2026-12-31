@@ -18,17 +18,19 @@ export interface PersonaStageOptions {
   acp: MinimalAcpHost;
   /** Words from the friend's page were given to a persona: they are a line of its conversation. */
   heard: (convo: string, text: string, from?: string) => number;
+  /** The lines of this conversation. */
+  history?: PersonaStage['history'];
   /** The turn about to begin in this conversation is its greeting. */
   greeting?: (convo: string) => void;
   /** That line was not delivered. */
   lost: (line: number) => void;
-  /** Live check against owner-grant auto-approve for this running instance. */
-  autoApproves?: (convo: string) => boolean;
+  /** The permission mode the owner's approvals allow this running instance now; null: it asks. */
+  modeOf?: (convo: string) => string | null;
   /** Deletes an instance, or all of them (forget.ts). */
   forget?: (convo?: string) => void;
 }
 
-export function createPersonaStage({ acp, heard, lost, autoApproves, forget, greeting }: PersonaStageOptions): PersonaStage {
+export function createPersonaStage({ acp, heard, lost, modeOf, forget, greeting, history }: PersonaStageOptions): PersonaStage {
   return {
     async start({ persona, digest }, front, wish) {
       const { offer } = persona.agent;
@@ -43,7 +45,7 @@ export function createPersonaStage({ acp, heard, lost, autoApproves, forget, gre
           model: persona.agent.model,
           effort: persona.agent.effort,
           color: persona.color,
-          autoApprove: () => activeConvo !== undefined && (autoApproves?.(activeConvo) ?? false),
+          mode: () => (activeConvo === undefined ? null : (modeOf?.(activeConvo) ?? null)),
           recipe: persona,
         },
         front,
@@ -65,7 +67,10 @@ export function createPersonaStage({ acp, heard, lost, autoApproves, forget, gre
     },
     nameOf: (convo) => acp.agentOf(convo)?.name,
     putAway: () => acp.putAway(),
+    ...(history ? { history } : {}),
+    state: (convo) => acp.stateOfConvo(convo),
     rename: (convo, name) => acp.rename(convo, name),
+    syncModes: () => acp.syncModes(),
     retune: (convo, pick) => acp.retune(convo, pick),
     plain: () => acp.plain().map(offerId),
     adopt: (offer, persona, digest) => {

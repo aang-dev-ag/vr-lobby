@@ -22,8 +22,11 @@ export interface PersonaTalk {
   model?: string | undefined;
   effort?: string | undefined;
   color?: string | undefined;
-  /** Static flag or live callback resolved against owner approvals. */
-  autoApprove: boolean | (() => boolean);
+  /**
+   * The permission mode its owner allowed it, by the agent's id of it; null: as chosen for its agent. One
+   * given as it is counts for its owner's turns only; a function asks the approvals, also for the friend's.
+   */
+  mode: string | null | (() => string | null);
   /** The persona itself, kept with the instance so that it comes back as it was spawned. */
   recipe?: PersonaV2 | undefined;
 }
@@ -147,8 +150,6 @@ export function openConvo(slot: Slot, title: string): OpenConvo {
     name: nameOf(slot),
     title,
     state: stateOf(slot),
-    // Handing a conversation to a desktop app is gone for good.
-    canDesktop: false,
     home: slot.place ?? `instance:${slot.key}`,
     ...(slot.persona ? { persona: true } : {}),
     ...(slot.persona?.color ? { color: slot.persona.color } : {}),

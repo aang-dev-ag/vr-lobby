@@ -1,9 +1,9 @@
 /**
- * Instances of a persona (docs/AGENT-LAYERS.md): what only the page's own persona host (Minimal Bridge)
- * says and takes, on top of the `persona.*` frames. A legacy bridge runs each persona once: it says
- * nothing of the kind, and is sent nothing of it.
+ * Instances of a persona (docs/AGENT-LAYERS.md): what the page's own persona host
+ * (minimalBridge/personas.ts) says and takes, on top of the `persona.*` frames.
  */
-import type { AgentOffer, AgentPick, BridgeMessage, Offers, PageMessage, Persona } from '../world/bridgeV2.ts';
+import type { PermissionChoice } from '../agentUi/permissionModes.ts';
+import type { AgentOffer, AgentPick, BridgeMessage, Offers, PageMessage, Persona } from '../world/linkFrames.ts';
 
 /** What a refreshed instance takes along from the one it replaces. */
 export interface Bring {
@@ -19,6 +19,8 @@ export const ASSISTANT_ID = 'player-assistant';
 
 /** Which instance a `persona.start` asks for. Neither: the one put away last, or else a new one. */
 export interface StartWish {
+  /** The other player's person key, where it is started at their asking: the instance is theirs. */
+  for?: string;
   /** A new one, whatever is put away. */
   fresh?: boolean;
   /** This one, which was put away. */
@@ -33,11 +35,13 @@ export interface StartWish {
   summoned?: true;
   /** The room brings `instance` back by itself, after a reload: nothing is asked or said; what stops it is noted on it. */
   quiet?: true;
+  /** The friend asked, and everything of this player's that it uses is shared with them. */
+  shared?: true;
 }
 
 /**
- * Step 7 / persona protocol 2 extensions (`docs/AGENT-LAYERS.md` §8). Kept here rather than editing the
- * generated legacy `world/bridgeV2.ts` types.
+ * Step 7 / persona protocol 2 extensions (`docs/AGENT-LAYERS.md` §8). Kept here, on top of the
+ * `world/linkFrames.ts` types.
  */
 export interface AgentOfferExt {
   efforts?: string[];
@@ -57,12 +61,16 @@ export type PersonaV2 = Omit<Persona, 'agent'> & { agent: AgentPickV2 } & Person
 export type OffersV2 = Omit<Offers, 'agents'> & { agents: AgentOfferV2[] };
 
 export interface ApprovalPromptExt {
-  /** Whether the owner can toggle auto-approve right in the approval window. */
+  /** Whether the owner can choose a permission mode for it right in the approval window. */
   can_auto_approve?: true;
+  /** The modes of the agent it runs on, to choose among there. */
+  modes?: PermissionChoice[];
 }
 
 export interface AutoApproveGrant {
-  /** Whether the owner granted auto-approve for this persona + person. */
+  /** The permission mode the owner allowed for this persona + person, by the agent's id of it; without one it asks. */
+  mode?: string;
+  /** Granted before there were modes to choose: read as the mode `auto`. */
   auto_approve?: true;
 }
 
@@ -104,8 +112,10 @@ export interface InstanceState {
   put_away?: PutAway[];
   /** The default assistant as it would be started now; absent while there is no agent for it. */
   assistant?: PersonaV2;
-  /** The owner lets the Assistant, as it would be started now, run commands and change files without asking. */
-  assistant_unasked?: boolean;
+  /** The permission mode the owner allowed the Assistant, as it would be started now; without one it asks. */
+  assistant_mode?: string;
+  /** The permission modes of this player's agents, by offer, for the owner to choose among. */
+  modes?: Record<string, PermissionChoice[]>;
   memories?: InstanceMemory[];
   /** The offers that conversations of no persona ran on, from before there were only personas. */
   plain?: string[];
@@ -122,7 +132,8 @@ export interface MoveGrant {
 }
 
 export type StartFrame = Extract<PageMessage, { type: 'persona.start' }> & StartWish;
-export type AnswerFrame = Extract<PageMessage, { type: 'persona.answer' }> & { auto_approve?: boolean };
+/** `mode`: the permission mode the owner chose for it in the approval window. */
+export type AnswerFrame = Extract<PageMessage, { type: 'persona.answer' }> & { auto_approve?: boolean; mode?: string };
 /** Without `instance`, all of the persona's. */
 export type StopFrame = Extract<PageMessage, { type: 'persona.stop' }> & { instance?: string };
 export type StateMessage = Extract<BridgeMessage, { type: 'persona.state' }> & InstanceState;
@@ -142,8 +153,9 @@ export interface ResetFrame {
   type: 'persona.reset';
 }
 /**
- * The owner switches auto-approve on or off on an existing persona grant. For the Assistant with an empty
- * `digest`, on what it is now: where it was not allowed yet, the confirmation allows it too.
+ * The owner chooses a permission mode on an existing persona grant: `mode` with `on`, and without `on`
+ * that it asks again. For the Assistant with an empty `digest`, on what it is now: where it was not
+ * allowed yet, the confirmation allows it too.
  */
 export interface SetAutoApproveFrame {
   type: 'persona.auto_approve';
@@ -151,6 +163,10 @@ export interface SetAutoApproveFrame {
   digest: string;
   peer: string;
   on: boolean;
+  /** The agent's id of the mode; without one, its `auto` mode. */
+  mode?: string;
+  /** The offer the persona runs on, whose modes these are; without it, that of the one in the room. */
+  offer?: string;
 }
 
 /**

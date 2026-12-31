@@ -45,7 +45,8 @@ const TITLE_LINES = 5;
 /** A conversation's title on its chip is cut to this. */
 const CHOOSER_PX = 500;
 
-export type PickerKind = 'provider' | 'model' | 'effort';
+/** `mode`: the agent's permission modes, which only its owner chooses among. */
+export type PickerKind = 'provider' | 'model' | 'effort' | 'mode';
 /** What a press on a row of the list of conversations does: opens it, puts it away, or brings one back. */
 export type SessionsMode = 'pick' | 'archive' | 'restore';
 
@@ -346,8 +347,9 @@ interface Choice {
 
 function choices(kind: PickerKind, providers: ProvidersState | undefined, agent: HostedAgent | null): Choice[] {
   if (kind === 'provider') return (providers?.providers ?? []).map((p) => ({ value: p.id, label: p.name, selected: p.id === providers?.active }));
-  const selector = kind === 'model' ? agent?.model : agent?.effort;
-  return selector?.options.map((o) => ({ value: o.value, label: o.name, selected: o.value === selector.current })) ?? [];
+  const selector = kind === 'model' ? agent?.model : kind === 'effort' ? agent?.effort : agent?.permissions;
+  // A permission mode says what it does.
+  return selector?.options.map((o) => ({ value: o.value, label: o.note ? `${o.name} · ${o.note}` : o.name, selected: o.value === selector.current })) ?? [];
 }
 
 function picking(input: ContentInput, acts: PanelActs): Dialog | null {
@@ -357,10 +359,12 @@ function picking(input: ContentInput, acts: PanelActs): Dialog | null {
   if (items.length === 0) return null;
   const pages = Math.max(1, Math.ceil(items.length / PICKER_ROWS));
   const page = Math.min(pages - 1, Math.max(0, picker.page));
-  const rows = items.slice(page * PICKER_ROWS, (page + 1) * PICKER_ROWS).map((item) =>
-    host(acts, `select:${picker.kind}:${item.value}`, item.selected ? `✓ ${item.label}` : item.label, item.selected ? 'primary' : 'normal'),
-  );
-  const title = picker.kind === 'provider' ? 'SELECT ACP PROVIDER' : picker.kind === 'model' ? 'SELECT MODEL' : 'SELECT EFFORT';
+  const rows = items.slice(page * PICKER_ROWS, (page + 1) * PICKER_ROWS).map((item) => {
+    const row = host(acts, `select:${picker.kind}:${item.value}`, item.selected ? `✓ ${item.label}` : item.label, item.selected ? 'primary' : 'normal');
+    // What the agent may do on its owner's computer is its owner's to choose.
+    return picker.kind === 'mode' ? ownerOnly(row) : row;
+  });
+  const title = picker.kind === 'provider' ? 'SELECT ACP PROVIDER' : picker.kind === 'model' ? 'SELECT MODEL' : picker.kind === 'effort' ? 'SELECT EFFORT' : 'PERMISSIONS';
   const close = host(acts, 'picker:close', 'Close');
   const foot = pages > 1 ? [host(acts, 'picker:prev', '◀ Prev', 'normal', page > 0), close, host(acts, 'picker:next', 'Next ▶', 'normal', page < pages - 1)] : [close];
   const head = line([heading(title, 'accent'), ...(pages > 1 ? [words('Label', `${page + 1} / ${pages}`, 'muted', { lines: 1, cut: 'end' })] : [])], 'between');
@@ -383,32 +387,23 @@ function chips(input: ContentInput, acts: PanelActs, measure: Measure, permissio
     // Beside the title: a new conversation without going through the list.
     chip('plus', '+', sessions.current === null ? null : 'session:new', { overDialog: up });
   }
-  // The player's switch, and while it is on the sign that it is. It keeps its place: at the right end, and there
-  // also while it can not be used, so that nothing moves into it under a pointer.
-  const on = agent.auto_approve === true;
-  chip('auto', on ? 'auto-approve ON' : 'auto-approve off', 'auto-approve', {
-    tone: on ? 'warn' : 'muted',
-    edged: on,
-    right: true,
-    overDialog: true,
-    // It lets the agent run commands on its owner's computer.
-    ownerOnly: true,
-    // Not under the host's own question, which is about it.
-    gone: !canAutoApprove(agent) || !!agent.confirm,
-  });
-
   const list = input.providers?.providers ?? [];
-  const selectors: Array<{ kind: PickerKind; label: string; enabled: boolean }> = [];
+  const selectors: Array<{ kind: PickerKind; label: string; enabled: boolean; mine?: true }> = [];
   if (list.length > 1) selectors.push({ kind: 'provider', label: `ACP: ${list.find((p) => p.id === input.providers?.active)?.name ?? agent.name}`, enabled: true });
   const idle = agent.status === 'idle';
   for (const [kind, name, selector] of [['model', 'Model', agent.model], ['effort', 'Effort', agent.effort]] as const) {
     if (!selector || selector.options.length === 0) continue;
     selectors.push({ kind, label: `${name}: ${selector.options.find((o) => o.value === selector.current)?.name ?? selector.current}`, enabled: idle });
   }
+  // Chosen also while it works: the next thing it does goes by it.
+  const modes = agent.permissions;
+  if (modes && canAutoApprove(agent) && !agent.confirm) {
+    selectors.push({ kind: 'mode', label: `Permissions: ${modes.options.find((o) => o.value === modes.current)?.name ?? modes.current}`, enabled: true, mine: true });
+  }
   const picker = input.picker && choices(input.picker.kind, input.providers, agent).length > 0 ? input.picker.kind : null;
-  selectors.forEach(({ kind, label, enabled }, i) => {
+  selectors.forEach(({ kind, label, enabled, mine }, i) => {
     const pressable = enabled && !permission && !sessions?.open;
-    chip(`pick:${kind}`, label, pressable ? `pick:${kind}` : null, { on: picker === kind, newRow: i === 0, overDialog: picker !== null });
+    chip(`pick:${kind}`, label, pressable ? `pick:${kind}` : null, { on: picker === kind, newRow: i === 0, overDialog: picker !== null, ...(mine ? { ownerOnly: true } : {}) });
   });
   return out;
 }
@@ -429,7 +424,9 @@ function footer(input: ContentInput, acts: PanelActs): UiElement[] {
   const failed = agent?.error ? [words('Text', agent.error.message || agent.error.code || 'The agent failed', 'bad', { font: 'small', lines: 2 })] : [];
   const more = errors.length > 1 ? ` (+${errors.length - 1} more)` : '';
   const files = errors.length > 0 ? [words('Text', errors[0] + more, 'warn', { font: 'small', lines: 2 })] : [];
-  if (failed.length + files.length > 0) out.push({ type: 'Divider' }, column([...failed, ...files], 0));
+  // The mode chosen for it is not the one it is in: said here, so that the choice is not taken for more.
+  const mode = agent?.permission_note ? [words('Text', agent.permission_note, 'warn', { font: 'small', lines: 2 })] : [];
+  if (failed.length + files.length + mode.length > 0) out.push({ type: 'Divider' }, column([...failed, ...files, ...mode], 0));
   return out;
 }
 

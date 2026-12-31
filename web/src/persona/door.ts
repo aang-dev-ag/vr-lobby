@@ -2,15 +2,17 @@
  * What the page holds of personas until it needs them: the windows and their code load when a lobby bridge
  * that knows personas connects, a friend arrives, or the player asks for the panel.
  */
+import type { BridgeConfig } from '../world/bridgeSettings.ts';
 import type * as THREE from 'three';
 import type { ScenePanel } from '../ui/scenePanel.ts';
 import type { TalkStream } from '../world/agentTalk.ts';
-import type { BridgeMessage, PageMessage } from '../world/bridgeV2.ts';
+import type { BridgeMessage, PageMessage } from '../world/linkFrames.ts';
 import type { FriendListener } from '../world/talkAim.ts';
 import type { Personas, PersonaOptions } from './controller.ts';
 import type { RosterVerb } from './roster.ts';
 import type { Roster } from '../xr/menu/types.ts';
 import type { Shareable } from '../ui/share.ts';
+import { sharedStt } from '../services/peer.ts';
 import { createFieldInput } from './field.ts';
 import { fingerprintsOf, indexedKeyStorage, loadPersonKey } from './identity.ts';
 import type { PersonaChunk } from './peer.ts';
@@ -26,7 +28,7 @@ export interface PersonaPage {
     readonly controlQueued: number | null;
     controlDrained(): Promise<void>;
   } | null;
-  link: () => { sendPersona(frame: PageMessage): boolean; listen(): TalkStream | null };
+  link: () => { sendPersona(frame: PageMessage): boolean; listen(onText?: (text: string) => void, stt?: string): TalkStream | null; readonly bridgeConfig?: BridgeConfig | null };
   /** The puppet that is the body of this conversation. */
   bodyOf: (convo: string) => string | undefined;
   friendAgentSays: PersonaOptions['friendAgentSays'];
@@ -64,7 +66,8 @@ export function createPersonaDoor(page: PersonaPage) {
           friendName: page.friendName,
           sendBridge: (frame) => page.link().sendPersona(frame),
           bodyOf: page.bodyOf,
-          listen: () => page.link().listen(),
+          listen: (stt) => page.link().listen(undefined, stt),
+          stt: () => sharedStt(page.link().bridgeConfig),
           say: page.say,
           friendAgentSays: page.friendAgentSays,
           ...(page.threads ? { threads: page.threads } : {}),

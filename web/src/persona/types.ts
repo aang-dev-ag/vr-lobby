@@ -1,9 +1,9 @@
 /**
- * Personas as they come from outside: from the other player and from browser storage. The bridge
- * holds the same bounds (bridge/crates/vr-lobby-bridge/src/persona/def.rs) and enforces them; here they
+ * Personas as they come from outside: from the other player and from browser storage. These bounds
  * keep the page's own copies sane.
  */
-import type { LendCall, Lent, McpPick, Offers, Persona } from '../world/bridgeV2.ts';
+import type { GuestChat, GuestInstance, GuestOp } from './guestInstances.ts';
+import type { LendCall, Lent, McpPick, Offers, Persona } from '../world/linkFrames.ts';
 import { normalizePersonaColor } from './colors.ts';
 import type { OffersV2, PersonaV2 } from './instances.ts';
 
@@ -26,11 +26,17 @@ export type PeerMessage =
   | { t: 'hello'; v: number; key: string; nonce: string }
   | { t: 'proof'; sig: string }
   | { t: 'offers'; offers: OffersV2 | null }
+  /** The speech to text the sender shares. A build without it drops the message. */
+  | { t: 'services'; stt: Array<{ id: string; name: string }> }
   | { t: 'def'; persona: Entry }
-  | { t: 'state'; running: Array<{ id: string; name: string; rev: number; bodies?: string[] }>; granted: Array<{ id: string; rev: number }> }
+  /** `yours`: the receiver's instances on the sender's computer; a build that sends none cannot act on `instance`. */
+  | { t: 'state'; running: Array<{ id: string; name: string; rev: number; bodies?: string[] }>; granted: Array<{ id: string; rev: number }>; yours?: GuestInstance[] }
+  /** What the sender wants done with their instances on the receiver's computer. */
+  | { t: 'instance'; op: GuestOp; persona?: PersonaV2; convo?: string }
+  | ({ t: 'chat' } & GuestChat)
   | { t: 'ask'; persona: PersonaV2 }
   /** `own`: the receiver pressed Send themselves, on their picture of the sender's window. */
-  | { t: 'say'; id: string; text: string; own?: true }
+  | { t: 'say'; id: string; text: string; own?: true; instance?: string }
   /** What was said to one of its bodies, as sound for the owner's bridge to write down (voiceRelay.ts). */
   | { t: 'voice'; req: string; id: string; body: string; audio: string }
   /** What it was written down as, or why not. */
@@ -56,7 +62,7 @@ export function readEntry(v: unknown): Entry | null {
 
 export const isEffort = (v: unknown): v is string => typeof v === 'string' && v !== '' && v.length <= 64 && !/\p{Cc}/u.test(v);
 
-/** Strip protocol-2-only fields so a v1 peer or legacy bridge sees the exact v1 shape and digest. */
+/** Strip protocol-2-only fields so a v1 peer sees the exact v1 shape and digest. */
 export function downgradePersonaV1(p: PersonaV2): Persona {
   const { effort: _effort, ...agent } = p.agent;
   const { color: _color, ...rest } = p;

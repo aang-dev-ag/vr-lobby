@@ -45,7 +45,7 @@ function start() {
   const sockets: FakeSocket[] = [];
   const texts: string[] = [];
   const stream = new ListenStream({
-    url: 'ws://bridge/v1/listen',
+    url: 'ws://bridge/listen',
     token: 't',
     onText: (text) => texts.push(text),
     connect: (url, protocols) => {

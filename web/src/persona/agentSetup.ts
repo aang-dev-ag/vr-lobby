@@ -1,6 +1,6 @@
 /**
  * What the persona windows show of how the page's own agents are set up and what they did, and what they
- * change of it. The page's persona host (Minimal Bridge) provides it; with a legacy bridge there is none.
+ * change of it. The page's persona host (minimalBridge/personas.ts) provides it.
  */
 import type { PersonaV2 } from './instances.ts';
 

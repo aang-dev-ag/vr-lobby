@@ -263,23 +263,36 @@ describe('the frame', () => {
     expect(content({ name: 'A', status: 'error' }, { restarting: true }).bar![0]!.press).toBeUndefined();
   });
 
-  it('has the auto-approve switch in the frame, with a sign while it is on', () => {
-    const chip = (c: ReturnType<typeof of>) => c.chips!.find((b) => b.id.startsWith('auto'))!;
-    expect(chip(of('working'))).toMatchObject({ label: 'auto-approve off', tone: 'muted', right: true, ownerOnly: true });
-    expect(chip(of('working', { auto_approve: true }))).toMatchObject({ label: 'auto-approve ON', tone: 'warn', edged: true });
-    // Where it can not be used it keeps its room.
-    for (const status of ['starting', 'error', 'stopped']) expect(chip(of(status)).gone).toBe(true);
+  it('has the agent’s permission modes to choose among, each with what it does', () => {
+    const permissions = {
+      current: 'default',
+      options: [
+        { value: 'default', name: 'Manual', note: 'asks every time' },
+        { value: 'auto', name: 'Auto', note: 'decides routine things itself, asks about the rest' },
+      ],
+    };
+    const c = of('working', { permissions, permission_note: 'A has no mode "auto", so it asks you every time.' });
     expect(contentOf(TIMER_PANEL).chips).toEqual([]);
+    // Chosen also while it works, and by its owner alone.
+    expect(c.chips!.find((b) => b.id.startsWith('pick:mode'))).toMatchObject({ label: 'Permissions: Manual', ownerOnly: true, press: expect.any(Function) });
+    // Why it is not in the mode chosen is said on the panel.
+    expect(JSON.stringify(c)).toContain('so it asks you every time');
+    const open = content({ name: 'A', status: 'idle', permissions }, { picker: { kind: 'mode', page: 0 } });
+    const l = layoutElements(open.dialog!, PANEL_PX, measure);
+    expect(l.hits.map((h) => h.key)).toEqual(['host:select:mode:default', 'host:select:mode:auto', 'host:picker:close']);
+    expect(texts(l).map((o) => o.text).join(' ')).toContain('Auto · decides routine things itself');
+    // Not while the host's own question about a mode is up, nor of an agent that could ask nothing.
+    expect(content({ name: 'A', status: 'idle', permissions, confirm: { id: 'c1', kind: 'auto_approve', title: 'Turn it on?' } }).chips!.some((b) => b.id.startsWith('pick:mode'))).toBe(false);
+    expect(of('stopped', { permissions }).chips!.some((b) => b.id.startsWith('pick:mode'))).toBe(false);
   });
 
-  it('asks before auto-approve goes on, with the question of the agent on it', () => {
-    const c = content({ ...PERMISSION_AGENT, confirm: { id: 'c1', kind: 'auto_approve' } });
+  it('asks before a mode goes on, with the question of the agent on it', () => {
+    const c = content({ ...PERMISSION_AGENT, confirm: { id: 'c1', kind: 'auto_approve', title: 'In the mode "Auto", A will ask you about the rest. Turn it on?' } });
     const l = layoutElements(c.dialog!, PANEL_PX, measure);
     expect(l.hits.map((h) => h.key)).toEqual(['host:confirm:c1:perm-1:on', 'host:confirm:c1:perm-1:on-waiting', 'host:confirm:c1:perm-1:cancel']);
     const all = texts(l).map((o) => o.text).join(' ');
-    expect(all).toContain('without asking you');
+    expect(all).toContain('ask you about the rest');
     expect(all).toContain('npm install left-pad');
-    expect(c.chips!.find((b) => b.id.startsWith('auto'))!.gone).toBe(true);
   });
 
   const question = (extra: Record<string, unknown>) => readAgent({ ...PERMISSION_AGENT, permission: { ...PERMISSION_AGENT.permission, ...extra } });

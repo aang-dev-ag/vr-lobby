@@ -41,7 +41,6 @@ function makeHarness(opts: {
     chat: [],
     stopConvo,
     resumeConvo,
-    desktopConvo: vi.fn(() => true),
     openSession: vi.fn(() => true),
   } as unknown as AgentLink;
 
@@ -105,8 +104,8 @@ describe('AgentWindows Stop & Resume controls', () => {
         archived: [],
         canArchive: true,
         open: [
-          { key: 'c1', id: 's1', title: 'Front', state: 'ready', canDesktop: false },
-          { key: 'c2', id: 's2', title: 'Bg', state: 'working', canDesktop: false },
+          { key: 'c1', id: 's1', title: 'Front', state: 'ready' },
+          { key: 'c2', id: 's2', title: 'Bg', state: 'working' },
         ],
       },
       talkable: [
@@ -133,8 +132,8 @@ describe('AgentWindows Stop & Resume controls', () => {
       archived: [],
       canArchive: true,
       open: [
-        { key: 'c1', id: 's1', title: 'Front', state: 'ready', canDesktop: false },
-        { key: 'c2', id: 's2', title: 'Bg', state: 'ready', canDesktop: false, paused: true },
+        { key: 'c1', id: 's1', title: 'Front', state: 'ready' },
+        { key: 'c2', id: 's2', title: 'Bg', state: 'ready', paused: true },
       ],
     });
     expect(h.views().find((v) => v.key === 'c2')).toMatchObject({ mark: 'paused', control: 'resume' });
@@ -151,14 +150,14 @@ describe('AgentWindows Stop & Resume controls', () => {
       archived: [],
       canArchive: true,
       open: [
-        { key: 'c1', id: 's1', title: 'Front', state: 'ready', canDesktop: false },
-        { key: 'c2', id: 's2', title: 'Bg', state: 'working', canDesktop: false },
+        { key: 'c1', id: 's1', title: 'Front', state: 'ready' },
+        { key: 'c2', id: 's2', title: 'Bg', state: 'working' },
       ],
     });
     expect(h.views().find((v) => v.key === 'c2')).toMatchObject({ mark: 'working', control: 'stop' });
   });
 
-  it('handles single-convo hosted, errored/stopped, desktop, and self-connected MCP agents', () => {
+  it('handles single-convo hosted, errored/stopped, and self-connected MCP agents', () => {
     const single = makeHarness({
       canControlConvo: true,
       hostedAgent: { name: 'Mock', status: 'error' },
@@ -177,14 +176,14 @@ describe('AgentWindows Stop & Resume controls', () => {
         front: 'c1',
         archived: [],
         canArchive: true,
-        open: [{ key: 'c1', id: 's1', title: 'Desk', state: 'desktop', canDesktop: true }],
+        open: [{ key: 'c1', id: 's1', title: 'Desk', state: 'ready' }],
       },
       talkable: [
         { key: 'c1', name: 'Desk', state: 'idle', convo: 'c1' },
         { key: 'a1', name: 'MCP Bot', state: 'working', to: { id: 'a1', name: 'MCP Bot' } },
       ],
     });
-    expect(mixed.views().find((v) => v.key === 'c1')?.control).toBeUndefined();
+    expect(mixed.views().find((v) => v.key === 'c1')?.control).toBe('stop');
     expect(mixed.views().find((v) => v.key === 'a1')?.control).toBeUndefined();
     mixed.stopAgent('a1');
     expect(mixed.stopConvo).not.toHaveBeenCalled();

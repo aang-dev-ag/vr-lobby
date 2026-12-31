@@ -24,6 +24,19 @@ export class FakeAgent {
   mode = 'default';
   private asked = 1000;
   static sessions = 0;
+  /** Modes every agent started from here on offers besides `default`, `acceptEdits` and `plan`: `[{ id: 'auto', name: 'Auto' }]`. */
+  static extraModes: Json[] = [];
+  /** A mode that `session/set_mode` answers with an error. */
+  static refuses: string | null = null;
+  /** Modes it does not take: asked for the key, it goes into the value and says so, as Claude Code does for `auto` on a model without it. */
+  static lands: Record<string, string> = {};
+
+  /** As a test found it: none of the above. */
+  static reset(): void {
+    FakeAgent.extraModes = [];
+    FakeAgent.refuses = null;
+    FakeAgent.lands = {};
+  }
 
   constructor(private readonly write: (message: Json) => void) {}
 
@@ -46,7 +59,13 @@ export class FakeAgent {
       this.update({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'earlier words\n\n(From the lobby: x)' } });
       reply(this.modes());
     } else if (method === 'session/set_mode') {
-      this.mode = String(params.modeId);
+      const asked = String(params.modeId);
+      if (asked === FakeAgent.refuses) {
+        this.write({ jsonrpc: '2.0', id, error: { code: -32602, message: `Mode ${asked} is not available in this session` } });
+        return;
+      }
+      this.mode = FakeAgent.lands[asked] ?? asked;
+      if (this.mode !== asked) this.update({ sessionUpdate: 'current_mode_update', currentModeId: this.mode });
       reply({});
     } else if (method === 'session/list') {
       reply({ sessions: [] });
@@ -58,7 +77,7 @@ export class FakeAgent {
   }
 
   private modes(): Json {
-    return { modes: { currentModeId: this.mode, availableModes: [{ id: 'default' }, { id: 'acceptEdits' }, { id: 'plan' }] } };
+    return { modes: { currentModeId: this.mode, availableModes: [{ id: 'default' }, { id: 'acceptEdits' }, { id: 'plan' }, ...FakeAgent.extraModes] } };
   }
 
   update(update: Json): void {

@@ -42,9 +42,10 @@ Already at maximum, nothing to gain: three.js requests full fixed foveation by d
 **Not yet verified on a Frame:** the GPU name Chromium reports there, frame rate at 1728, comfort.
 If it misses 72 fps, lower `eyeWidthPx` first (1440 at the least).
 
-## Native renderer (M2, `frame/crates/xr-app`)
+## Native renderer (M2, removed 2026-12-30)
 
-Implemented and smoke-tested on a live Steam Frame on 2026-12-27 (synthetic pose, not human-worn):
+The native client is gone. Kept for what it showed about the Steam Frame. It was implemented and smoke-tested on a
+live Steam Frame on 2026-12-27 (synthetic pose, not human-worn):
 
 - Vulkan 1.2 via `XR_KHR_vulkan_enable2` (`Turnip Adreno (TM) 750`, `dmabuf_import=true`).
 - Recommended stereo swapchain `1728×1728`, multiview (`array_size = 2`) with 4× MSAA transient color

@@ -10,6 +10,7 @@ import { instance } from './view/instance.ts';
 import { list, newPersona } from './view/list.ts';
 import type { PanelActions, PanelModel } from './view/model.ts';
 import { persona } from './view/persona.ts';
+import { theirs } from './view/theirs.ts';
 
 /** The Assistant's own page, fetched when it is first opened: the first chunk of the page has no room for it. */
 let assistantPage: typeof import('./view/assistant.ts').assistantPage | undefined;
@@ -34,5 +35,6 @@ export function personaPanel(m: PanelModel, a: PanelActions): UiContent {
   if (own && at.at === 'edit') return assistantPage?.(m, a, own, at) ?? list(m, a);
   if (at.at === 'inspect') return inspectView(m, a, of, at);
   if (at.at === 'edit') return persona(m, a, of, at.tab ?? 'who', at.deleting === true, at.removing);
+  if (at.at === 'theirs') return theirs(m, a, of, at) ?? persona(m, a, of, 'room', false);
   return instance(m, a, of, at) ?? (own ? list(m, a) : persona(m, a, of, 'room', false));
 }

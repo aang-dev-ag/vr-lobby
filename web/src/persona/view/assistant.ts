@@ -1,12 +1,13 @@
 /**
- * The Assistant's own page: what it runs on (agent, model, effort), whether it may act without asking, what
+ * The Assistant's own page: what it runs on (agent, model, effort), how much it does without asking, what
  * was allowed and its instances. Its name, words and tools are the lobby's and are not shown to be changed.
  * Fetched when it is first opened (view.ts).
  */
-import { Button, Card, Text, Toggle, Window, ownerOnly, type BarButton, type UiContent, type UiElement } from '../../ui/elements.ts';
-import type { Grant } from '../../world/bridgeV2.ts';
+import { Button, Card, Text, Window, ownerOnly, type BarButton, type UiContent, type UiElement } from '../../ui/elements.ts';
+import type { Grant } from '../../world/linkFrames.ts';
 import type { PersonaV2 } from '../instances.ts';
 import { chosen, grid, type PanelActions, type PanelModel, type Screen, type Tab } from './model.ts';
+import { permissionPicker } from './permissions.ts';
 import { allowed, room } from './persona.ts';
 
 type Shown = Exclude<Tab, 'who'>;
@@ -46,9 +47,9 @@ function runsOn(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
   }
   // An empty digest: for what it is now, whichever version that is (instances.ts `SetAutoApproveFrame`).
   const now = { persona_id: p.id, digest: '', peer: 'self' } as Grant;
-  out.push(Card('Without asking', [
-    ownerOnly(Toggle('Commands and files without asking', m.assistantUnasked, (unasked) => a.setAutoApprove(now, unasked))),
-    Text(m.assistantUnasked ? 'It runs commands and changes files on your computer without asking you.' : 'It asks you before it runs a command or changes a file, unless Auto-approve is on for all under Bridge ▸ Configure.', 'muted'),
+  out.push(Card('Permissions', [
+    ...permissionPicker(m.modes[p.agent.offer], m.assistantMode, (mode) => a.setPermissions(now, mode.id, p.agent.offer)),
+    Text('One of its agent’s own modes. A mode that does not ask about everything is asked about in your window first. Without a choice here, it goes by Permissions under Bridge ▸ Configure.', 'muted'),
   ]));
   return out;
 }

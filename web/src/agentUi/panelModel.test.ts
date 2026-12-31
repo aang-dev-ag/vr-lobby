@@ -230,29 +230,34 @@ describe('pressing the agent panel', () => {
     expect(s.shown('A')).toBe(true);
   });
 
-  it('switches auto-approve on only through the question, whose buttons are guarded, and off at once', async () => {
+  it('turns a mode on only through the question, whose buttons are guarded', async () => {
     const s = await setup();
-    s.model.setAgent(readAgent({ name: 'A', status: 'idle' }));
     clock.ms = 1000;
-    s.click('host:auto-approve');
-    expect(s.calls.onAutoApprove).toHaveBeenLastCalledWith({ on: true });
-    expect(s.shown('auto-approve off')).toBe(true);
-    s.model.setAgent(readAgent({ name: 'A', status: 'idle', confirm: { id: 'c1', kind: 'auto_approve' } }));
+    s.model.setAgent(readAgent({ name: 'A', status: 'idle', confirm: { id: 'c1', kind: 'auto_approve', title: 'Turn it on?' } }));
     s.click('host:confirm:on');
-    expect(s.calls.onAutoApprove).toHaveBeenCalledTimes(1);
+    expect(s.calls.onAutoApprove).not.toHaveBeenCalled();
     clock.ms = 1500;
     s.click('host:confirm:on');
     s.click('host:confirm:cancel');
-    expect(s.calls.onAutoApprove).toHaveBeenCalledTimes(2);
+    expect(s.calls.onAutoApprove).toHaveBeenCalledTimes(1);
     expect(s.calls.onAutoApprove).toHaveBeenLastCalledWith({ on: true, id: 'c1' });
-    s.model.setAgent(readAgent({ name: 'A', status: 'working', auto_approve: true }));
-    expect(s.shown('auto-approve ON')).toBe(true);
-    s.click('host:auto-approve');
-    expect(s.calls.onAutoApprove).toHaveBeenLastCalledWith({ on: false });
     expect(s.calls.onInput).not.toHaveBeenCalled();
   });
 
-  it('guards the buttons again when a question comes in under the one about auto-approve, or is left of it', async () => {
+  it('chooses a permission mode from the list of the agent’s own', async () => {
+    const s = await setup();
+    const permissions = { current: 'default', options: [{ value: 'default', name: 'Manual' }, { value: 'auto', name: 'Auto' }] };
+    s.model.setAgent(readAgent({ name: 'A', status: 'working', permissions }));
+    clock.ms = 1000;
+    expect(s.shown('Permissions: Manual')).toBe(true);
+    s.click('host:pick:mode');
+    s.click('host:select:mode:auto');
+    // The host asks before one that does not ask about everything goes on: the press only says which.
+    expect(s.calls.onAutoApprove).toHaveBeenLastCalledWith({ on: true, mode: 'auto' });
+    expect(s.calls.onSetConfig).not.toHaveBeenCalled();
+  });
+
+  it('guards the buttons again when a question comes in under the one about a mode, or is left of it', async () => {
     const s = await setup();
     const confirm = { id: 'c1', kind: 'auto_approve' };
     s.model.setAgent(readAgent({ name: 'A', status: 'working', confirm }));

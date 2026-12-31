@@ -1,31 +1,25 @@
 # `vr-lobby-moonlight` (GPL-3.0-or-later Sidecar)
 
-Standalone Moonlight/Sunshine receiver sidecar for `vr-lobby` on Steam Frame.
-It runs out-of-process from the MIT-licensed `frame/` workspace and streams
-zero-transcode H.264 Annex-B access units to `vr-lobby-daemon` over a local
-Unix domain socket (`--moonlight-sock`). `vr-lobby-bridge` starts it too, to forward video to the
-lobby in a browser; on Windows it connects to the named pipe given with `--daemon-sock`.
+Standalone Moonlight/Sunshine receiver sidecar for `vr-lobby`.
+It runs out-of-process from the MIT-licensed [Minimal Bridge](../../minimal-bridge/README.md), which
+starts it to forward video to the lobby in a browser, and streams zero-transcode H.264 Annex-B access
+units to it over a local Unix domain socket; on Windows it connects to the named pipe given with
+`--daemon-sock`.
 
-Desktop audio is intentionally omitted in this version pending the design in
+With `--audio` it forwards the host's sound too, as Opus packets:
 [docs/SCREEN-AUDIO-ARCHITECTURE.md](../../docs/SCREEN-AUDIO-ARCHITECTURE.md).
 
 ## Licensing
 
 This crate is licensed under **GPL-3.0-or-later** because it depends on
 `moonlight-common-rust`. It has its own empty `[workspace]` table and lockfile
-so `frame/` stays free of GPLv3 dependencies.
+so the rest of the repository stays free of GPLv3 dependencies.
 
 ## Build
 
-ARM64 Linux (Steam Frame, via OrbStack container):
+With the bridge and its tray, into `minimal-bridge/target/bundle`: `cargo bundle` in `minimal-bridge/`.
 
-```bash
-./scripts/build-frame.sh sidecar-test
-./scripts/build-frame.sh sidecar-clippy
-./scripts/build-frame.sh sidecar-build   # outputs frame/dist/vr-lobby-moonlight
-```
-
-Native host (for local tests or querying a host):
+On its own (for local tests or querying a host):
 
 ```bash
 cd sidecars/moonlight
@@ -50,7 +44,7 @@ vr-lobby-moonlight pair <HOST_IP> --name vr-lobby-frame
 # 3. List apps exposed by the host
 vr-lobby-moonlight apps <HOST_IP>
 
-# 4. Stream H.264 video into a running vr-lobby-daemon
+# 4. Stream H.264 video to the program listening on the socket (the bridge starts this itself)
 vr-lobby-moonlight stream <HOST_IP> --app Desktop --width 1920 --height 1080 --fps 30 --bitrate 6000
 
 # 5. Stop the active host session (optional)
@@ -59,9 +53,8 @@ vr-lobby-moonlight cancel <HOST_IP>
 
 ## Recommended Host Settings (Pass-Through MVP)
 
-Because `vr-lobby-daemon` forwards the same H.264 Annex-B access units both to
-the local Steam Frame `iris` decoder and over WebRTC to the remote peer:
+Because the bridge forwards the same H.264 Annex-B access units over WebRTC without transcoding:
 
 - Codec: **H.264** (zero B-frames, standard IDR frames preferred over intra-refresh)
 - Resolution / FPS / Bitrate: **`1920×1080 @ 30 fps`, `6000 kbps`** (default flags)
-- For diagnostics without a daemon: add `--no-daemon --dump-h264 out.h264 --max-frames 90`
+- For diagnostics without a bridge: add `--no-daemon --dump-h264 out.h264 --max-frames 90`

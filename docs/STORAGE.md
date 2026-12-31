@@ -14,8 +14,8 @@ between two computers. §9 lists what is left.
 | `sessionStorage` | the once-only reload after a live update (stays there) |
 | **Not saved at all** | the room's objects and physics, and running rule sets: they survive a live update, not a reload |
 
-`navigator.storage.persist()` is never called, so the browser may evict all of it. What the legacy bridge keeps
-(its `config.toml`, chats, pictures) is on the bridge's computer and is not part of this.
+`navigator.storage.persist()` is never called, so the browser may evict all of it. What the bridge keeps
+(its `config.toml` and secrets) is on the bridge's computer and is not part of this.
 
 ## 2. One database
 

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ASSISTANT_ID, type InstanceState, type StateMessage } from '../../persona/instances.ts';
-import type { BridgeMessage, PageMessage, Persona } from '../../world/bridgeV2.ts';
+import type { BridgeMessage, PageMessage, Persona } from '../../world/linkFrames.ts';
 import { FakeBridge, memoryStorage } from '../acp/fake.testhelper.ts';
 import { createAcpHost, type MinimalAcpHost } from '../acp/slots.ts';
 import { createPersonaHost } from '../personas.ts';

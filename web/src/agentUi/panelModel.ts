@@ -386,8 +386,6 @@ export class PanelModel {
       case 'picker:next':
         if (this.picker) this.picker = { ...this.picker, page: this.picker.page + 1 };
         return this.touch();
-      case 'auto-approve':
-        return cb.onAutoApprove?.({ on: this.hostedAgent?.auto_approve !== true });
       case 'confirm:on':
       case 'confirm:on-waiting':
       case 'confirm:cancel': {
@@ -412,9 +410,10 @@ export class PanelModel {
             this.sessionsOpen = false;
             const idx = kind === 'provider'
               ? this.providers.providers.findIndex((p) => p.id === this.providers.active)
-              : kind === 'model'
-                ? (this.hostedAgent?.model?.options.findIndex((o) => o.value === this.hostedAgent?.model?.current) ?? -1)
-                : (this.hostedAgent?.effort?.options.findIndex((o) => o.value === this.hostedAgent?.effort?.current) ?? -1);
+              : (() => {
+                  const of = kind === 'model' ? this.hostedAgent?.model : kind === 'effort' ? this.hostedAgent?.effort : this.hostedAgent?.permissions;
+                  return of?.options.findIndex((o) => o.value === of.current) ?? -1;
+                })();
             this.picker = { kind, page: idx >= 0 ? Math.floor(idx / PICKER_ROWS) : 0 };
           }
           return this.touch();
@@ -427,6 +426,8 @@ export class PanelModel {
           this.picker = null;
           this.touch();
           if (kind === 'provider') return cb.onSelectProvider?.(value);
+          // A mode that does not ask about everything is confirmed before it goes on (hostedView.ts `autoApproveAsk`).
+          if (kind === 'mode') return cb.onAutoApprove?.({ on: true, mode: value });
           return cb.onSetConfig?.(kind, value);
         }
         const id = this.hostedAgent?.permission?.id;

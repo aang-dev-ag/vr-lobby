@@ -1,7 +1,9 @@
 /** What the persona windows are made from and what pressing in them asks for, with the parts they share. */
+import type { PermissionChoice } from '../../agentUi/permissionModes.ts';
 import { Button, Field, Item, Label, type UiElement } from '../../ui/elements.ts';
-import type { Grant, RunningPersona } from '../../world/bridgeV2.ts';
+import type { Grant, RunningPersona } from '../../world/linkFrames.ts';
 import type { ActivityLine, Inspection, WireLine } from '../agentSetup.ts';
+import type { GuestChat, GuestInstance } from '../guestInstances.ts';
 import type { Bring, InstanceMemory, OffersV2, PersonaV2, PutAway, StartWish } from '../instances.ts';
 
 /** The tabs of one persona: who it is, what it runs on, what it may do, and its instances. */
@@ -19,6 +21,8 @@ export type Screen =
   | { at: 'edit'; id: string; tab?: Tab; deleting?: boolean; removing?: string }
   /** One instance, by the key of its conversation, and what an update of it would bring along. */
   | { at: 'instance'; id: string; convo: string; bring: Bring; removing?: boolean }
+  /** One instance of this player's on the other player's computer. */
+  | { at: 'theirs'; id: string; convo: string; removing?: boolean }
   | { at: 'cleanup'; keepTemplates: boolean; confirm?: CleanUp }
   /** `limit`: how many lines are shown, the newest first. */
   | { at: 'activity'; show: ActivityShow; limit: number }
@@ -39,8 +43,10 @@ export interface PanelModel {
   theirs: OffersV2 | null;
   /** The default persona every player has; null where there is none. */
   assistant: PersonaV2 | null;
-  /** The owner lets the Assistant, as it is now, run commands and change files without asking. */
-  assistantUnasked: boolean;
+  /** The permission mode the owner allowed the Assistant, as it is now; null: it asks. */
+  assistantMode: string | null;
+  /** The permission modes of this player's agents, by offer. */
+  modes: Readonly<Record<string, PermissionChoice[]>>;
   personas: readonly PersonaV2[];
   /** The personas the own bridge runs, each with a body in the room; several where it knows of instances. */
   running: readonly RunningPersona[];
@@ -50,6 +56,10 @@ export interface PanelModel {
   memories: readonly InstanceMemory[] | null;
   approvals: readonly Grant[];
   friendRunning: readonly (RunningPersona & { bodies?: readonly string[] })[];
+  /** This player's instances on the other player's computer; null where their page cannot act on them. */
+  yours: readonly GuestInstance[] | null;
+  /** The conversation of one of them, as last told. */
+  theirChat: GuestChat | null;
   /** What the other player's bridge lets this player use. */
   granted: ReadonlyArray<{ id: string; rev: number }>;
   field: { id: FieldId; value: string; selection: readonly [number, number] } | null;
@@ -86,10 +96,13 @@ export interface PanelActions {
   allowFriend(persona: PersonaV2): void;
   /** Asks the other player for what of theirs it uses. */
   askFriend(persona: PersonaV2): void;
-  send(persona: PersonaV2): void;
+  /** `instance`: the one of this player's on the other's computer that hears it. */
+  send(persona: PersonaV2, instance?: string): void;
+  /** Adds one of this player's on the other player's computer, or does something with one of them. */
+  theirs(op: 'add' | 'back' | 'away' | 'delete', of: PersonaV2 | string): void;
   revoke(grant: Grant): void;
-  /** Turns auto-approve on or off on an existing grant (Minimal Bridge). */
-  setAutoApprove(grant: Grant, on: boolean): void;
+  /** Chooses a permission mode of the agent `offer` on an existing grant (Minimal Bridge); null: it asks again. */
+  setPermissions(grant: Grant, mode: string | null, offer: string): void;
   /** Deletes an instance for good, with everything it gathered. */
   deleteInstance(instance: string): void;
   /** Deletes a note of an instance. */

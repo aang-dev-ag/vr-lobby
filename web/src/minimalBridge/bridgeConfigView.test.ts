@@ -18,7 +18,7 @@ describe('the Screen sound setting', () => {
     const manifest = { endpoints: [], executables: [], video: [{ id: 'pc', control: true }], features: {} } as unknown as Manifest;
     const prefs: MinimalBridgePrefs = { version: 1, video: {}, auto_approve: false, lend: false, remotes: [], screen_sound: true, screen_sound_room: true };
     const sound = (roomSound?: boolean) => {
-      const { settings } = buildBridgeConfig({ manifest, primary: manifest, remotes: [], prefs, agents: [], agent: null, autoApprove: false, problem: '', ...(roomSound === undefined ? {} : { roomSound }) });
+      const { settings } = buildBridgeConfig({ manifest, primary: manifest, remotes: [], prefs, agents: [], agent: null, permissions: null, problem: '', ...(roomSound === undefined ? {} : { roomSound }) });
       const found = settings.find((s) => s.key === 'video.sound')!;
       return { value: found.value, options: found.options.map((o) => o.value) };
     };
@@ -37,7 +37,7 @@ describe('the voices offered', () => {
   const base: MinimalBridgePrefs = { version: 1, video: {}, auto_approve: false, lend: false, remotes: [] };
   const voices = (more: Partial<MinimalBridgePrefs>) => {
     const prefs = { ...base, ...more };
-    const { settings } = buildBridgeConfig({ manifest, primary: manifest, remotes: [], prefs, agents: [], agent: null, autoApprove: false, problem: '' });
+    const { settings } = buildBridgeConfig({ manifest, primary: manifest, remotes: [], prefs, agents: [], agent: null, permissions: null, problem: '' });
     return settings.find((s) => s.key === 'tts')!.options.map((o) => o.value);
   };
 
@@ -53,7 +53,7 @@ describe('the voices offered', () => {
   it('offers a program that runs once only when its name says it does speech', () => {
     const programs = ['ideas-read', 'ideas-pull', 'macos-say', 'mac/whisper'].map((id) => ({ id, kind: 'oneshot-file' }));
     const only = { ...manifest, endpoints: [], executables: programs } as unknown as Manifest;
-    const { settings } = buildBridgeConfig({ manifest: only, primary: only, remotes: [], prefs: base, agents: [], agent: null, autoApprove: false, problem: '' });
+    const { settings } = buildBridgeConfig({ manifest: only, primary: only, remotes: [], prefs: base, agents: [], agent: null, permissions: null, problem: '' });
     const offered = (key: string) => settings.find((s) => s.key === key)!.options.map((o) => o.value);
     expect(offered('tts')).toEqual(['off', 'oneshot-file:macos-say']);
     expect(offered('stt')).toEqual(['off', 'oneshot-file:mac/whisper']);
@@ -69,7 +69,7 @@ describe('the voices offered', () => {
       ],
       executables: [{ id: 'ideas-read', kind: 'oneshot-file', provides: [] }, { id: 'say', kind: 'oneshot-file', provides: ['stt'] }],
     } as unknown as Manifest;
-    const { settings } = buildBridgeConfig({ manifest: said, primary: said, remotes: [], prefs: base, agents: [], agent: null, autoApprove: false, problem: '' });
+    const { settings } = buildBridgeConfig({ manifest: said, primary: said, remotes: [], prefs: base, agents: [], agent: null, permissions: null, problem: '' });
     const offered = (key: string) => settings.find((s) => s.key === key)!.options.map((o) => o.value);
     expect(offered('tts')).toEqual(['off', 'openai-http:lantern']);
     expect(offered('stt')).toEqual(['off', 'openai-batch:piper-tts', 'oneshot-file:say']);

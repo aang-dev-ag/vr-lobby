@@ -1,10 +1,11 @@
 /** One persona in four tabs. Changes to it apply to the instances made from then on. */
-import { Button, Card, Label, Text, Toggle, Window, ownerOnly, type BarButton, type UiContent, type UiElement } from '../../ui/elements.ts';
+import { Button, Item, Card, Label, Text, Toggle, Window, ownerOnly, type BarButton, type UiContent, type UiElement } from '../../ui/elements.ts';
 import { CHARACTER_PRESETS, readInstructions } from '../character.ts';
 import { PERSONA_COLORS } from '../colors.ts';
 import { isGuppiPersona } from '../guppiTemplate.ts';
 import type { PersonaV2 } from '../instances.ts';
 import { chosen, deleteConfirm, field, grid, offered, side, type PanelActions, type PanelModel, type Tab } from './model.ts';
+import { permissionPicker } from './permissions.ts';
 
 /** One choice of a few short words, the chosen one lit. */
 const pick = (on: boolean, label: string, press: () => void): UiElement => Button(label, press, on ? 'primary' : 'normal');
@@ -104,11 +105,13 @@ export function allowed(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement
     if (auto) out.push(Label('It does what it asks to without asking, once its owner has allowed it so: commands and file changes on their computer too.', 'warn'));
   }
   for (const g of m.approvals.filter((g) => g.persona_id === p.id)) {
-    const { moves, auto_approve: auto } = g as typeof g & { moves?: true; auto_approve?: true };
+    const { moves, auto_approve: auto, mode } = g as typeof g & { moves?: true; auto_approve?: true; mode?: string };
+    // How much it does without asking is its owner's to choose, for each person.
+    const modes = !moves && m.putAway !== null ? permissionPicker(m.modes[p.agent.offer], mode ?? null, (to) => a.setPermissions(g, to.id, p.agent.offer)) : [];
     const whom = g.peer === 'self' ? 'you' : g.peer_name;
     out.push(Card(`For ${whom}`, [
       Text(`${moves ? 'May move the bodies of others. ' : `May be run${auto ? ', and runs commands and changes files without asking' : ''}. `}${g.session ? 'For this session.' : 'Until you take it back.'}`, 'muted'),
-      ...(!moves && m.putAway !== null ? [ownerOnly(Toggle('Commands and files without asking', auto === true, (on) => a.setAutoApprove(g, on)))] : []),
+      ...modes,
       ownerOnly(Button('Take it back', () => a.revoke(g), 'danger')),
     ]));
   }
@@ -134,6 +137,12 @@ export function room(m: PanelModel, a: PanelActions, p: PersonaV2, removing?: st
   const theirsRuns = m.friend !== null && p.agent.owner === m.friend.key;
   const out: UiElement[] = [];
   if (theirsRuns) {
+    if (m.yours !== null) {
+      for (const one of m.yours.filter((x) => x.id === p.id)) {
+        out.push(Item(one.name, one.away ? 'Yours, put away' : 'Yours, in the room', () => a.open({ at: 'theirs', id: p.id, convo: one.convo })));
+      }
+      out.push(Button(`Add one of yours on ${m.friend!.name}’s computer`, () => a.theirs('add', p)));
+    }
     const granted = m.granted.some((g) => g.id === p.id && g.rev === p.rev);
     if (granted && m.friendRunning.some((r) => r.id === p.id)) {
       out.push(field(m, a, 'say', `Say to ${p.name}`, m.say), Button('Send', () => a.send(p), 'primary'));

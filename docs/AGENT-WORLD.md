@@ -1,8 +1,9 @@
 # Agent World — design
 
-> **Which bridge (2026-12-29).** The bridge described here is the legacy `bridge/` (v2). Under
-> [Minimal Bridge](MINIMAL-BRIDGE-PLAN.md) the tools, chat, agent UI and behaviors are the page's
-> (`web/src/minimalBridge/`), the bridge only forwards `/mcp`, and the handoff to Claude Desktop is gone.
+> **Which bridge (2026-12-30).** The only bridge is the [Minimal Bridge](MINIMAL-BRIDGE-PLAN.md), which only
+> forwards. The MCP server with its tools, the queues, the chat, the agent's panel and the behaviors are the page's
+> (`web/src/minimalBridge/`). §9, §10 and §12 say so. Elsewhere, where this design of 2026-12-27 has "the bridge"
+> keep or decide something, read the page's part behind the bridge.
 
 *Status 2026-12-27: phases 1 to 5 (§13) are built; saving a whole game (phase 6) is not. **None of it has run on a
 headset, in real WebXR, or over a peer connection between two machines, and no AI agent has used it yet, Claude Code
@@ -10,9 +11,8 @@ included.** What has been checked, and how, is in §13.*
 
 *This is outside the v1 milestones in [ARCHITECTURE.md](ARCHITECTURE.md) and changes none of them.*
 
-*Since 2026-12-28 the bridge is [`bridge/`](../bridge/README.md), in Rust, and page and bridge speak
-[protocol v2](../protocol/bridge-v2.md). The earlier Node bridge (`tools/lobby-bridge/`) is deprecated and removed;
-all bridge work lives in `bridge/`. What §13 says was checked on 2026-12-27 was originally checked with that retired Node bridge.*
+*What §13 says was checked on 2026-12-27 was checked with the Node bridge of the time (`tools/lobby-bridge/`). It and
+the Rust `bridge/` that followed it are removed.*
 
 This document holds the design: what the parts are, the rules, and why. Everything else has its own place:
 
@@ -21,7 +21,7 @@ This document holds the design: what the parts are, the rules, and why. Everythi
 | Using it, as a player or as an agent; worked examples | [AGENT-WORLD-GUIDE.md](AGENT-WORLD-GUIDE.md) |
 | The engines, hot swap, adding an engine | [WORLD-PHYSICS.md](WORLD-PHYSICS.md) |
 | The wire format between the two players: messages, fields, limits, rules | [protocol/world.md](../protocol/world.md) |
-| The bridge: options and commands; the bridge–page protocol | [bridge/README.md](../bridge/README.md), [protocol/bridge-v2.md](../protocol/bridge-v2.md) |
+| The bridge: options and commands; the bridge–page protocol | [minimal-bridge/README.md](../minimal-bridge/README.md), [protocol/minimal-bridge-v1.md](../protocol/minimal-bridge-v1.md) |
 
 ## 1. What this is
 
@@ -32,12 +32,12 @@ players are in it. A game is assembled live, as data, and never needs a commit o
 | Part | Lives in | Job |
 |---|---|---|
 | **World** | `web/src/world/`, `protocol/world.md` | A replicated set of entities, with pluggable physics, models, pictures and sounds, on three data channels |
-| **Lobby bridge** | `bridge/` | A local program: MCP server and plain HTTP towards the agent, WebSocket towards the player's own page |
+| **Lobby bridge** | `minimal-bridge/`, `web/src/minimalBridge/` | A local program that takes the agent's MCP calls and passes them to the player's own page over a WebSocket; the MCP server itself is in the page |
 | **Rule sets** | `web/src/world/rules/` | Rules and scripts of an agent that run in its player's page |
 | **Page controls** | `web/index.html`, `web/src/main.ts` | Turn the agent on, type or speak requests, show its answers, stop its rules |
 
 ```text
- agent (Claude Code, …) ──MCP or HTTP──► lobby-bridge ◄──ws://127.0.0.1── my page ══ world, world-state, world-assets ══► friend's page
+ agent (Claude Code, …) ─────MCP──────► lobby-bridge ◄──ws://127.0.0.1── my page ══ world, world-state, world-assets ══► friend's page
                                           (my PC)                          WorldStore                                       WorldStore
                                                                            rule sets
 ```
@@ -327,24 +327,23 @@ headset's included, have not been tested.
 ## 9. The bridge
 
 A program on the player's PC. It exists because a web page cannot be called from outside and an MCP
-client cannot reach into one. It holds **no world state**: every call is passed to the page, which applies it
+client cannot reach into one. It holds **no world state** and knows no tool: every call is passed to the page, whose
+MCP server (`web/src/minimalBridge/mcp/`) applies it
 through the same `WorldStore` calls a scene interaction uses. One validator therefore has the final say.
 
 | Side | Form | Authoritative description |
 |---|---|---|
-| Agent | MCP over Streamable HTTP (`/mcp`) or stdio | [Tools](AGENT-WORLD-GUIDE.md#tools); definitions in `bridge/crates/vr-lobby-bridge/assets/tools.json` |
-| Script | Plain HTTP (`/v2/world/op/{op}`, `/v2/asset`) | [Plain HTTP](AGENT-WORLD-GUIDE.md#plain-http) |
-| Page | WebSocket (`/v2/page`) | [protocol/bridge-v2.md](../protocol/bridge-v2.md); definitions in `bridge/crates/bridge-proto` |
+| Agent | MCP over Streamable HTTP (`/mcp`) or stdio (`mcp-stdio`) | [Tools](AGENT-WORLD-GUIDE.md#tools); definitions in `web/src/minimalBridge/mcp/tools*.ts` |
+| Page | WebSocket (`/minimal/v1`) | [protocol/minimal-bridge-v1.md](../protocol/minimal-bridge-v1.md); definitions in `minimal-bridge/crates/minimal-bridge-proto` |
 
-- The three share one vocabulary: MCP tools and HTTP ops map one to one onto the page's ops, with the same
-  arguments and results. The exceptions (an argument that is wrapped, uploads, the bridge's own queues) are listed in
-  its README.
+- The MCP tools map onto the page's ops (`web/src/minimalBridge/pageOps.ts`). There is no plain HTTP way in any
+  more: it went with the earlier bridges.
 - **Uploading by path makes the bridge read a file.** Without it an agent would have to write a model out as base64,
-  token by token. It is bounded: an absolute path, a regular file of at most 4 MiB, one of the asset extensions, and
-  contents that match it. An error never quotes contents, though it does say whether a file exists.
-- **Speech is written down in the bridge**, not in the page (§10).
+  token by token. It works only where that bridge's `config.toml` turns `[features.file_read]` on, for files within
+  its `roots`; otherwise the agent sends `data_b64`.
+- **Speech is written down by the page**, through a program or server the bridge reaches (§10).
 - The tool schemas repeat the limits so that an agent sees them before it tries.
-- Requests and events are queued in the bridge, because an agent asks for them only when it is ready.
+- Requests and events are queued in the page's MCP server, because an agent asks for them only when it is ready.
   Several agents share the queues, and each item goes to one of them: a request to the agent the player chose, or, if
   they chose none, to the one that has waited longest.
 - One page at a time: a second one replaces the first, which must not reconnect by itself, or the two would
@@ -352,25 +351,24 @@ through the same `WorldStore` calls a scene interaction uses. One validator ther
 
 **Requests.** What a player types or says to their own agent goes to it, and what either says facing an agent's body or
 presses in its window goes to that agent. Each request has the `peer_id` of whoever it is from, `from` (`mine` or
-`friend`, and their name), the time, and, if known, what they pointed at and where their head was. An agent waits for it with `lobby_next_request`. The bridge cannot start a
-turn of an agent that connects like this. It can of one it hosts itself over ACP (`[[providers]]`), which gets requests as
+`friend`, and their name), the time, and, if known, what they pointed at and where their head was. An agent waits for it with `lobby_next_request`. Nothing can start a
+turn of an agent that connects like this. The page can of one it hosts itself over ACP (a program of the bridge's `[[features.executables]]`), which gets requests as
 prompts and can build a panel: [ACP-AGENT-UI.md](ACP-AGENT-UI.md).
 
 **Several agents, and the conversation.** A player may have more than one agent session in the room, such as one that
 builds and one that referees. Without more, a request went to whichever asked first, and an answer was a caption that
 was gone after eight seconds: the player could neither choose nor read back.
 
-- **The bridge names the sessions.** Each gets an id (`a1`, `a2`, …) and the name `Agent 1`, `Agent 2`, … until it names
-  itself with `lobby_set_name`. The page is sent the list, with whether each is waiting for a request now. A session is
+- **The page names the sessions.** Each gets an id (`a1`, `a2`, …) and the name `Agent 1`, `Agent 2`, … until it names
+  itself with `lobby_set_name`. The list says whether each is waiting for a request now. A session is
   on it from its first tool call: one that only connected is nobody to the player (2026-12-29).
 - **The player chooses whom to talk to**: in VR by facing that agent's puppet when they press the talk button (since
   2026-12-28, [EMBODIED-AGENTS.md §3a](EMBODIED-AGENTS.md#3a-every-agent-is-a-puppet)), on the page in a list, for
   what they type and what they say alike. The list is still behind the wrist menu's button. "Any agent" stays the
   list's default. A request for one agent is kept for it; if that agent leaves
   first, the request is marked as not delivered rather than handed to an agent the player did not choose.
-- **The bridge keeps the conversation**: what was asked, of whom, which agent received it, and what each agent said, the
-  latest 1000 lines, in memory. It is there, and not in the page, because only the bridge knows who took a request, and
-  because it then outlives a reload. The page shows it in the drawer; in VR each agent's puppet opens its own as a window in the room.
+- **The page keeps the conversation** (`web/src/minimalBridge/mcp/chat.ts`): what was asked, of whom, which agent received it, and what each agent said, in
+  the browser's storage, so that it outlives a reload. The page shows it in the drawer; in VR each agent's puppet opens its own as a window in the room.
 - What a rule set says is a caption only, not part of the conversation: it is not an answer from an agent.
 - The friend sees a conversation's window too, unless its player switches it to private (2026-12-30).
 
@@ -385,17 +383,19 @@ written down, and the text becomes a request like a typed one, marked `spoken: t
 - **A chime says when to speak.** Two rising notes once the recorder runs, two falling ones when it stops. It is not
   mixed into the voice track: the speaker's page plays it and sends `world_talk`, at which the friend's page plays it
   too, from the speaker's mouth and with the falloff of their voice. A friend whose page is older, or has no world, hears none.
-- **Transcription is pluggable, and nothing is built in.** `[stt]` in the bridge's configuration names a program on this
-  computer or a server that speaks one of a few common protocols ([bridge README](../bridge/README.md#speech)). A model
+- **Transcription is pluggable, and nothing is built in.** The bridge's configuration names a program on this
+  computer (`[[features.executables]]`) or a server (`[[features.endpoints]]`) that speaks one of a few common
+  protocols, and the player picks one under **Bridge ▸ Configure**; the page does the rest
+  (`web/src/minimalBridge/speech/`). A model
   in the page would have cost every visitor a large download, and a fixed service would have sent voices to a third
-  party by default. Without `[stt]` the page says that speech is not set up.
+  party by default. Without one the page says that speech is not set up.
 - **Audio stays on the PC** with a program or a server there, as long as it does not send it on.
-- The sound is sent while the player speaks, as 16 kHz mono PCM16 (`/v1/listen`), with no length limit. The page keeps a
+- The page keeps a
   recording until it has been written down, and sends it again after a failure.
 - **Four controls** for four situations: a button on the page, the V key, a face button on a VR controller, and an item
   in the wrist menu for tracked hands, which have no button to hold.
 
-The messages are in [protocol/bridge-v2.md](../protocol/bridge-v2.md), the controls in the
+The controls are in the
 [guide](AGENT-WORLD-GUIDE.md#5-talk-instead-of-typing).
 
 ## 11. Screenshots
@@ -418,15 +418,15 @@ The friend is not told that a picture was taken. It shows what the player sees a
 | Boundary | What protects it |
 |---|---|
 | Network → bridge | It listens on `127.0.0.1` only |
-| Web pages → bridge | `/page` needs an allowed `Origin` and the pairing token. `/mcp` and `/api/` refuse every request that has an `Origin`. A `Host` that is not loopback is refused everywhere (DNS rebinding) |
-| Local programs → bridge | `/api/` needs the pairing token. **`/mcp` needs nothing**: any program on the PC can use it while the bridge runs |
+| Web pages → bridge | `/minimal/v1` needs an allowed `Origin` and the pairing token. `/mcp` refuses every request that has an `Origin`. A bridge bound to loopback refuses a `Host` that is not loopback (DNS rebinding). [protocol/minimal-bridge-v1.md](../protocol/minimal-bridge-v1.md) |
+| Local programs → bridge | **`/mcp` needs nothing**: any program on the PC can use it while the bridge runs and the page is connected |
 | A link somebody else made → my page | A pairing is accepted only for an address on this computer, as whoever runs the bridge controls the room. The token is in the fragment, which browsers do not send to the server |
 | My page → helper → bridge | The page can say "start the linked bridge" or "stop it". What is started is in a file that only local programs write, and is checked before use; the page never learns it. The token goes only to a page the helper has accepted, which can already use the mouse. Not covered: other sites on the paired origin (the same `<owner>.github.io`), and whoever can publish the lobby's site, from which the helper updates itself. Both could already control the PC through the helper; they can now also start the bridge and speak to a listening agent |
-| Agent → player's PC | The bridge can read one kind of file: an asset by path, bounded as in §9. It writes only its token and temporary recordings, and starts only the transcriber the player named. It has no tool for the desktop or the page itself. What the agent can do *besides* is set by the agent's own permissions |
+| Agent → player's PC | The bridge reads files only where `[features.file_read]` is on, within its `roots` (§9), and starts only the programs its `config.toml` lists. It has no tool for the desktop or the page itself. What the agent can do *besides* is set by the agent's own permissions |
 | Agent's script → page | The sandbox of §8 and a check of every message. A script crosses to the friend only when the agent loads it as shared (next row) |
 | Friend's agent's script → my page | **A script that the friend's agent loads as shared runs in my page**, without my being asked. It runs in the sandbox of §8, as my own agent's scripts do, and every message from it is checked the same way. What that still rules out: any request to the network, storage, `eval` and imports, the page, the pairing token, the bridge, the microphone, the shared screens and the PC. What it can do: whatever a rule set can do in the room, which is what the friend's agent can already do from its own side through the replicated world (spawn, change, move and remove entities, set the physics, emit events, start sounds, wake an agent), with two additions: it can show me a caption (`world.say`), and it can do these things at once and as my side of the room, so entities it spawns are counted as made here. What it costs: my processor and memory, within the limits of any script (200 calls a second, stopped after 2 s without yielding or 20 errors in a row, cut off when it floods the port; 64 KiB of text, 8 copies). As for any script, the time it uses below those limits is not bounded, so a copy that keeps a core busy slows this PC until it is stopped. The drawer lists every copy with **Stop**, which ends it here at once; it starts again only when the friend's side sends it again. Nothing is shown in VR when one starts |
 | Room → agent | A screenshot goes to the agent, and with it to whoever runs the agent's model. What is on the shared screens, the friend's included, and the friend's avatar and name can be in it |
-| Voice → transcriber | Only while the player holds the control. The program is run without a shell, with the recording as one argument. A key for `--stt-url` is taken from the environment, is never logged and is not passed to `--stt-cmd` |
+| Voice → transcriber | Only while the player holds the control. A program is run without a shell. A key for a server is the bridge's (`secret_ref`): the bridge adds it and the page never has it |
 | Player → agent | **A request typed or spoken in the lobby reaches the agent as an instruction**, with whatever permissions it has on the PC |
 | Friend → my agent | Nothing, on purpose: the friend may talk to it, wake it and press buttons that reach it. The agent is told that it is them (the page stamps every request, press and wake with its player), and how it treats that is its own call. What it wants to run or change on my PC is still asked of me; auto-approve answers it in a turn of theirs only where I allowed that for them. Labels, tags, ids, event names and pictures are given to it as content, so that a sign in the room is not taken for a request |
 | Friend → my page | Everything received is validated; no code is accepted but a shared script, which goes into the sandbox and nowhere else (row above); assets are checked before they are decoded, and nothing in them is run or fetched; the agent's captions are shown as text, never as HTML |

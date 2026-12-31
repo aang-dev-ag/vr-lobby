@@ -6,7 +6,7 @@
  * A choice goes by what an agent is still known by afterwards (`Talkable.home`), never by the puppet's
  * id or the conversation's key, which are numbered anew.
  */
-import type { VoiceState } from '../bridgeV2.ts';
+import type { VoiceState } from '../linkFrames.ts';
 import { VOICE_NAME } from './voiceLink.ts';
 
 export const VOICE_CHOICES_KEY = 'vr-lobby.puppetVoices';

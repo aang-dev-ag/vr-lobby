@@ -7,7 +7,7 @@
  * to be signed in to.
  */
 import { ASSISTANT_ID, type AgentPickV2 } from '../../persona/instances.ts';
-import type { Persona, ToolGroup } from '../../world/bridgeV2.ts';
+import type { Persona, ToolGroup } from '../../world/linkFrames.ts';
 
 export const ASSISTANT_NAME = 'Assistant';
 

@@ -6,6 +6,7 @@ import type * as THREE from 'three';
 import { createFieldInput, type FieldInput } from '../persona/field.ts';
 import type { Movable } from '../ui/movable.ts';
 import type { ScenePanel } from '../ui/scenePanel.ts';
+import type { ServicesModel } from '../services/view.ts';
 import type { ConfigActions, ConfigModel, Editing } from './configContent.ts';
 import type { ConfigWindow } from './configWindow.ts';
 import type { Registry, SectionId, Setting } from './registry.ts';
@@ -16,6 +17,8 @@ const LOOK_MS = 250;
 export interface ConfigDoorPage {
   stage: { scene: THREE.Scene; getListenerPose(): { pos: THREE.Vector3; forward: THREE.Vector3 } };
   registry: Registry;
+  /** What the Services tab lists. */
+  services: () => Omit<ServicesModel, 'open'>;
 }
 
 export function createConfigDoor(page: ConfigDoorPage) {
@@ -27,10 +30,11 @@ export function createConfigDoor(page: ConfigDoorPage) {
   let section: SectionId = 'together';
   let editing: Editing | null = null;
   let problem = '';
+  let service: string | null = null;
   let drawn = '';
   let looked = -Infinity;
 
-  const model = (): ConfigModel => ({ section, settings: page.registry.list(), editing, problem });
+  const model = (): ConfigModel => ({ services: { ...page.services(), open: service }, section, settings: page.registry.list(), editing, problem });
 
   const render = (fresh = false): void => {
     if (!window || !content || (!fresh && !window.open)) return;
@@ -59,8 +63,15 @@ export function createConfigDoor(page: ConfigDoorPage) {
   };
 
   const actions: ConfigActions = {
+    service(ref) {
+      finish();
+      service = ref;
+      problem = '';
+      render();
+    },
     section(id) {
       finish();
+      service = null;
       section = id;
       problem = '';
       render();

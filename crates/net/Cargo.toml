@@ -1,0 +1,18 @@
+[package]
+name = "vr-lobby-net"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Persisted tailcat-rs signaling, RFC 5389 STUN and Cloudflare TURN credentials for vr-lobby"
+
+[dependencies]
+anyhow = "1"
+hex = "0.4"
+log = "0.4"
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tailcat = { git = "https://github.com/spullara/tailcat-rs.git", rev = "4a443675afd98bb12e7ca7ad7381c983245a5af3" }
+tokio = { version = "1", features = ["full"] }
+vr-lobby-proto = { path = "../proto" }

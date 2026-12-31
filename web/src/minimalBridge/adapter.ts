@@ -1,9 +1,9 @@
 /**
- * The page's end of the Minimal Bridge (docs/MINIMAL-BRIDGE-PLAN.md §4.3, I2): the same `AgentLink` as
- * world/agentLink.ts, so that the rest of the page does not know which bridge it has. The connection is
- * transport.ts; what the legacy bridge did itself is hosts.ts.
+ * The page's end of the Minimal Bridge (docs/MINIMAL-BRIDGE-PLAN.md §4.3, I2): the `AgentLink` of
+ * world/agentLink.ts, which is all the rest of the page knows of it. The connection is transport.ts;
+ * what the bridge leaves to the page is hosts.ts.
  *
- * Loaded with a dynamic `import()` by world/bridgeRouter.ts: nothing may import it statically.
+ * Loaded with a dynamic `import()` by world/bridgeLink.ts: nothing may import it statically.
  */
 import type { BridgeConfig } from '../world/bridgeSettings.ts';
 import { PERSONA_CHOICE, type AgentInfo, type ChatMessage } from '../world/agentChat.ts';
@@ -19,7 +19,7 @@ import type { WorldChange } from '../world/types.ts';
 import { actingPlayer, changeSide, ownWords, peerOfSide } from '../ui/guest.ts';
 import type { PlayerMessage } from './mcp/sessions.ts';
 import { roomSoundTrial } from '../audio/lobbyOutput.ts';
-import { buildBridgeConfig, prefsChange } from './bridgeConfigView.ts';
+import { buildBridgeConfig, prefsChange, sttPrefsOf } from './bridgeConfigView.ts';
 import type { FederationManager, MinimalBridgePrefs, MinimalStorage, MinimalTransport } from './contracts.ts';
 import { createFederationManager } from './federation.ts';
 import { createHosts, type Hosts } from './hosts.ts';
@@ -45,7 +45,7 @@ export interface MinimalAdapterDeps {
 
 const EMPTY_VIDEO: BridgeVideoState = { sources: [], wanted: [], pictures: [] };
 
-/** A bridge's address may name it by `bridge=minimal` alone, without the path of its socket. */
+/** A bridge's address may leave out the path of its socket. */
 function socketUrl(url: string): string {
   const text = url.trim() || DEFAULT_MINIMAL_URL;
   try {
@@ -317,7 +317,7 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
       prefs,
       agents: current.acp.providers.providers.map((p) => p.id),
       agent: current.acp.providers.active,
-      autoApprove: current.acp.autoApprove,
+      permissions: current.acp.providers.active === null ? null : current.acp.permissionsOf(current.acp.providers.active),
       problem: settingProblem || storageProblem || current.video.soundProblem,
       roomSound: roomSoundTrial(),
     });
@@ -350,11 +350,12 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     const setting = bridgeConfig()?.settings.find((s) => s.key === key);
     if (!current || !manifest || !storage || !setting?.options.some((o) => o.value === value)) return false;
     if (key === 'agent') return current.acp.selectProvider(value);
-    if (key === 'auto_approve') {
-      const done = current.acp.setAutoApprove({ on: value === 'on' });
+    if (key === 'permissions') {
+      const agent = current.acp.providers.active;
+      const done = agent !== null && current.acp.choosePermission(agent, value);
       config = null;
-      // The confirmation is shown on a persona's window, so there has to be one.
-      if (!done) report('Auto-approve is confirmed on a persona’s window: add a persona, then switch it on.');
+      // A mode that does not ask about everything is confirmed on a persona's window, so there has to be one.
+      if (!done) report('That permission mode is confirmed on a persona’s window: add a persona, then choose it.');
       return done;
     }
     const change = prefsChange(key, value, manifest);
@@ -467,7 +468,13 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     get canListen() {
       return live()?.speech.canListen ?? false;
     },
-    listen: (onText) => live()?.speech.listen(onText) ?? null,
+    listen(onText, stt) {
+      const current = live();
+      if (stt === undefined) return current?.speech.listen(onText) ?? null;
+      const manifest = current?.federated.manifest;
+      const chosen = manifest ? sttPrefsOf(manifest, prefs, stt) : null;
+      return chosen ? (current!.speech.listen(onText, chosen) ?? null) : null;
+    },
     get canSendPictures() {
       return connected();
     },
@@ -511,8 +518,6 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
       sendUnlessGone((acp) => (id?.startsWith(PERSONA_CHOICE) ? acp.frontConvo(id.slice(PERSONA_CHOICE.length)) : acp.openSession(id))),
     frontConvo: (key) => sendUnlessGone((acp) => acp.frontConvo(key)),
     archiveSession: (id, archived) => sendUnlessGone((acp) => acp.archiveSession(id, archived)),
-    // The handoff to a desktop app is gone for good.
-    desktopConvo: () => false,
     get canControlConvo() {
       return live()?.acp.canControlConvo ?? false;
     },
@@ -537,7 +542,6 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     resolveChange: (action) => live()?.agentUi.resolveChange(action) ?? false,
     sendPersona: (message) => live()?.personas?.sendPersona(message) ?? false,
     // This bridge runs no scripts of its own, so it never asks.
-    answerScript: () => false,
     mayMove: (caller, target) => live()?.mayMove(caller, target) ?? false,
 
     speechPrefs: {

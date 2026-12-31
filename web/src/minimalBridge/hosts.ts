@@ -1,5 +1,5 @@
 /**
- * Everything the legacy bridge did itself, put together from the parts that now do it in the page: the
+ * Everything the bridge leaves to the page, put together from its parts: the
  * MCP server, the hosted agent, its panel, speech, links, personas and video. adapter.ts runs them over
  * the connection and shows them to the page as an `AgentLink`.
  */
@@ -532,13 +532,18 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
         greeting: (convo) => greeting.add(convo),
         heard: (convo, text, from) => chat.add({ from: 'player', text: from === undefined ? text : `${from}: ${text}`, agent: hostedRef(convo), convo }),
         lost: (line) => chat.amend(line, (m) => ({ ...m, undelivered: true })),
-        autoApproves: (convo) => personas?.autoApproves(convo) ?? false,
+        modeOf: (convo) => personas?.modeOf(convo) ?? null,
+        history: (convo) => chat.history().filter((m) => m.convo === convo && m.event === undefined).map((m) => ({ from: m.from, text: m.text })),
         forget: (convo) =>
           forgetConvos(
             { acp: hosted, mcp, threads, watching: () => (prefs().thread_watches ?? []).map((w) => w.convo), agentUi, wakeHub },
             convo,
           ),
       }),
+      modesOf: (offer) => {
+        const source = hosted.providers.providers.find((p) => offerId(p.id) === offer)?.id;
+        return source === undefined ? [] : hosted.modesOf(source);
+      },
       lender: createPersonaLender({ transport: servers.transport, dsp, prefs, catalog }),
     });
   }
@@ -615,7 +620,6 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
         front = null;
         agentUi.front(null);
       }
-      page.onScriptPrompt?.(null);
     },
     async dispose() {
       mcp.wakes.stop();

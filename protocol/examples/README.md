@@ -18,15 +18,10 @@ Small scenes and games for the [agent world](../../docs/AGENT-WORLD.md), as data
 
 ## Running one
 
-With the [bridge](../../bridge/README.md) running and the lobby page connected:
-
-```sh
-vr-lobby-bridge run-example protocol/examples/01-ball.json protocol/examples/02-goal.json
-```
-
-It joins the bridge as an agent does, over `/mcp`; `--url` names another bridge's. A step that is
-refused ends the run with the error. Running an example twice gives `exists`: clear the world first.
-That does not end the rule sets of 07, 08 and 09; loading them again replaces them.
+No program plays an example into a room any more (`vr-lobby-bridge run-example` was removed with that bridge on
+2026-12-30). An agent in the room can carry out the steps with its tools, as the guide shows. In a room, building
+an example twice gives `exists`: clear the world first. That does not end the rule sets of 07, 08 and 09; loading
+them again replaces them.
 
 ## Format
 
@@ -42,9 +37,9 @@ That does not end the rule sets of 07, 08 and 09; loading them again replaces th
 
 | Field | Meaning |
 |---|---|
-| `title` | Printed when the example runs |
+| `title` | What the example is |
 | `steps` | Carried out in order, each after the one before has succeeded |
-| `op`, `args` | An op of the [page protocol](../bridge-v2.md) and its arguments, `rules_load` included |
+| `op`, `args` | An op of the page (`web/src/minimalBridge/pageOps.ts`) and its arguments, `rules_load` included |
 | `args.file` | For `asset_put` only, in place of `data_b64`: a file next to the example |
 | `wait_s` | Optional: seconds to wait before the step |
 

@@ -1,19 +1,20 @@
 /**
  * The hosted agent of the page: which agent is in use, its open conversations (each with a process of
- * its own), the requests that wait for them, and what the page is told. What the legacy bridge did in
- * `hosted/`, without a bridge: the bridge only runs the processes.
+ * its own), the requests that wait for them, and what the page is told. All of it is here:
+ * the bridge only runs the processes.
  */
-import type { HostedAgent, ProvidersState } from '../../agentUi/types.ts';
+import type { AgentConfigSelector, HostedAgent, ProvidersState } from '../../agentUi/types.ts';
 import type { Bring, PutAway, StartWish } from '../../persona/instances.ts';
-import type { AgentRef } from '../../world/agentChat.ts';
+import type { AgentRef, SessionState } from '../../world/agentChat.ts';
 import { MAX_SESSIONS, type AgentSessions, type SessionInfo } from '../../world/agentChat.ts';
+import { CLASSIFIER_MODE, confirmWords, type PermissionChoice } from '../../agentUi/permissionModes.ts';
 import type { AutoApproveWish } from '../../agentUi/hostedView.ts';
 import type { Mover } from '../moveGate.ts';
 import type { McpIngressManifest } from '../wire.ts';
 import type { AcpCallbacks, AcpHost, MinimalBridgePrefs, MinimalStorage, MinimalTransport } from '../contracts.ts';
 import { ExecChannel, ExecRouter, openHttpChannel, openSocketChannel, type LineChannel } from './client.ts';
 import { agentSources, providersState, type AgentSource, type ConfigKind } from './options.ts';
-import { AutoApprove } from './permissions.ts';
+import { anyUnasked, chosenMode, ModeConfirm, modesOf, optionOf, pickerOf, withAllAsking, withChoice, withModes } from './modeChoice.ts';
 import { introductionOf, lobbyContext, withContext } from './prompts.ts';
 import { openSetup, playerInstructions, record, wire, type ActivityKind } from './setup.ts';
 import { defaultPrefs, updatePrefs } from '../storage.ts';
@@ -87,8 +88,22 @@ export interface MinimalAcpHost extends AcpHost {
   readonly returning: Promise<void> | null;
   /** Who a conversation is heard as; null when it is not open. */
   agentOf(convo: string): AgentRef | null;
-  /** Whether the owner's switch lets what is asked through (Bridge, Configure). */
+  /** What it is doing; nothing where the conversation is not open. */
+  stateOfConvo(convo: string): SessionState | undefined;
+  /** Whether any agent here is to run in a mode that does not ask about everything (Bridge, Configure). */
   readonly autoApprove: boolean;
+  /** The permission modes to choose among for an agent, and the one chosen; null for one that is not here. */
+  permissionsOf(source: string): AgentConfigSelector | null;
+  /** What they do, in words, for a picker (agentUi/permissionModes.ts). */
+  modesOf(source: string): PermissionChoice[];
+  /**
+   * The owner chooses the permission mode `mode` for every conversation of an agent. One that does not ask
+   * about everything goes on only when they confirm it on the window of the agent in front; false when it
+   * is not among the agent's modes, or there is no window to confirm it on.
+   */
+  choosePermission(source: string, mode: string): boolean;
+  /** What decides the mode of an agent may have changed (an approval of a persona): those that run follow. */
+  syncModes(): void;
   /** Which instance a conversation is, as the gate for moving others' bodies asks about it (moveGate.ts). */
   instanceOf(convo: string): Omit<Mover, 'guest'> | null;
   busy(convo: string): boolean;
@@ -122,7 +137,7 @@ class Host implements MinimalAcpHost {
   private readonly records: Records;
   private readonly comeback: Comeback;
   private readonly timeouts: Timeouts;
-  private readonly auto: AutoApprove;
+  private readonly confirm: ModeConfirm;
   private readonly off: () => void;
   private readonly parker: ReturnType<typeof setInterval> | undefined;
   private readonly idleParkMs: number;
@@ -151,7 +166,7 @@ class Host implements MinimalAcpHost {
     this.records = new Records(opts.storage);
     this.comeback = new Comeback(this.records);
     this.timeouts = { ...DEFAULT_TIMEOUTS, ...opts.timeouts };
-    this.auto = new AutoApprove(this.timeouts.confirm, () => this.publish());
+    this.confirm = new ModeConfirm(this.timeouts.confirm, () => this.publish());
     this.off = opts.transport.onState((state) => {
       if (state === 'connected' && this.wanted) this.attach().catch((e: unknown) => console.warn('the agent could not be taken up again', e));
       this.publish();
@@ -184,14 +199,32 @@ class Host implements MinimalAcpHost {
     const slot = this.connected ? this.frontSlot : undefined;
     if (!slot) return null;
     const agent = viewOf(slot);
-    if (this.auto.on) agent.auto_approve = true;
-    else if (this.auto.confirm !== null) agent.confirm = { id: this.auto.confirm, kind: 'auto_approve' };
+    // Before the agent has said which modes it has: what it had last, with the one chosen.
+    agent.permissions ??= pickerOf(this.prefs, slot.source);
+    const { pending } = this.confirm;
+    if (pending) agent.confirm = { id: pending.id, kind: 'auto_approve', title: confirmWords(pending.choice, pending.source === slot.source ? agent.name : pending.source) };
     return agent;
   }
 
-  /** The owner's switch as it stands, also with nobody in the room. */
   get autoApprove(): boolean {
-    return this.auto.on;
+    return anyUnasked(this.prefs);
+  }
+
+  modesOf(source: string): PermissionChoice[] {
+    const live = this.slots.find((s) => s.source === source && s.session)?.session?.permissionModes();
+    return modesOf(this.prefs, source, live);
+  }
+
+  permissionsOf(source: string): AgentConfigSelector | null {
+    if (!this.sources.some((s) => s.id === source)) return null;
+    const options = this.modesOf(source);
+    const chosen = chosenMode(this.prefs, source);
+    const current = options.find((o) => o.id === chosen) ?? options.find((o) => !o.confirm) ?? options[0];
+    return current ? { current: current.id, options: options.map(optionOf) } : null;
+  }
+
+  syncModes(): void {
+    for (const slot of this.slots) slot.session?.syncMode();
   }
 
   get providers(): ProvidersState {
@@ -334,25 +367,27 @@ class Host implements MinimalAcpHost {
   }
 
   /** What its persona sets. The plain persona of an agent goes by what the player chose for that agent. */
-  private settingsOf(slot: Slot): { introduction?: string | undefined; model?: string | undefined; effort?: string | undefined; autoApprove: () => boolean } {
+  private settingsOf(slot: Slot): { introduction?: string | undefined; model?: string | undefined; effort?: string | undefined; mode: () => string | null } {
     const { persona } = slot;
     const introduction = introductionOf(persona, [playerInstructions(slot.source), this.opts.about?.(slot.key) ?? ''].filter(Boolean).join('\n'));
-    // The owner's switch for all (Bridge, Configure): everything hosted here, but never in a turn of the friend's.
-    const switched = (): boolean => this.auto.on && this.slot(slot.key)?.player !== 'friend';
-    // With it off, a persona approves by itself only where its owner allowed that.
+    const friends = (): boolean => this.slot(slot.key)?.player === 'friend';
+    // The owner's choice for this agent (Bridge, Configure): everything that runs on it, but never in a turn of
+    // the friend's, which is asked about.
+    const ofAgent = (): string | null => (friends() ? null : chosenMode(this.prefs, slot.source));
+    // A persona runs in a mode of its own where its owner allowed it one.
     if (persona) {
-      const rawApprove = persona.autoApprove;
-      // A function asks the grants itself; a plain yes is the owner's own, so it does not reach a friend's turn.
-      const approve = typeof rawApprove === 'function' ? rawApprove : () => rawApprove === true && this.slot(slot.key)?.player !== 'friend';
-      return { introduction, model: persona.model, effort: persona.effort, autoApprove: () => switched() || approve() };
+      const raw = persona.mode;
+      // A function asks the approvals itself; a plain mode is the owner's own, so it does not reach a friend's turn.
+      const own = typeof raw === 'function' ? raw : () => (friends() ? null : raw);
+      return { introduction, model: persona.model, effort: persona.effort, mode: () => own() ?? ofAgent() };
     }
     const chosen = this.prefs.agent === slot.source ? this.prefs : undefined;
-    return { introduction, model: chosen?.model, effort: chosen?.effort, autoApprove: switched };
+    return { introduction, model: chosen?.model, effort: chosen?.effort, mode: ofAgent };
   }
 
   private session(slot: Slot, channel: LineChannel, tag: string): AcpSession {
     slot.channel = channel instanceof ExecChannel ? channel : null;
-    const { introduction, model, effort, autoApprove } = this.settingsOf(slot);
+    const { introduction, model, effort, mode } = this.settingsOf(slot);
     const session: AcpSession = new AcpSession(channel, {
       introduction,
       name: slot.source,
@@ -362,7 +397,7 @@ class Host implements MinimalAcpHost {
       timeouts: this.timeouts,
       defaultModel: model,
       defaultEffort: effort,
-      autoApprove,
+      mode,
       tap: (to, line) => wire(nameOf(slot), to, line),
       next: () => ++this.counter,
       emit: (event) => {
@@ -485,9 +520,13 @@ class Host implements MinimalAcpHost {
     const { callbacks } = this.opts;
     const front = slot.key === this.front;
     switch (event.type) {
-      case 'changed':
+      case 'changed': {
+        // What it offers is kept, to be chosen among before it has started the next time.
+        const offered = slot.session?.permissionModes() ?? [];
+        if (withModes(this.prefs, slot.source, offered)) this.savePrefs((prefs) => withModes(prefs, slot.source, offered) ?? prefs);
         this.onStatus(slot);
         break;
+      }
       case 'sent':
         this.changed(slot, true);
         break;
@@ -821,17 +860,47 @@ class Host implements MinimalAcpHost {
     return this.connected && (this.frontSlot?.session?.answerPermission(id, optionId) ?? false);
   }
 
-  setAutoApprove({ on, id, permissionId }: AutoApproveWish): boolean {
+  /**
+   * The owner chooses a permission mode for the agent in front (`mode`), answers the confirmation of one
+   * (`id`), or has every agent ask again (`on: false`). A mode that does not ask about everything goes on
+   * only with the confirmation, which is shown on the agent's window.
+   */
+  setAutoApprove({ on, id, permissionId, mode }: AutoApproveWish): boolean {
     if (!this.connected) return false;
-    const status = this.frontSlot ? viewOf(this.frontSlot).status : 'stopped';
-    // Asked only of an agent that could ask something.
-    if (on && id === undefined && status !== 'idle' && status !== 'working' && status !== 'waiting-permission') return false;
-    const confirmed = this.auto.wish({ on, ...(id !== undefined ? { id } : {}) });
-    if (this.prefs.auto_approve !== this.auto.on) {
-      const on = this.auto.on;
-      this.savePrefs((prefs) => ({ ...prefs, auto_approve: on }));
+    const front = this.frontSlot;
+    if (!on) {
+      // A no to the confirmation changes nothing else.
+      if (this.confirm.pending) this.confirm.drop();
+      else this.savePrefs(withAllAsking);
+    } else if (id !== undefined) {
+      const taken = this.confirm.take(id);
+      if (!taken) return false;
+      this.savePrefs((prefs) => withChoice(prefs, taken.source, taken.choice));
+      if (permissionId !== undefined) front?.session?.allowWaiting(permissionId);
+    } else {
+      // Without a mode: the agent's own `auto` one, which the old switch stands for.
+      return front !== undefined && this.choosePermission(front.source, mode ?? CLASSIFIER_MODE);
     }
-    if (confirmed && permissionId !== undefined) this.frontSlot?.session?.allowWaiting(permissionId);
+    // Every agent that runs follows it now, not at its next start.
+    this.syncModes();
+    this.publish();
+    return true;
+  }
+
+  choosePermission(source: string, mode: string): boolean {
+    const choice = this.connected ? this.modesOf(source).find((m) => m.id === mode) : undefined;
+    if (!choice) return false;
+    if (!choice.confirm) {
+      this.confirm.drop();
+      this.savePrefs((prefs) => withChoice(prefs, source, choice));
+      this.syncModes();
+    } else {
+      // The question is shown on the window of the agent in front, which has to be one that could ask something.
+      const status = this.frontSlot ? viewOf(this.frontSlot).status : 'stopped';
+      if (status !== 'idle' && status !== 'working' && status !== 'waiting-permission') return false;
+      this.confirm.ask(source, choice);
+    }
+    this.publish();
     return true;
   }
 
@@ -856,6 +925,11 @@ class Host implements MinimalAcpHost {
   busy(convo: string): boolean {
     const slot = this.slot(convo);
     return slot !== undefined && (isBusy(viewOf(slot).status) || slot.waiting.length > 0);
+  }
+
+  stateOfConvo(convo: string): SessionState | undefined {
+    const slot = this.slot(convo);
+    return slot ? stateOf(slot) : undefined;
   }
 
   cancelConvo(convo: string): void {
@@ -981,7 +1055,6 @@ class Host implements MinimalAcpHost {
     if (!this.loaded) {
       const prefs = await this.opts.storage.get('prefs', PREFS_KEY);
       if (prefs) this.prefs = prefs;
-      this.auto.on = this.prefs.auto_approve;
       await this.records.load();
       this.serial = Math.max(this.serial, this.prefs.conversations ?? 0, this.records.claimKeys());
       this.comeback.expect();
@@ -1124,7 +1197,7 @@ class Host implements MinimalAcpHost {
     this.disposed = true;
     this.comeback.dispose();
     clearInterval(this.parker);
-    this.auto.drop();
+    this.confirm.drop();
     this.off();
     this.offManifest?.();
     // The processes stay for the next page, within their grace time.

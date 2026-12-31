@@ -1,8 +1,8 @@
 /**
- * The agent panel as the bridge sends it: `protocol/agent-ui.md` (normative). The bridge checks a
- * document strictly before it sends it; the readers here check again, tolerantly, so that a bad frame
- * can never make the page throw or allocate without bound. The same limits exist in
- * `bridge/crates/agent-ui/`; `protocol/agent-ui-vectors.json` compares the two.
+ * The agent panel as its host gives it: `protocol/agent-ui.md` (normative). The host
+ * (minimalBridge/agentUi/validator.ts) checks a document strictly before it shows it; the readers here
+ * check again, tolerantly, so that a bad frame can never make the page throw or allocate without bound.
+ * `protocol/agent-ui-vectors.json` holds both to the same limits.
  */
 
 export const PANEL_VERSION = 1;
@@ -205,6 +205,8 @@ export interface ProvidersState {
 export interface ConfigChoice {
   value: string;
   name: string;
+  /** What choosing it does, in a few words. */
+  note?: string;
 }
 
 export interface AgentConfigSelector {
@@ -226,10 +228,15 @@ export interface HostedAgent {
   model?: AgentConfigSelector;
   /** Selectable ACP effort / thought level options, when exposed by the agent. */
   effort?: AgentConfigSelector;
-  /** The player has switched auto-approve on: what the agent asks is allowed without asking them. */
-  auto_approve?: true;
-  /** The player is to confirm that auto-approve goes on. */
-  confirm?: { id: string; kind: 'auto_approve' };
+  /**
+   * The agent's permission modes, by its own ids and names, and the one its owner chose for it. Where this is
+   * there, it is what the player chooses among.
+   */
+  permissions?: AgentConfigSelector;
+  /** Why the agent is not in the mode chosen for it, and asks every time: it has no such mode, or did not take it. */
+  permission_note?: string;
+  /** The player is to confirm that the mode of `title` goes on. `title` is the host's own question. */
+  confirm?: { id: string; kind: 'auto_approve'; title?: string };
   /** The player stopped this conversation; queued prompts and wakes wait until it is resumed. */
   paused?: true;
 }
@@ -257,7 +264,6 @@ const ACTIONS: readonly ActionKind[] = [
 const STATUSES: readonly AgentStatus[] = ['starting', 'idle', 'working', 'waiting-permission', 'error', 'stopped'];
 const OPTION_KINDS: readonly PermissionOptionKind[] = ['allow_once', 'allow_always', 'reject_once', 'reject_always'];
 const PROVIDER_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
-const PROVIDER_TRANSPORTS: readonly ProviderTransport[] = ['stdio', 'relay', 'ws', 'http'];
 
 // The characters §3 has the bridge remove: controls, zero-width and bidirectional controls.
 const STRIP_KEEP_NEWLINE = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
@@ -587,33 +593,11 @@ function readConfigSelector(raw: unknown, maxOptions: number): AgentConfigSelect
     if (seen.has(item.value)) continue;
     seen.add(item.value);
     const name = cleanText(item.name, MAX_CONFIG_NAME_CHARS) || cleanText(item.value, MAX_CONFIG_NAME_CHARS);
-    options.push({ value: item.value, name });
+    const note = cleanText(item.note, MAX_CONFIG_NAME_CHARS);
+    options.push({ value: item.value, name, ...(note ? { note } : {}) });
   }
   if (options.length === 0) return undefined;
   return { current: raw.current, options };
-}
-
-/** Reads the `providers` event safely. Never throws. */
-export function readProviders(raw: unknown): ProvidersState {
-  const empty: ProvidersState = { active: null, providers: [] };
-  try {
-    if (!isObj(raw) || !Array.isArray(raw.providers)) return empty;
-    const providers: ProviderInfo[] = [];
-    const seen = new Set<string>();
-    for (let i = 0; i < raw.providers.length && providers.length < MAX_PROVIDERS; i++) {
-      const p: unknown = raw.providers[i];
-      if (!isObj(p) || typeof p.id !== 'string' || !PROVIDER_ID_RE.test(p.id) || seen.has(p.id)) continue;
-      const transport = typeof p.transport === 'string' && (PROVIDER_TRANSPORTS as readonly string[]).includes(p.transport)
-        ? (p.transport as ProviderTransport)
-        : 'stdio';
-      seen.add(p.id);
-      providers.push({ id: p.id, name: cleanText(p.name, 24) || p.id, transport });
-    }
-    const active = typeof raw.active === 'string' && seen.has(raw.active) ? raw.active : null;
-    return { active, providers };
-  } catch {
-    return empty;
-  }
 }
 
 /** The agent of an `agent` frame, or null. Never throws. */
@@ -633,10 +617,14 @@ export function readAgent(raw: unknown): HostedAgent | null {
     if (model) agent.model = model;
     const effort = readConfigSelector(raw.effort, MAX_EFFORT_OPTIONS);
     if (effort) agent.effort = effort;
-    if (raw.auto_approve === true) agent.auto_approve = true;
-    else if (isObj(raw.confirm) && raw.confirm.kind === 'auto_approve' && typeof raw.confirm.id === 'string' && raw.confirm.id !== '' && raw.confirm.id.length <= 200) {
-      agent.confirm = { id: raw.confirm.id, kind: 'auto_approve' };
+    if (isObj(raw.confirm) && raw.confirm.kind === 'auto_approve' && typeof raw.confirm.id === 'string' && raw.confirm.id !== '' && raw.confirm.id.length <= 200) {
+      const title = cleanText(raw.confirm.title, MAX_TEXT);
+      agent.confirm = { id: raw.confirm.id, kind: 'auto_approve', ...(title ? { title } : {}) };
     }
+    const permissions = readConfigSelector(raw.permissions, MAX_EFFORT_OPTIONS);
+    if (permissions) agent.permissions = permissions;
+    const note = cleanText(raw.permission_note, 240);
+    if (note) agent.permission_note = note;
     if (raw.paused === true) agent.paused = true;
     return agent;
   } catch {
