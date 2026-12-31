@@ -1,6 +1,5 @@
 import type { PhysicsBackend, PhysicsBackendFactory, PhysicsConfig } from '../types.ts';
 import { createNoneBackend } from './noneBackend.ts';
-import { createRapierBackend } from './rapierBackend.ts';
 import { createSimpleBackend } from './simpleBackend.ts';
 
 const factories = new Map<string, PhysicsBackendFactory>();
@@ -24,4 +23,5 @@ export async function createPhysicsBackend(config: PhysicsConfig): Promise<Physi
 
 registerPhysicsBackend('none', async () => createNoneBackend());
 registerPhysicsBackend('simple', async (config) => createSimpleBackend(config));
-registerPhysicsBackend('rapier', createRapierBackend);
+// Its adapter is loaded with the engine, so that neither is part of the page until a room asks for it.
+registerPhysicsBackend('rapier', async (config) => (await import('./rapierBackend.ts')).createRapierBackend(config));
