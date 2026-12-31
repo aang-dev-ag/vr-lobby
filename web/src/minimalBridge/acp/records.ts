@@ -24,6 +24,8 @@ export interface AcpRecord extends StoredSession {
   front?: boolean;
   /** Its own for good: its lines, panel, pictures and place are filed under it. */
   key?: string;
+  /** It stands in the room, or did when the page was left: then it stands there again. */
+  standing?: boolean;
   /** The persona it is an instance of, and as which version; without one, the plain persona of `source`. */
   persona?: { id: string; version: string; recipe?: Persona };
   /** Its number among its persona's instances: "Scout 2". */
@@ -142,8 +144,13 @@ export class Records {
     return this.chain;
   }
 
+  /**
+   * The write is asked of the storage at once, not after those before it: a page that is being reloaded has no time
+   * for one after the other, and the database keeps the order they were asked in.
+   */
   private queue(write: () => Promise<void>): void {
     // A full or closed database loses the memory of a conversation, not the conversation.
-    this.chain = this.chain.then(write).catch((e: unknown) => console.warn('a conversation could not be saved', e));
+    const written = new Promise<void>((done) => done(write())).catch((e: unknown) => console.warn('a conversation could not be saved', e));
+    this.chain = Promise.all([this.chain, written]).then(() => undefined);
   }
 }

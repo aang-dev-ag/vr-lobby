@@ -372,6 +372,9 @@ export function createPersonas(opts: PersonaOptions) {
   const adopted = new Set<string>();
   let plain: readonly string[] = [];
   const takeUp = (): void => {
+    // The host tells of them while the link is still coming up, when nothing can be sent to it. Asked then,
+    // they would count as taken up and never come back; it tells again once the link is there.
+    if (!model.bridge) return;
     for (const offer of plain) {
       if (adopted.has(offer) || !model.me || !model.mine?.agents.some((o) => o.id === offer)) continue;
       const id = `helper-${offer.toLowerCase().replace(/[^a-z0-9_-]/g, '')}`.slice(0, 24);
@@ -386,7 +389,9 @@ export function createPersonas(opts: PersonaOptions) {
       const frame: AdoptFrame = { type: 'persona.adopt', persona: forBridge(helper) as PersonaV2 };
       opts.sendBridge(frame as unknown as PageMessage);
     }
-    for (const x of model.putAway ?? []) {
+    // In the order they were made, not the last changed first: what stands longest stays so (keys end in a number).
+    const made = (instance: string): number => Number(instance.replace(/\D/g, '')) || 0;
+    for (const x of [...(model.putAway ?? [])].sort((a, b) => made(a.instance) - made(b.instance))) {
       if (!x.live || restored.has(x.instance)) continue;
       restored.add(x.instance);
       // Quietly: a reload is no time for a question or a notice.

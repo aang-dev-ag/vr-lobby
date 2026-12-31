@@ -3,6 +3,7 @@
  * persona instance lookup/refresh/put-away, recovery candidates, and idle parking.
  */
 import { instanceName, type Bring, type PutAway, type StartWish } from '../../persona/instances.ts';
+import { stoodThere } from './comeback.ts';
 import type { AcpRecord, Records } from './records.ts';
 import type { LiveState } from './session.ts';
 import { nameOf, personaOf, viewOf, type PersonaTalk, type Slot } from './slot.ts';
@@ -43,6 +44,7 @@ export function buildRecord(
   if (slot.persona) {
     const { id, version, recipe } = slot.persona;
     record.persona = { id, version, ...(recipe ? { recipe } : {}) };
+    record.standing = true;
   }
   if (live) {
     record.live = live;
@@ -157,11 +159,13 @@ export function listPutAway(records: Records, slots: readonly Slot[]): PutAway[]
   for (const r of records.personas()) {
     const recipe = r.persona?.recipe;
     if (!recipe || r.archived || r.key === undefined || slots.some((s) => s.key === r.key)) continue;
+    // Put away, it is neither marked as standing nor has a process: with either it was in the room when the page
+    // was left. Those are all told, whatever the others of their persona.
+    const stood = stoodThere(r);
     const count = many.get(recipe.id) ?? 0;
-    if (count >= MAX_PUT_AWAY) continue;
-    many.set(recipe.id, count + 1);
-    // Put away, its process is not kept: one with a process was in the room when the page was left.
-    const ran = r.live ? { live: true as const } : {};
+    if (!stood && count >= MAX_PUT_AWAY) continue;
+    if (!stood) many.set(recipe.id, count + 1);
+    const ran = stood ? { live: true as const } : {};
     out.push({ instance: r.key, persona: recipe, name: r.label ?? instanceName(recipe.name, r.nth ?? 1), title: r.title ?? '', ...ran });
   }
   return out;
@@ -187,7 +191,7 @@ export const plainSources = (records: Records): string[] => [...new Set(records.
 export function adoptPlain(records: Records, source: string, persona: NonNullable<AcpRecord['persona']>): void {
   let nth = 0;
   for (const r of records.of(source).filter((r) => r.prompted && !r.archived).reverse()) {
-    const { live: _live, front: _front, ...kept } = r;
+    const { live: _live, front: _front, standing: _standing, ...kept } = r;
     records.put({ ...kept, persona, nth: ++nth, key: r.key ?? `was:${r.id}` }, true);
   }
 }

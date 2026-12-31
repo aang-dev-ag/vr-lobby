@@ -59,6 +59,12 @@ the plan's audit of `bridge/` and its research, not measured on this code.
 - History, panels, behaviors, pictures, approvals and instance notes (`memories`) go in IndexedDB (`vr-lobby.minimal-bridge.v1`): `localStorage`
   has about 5 MiB for the whole origin and `savedGames.ts` already uses it.
 
+- Coming back after a reload (2026-12-30): the page asks for each instance again (`persona.start`, `quiet`) once the
+  link is up; the record's `standing` says who was in the room, `acp/comeback.ts` puts the one in front back and holds
+  what is said until it is there. Traps: `beforeunload` disposes everything, so nothing on that path may put an
+  instance away, and a storage write that is chained behind another is lost (ask for it at once). `exec.list` answers
+  come out of order.
+
 ## Bridge
 
 - A reload must not kill a running agent turn: `stdio-lines` processes outlive the socket for a grace time and are

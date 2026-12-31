@@ -505,6 +505,17 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     ...(page.createPeer ? { createPeer: page.createPeer } : {}),
   });
 
+  /** What the player typed or said. */
+  const takeRequest = (request: PlayerMessage): void => {
+    // Right after a reload it is for the one they had in front, which may not stand yet.
+    const back = hosted.returning;
+    if (back) return void back.then(() => takeRequest(request));
+    const outcome = request.source === 'voice' ? command(request.text) : null;
+    if (outcome === null) return mcp.hub.playerRequest(request satisfies PlayerRequest);
+    const convo = hosted.sessions?.front;
+    chat.add({ from: 'player', text: request.text, spoken: true, host: outcome, ...(convo && CONVO_KEY.test(convo) ? { convo } : {}) });
+  };
+
   return {
     federated,
     mcp,
@@ -516,12 +527,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     personas,
     video,
     wakeHub: activeWakeHub,
-    request(request) {
-      const outcome = request.source === 'voice' ? command(request.text) : null;
-      if (outcome === null) return mcp.hub.playerRequest(request satisfies PlayerRequest);
-      const convo = hosted.sessions?.front;
-      chat.add({ from: 'player', text: request.text, spoken: true, host: outcome, ...(convo && CONVO_KEY.test(convo) ? { convo } : {}) });
-    },
+    request: takeRequest,
     mayMove(caller, target) {
       const who = mover(caller);
       return who !== null && personas !== null && personas.moves.now(who, target);
@@ -542,7 +548,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     async dispose() {
       mcp.wakes.stop();
       threads.stop();
-      // Personas first: their conversations end with them, while the agent host still can end them.
+      // Personas first: they let go of their conversations, which the agent host then leaves to the next page.
       provideAgentSetup(null);
       personas?.dispose();
       agentUi.dispose();
