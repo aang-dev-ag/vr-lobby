@@ -391,7 +391,7 @@ below have a fixed meaning; a rule set can use any other name (§8).
 - With the engine `none` there are no contacts and no overlaps.
 - `rules` is only for showing the player what runs, and a receiver ignores one whose `data` is not of that form. A side
   sends one for each running set when the two worlds have been joined (§4), and may repeat it. Whoever receives them
-  forgets them when the channel closes. A side runs at most 8 sets.
+  forgets them when the channel closes. A side runs at most 16 sets.
 
 ## 7. Assets
 
@@ -510,7 +510,7 @@ them drops them as unknown types, and the script then runs at its home alone.
   before it parses. `load` is the same in all parts of one sending and differs from the sender's earlier ones.
 - A receiver starts over at a `part` of 0 and forgets the parts it has when one arrives that is not the next of the same
   `load` and `parts`. With the last part it ends a copy of that `name` that it runs, checks the script and the variables
-  like those of a local load, and starts the copy; if they are out of range it starts nothing. It holds at most 8 copies
+  like those of a local load, and starts the copy; if they are out of range it starts nothing. It holds at most 16 copies
   and refuses more.
 - `world_script_end` ends the copy of that `name`, and drops parts received for it. The home side sends it when its set
   stops for any reason or is replaced; a replacement is an end followed by new parts.

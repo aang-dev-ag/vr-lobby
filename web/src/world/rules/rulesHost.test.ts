@@ -333,13 +333,13 @@ describe('the host', () => {
     expect(notes).toEqual([true, false, true, false]);
   });
 
-  it('holds 8, and makes room by forgetting one that is over', () => {
+  it('holds 16, and makes room by forgetting one that is over', () => {
     const host = makeHost();
-    for (let i = 0; i < 8; i++) table(host, [say('x')], {}, `s${i}`);
-    expect(() => table(host, [say('x')], {}, 'ninth')).toThrow(/8 rule sets running \(s0, s1/);
+    for (let i = 0; i < 16; i++) table(host, [say('x')], {}, `s${i}`);
+    expect(() => table(host, [say('x')], {}, 'one-more')).toThrow(/16 rule sets running \(s0, s1/);
     host.stop('s3');
-    table(host, [say('x')], {}, 'ninth');
-    expect(host.list().map((s) => s.name)).toEqual(['s0', 's1', 's2', 's4', 's5', 's6', 's7', 'ninth']);
+    table(host, [say('x')], {}, 'one-more');
+    expect(host.list().map((s) => s.name)).toEqual([...Array.from({ length: 16 }, (_, i) => `s${i}`).filter((n) => n !== 's3'), 'one-more']);
   });
 
   it('follows the names of the friend’s sets, and nothing else about them', () => {
@@ -352,7 +352,7 @@ describe('the host', () => {
     tell({ name: 'x', on: 'yes' });
     expect(host.friendSets()).toEqual(['theirs']);
     for (let i = 0; i < 20; i++) tell({ name: `n${i}`, on: true });
-    expect(host.friendSets()).toHaveLength(8);
+    expect(host.friendSets()).toHaveLength(16);
     tell({ name: 'theirs', on: false });
     expect(host.friendSets()).not.toContain('theirs');
     expect(host.list()).toEqual([]);
