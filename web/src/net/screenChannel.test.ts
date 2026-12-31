@@ -39,6 +39,7 @@ function setup() {
     send: (m) => void sent.push(m),
     renegotiate,
     prepare: () => {},
+    voice: () => undefined,
     onFriendScreens: (s) => void friend.push(s),
   });
   return { ...connection, channel, sent, friend, renegotiate };
@@ -72,6 +73,42 @@ describe('the screens over a connection', () => {
     renegotiate.mockClear();
     await channel.set([screen('b'), screen('c')]);
     expect(renegotiate).not.toHaveBeenCalled();
+  });
+
+  it('sends a screen’s sound only to a friend who says they can take it', async () => {
+    const { channel, sent, transceivers } = setup();
+    channel.setFriendVersion(2);
+    const sound = {} as MediaStreamTrack;
+    await channel.set([{ ...screen('a'), sound }]);
+    // A build from before would take a second audio section for the voice.
+    expect(transceivers).toHaveLength(1);
+    expect((sent.at(-1) as Extract<ControlMessage, { type: 'screens' }>).screens[0]).not.toHaveProperty('sound_mid');
+
+    expect(channel.setFriendHears(true)).toBe(true);
+    await channel.set([{ ...screen('a'), sound }]);
+    expect(transceivers[1]).toMatchObject({ direction: 'sendonly', sender: { track: sound } });
+    const msg = sent.at(-1) as Extract<ControlMessage, { type: 'screens' }>;
+    expect(isControlMessage(msg)).toBe(true);
+    expect(msg.screens[0]).toMatchObject({ mid: '0', sound_mid: '1' });
+    expect(channel.carriesSound(transceivers[1].sender as unknown as RTCRtpSender)).toBe(true);
+
+    await channel.set([screen('a')]);
+    expect(transceivers[1]).toMatchObject({ direction: 'inactive', sender: { track: null } });
+    expect((sent.at(-1) as typeof msg).screens[0]).not.toHaveProperty('sound_mid');
+    await channel.set([{ ...screen('a'), sound }]);
+    expect(transceivers).toHaveLength(2);
+  });
+
+  it('gives the friend’s sound with the screen it belongs to', () => {
+    const { channel, friend } = setup();
+    const entry = { id: 'x', mid: '3', sound_mid: '4', label: 'X', width: 1, height: 1, pos: [0, 1, 0] as [number, number, number], yaw: 0, pitch: 0, size: 2 };
+    channel.handle({ type: 'screens', peer_id: 1, screens: [entry] });
+    const sound = {} as MediaStreamTrack;
+    channel.friendSound('4', sound);
+    expect(friend.at(-1)?.[0].sound).toBe(sound);
+    const { sound_mid: _, ...silent } = entry;
+    channel.handle({ type: 'screens', peer_id: 1, screens: [silent] });
+    expect(friend.at(-1)?.[0].sound).toBeUndefined();
   });
 
   it('does not shrink a shared screen for the pictures of the room’s windows beside it', async () => {

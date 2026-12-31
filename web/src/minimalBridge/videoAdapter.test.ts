@@ -47,7 +47,7 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));
 };
 
-function setup(video: Record<string, VideoStreamPrefs> = {}, extra: { version?: number; screen_sound?: boolean; answerSdp?: string } = {}) {
+function setup(video: Record<string, VideoStreamPrefs> = {}, extra: { version?: number; screen_sound?: boolean; screen_sound_here?: boolean; answerSdp?: string } = {}) {
   const sent: PageFrame[] = [];
   const peers: FakePeer[] = [];
   const states: BridgeVideoState[] = [];
@@ -59,7 +59,7 @@ function setup(video: Record<string, VideoStreamPrefs> = {}, extra: { version?: 
       return true;
     },
   };
-  const prefs = { version: 1, video, auto_approve: false, lend: false, remotes: [], screen_sound: extra.screen_sound };
+  const prefs = { version: 1, video, auto_approve: false, lend: false, remotes: [], screen_sound: extra.screen_sound, screen_sound_here: extra.screen_sound_here };
   const storage = { get: async () => prefs } as unknown as MinimalStorage;
   const host = createMinimalVideoHost({
     transport,
@@ -133,6 +133,16 @@ describe('the sound', () => {
       await settle();
       expect(t.sent[0]).toMatchObject({ type: 'video.start' });
       expect((t.sent[0] as { audio?: boolean }).audio).toBe(asked);
+    }
+  });
+
+  it('is marked for playing here only when the screens are another computer’s', async () => {
+    for (const elsewhere of [false, true]) {
+      const t = setup({}, { version: 3, screen_sound: true, screen_sound_here: elsewhere });
+      const peer = await t.watch('laptop');
+      peer.ontrack!({ receiver: {}, track: { kind: 'video', contentHint: '' } });
+      peer.ontrack!({ receiver: {}, track: { kind: 'audio' } });
+      expect(t.host.state.pictures[0]!.audioHere).toBe(elsewhere ? true : undefined);
     }
   });
 

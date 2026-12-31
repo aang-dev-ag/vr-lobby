@@ -20,6 +20,8 @@ export interface SharedScreen {
   usable?: boolean;
   /** A picture of a window or panel of the room: mostly still, so it takes nothing from what the screens get. */
   mirrored?: boolean;
+  /** What the screen plays, for a friend who can take it. */
+  sound?: MediaStreamTrack;
 }
 
 /** One of the friend's. */
@@ -33,6 +35,8 @@ export interface FriendScreen {
   stream: MediaStream | null;
   /** We can press it and type in it. */
   usable?: boolean;
+  /** What it plays. */
+  sound?: MediaStreamTrack;
 }
 
 /** What survives a live update; platform objects and plain data only. */
@@ -43,9 +47,15 @@ export interface ScreenHandoff {
   friendList: WireScreen[] | null;
   friendState: { label: string; width: number; height: number } | null;
   limits: ScreenLimits;
+  /** Absent from a build that sent no screen sound, as are the three below. */
+  soundSenders?: Array<[string, RTCRtpSender]>;
+  spareSound?: RTCRtpSender[];
+  friendHears?: boolean;
 }
 
 export interface ScreenChannelDeps {
+  /** The audio section that is the voice; every other one is a screen's sound. */
+  voice: () => RTCRtpTransceiver | undefined;
   peerId: number;
   pc: () => RTCPeerConnection | null;
   send: (msg: ControlMessage) => void;
@@ -63,6 +73,12 @@ export class ScreenChannel {
   /** Senders of screens that are gone, to be used again: a connection never drops a media section. */
   private spare: RTCRtpSender[] = [];
   private friendVersion = 1;
+  private readonly soundSenders = new Map<string, RTCRtpSender>();
+  private spareSound: RTCRtpSender[] = [];
+  /** The friend said they can take a screen's sound. */
+  private friendHears = false;
+  /** The friend's screen sound by `mid`. */
+  private readonly sounds = new Map<string, MediaStreamTrack>();
   private limits: ScreenLimits = DEFAULT_SCREEN_LIMITS;
   private readonly applied = new Map<RTCRtpSender, string>();
   /** The friend's video by `mid`. */
@@ -90,6 +106,19 @@ export class ScreenChannel {
     this.friendVersion = version;
     void this.apply();
     return true;
+  }
+
+  /** True when that is news. */
+  setFriendHears(hears: boolean): boolean {
+    if (hears === this.friendHears) return false;
+    this.friendHears = hears;
+    void this.apply();
+    return true;
+  }
+
+  /** It carries the sound of one of our screens, or did: the voice must not go on it. */
+  carriesSound(sender: RTCRtpSender): boolean {
+    return this.spareSound.includes(sender) || [...this.soundSenders.values()].includes(sender);
   }
 
   set(screens: readonly SharedScreen[]): Promise<void> {
@@ -143,8 +172,42 @@ export class ScreenChannel {
       }
       await this.tune(sender, screen);
     }
+    changed = (await this.syncSound(pc, wanted)) || changed;
     if (changed) await this.deps.renegotiate();
     this.announce();
+  }
+
+  /** One send-only audio section for each of our screens that has sound, for a friend who can take it. */
+  private async syncSound(pc: RTCPeerConnection, screens: readonly SharedScreen[]): Promise<boolean> {
+    const wanted = new Map(this.friendHears ? screens.flatMap((s) => (s.sound ? [[s.id, s.sound] as const] : [])) : []);
+    let changed = false;
+    for (const [id, sender] of this.soundSenders) {
+      if (wanted.has(id)) continue;
+      this.soundSenders.delete(id);
+      this.spareSound.push(sender);
+      await sender.replaceTrack(null);
+      const tr = pc.getTransceivers().find((t) => t.sender === sender);
+      if (tr) tr.direction = 'inactive';
+      changed = true;
+    }
+    for (const [id, track] of wanted) {
+      const sender = this.soundSenders.get(id);
+      if (sender) {
+        if (sender.track !== track) await sender.replaceTrack(track);
+        continue;
+      }
+      const spare = this.spareSound.shift();
+      let tr = spare && pc.getTransceivers().find((t) => t.sender === spare);
+      if (spare && tr) {
+        await spare.replaceTrack(track);
+        tr.direction = 'sendonly';
+      } else {
+        tr = pc.addTransceiver(track, { direction: 'sendonly', streams: [new MediaStream([track])] });
+      }
+      this.soundSenders.set(id, tr.sender);
+      changed = true;
+    }
+    return changed;
   }
 
   private encoding(screen: SharedScreen): ReturnType<typeof encodingFor> {
@@ -210,7 +273,10 @@ export class ScreenChannel {
       const mid = sender && pc.getTransceivers().find((t) => t.sender === sender)?.mid;
       if (mid === undefined || mid === null) return [];
       const { pos, yaw, pitch, size } = s.placement;
-      return [{ id: s.id, mid, label: s.label.slice(0, 128), width: s.width, height: s.height, pos, yaw, pitch, size, ...(s.usable ? { usable: true } : {}) }];
+      const soundSender = this.soundSenders.get(s.id);
+      const soundMid = soundSender && pc.getTransceivers().find((t) => t.sender === soundSender)?.mid;
+      const extra = { ...(s.usable ? { usable: true } : {}), ...(soundMid ? { sound_mid: soundMid } : {}) };
+      return [{ id: s.id, mid, label: s.label.slice(0, 128), width: s.width, height: s.height, pos, yaw, pitch, size, ...extra }];
     });
     this.deps.send({ type: 'screens', peer_id, screens });
   }
@@ -224,6 +290,12 @@ export class ScreenChannel {
   friendTrack(mid: string | null, track: MediaStreamTrack, stream: MediaStream): void {
     if (mid === null) return;
     this.tracks.set(mid, { track, stream });
+    this.report();
+  }
+
+  friendSound(mid: string | null, track: MediaStreamTrack): void {
+    if (mid === null) return;
+    this.sounds.set(mid, track);
     this.report();
   }
 
@@ -251,6 +323,7 @@ export class ScreenChannel {
     let screens: FriendScreen[] = [];
     if (this.friendList) {
       screens = this.friendList.map((s) => ({
+        ...(s.sound_mid !== undefined && this.sounds.has(s.sound_mid) ? { sound: this.sounds.get(s.sound_mid)! } : {}),
         id: s.id,
         label: s.label,
         width: s.width,
@@ -274,6 +347,9 @@ export class ScreenChannel {
       friendList: this.friendList,
       friendState: this.friendState,
       limits: this.limits,
+      soundSenders: [...this.soundSenders],
+      spareSound: this.spareSound,
+      friendHears: this.friendHears,
     };
   }
 
@@ -284,6 +360,9 @@ export class ScreenChannel {
     this.friendList = h.friendList;
     this.friendState = h.friendState;
     this.limits = h.limits;
+    for (const [id, sender] of h.soundSenders ?? []) this.soundSenders.set(id, sender);
+    this.spareSound = [...(h.spareSound ?? [])];
+    this.friendHears = h.friendHears ?? false;
     this.saidSharing = this.senders.size > 0;
   }
 
@@ -303,7 +382,11 @@ export class ScreenChannel {
     for (const tr of this.deps.pc()?.getTransceivers() ?? []) {
       const { track } = tr.receiver;
       const receiving = tr.currentDirection === 'recvonly' || tr.currentDirection === 'sendrecv';
-      if (track?.kind !== 'video' || track.readyState !== 'live' || !receiving || tr.mid === null) continue;
+      if (track?.readyState !== 'live' || !receiving || tr.mid === null) continue;
+      if (track.kind === 'audio') {
+        if (tr !== this.deps.voice()) this.sounds.set(tr.mid, track);
+        continue;
+      }
       this.tracks.set(tr.mid, { track, stream: new MediaStream([track]) });
       // A build of version 1 handed over while showing this one.
       if (!this.friendList) this.friendState ??= { label: 'Steam Window', width: 0, height: 0 };
@@ -316,6 +399,10 @@ export class ScreenChannel {
     this.spare = [];
     this.applied.clear();
     this.tracks.clear();
+    this.soundSenders.clear();
+    this.spareSound = [];
+    this.sounds.clear();
+    this.friendHears = false;
     this.friendList = null;
     this.friendState = null;
     this.saidSharing = false;

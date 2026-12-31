@@ -898,6 +898,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     screenTouched: () => talk.dictation.screenTouched(),
   });
   const screenControls = createLocalScreenControls({
+    talking: () => voiceEngine.getRemoteAudioPeak(`peer-${remotePeerId}`) > 0.03 || agentVoice.speaking.length > 0,
     screens: localScreens,
     // Made below; nothing here is reached before it is.
     get scene() {

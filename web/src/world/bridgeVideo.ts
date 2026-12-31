@@ -11,6 +11,8 @@ export interface VideoPicture {
   source: VideoSource;
   /** What the computer plays, where the bridge forwards it. */
   audio?: MediaStreamTrack;
+  /** `audio` is another computer's, to be played here too. Otherwise it is this PC's, which plays it itself. */
+  audioHere?: boolean;
 }
 
 export interface BridgeVideoState {

@@ -1,3 +1,4 @@
+import { stereoScreenSound } from './stereoSdp.ts';
 import { ScreenChannel, type FriendScreen, type ScreenHandoff, type SharedScreen } from './screenChannel.ts';
 import {
   CONTROL_LOW_WATER_BYTES,
@@ -128,6 +129,11 @@ function preferH264OnTransceiver(transceiver: RTCRtpTransceiver): void {
   }
 }
 
+/** An audio report of the section `mid`; a browser that names none is taken to mean it. */
+function isAudioOf(report: Record<string, unknown>, mid: string | null | undefined): boolean {
+  return report.kind === 'audio' && (report.mid === undefined || report.mid === mid);
+}
+
 /**
  * Direct 2-peer RTCPeerConnection manager:
  * - Host (peer_id=0) is WebRTC offerer and opens the DataChannels ('avatar', 'control', 'world', 'world-state',
@@ -197,6 +203,7 @@ export class WebRTCPeer {
       renegotiate: () => (this.role === 'guest' && !this.remoteDescSet ? Promise.resolve() : this.renegotiate()),
       prepare: preferH264OnTransceiver,
       onFriendScreens: (screens) => this.callbacks.onRemoteScreens?.(screens),
+      voice: () => this.voiceTransceiver(),
     });
     if (options.adopt) this.adopt(options.adopt);
   }
@@ -285,7 +292,7 @@ export class WebRTCPeer {
     for (const tr of pc.getTransceivers()) {
       const track = tr.receiver.track;
       const receiving = tr.currentDirection === 'recvonly' || tr.currentDirection === 'sendrecv';
-      if (track?.kind !== 'audio' || track.readyState !== 'live' || !receiving) continue;
+      if (tr !== this.voiceTransceiver() || track.readyState !== 'live' || !receiving) continue;
       this.callbacks.onRemoteVoiceTrack?.(track, new MediaStream([track]));
     }
     this.screens.announceAdopted();
@@ -327,16 +334,16 @@ export class WebRTCPeer {
     await this.signaling.send(msg);
   }
 
+  /** The audio section of the voice: the host offers it first, and a screen's sound comes after it. */
+  private voiceTransceiver(): RTCRtpTransceiver | undefined {
+    const all = this.pc?.getTransceivers() ?? [];
+    return all.find((t) => t.receiver.track.kind === 'audio' && !this.screens.carriesSound(t.sender));
+  }
+
   attachLocalVoiceTrack(track: MediaStreamTrack | null): void {
     this.localVoiceTrack = track;
     if (!this.pc) return;
-    const existingAudioTr = this.pc
-      .getTransceivers()
-      .find(
-        (t) =>
-          (this.voiceSender && t.sender === this.voiceSender) ||
-          t.receiver.track.kind === 'audio',
-      );
+    const existingAudioTr = this.voiceTransceiver();
     if (existingAudioTr) {
       this.voiceSender = existingAudioTr.sender;
       void existingAudioTr.sender.replaceTrack(track);
@@ -413,7 +420,7 @@ export class WebRTCPeer {
           this.remoteDescSet = true;
           await this.flushPendingIce();
           if (this.localVoiceTrack) {
-            const tr = pc.getTransceivers().find((t) => t.receiver.track.kind === 'audio');
+            const tr = this.voiceTransceiver();
             if (tr) {
               await tr.sender.replaceTrack(this.localVoiceTrack);
               tr.direction = 'sendrecv';
@@ -421,7 +428,7 @@ export class WebRTCPeer {
             }
           }
           const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
+          await pc.setLocalDescription({ type: 'answer', sdp: stereoScreenSound(answer.sdp ?? '') });
           await this.sendSignaling({
             type: 'sdp',
             sdp_type: 'answer',
@@ -523,8 +530,9 @@ export class WebRTCPeer {
 
     pc.ontrack = (ev) => {
       const stream = ev.streams[0] ?? new MediaStream([ev.track]);
-      if (ev.track.kind === 'audio') this.callbacks.onRemoteVoiceTrack?.(ev.track, stream);
-      else this.screens.friendTrack(ev.transceiver.mid, ev.track, stream);
+      if (ev.track.kind !== 'audio') this.screens.friendTrack(ev.transceiver.mid, ev.track, stream);
+      else if (ev.transceiver === this.voiceTransceiver()) this.callbacks.onRemoteVoiceTrack?.(ev.track, stream);
+      else this.screens.friendSound(ev.transceiver.mid, ev.track);
     };
   }
 
@@ -570,7 +578,11 @@ export class WebRTCPeer {
             return;
           }
           // A friend whose version is news may not know ours either: either page may have updated itself.
-          if (parsed.type === 'peer_info' && this.screens.setFriendVersion(parsed.version)) this.sendPeerInfo();
+          if (parsed.type === 'peer_info') {
+            const version = this.screens.setFriendVersion(parsed.version);
+            const hears = this.screens.setFriendHears(parsed.screen_sound === true);
+            if (version || hears) this.sendPeerInfo();
+          }
           if (this.screens.handle(parsed)) return;
           this.callbacks.onControlMessage?.(parsed);
         }
@@ -588,6 +600,7 @@ export class WebRTCPeer {
       platform: 'web',
       seat_index: this.role === 'host' ? 0 : 1,
       version: PROTOCOL_VERSION,
+      screen_sound: true,
     });
   }
 
@@ -674,7 +687,7 @@ export class WebRTCPeer {
     try {
       this.makingOffer = true;
       const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
+      await pc.setLocalDescription({ type: 'offer', sdp: stereoScreenSound(offer.sdp ?? '') });
       await this.sendSignaling({
         type: 'sdp',
         sdp_type: 'offer',
@@ -839,6 +852,7 @@ export class WebRTCPeer {
           codecMap.set(report.id, report.mimeType);
         }
       });
+      const voiceMid = this.voiceTransceiver()?.mid;
       stats.forEach((report: Record<string, unknown>) => {
         if (report.type === 'candidate-pair' && report.state === 'succeeded' && report.nominated) {
           if (typeof report.currentRoundTripTime === 'number') {
@@ -850,12 +864,14 @@ export class WebRTCPeer {
             base.candidatePair = `${typeof local.candidateType === 'string' ? local.candidateType : '?'}→${typeof remote.candidateType === 'string' ? remote.candidateType : '?'}`;
           }
         }
-        if (report.type === 'inbound-rtp' && report.kind === 'audio') {
+        // The voice only: a screen's sound has a section of its own.
+        const voiceStats = isAudioOf(report, voiceMid);
+        if (report.type === 'inbound-rtp' && voiceStats) {
           if (typeof report.packetsReceived === 'number') base.audioRxPackets = report.packetsReceived;
           if (typeof report.audioLevel === 'number') base.audioRxLevel = report.audioLevel;
           if (typeof report.codecId === 'string') base.audioCodec = codecMap.get(report.codecId) ?? 'audio';
         }
-        if (report.type === 'outbound-rtp' && report.kind === 'audio') {
+        if (report.type === 'outbound-rtp' && voiceStats) {
           if (typeof report.packetsSent === 'number') base.audioTxPackets = report.packetsSent;
           if (base.audioCodec === '—' && typeof report.codecId === 'string') {
             base.audioCodec = codecMap.get(report.codecId) ?? 'audio';

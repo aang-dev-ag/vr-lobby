@@ -231,10 +231,15 @@ export interface MinimalBridgePrefs {
   /** By video source. */
   video: Record<string, VideoStreamPrefs>;
   /**
-   * True asks for the sound of forwarded screens. Off unless chosen: a source may be the PC that shows the page
-   * (`host = "127.0.0.1"`), whose sound would be played again, captured again and echo. The page cannot tell.
+   * True asks for the sound of forwarded screens, for the friend. Off unless chosen: a PC's capture has all
+   * it plays, the lobby's voices included (audio/screenSoundSend.ts).
    */
   screen_sound?: boolean;
+  /**
+   * With `screen_sound`: the screens are another computer's, so their sound is played here too. Without it they
+   * are taken for this PC's, which plays it itself.
+   */
+  screen_sound_here?: boolean;
   stt?: SpeechToTextPrefs;
   tts?: TextToSpeechPrefs;
   /** Additional TTS sources offered to personas beyond `tts`. */

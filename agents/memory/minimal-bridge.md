@@ -82,9 +82,12 @@ the plan's audit of `bridge/` and its research, not measured on this code.
   Windows, AV1/H.265.
 - A release archive's `FILES` lists what the tray installs, so a release may add a file. A tray older than that
   installs the known names only.
-- "Screen sound" is off unless the player turns it on: the MSI forwards its own desktop (`host = "127.0.0.1"`) and
-  the host keeps playing locally, so the page playing that sound would be captured again and echo. Reasoned from the
-  code, not heard.
+- "Screen sound" (2026-12-30) is for the friend. A screen of this PC (`host = "127.0.0.1"`) is not replayed by the
+  sharer's page: the PC plays it itself, and replaying it doubled the friend's voice too (the player's report). The
+  host captures everything the PC plays, lobby included, so the sent copy is cut while the lobby voices the friend or
+  an agent (`audio/screenSoundSend.ts`). "On: another PC's screen" plays it here too and cuts nothing. Still leaks:
+  world sounds, earcons, and both players sharing sound at once (each captures the other's). Checked in headless
+  Chromium (`scripts/check-screen-sound.mjs`), not with a real Sunshine host or a headset.
 
 ## Dependencies (seen with `cargo deny check`, 2026-12-29)
 

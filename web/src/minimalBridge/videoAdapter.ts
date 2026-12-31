@@ -88,6 +88,8 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
   const peers = new Map<string, RTCPeerConnection>();
   /** The sound of each that has one; it may come before the picture or after it. */
   const sounds = new Map<string, MediaStreamTrack>();
+  /** Those whose sound is played here too. */
+  const here = new Set<string>();
   /** The latest `start` of each source: an earlier one that still reads the preferences gives up. */
   const starts = new Map<string, symbol>();
 
@@ -135,6 +137,8 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
       const prefs = await opts.storage.get('prefs', PREFS_KEY);
       stored = prefs?.video?.[sourceId];
       sound = prefs?.screen_sound === true;
+      if (prefs?.screen_sound_here === true) here.add(sourceId);
+      else here.delete(sourceId);
     } catch (err) {
       console.warn('[vr-lobby] the video preferences cannot be read:', err);
     }
@@ -148,6 +152,8 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
     }
     set({ sources: patched(sourceId, { width: prefs.width, height: prefs.height, fps: prefs.fps, state: 'starting' }) });
   };
+
+  const heard = (sourceId: string, audio: MediaStreamTrack) => ({ audio, ...(here.has(sourceId) ? { audioHere: true } : {}) });
 
   const answer = async (sourceId: string, sdp: string): Promise<void> => {
     close(sourceId);
@@ -163,7 +169,7 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
         Object.assign(ev.receiver, { playoutDelayHint: 0 });
         if (ev.track.kind === 'audio') {
           sounds.set(sourceId, ev.track);
-          const pictures = state.pictures.map((p) => (p.source.id === sourceId ? { ...p, audio: ev.track } : p));
+          const pictures = state.pictures.map((p) => (p.source.id === sourceId ? { ...p, ...heard(sourceId, ev.track) } : p));
           if (state.pictures.some((p) => p.source.id === sourceId)) set({ pictures });
           return;
         }
@@ -175,7 +181,7 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
         const source = state.sources.find((s) => s.id === sourceId);
         if (!source) return;
         const audio = sounds.get(sourceId);
-        const picture = { stream: new MediaStream([ev.track]), track: ev.track, source, ...(audio ? { audio } : {}) };
+        const picture = { stream: new MediaStream([ev.track]), track: ev.track, source, ...(audio ? heard(sourceId, audio) : {}) };
         set({ pictures: [...without(sourceId).pictures, picture] });
       };
       pc.onconnectionstatechange = () => {
@@ -282,6 +288,7 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
     reset() {
       for (const id of [...peers.keys()]) close(id);
       sounds.clear();
+      here.clear();
       starts.clear();
       control.clear();
       if (state.sources.length === 0 && state.wanted.length === 0 && state.problem === undefined) return;

@@ -24,7 +24,7 @@ export interface ScreenLinkOptions {
   elements: ConstructorParameters<typeof SharedElements>[0];
   // The rest is made after this; nothing here is reached before it is.
   scene: () => Pick<LobbyScene, 'screens' | 'inVR' | 'isFlatDraggingScreen' | 'updateRemotePointer'>;
-  controls: () => Pick<LocalScreenControls, 'focus' | 'input' | 'share'>;
+  controls: () => Pick<LocalScreenControls, 'focus' | 'input' | 'share' | 'hearFriend'>;
   pinned: () => Pick<PinnedPanels, 'has' | 'point' | 'button' | 'scroll' | 'usable' | 'guest'>;
   field: PanelGuestOptions['field'];
   blurRoomField: () => void;
@@ -124,7 +124,10 @@ export function createScreenLink(opts: ScreenLinkOptions) {
       return true;
     },
     /** The friend's screens changed. */
-    show: (list: readonly FriendScreen[]): void => guest.show(list),
+    show(list: readonly FriendScreen[]): void {
+      guest.show(list);
+      opts.controls().hearFriend(list);
+    },
 
     /** Once a frame, after the elements were updated. */
     update(worldMs: number): void {

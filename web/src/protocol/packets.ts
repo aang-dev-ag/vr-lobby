@@ -120,6 +120,11 @@ export interface WireScreen extends Placement {
   height: number;
   /** A panel its receiver may press and type in (`panel_input`). Older builds ignore it and only look. */
   usable?: boolean;
+  /**
+   * The `mid` of the audio section with the screen's sound. Sent only to a receiver that said `screen_sound`
+   * in `peer_info`: a build without it would take the section for the voice.
+   */
+  sound_mid?: string;
 }
 
 /** One chunk of the two pages' talk about personas (persona/peer.ts, docs/PERSONAS.md §5). */
@@ -152,6 +157,8 @@ export type ControlMessage =
       seat_index?: number;
       /** The highest protocol version the sender speaks: `hello.version` again, for a page that missed it. */
       version?: number;
+      /** The sender can take the sound of a shared screen (`screens[].sound_mid`). */
+      screen_sound?: boolean;
     }
   | {
       type: 'layout_change';
@@ -658,6 +665,7 @@ function isWireScreen(value: unknown): boolean {
     isScreenId(s.id) &&
     typeof s.mid === 'string' &&
     s.mid.length <= 16 &&
+    (s.sound_mid === undefined || (typeof s.sound_mid === 'string' && s.sound_mid.length <= 16)) &&
     typeof s.label === 'string' &&
     s.label.length <= 128 &&
     within(s.width, 0, 16384) &&

@@ -7,7 +7,7 @@ const hit = (screen: 'local' | 'remote', id: string): ScreenHit => ({ screen, id
 
 function make() {
   const sent: ControlMessage[] = [];
-  const controls = { focus: vi.fn(), input: vi.fn(), share: vi.fn() };
+  const controls = { focus: vi.fn(), input: vi.fn(), share: vi.fn(), hearFriend: vi.fn() };
   const pinned = { has: (id: string) => id === 'pin', point: vi.fn(), button: vi.fn(), scroll: vi.fn(), usable: () => false, guest: () => false };
   const updateRemotePointer = vi.fn();
   const screenTouched = vi.fn();
