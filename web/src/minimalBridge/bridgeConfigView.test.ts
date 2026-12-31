@@ -10,5 +10,7 @@ describe('the Screen sound setting', () => {
     expect(after('on')).toMatchObject({ screen_sound: true, screen_sound_here: false });
     expect(after('here')).toMatchObject({ screen_sound: true, screen_sound_here: true });
     expect(after('off')).toMatchObject({ screen_sound: false, screen_sound_here: false });
+    expect(after('room')).toMatchObject({ screen_sound: true, screen_sound_here: false, screen_sound_room: true });
+    expect(after('on')).toMatchObject({ screen_sound_room: false });
   });
 });

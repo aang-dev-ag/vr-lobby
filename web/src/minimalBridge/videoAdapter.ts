@@ -4,6 +4,7 @@
  * for is kept in this browser. It gives the page the same `BridgeVideoState` as `world/bridgeVideo.ts`.
  * One connection for each source that is watched.
  */
+import { headsetOutput } from '../audio/lobbyOutput.ts';
 import type { AgentInput } from '../screen/desktopAgent.ts';
 import type { KeyboardInput } from '../screen/forwardedScreens.ts';
 import type { BridgeVideoState } from '../world/bridgeVideo.ts';
@@ -28,6 +29,8 @@ export interface MinimalVideoOptions {
   onChange: (state: BridgeVideoState) => void;
   /** For tests. */
   createPeer?: () => RTCPeerConnection;
+  /** The device the lobby can be kept on (audio/lobbyOutput.ts); for tests. */
+  headset?: () => Promise<string | null>;
 }
 
 export interface MinimalVideoAdapter extends MinimalVideoHost {
@@ -90,6 +93,8 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
   const sounds = new Map<string, MediaStreamTrack>();
   /** Those whose sound is played here too. */
   const here = new Set<string>();
+  /** Those whose computer was asked not to play it. */
+  const room = new Set<string>();
   /** The latest `start` of each source: an earlier one that still reads the preferences gives up. */
   const starts = new Map<string, symbol>();
 
@@ -133,27 +138,40 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
   const ask = async (sourceId: string, token: symbol): Promise<void> => {
     let stored: Partial<VideoStreamPrefs> | undefined;
     let sound = false;
+    let inRoom = false;
     try {
       const prefs = await opts.storage.get('prefs', PREFS_KEY);
       stored = prefs?.video?.[sourceId];
       sound = prefs?.screen_sound === true;
       if (prefs?.screen_sound_here === true) here.add(sourceId);
       else here.delete(sourceId);
+      inRoom = sound && prefs?.screen_sound_room === true && !here.has(sourceId);
     } catch (err) {
       console.warn('[vr-lobby] the video preferences cannot be read:', err);
     }
+    const asked = sound && (opts.transport.version ?? 0) >= SOUND_VERSION;
+    // Asked first: once the computer stops playing its sound, the default device is another one.
+    const headset = asked && inRoom ? await (opts.headset ?? headsetOutput)().catch(() => null) : null;
     if (starts.get(sourceId) !== token) return;
     const prefs = streamPrefs(stored);
-    const audio = sound && (opts.transport.version ?? 0) >= SOUND_VERSION ? { audio: true } : {};
+    // Muted only where the lobby can be kept on the headset: else the player would hear nothing.
+    const audio = asked ? { audio: true, ...(headset === null ? {} : { mute_host_audio: true }) } : {};
+    if (headset === null) room.delete(sourceId);
+    else room.add(sourceId);
     if (!opts.transport.send({ type: 'video.start', source_id: sourceId, ...prefs, ...audio })) {
       forget(sourceId);
       set({ ...without(sourceId), problem: 'The bridge is not connected.' });
       return;
     }
-    set({ sources: patched(sourceId, { width: prefs.width, height: prefs.height, fps: prefs.fps, state: 'starting' }) });
+    const problem = asked && inRoom && headset === null ? { problem: 'Its sound stays on this PC: no headset to keep the lobby on.' } : {};
+    set({ sources: patched(sourceId, { width: prefs.width, height: prefs.height, fps: prefs.fps, state: 'starting' }), ...problem });
   };
 
-  const heard = (sourceId: string, audio: MediaStreamTrack) => ({ audio, ...(here.has(sourceId) ? { audioHere: true } : {}) });
+  const heard = (sourceId: string, audio: MediaStreamTrack) => ({
+    audio,
+    ...(here.has(sourceId) ? { audioHere: true } : {}),
+    ...(room.has(sourceId) ? { audioRoom: true } : {}),
+  });
 
   const answer = async (sourceId: string, sdp: string): Promise<void> => {
     close(sourceId);
@@ -289,6 +307,7 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
       for (const id of [...peers.keys()]) close(id);
       sounds.clear();
       here.clear();
+      room.clear();
       starts.clear();
       control.clear();
       if (state.sources.length === 0 && state.wanted.length === 0 && state.problem === undefined) return;

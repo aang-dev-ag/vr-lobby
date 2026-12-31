@@ -13,6 +13,8 @@ export interface VideoPicture {
   audio?: MediaStreamTrack;
   /** `audio` is another computer's, to be played here too. Otherwise it is this PC's, which plays it itself. */
   audioHere?: boolean;
+  /** `audio` is this PC's, which was asked not to play it: it is heard from the screen (audio/lobbyOutput.ts). */
+  audioRoom?: boolean;
 }
 
 export interface BridgeVideoState {

@@ -24,8 +24,10 @@ const SWITCH: SettingOption[] = [
 ];
 /** `on`: the screens are this PC's, which is heard anyway. `here`: another computer's, played here as well. */
 const HERE = 'here';
+const ROOM = 'room';
 const SOUND: SettingOption[] = [
   { value: ON, name: 'On: this PC’s screen' },
+  { value: ROOM, name: 'On: this PC, from the screen' },
   { value: HERE, name: 'On: another PC’s screen' },
   { value: OFF, name: 'Off' },
 ];
@@ -121,7 +123,7 @@ export function buildBridgeConfig({ manifest, primary, remotes, prefs, agents, a
       options: VIDEO_PRESETS.map((p) => ({ value: p.id, name: p.name })),
     });
     // Takes effect when a screen is shown next.
-    const sound = prefs.screen_sound !== true ? OFF : prefs.screen_sound_here === true ? HERE : ON;
+    const sound = prefs.screen_sound !== true ? OFF : prefs.screen_sound_here === true ? HERE : prefs.screen_sound_room === true ? ROOM : ON;
     settings.push({ key: 'video.sound', label: 'Screen sound', value: sound, options: SOUND });
   }
   const stt = sttChoices(manifest, prefs.remotes);
@@ -182,7 +184,9 @@ export function prefsChange(key: string, value: string, manifest: Manifest): ((p
     };
   }
   if (key === 'lend') return (prefs) => ({ ...prefs, lend: value === ON });
-  if (key === 'video.sound') return (prefs) => ({ ...prefs, screen_sound: value !== OFF, screen_sound_here: value === HERE });
+  if (key === 'video.sound') {
+    return (prefs) => ({ ...prefs, screen_sound: value !== OFF, screen_sound_here: value === HERE, screen_sound_room: value === ROOM });
+  }
   if (key === 'video.quality') {
     const preset = VIDEO_PRESETS.find((p) => p.id === value);
     if (!preset) return null;
