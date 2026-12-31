@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { fieldTarget, type FieldElement } from '../audio/dictation.ts';
 import { asGuest, guestActing } from '../ui/guest.ts';
 import type { UiContent, UiElement } from '../ui/elements.ts';
-import type { PageMessage, Prompt } from '../world/bridgeV2.ts';
+import type { BridgeMessage, PageMessage, Prompt } from '../world/bridgeV2.ts';
 import { createPersonaPeer } from './peer.ts';
 import { loadPersonKey } from './identity.ts';
 import type { StateMessage } from './instances.ts';
@@ -738,5 +738,22 @@ describe('instances that were in the room when the page was left', () => {
     t.personas.frame(state);
     t.personas.frame(state);
     expect(starts(t.sent)).toEqual(['c3', 'c12']);
+  });
+
+  it('are asked for once more when what they run on comes on offer only later', async () => {
+    const t = await page();
+    const offers = (...ids: string[]) =>
+      ({ type: 'persona.offers', offers: { agents: ids.map((id) => ({ id, name: id, models: [] })), voices: [], mcp: [], room_tools: [] } }) as unknown as BridgeMessage;
+    t.personas.bridge(true);
+    // The page's own bridge is there; the one that has the agent is not reached yet.
+    t.personas.frame(offers());
+    t.personas.frame(state);
+    expect(starts(t.sent)).toEqual(['c3', 'c12']);
+    // Its offer alone is enough: the host tells the instances again only when they changed.
+    t.personas.frame(offers('oc'));
+    expect(starts(t.sent)).toEqual(['c3', 'c12', 'c3', 'c12']);
+    t.personas.frame(offers('oc'));
+    t.personas.frame(state);
+    expect(starts(t.sent)).toHaveLength(4);
   });
 });
