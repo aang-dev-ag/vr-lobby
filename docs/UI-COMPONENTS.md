@@ -98,10 +98,16 @@ except where the grip has its own use (a screen whose mouse it right-clicks). Th
   pointing at it. An agent's does both ([agentGizmo.ts](../web/src/world/agentGizmo.ts)): it shows that the agent can
   be talked to or asks something, and a fingertip put into it opens its menu.
 
+- **Whatever can make sound has a mute button and a volume slider in that menu** (`soundLevels.options(key)` of
+  [audio/soundLevels.ts](../web/src/audio/soundLevels.ts), by the gizmo's key; `soundOptions` of
+  [soundOptions.ts](../web/src/ui/soundOptions.ts) where the level lives elsewhere). It is only what this player hears,
+  and `soundLevels.gain(key)` is what its sound is multiplied by. Today: world entities with a `sound`, screens of
+  both players that are heard here, agents' puppets of both players, and windows with a video from an address. A new
+  thing that sounds does the same. A thing that cannot be moved (`fixed`) has a gizmo for this alone.
 - World entities that belong together have **one gizmo per set** ([sets.ts](../web/src/world/sets.ts): a tag
   `g-<name>`; else, for a prototype, per thing), and their parts and pieces have none. It moves them all as they lie
   ([movables.ts](../web/src/place/movables.ts), `groupMovable`). A set with no scenery, such as a lone ball, has none:
-  hands and physics move it. Never give the single entities of a set a gizmo. Whatever makes several things that are one
+  hands and physics move it, unless it makes sound. Never give the single entities of a set a gizmo. Whatever makes several things that are one
   (an example, a game, a feature, an agent) tags them so.
 - A window of the lobby's: `windowMovable(window, …)`, and hand it to the gizmo in `own` of
   [room.ts](../web/src/place/room.ts) (`main.ts` collects them).

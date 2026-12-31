@@ -112,10 +112,22 @@ describe("an agent's voice", () => {
     expect(changes).toBe(2);
   });
 
+  it('is as loud as the player has set that speaker, also while it speaks', async () => {
+    let own = 0;
+    voice = new AgentVoice({ context: () => ctx as unknown as AudioContext, headOf: (speaker) => heads[speaker] ?? null, gaze: () => gaze, hrtf: true, levelOf: () => own });
+    await voice.speak('c1', sound);
+    const [gain] = ctx.gains;
+    expect(gain.gain.value).toBe(0);
+    own = 0.5;
+    voice.update();
+    expect(gain.gain.target).toBe(0.5);
+  });
+
   it('is heard in no place when the agent has no body', async () => {
     expect(await voice.speak('agent:a1', sound)).toMatchObject({ from: 'nowhere' });
     expect(ctx.panners).toHaveLength(0);
-    expect(ctx.sources[0].to).toBe(ctx.destination);
+    // Through the gain that the player's own loudness is set on.
+    expect((ctx.sources[0].to as FakeNode).to).toBe(ctx.destination);
     voice.update();
   });
 

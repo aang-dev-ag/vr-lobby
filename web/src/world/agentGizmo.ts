@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { soundLevels } from '../audio/soundLevels.ts';
 import type { Movable, ThingOption } from '../ui/movable.ts';
 import { PALETTE } from '../ui/theme.ts';
 import { WORLD_BOUNDS_M, type WorldActorState } from './types.ts';
@@ -35,7 +36,7 @@ export interface AgentChoices {
 
 const STATES: Record<AgentChoices['state'], string> = { idle: 'Waiting for you.', working: 'Working.', asking: 'Asks you something.' };
 
-export function agentOptions(a: AgentChoices): ThingOption[] {
+export function agentOptions(a: AgentChoices, sound: readonly ThingOption[] = []): ThingOption[] {
   const { conversation, panel, shared, desktop } = a;
   return [
     { kind: 'note', id: 'state', label: a.paused ? 'Paused.' : STATES[a.state] },
@@ -65,6 +66,7 @@ export function agentOptions(a: AgentChoices): ThingOption[] {
           : []),
       ],
     },
+    ...sound,
     { kind: 'button', id: 'away', label: 'Put away', style: 'danger', closes: true, press: () => a.putAway() },
   ];
 }
@@ -131,6 +133,6 @@ export function agentMovable(body: AgentGizmoBody): Movable {
       return { glyph: asking ? 'question' : 'talk', color: asking ? PALETTE.warn : PALETTE.accent, standing: near || asking };
     },
     opened: () => body.chosen(),
-    options: () => agentOptions(body.choices()),
+    options: () => agentOptions(body.choices(), soundLevels.options(agentGizmoKey(body.key))),
   };
 }

@@ -25,6 +25,9 @@ interface Sounding {
   nodes: AudioNode[];
   meter: AnalyserNode;
   speakers: [PannerNode, PannerNode];
+  gains: GainNode[];
+  /** The player's own loudness the gains were last sent towards. */
+  level: number;
   /** Position, turn and width the speakers were last put by. */
   at: Float64Array;
 }
@@ -36,7 +39,16 @@ export class ScreenSound {
   private readonly tmp = new THREE.Vector3();
   private readonly samples = new Float32Array(2048);
 
-  constructor(private readonly context: () => Promise<AudioContext>) {}
+  constructor(
+    private readonly context: () => Promise<AudioContext>,
+    /** What this player has that screen's sound multiplied by (audio/soundLevels.ts). */
+    private readonly levelOf: (id: string) => number = () => 1,
+  ) {}
+
+  /** Whether that screen's sound is one of those heard here. */
+  has(id: string): boolean {
+    return this.wanted.has(id);
+  }
 
   /** Exactly these are heard. */
   set(tracks: ReadonlyMap<string, MediaStreamTrack>): void {
@@ -58,7 +70,13 @@ export class ScreenSound {
 
   /** Every frame: the speakers follow their screens. */
   follow(screenOf: (id: string) => SoundingScreen | null): void {
-    for (const [id, { speakers, at }] of this.playing) {
+    for (const [id, sounding] of this.playing) {
+      const { speakers, at, gains } = sounding;
+      const level = this.levelOf(id);
+      if (level !== sounding.level) {
+        sounding.level = level;
+        for (const gain of gains) gain.gain.setTargetAtTime(EACH * level, gain.context.currentTime, 0.02);
+      }
       const screen = screenOf(id);
       if (!screen) continue;
       const { position, quaternion } = screen.group;
@@ -98,9 +116,12 @@ export class ScreenSound {
     meter.fftSize = this.samples.length;
     source.connect(meter);
     const nodes: AudioNode[] = [source, both, split, meter];
+    const level = this.levelOf(id);
+    const gains: GainNode[] = [];
     const speaker = (side: number): PannerNode => {
       const gain = ctx.createGain();
-      gain.gain.value = EACH;
+      gain.gain.value = EACH * level;
+      gains.push(gain);
       const panner = ctx.createPanner();
       panner.panningModel = 'HRTF';
       panner.distanceModel = 'inverse';
@@ -111,7 +132,7 @@ export class ScreenSound {
       nodes.push(gain, panner);
       return panner;
     };
-    this.playing.set(id, { track, sink, nodes, meter, speakers: [speaker(0), speaker(1)], at: new Float64Array(8).fill(Number.NaN) });
+    this.playing.set(id, { track, sink, nodes, meter, speakers: [speaker(0), speaker(1)], gains, level, at: new Float64Array(8).fill(Number.NaN) });
   }
 
   private remove(id: string): void {

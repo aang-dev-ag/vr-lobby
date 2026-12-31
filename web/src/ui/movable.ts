@@ -5,22 +5,12 @@
  * implements this, and draws no handle or bar of its own.
  */
 import * as THREE from 'three';
-import type { ButtonStyle } from './elements.ts';
+import { soundOptions } from './soundOptions.ts';
 import type { TagGlyph } from './tag.ts';
+import type { ThingOption } from './thingOption.ts';
 import type { UiWindow } from './window.ts';
 
-/** One thing a thing can be told, in its gizmo's menu under sharing. */
-export type ThingOption =
-  /**
-   * `row`: buttons with the same one stand side by side. Without `press` it shows as not to be pressed. `closes`: the
-   * menu is put away once it has been pressed, for what it opens to be seen.
-   */
-  | { kind: 'button'; id: string; label: string; style?: ButtonStyle; row?: string; closes?: boolean; press?: () => void }
-  | { kind: 'toggle'; id: string; label: string; value: boolean; set?: (on: boolean) => void }
-  | { kind: 'slider'; id: string; label: string; value: number; min: number; max: number; step?: number; shown?: string; set: (value: number) => void }
-  | { kind: 'note'; id: string; label: string }
-  /** A menu of its own under this one, for what belongs together. */
-  | { kind: 'menu'; id: string; label: string; options: readonly ThingOption[] };
+export type { ThingOption };
 
 /**
  * Who sees a thing. `both`: the two players see it by nature, and where it stands is recorded and told to
@@ -46,6 +36,8 @@ export interface Movable {
   readonly sharing: Sharing;
   /** The player's alone, and stays so: its menu has no switch for sharing. */
   readonly private?: boolean;
+  /** Cannot be moved, such as a friend's screen: any press on its gizmo opens its menu. */
+  readonly fixed?: boolean;
   /**
    * Floor-standing things whose `base()` sits on `y = 0`: dragged below `FLOOR_SNAP_M`, they snap to `y = 0`
    * and show the floor ring.
@@ -118,6 +110,10 @@ export function windowMovable(window: UiWindow, of: WindowMovable): Movable {
       window.putDown();
       if (moved) of.moved?.();
     },
-    options: of.options,
+    options() {
+      // A video from an address brings its own sound; every window that shows one has its mute and volume here.
+      const video = window.videoSound;
+      return [...(video ? soundOptions(video, (patch) => window.setVideoSound(patch), 1) : []), ...of.options()];
+    },
   };
 }

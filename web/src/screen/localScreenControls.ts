@@ -12,7 +12,9 @@ import type { SharedElement } from '../ui/share.ts';
 import type { FriendScreen } from '../net/screenChannel.ts';
 import { describeCaptureTarget, type AgentInput, type DesktopAgentClient } from './desktopAgent.ts';
 import { createForwardedScreens, type ForwardedScreensOptions } from './forwardedScreens.ts';
+import { soundLevels } from '../audio/soundLevels.ts';
 import type { ForwardedSound, FriendSound, ScreenSounds } from '../audio/screenSounds.ts';
+import { friendScreenGizmos } from './friendScreenGizmos.ts';
 import { MAX_SCREENS, type Placement } from './layout.ts';
 import { bridgeScreenId, type LocalScreen, type LocalScreens } from './localScreens.ts';
 import { startSteamWindowCapture } from './screenCapture.ts';
@@ -253,10 +255,13 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
       row: 'tilt',
       press: () => settled(id, opts.scene.screens.tilt(id, up)),
     });
-    return [tilt(true), tilt(false), { kind: 'button', id: 'close', label: 'Close', style: 'danger', press: () => control(id, 'close') }];
+    const sound = sounds?.hears('local', id) ? soundLevels.options(`screen:${id}`) : [];
+    return [...sound, tilt(true), tilt(false), { kind: 'button', id: 'close', label: 'Close', style: 'danger', press: () => control(id, 'close') }];
   }
 
   const moving = new Map<string, Movable>();
+  /** The friend's screens that are heard: a gizmo for how loud, and nothing to move them by. */
+  const theirs = friendScreenGizmos(friendScreenOf);
 
   function movableOf(id: string): Movable {
     const screen = () => opts.scene.screens.get('local', id);
@@ -299,11 +304,12 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
 
   /** Our screens, for their gizmos (place/). */
   function movables(): Movable[] {
-    return screens.all.map((s) => {
+    const own = screens.all.map((s) => {
       let movable = moving.get(s.id);
       if (!movable) moving.set(s.id, (movable = movableOf(s.id)));
       return movable;
     });
+    return [...own, ...theirs([...friendSounds.keys()])];
   }
 
   function renderBridgeButtons(video: BridgeVideoState = opts.bridge.video()): void {

@@ -486,6 +486,28 @@ describe('a window of the player’s own, by its gizmo', () => {
     expect(arranger.isHolding('right')).toBe(false);
   });
 
+  it('opens the menu of what cannot be moved for a pinch and for the mouse, and never carries it', () => {
+    const { movable } = setup();
+    const still: Movable = { ...movable, fixed: true, grab: () => false, moveTo: () => {}, options: () => [] };
+    const { arranger, point } = setupWith(() => [still]);
+    point(toward(0, 1, 0));
+    point(toward(0, 2.14, 0));
+    expect(arranger.press('right', 'left')).toBe(true);
+    expect(arranger.menuFor).toBe(still.key);
+    expect(arranger.isHolding('right')).toBe(false);
+  });
+
+  it('opens a friend’s screen for a bare hand, which cannot take it', () => {
+    const { movable } = setup();
+    const still: Movable = { ...movable, fixed: true, grab: () => false, options: () => [] };
+    const { arranger, point } = setupWith(() => [still]);
+    arranger.setLocalHand('right', new THREE.Vector3(1, 1, 1), true);
+    point(toward(0, 1, 0));
+    point(toward(0, 2.14, 0));
+    expect(arranger.press('right', 'left')).toBe(true);
+    expect(arranger.menuFor).toBe(still.key);
+  });
+
   it('opens its menu on a short pinch of a bare hand, and follows one that moves', () => {
     const { window, arranger, point, wait, atGizmo } = setupWindow();
     arranger.setLocalHand('right', new THREE.Vector3(0.3, 1, 1.7), true);

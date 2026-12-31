@@ -5,6 +5,11 @@
 import { LobbyOutput } from './lobbyOutput.ts';
 import { ScreenSound, type SoundingScreen } from './screenSound.ts';
 import { ScreenSoundSend, splitScreenSound, type SoundOf } from './screenSoundSend.ts';
+import type { ScreenOwner } from '../screen/screenRoom.ts';
+import { soundLevels } from './soundLevels.ts';
+
+/** The key of the gizmo of a screen: ours, or the friend's. */
+export const screenSoundKey = (whose: ScreenOwner, id: string): string => (whose === 'local' ? `screen:${id}` : `friend-screen:${id}`);
 
 /** A forwarded screen's sound: its screen, its track, and where it is to be heard from. */
 export type ForwardedSound = readonly [id: string, track: MediaStreamTrack, of: SoundOf];
@@ -32,8 +37,8 @@ export class ScreenSounds {
     /** This page is the lobby's host. */
     host: () => boolean,
   ) {
-    this.own = new ScreenSound(context);
-    this.friend = new ScreenSound(context);
+    this.own = new ScreenSound(context, (id) => soundLevels.gain(screenSoundKey('local', id)));
+    this.friend = new ScreenSound(context, (id) => soundLevels.gain(screenSoundKey('remote', id)));
     this.sending = new ScreenSoundSend(context, ready, () => ({
       talking: talking(),
       friendPeak: this.friend.peak(),
@@ -61,6 +66,11 @@ export class ScreenSounds {
     this.elsewhere = split.elsewhere;
     this.own.set(split.elsewhere);
     this.sending.set(split.ofThisPc);
+  }
+
+  /** Whether this player hears that screen's sound from the lobby, and so can set how loud. */
+  hears(whose: ScreenOwner, id: string): boolean {
+    return (whose === 'local' ? this.own : this.friend).has(id);
   }
 
   /** What the friend is to hear of that screen of ours, and whether it is free of theirs. */

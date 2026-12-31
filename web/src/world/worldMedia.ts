@@ -1,5 +1,7 @@
 /** The models, textures and sounds of a world. */
 import type * as THREE from 'three';
+import { soundLevels } from '../audio/soundLevels.ts';
+import { gizmoKey } from './sets.ts';
 import type { WebRTCPeer } from '../net/webrtcPeer.ts';
 import type { GraphicsProfile } from '../scene/graphicsProfile.ts';
 import type { AssetCache } from './assets/assetCache.ts';
@@ -38,7 +40,8 @@ export function createWorldMedia({ store, positionOf, cache, peer, graphics, aud
     canAsk: () => peer()?.canSendAssets === true && peerEngines(store) !== null,
   });
   const visuals = new AssetVisuals({ assets, profile: graphics });
-  const sounds = new WorldSounds({ store, assets, context: audio, positionOf, hrtf: graphics.id !== 'steam-frame' });
+  const levelOf = (id: string): number => soundLevels.gain(gizmoKey(store.get(id) ?? { id }));
+  const sounds = new WorldSounds({ store, assets, context: audio, positionOf, levelOf, hrtf: graphics.id !== 'steam-frame' });
   assets.subscribe(changed);
   store.subscribe((change) => {
     if (change.kind === 'update' ? touchesAssets(change.patch) : change.kind !== 'owner' && change.kind !== 'event') changed();

@@ -91,6 +91,8 @@ export const GIZMO_WORDS = {
   hand: 'Pinch: options · Pinch and drag: move',
   mouse: 'Click: options · Drag: move',
 } as const;
+/** Of what cannot be moved. */
+const FIXED_WORDS = { controller: 'Trigger: options', hand: 'Pinch: options', mouse: 'Click: options' } as const;
 
 interface Hold {
   movable: Movable;
@@ -402,7 +404,8 @@ export class Arranger implements SceneGizmos {
     const open = !near && this.menu?.of.key === current.key;
     const tapOrDrag = source === 'flat' || p.bare;
     this.closeMenu();
-    if (!tapOrDrag && button === 'left') {
+    // What cannot be moved only has its menu, for every way of pressing.
+    if (button === 'left' && (!tapOrDrag || current.fixed)) {
       this.used.add(id);
       if (!open) this.openMenu(current);
       return true;
@@ -724,7 +727,8 @@ export class Arranger implements SceneGizmos {
     p.words.group.position.copy(spot).y += 0.05 * size + WORDS_LETTER_M * 1.6 * far;
     p.words.group.scale.setScalar(far);
     p.words.tag.face(this.options.head());
-    p.words.tag.show({ text: GIZMO_WORDS[source === 'flat' ? 'mouse' : p.bare ? 'hand' : 'controller'] });
+    const by = source === 'flat' ? 'mouse' : p.bare ? 'hand' : 'controller';
+    p.words.tag.show({ text: shown.fixed ? FIXED_WORDS[by] : GIZMO_WORDS[by] });
   }
 
   private makeHandle(): THREE.Group {

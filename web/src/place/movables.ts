@@ -3,10 +3,11 @@
  * A set, or a prototype's thing (world/sets.ts), has one gizmo, and its entities none.
  */
 import * as THREE from 'three';
+import { soundLevels } from '../audio/soundLevels.ts';
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
 import type { Movable, ThingOption } from '../ui/movable.ts';
 import { PROTOTYPE_TAG } from '../world/prototypes/builders.ts';
-import { groupTag, isArrangeable } from '../world/sets.ts';
+import { groupKey, groupTag, isArrangeable, worldKey } from '../world/sets.ts';
 import { shapeHalfExtents } from '../world/shapeMath.ts';
 import type { WorldEntity, WorldStore } from '../world/types.ts';
 import type { WorldRuntime } from '../world/worldRuntime.ts';
@@ -76,8 +77,7 @@ export interface WorldMovableDeps {
 
 /** A sound or a bare label has no shape to be hit. */
 const SHAPELESS_M = 0.1;
-export const worldKey = (id: string): string => `world:${id}`;
-export const groupKey = (tag: string): string => `group:${tag}`;
+export { groupKey, worldKey };
 
 const scratchLocal: Vec3Tuple = [0, 0, 0];
 const scratchCentre = new THREE.Vector3();
@@ -177,6 +177,7 @@ export function worldMovable(id: string, deps: WorldMovableDeps): Movable {
       held = null;
       if (runtime.isHeld(id)) runtime.release(id, [0, 0, 0], [0, 0, 0]);
     },
+    options: () => (store.get(id)?.sound ? soundLevels.options(key) : []),
   };
 }
 
@@ -279,6 +280,11 @@ function groupShape(members: readonly WorldEntity[], deps: WorldMovableDeps): ()
       foot.union(box);
     }
     anchorOf(scenery, (entity) => sceneryBoxes.get(entity)!, made.anchor);
+    // A set with no scenery has a gizmo only for its sound: it stands over and moves by all of it.
+    if (scenery.length === 0 && parts.length > 0) {
+      foot.copy(made.bounds);
+      made.bounds.getCenter(made.anchor).setY(made.bounds.min.y);
+    }
     let y = foot.max.y;
     for (const box of parts) {
       const centre = box.getCenter(scratchCentre);
@@ -349,6 +355,7 @@ export function groupMovable(tag: string, members: readonly WorldEntity[], deps:
       for (const { id } of held?.parts ?? []) if (store.get(id) && runtime.isHeld(id)) runtime.release(id, [0, 0, 0], [0, 0, 0]);
       held = null;
     },
+    options: () => (members.some(({ id }) => store.get(id)?.sound) ? soundLevels.options(key) : []),
   };
 }
 

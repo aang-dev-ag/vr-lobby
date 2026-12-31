@@ -1,3 +1,4 @@
+import type { SoundLevel } from './soundOptions.ts';
 import * as THREE from 'three';
 import type { Ctx2D } from './draw.ts';
 import type { Op } from './ops.ts';
@@ -55,10 +56,28 @@ class VideoPlayer {
     private readonly source: string,
     private readonly options: VideoOptions,
     private readonly changed: () => void,
+    /** What its window's gizmo has set for all of its videos. */
+    private readonly level: SoundLevel,
   ) {
     this.url = isAddress(source) ? playableAddress(source) : undefined;
     this.mesh.visible = false;
     this.follow();
+  }
+
+  /** A video from an address is heard from its element; a named screen's sound is the room's. */
+  get sounds(): boolean {
+    return !!this.url;
+  }
+
+  /** Null while nothing is loaded. */
+  get muted(): boolean | null {
+    return this.url && this.element ? this.element.muted : null;
+  }
+
+  applyLevel(patch: Partial<SoundLevel>): void {
+    if (!this.url || !this.element) return;
+    if (patch.volume !== undefined) this.element.volume = patch.volume;
+    if (patch.muted !== undefined) this.element.muted = patch.muted;
   }
 
   get picture(): THREE.VideoTexture | null {
@@ -94,6 +113,8 @@ class VideoPlayer {
     const element = (this.options.createElement ?? pageElement)?.() ?? null;
     if (!element) return null;
     element.playsInline = true;
+    element.volume = this.level.volume;
+    element.muted = this.level.muted;
     this.element = element;
     this.listeners = new AbortController();
     const on = (event: string, run: () => void): void => element.addEventListener(event, run, { signal: this.listeners!.signal });
@@ -222,6 +243,7 @@ export class VideoSet implements VideoSlots {
   /** How often each source was asked for by the layout that runs. */
   private readonly asked = new Map<string, number>();
   private readonly used = new Set<string>();
+  private readonly level: SoundLevel = { volume: 1, muted: false };
 
   constructor(
     private readonly options: VideoOptions,
@@ -244,7 +266,7 @@ export class VideoSet implements VideoSlots {
     this.used.add(slot);
     let player = this.players.get(slot);
     if (!player) {
-      player = new VideoPlayer(source, this.options, this.changed);
+      player = new VideoPlayer(source, this.options, this.changed, this.level);
       this.players.set(slot, player);
       this.group.add(player.mesh);
     }
@@ -258,6 +280,21 @@ export class VideoSet implements VideoSlots {
       player.dispose();
       this.players.delete(slot);
     }
+  }
+
+  /** How loud its videos are, when it shows any that bring sound of their own; else null. */
+  get sound(): SoundLevel | null {
+    const players = [...this.players.values()].filter((p) => p.sounds);
+    if (players.length === 0) return null;
+    // As the videos are now: the button under a picture mutes one too.
+    const muted = players.map((p) => p.muted).filter((m) => m !== null);
+    return { volume: this.level.volume, muted: muted.length > 0 ? muted.every(Boolean) : this.level.muted };
+  }
+
+  setSound(patch: Partial<SoundLevel>): void {
+    Object.assign(this.level, patch);
+    for (const player of this.players.values()) player.applyLevel(patch);
+    this.changed();
   }
 
   /** True while a video that goes into a copy of the window runs. */
