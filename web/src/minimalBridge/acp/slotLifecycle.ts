@@ -39,6 +39,7 @@ export function buildRecord(
     ...(slot.label !== undefined ? { label: slot.label } : {}),
     waiting: [...slot.waiting],
     ...(slot.place !== undefined ? { place: slot.place } : {}),
+    ...(slot.player !== undefined ? { player: slot.player } : {}),
   };
   if (title) record.title = title;
   if (slot.persona) {

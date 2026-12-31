@@ -265,7 +265,7 @@ describe('the frame', () => {
 
   it('has the auto-approve switch in the frame, with a sign while it is on', () => {
     const chip = (c: ReturnType<typeof of>) => c.chips!.find((b) => b.id.startsWith('auto'))!;
-    expect(chip(of('working'))).toMatchObject({ label: 'auto-approve off', tone: 'muted', right: true });
+    expect(chip(of('working'))).toMatchObject({ label: 'auto-approve off', tone: 'muted', right: true, ownerOnly: true });
     expect(chip(of('working', { auto_approve: true }))).toMatchObject({ label: 'auto-approve ON', tone: 'warn', edged: true });
     // Where it can not be used it keeps its room.
     for (const status of ['starting', 'error', 'stopped']) expect(chip(of(status)).gone).toBe(true);
