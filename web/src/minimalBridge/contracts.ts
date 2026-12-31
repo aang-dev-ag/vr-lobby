@@ -393,6 +393,8 @@ export interface SpeechCallbacks {
   play: (args: PageOps['speak']['args']) => Promise<PageOps['speak']['result']>;
   /** Something an agent said was not turned into sound, and why, in words for the player. */
   unspoken?: (why: string, about: { agent?: AgentRef; convo?: string }) => void;
+  /** What an agent said is taken to be spoken (`AgentLinkOptions.onSaying`). */
+  saying?: AgentLinkOptions['onSaying'];
 }
 
 export interface LinkReaderHost extends Pick<AgentLink, 'canFetchLinks' | 'fetchLink' | 'openLinkExternal'> {

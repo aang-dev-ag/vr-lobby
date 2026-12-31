@@ -196,7 +196,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     onChange: () => personas?.refresh(),
   });
 
-  const voices = createAgentVoices({ speech, catalog, prefs, play, personas: () => personas, unspoken: voiceNote });
+  const voices = createAgentVoices({ speech, catalog, prefs, play, personas: () => personas, unspoken: voiceNote, ...(page.onSaying ? { saying: page.onSaying } : {}) });
   const aloud = voices.aloud;
 
   /**

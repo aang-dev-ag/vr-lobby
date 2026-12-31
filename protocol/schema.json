@@ -583,6 +583,7 @@
         { "$ref": "#/$defs/WorldMsgVoiceHears" },
         { "$ref": "#/$defs/WorldMsgSpeaking" },
         { "$ref": "#/$defs/WorldMsgVoicePause" },
+        { "$ref": "#/$defs/WorldMsgVoiceState" },
         { "$ref": "#/$defs/WorldMsgVoice" },
         { "$ref": "#/$defs/WorldMsgHush" }
       ]
@@ -809,6 +810,13 @@
       "additionalProperties": false,
       "required": ["type", "actor", "on"],
       "properties": { "type": { "const": "world_voice_pause" }, "actor": { "$ref": "#/$defs/WorldId" }, "on": { "type": "boolean" }, "yours": { "const": true } }
+    },
+    "WorldMsgVoiceState": {
+      "description": "What the voice of the sender's puppet `actor` is doing, for the receiver's scripts and agents: `queued` (it has something to say that has not begun), `speaking`, `paused` (a player holds it) or `silent`. Sent when it changes, and again about every 2 seconds while it is not `silent`; a receiver that hears nothing more for 7 seconds takes the puppet to be silent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "actor", "voice"],
+      "properties": { "type": { "const": "world_voice_state" }, "actor": { "$ref": "#/$defs/WorldId" }, "voice": { "enum": ["silent", "queued", "speaking", "paused"] } }
     },
     "WorldMsgVoice": {
       "description": "One part of the sound (WAV, MP3 or Ogg) of what the sender's puppet just said, for the receiver to play from that puppet's head. The parts of one thing said come in order; at most 2 MiB in all.",

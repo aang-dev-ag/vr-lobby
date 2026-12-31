@@ -6,6 +6,7 @@
 import { HAND_REACH_M, shoulders, type Actors, type PuppetSpec } from './actors.ts';
 import type { AgentBodies } from './agentBodies.ts';
 import type { PuppetOp } from './rules/scriptSet.ts';
+import { puppetVoiceFields, type PuppetVoice } from './puppetSpeech.ts';
 import { facing, radiusOf, sight, type SensedThing, type SenseQuestion, type Senses, type Sight } from './senses.ts';
 import { WorldError, type WorldActor } from './types.ts';
 
@@ -34,9 +35,11 @@ export interface PuppetActionsOptions {
   senses: Pick<Senses, 'ready' | 'things'>;
   things: () => Iterable<SensedThing>;
   gravity: () => number;
+  /** What that puppet's voice is doing: this side's (`own`) or the friend's (world/puppetSpeech.ts). Without it, every puppet is silent. */
+  voiceOf?: (id: string, own: boolean) => PuppetVoice;
 }
 
-export function createPuppetActions({ actors, bodies, bodyOf, players: describePlayers, entity: entityOf, senses, things, gravity }: PuppetActionsOptions) {
+export function createPuppetActions({ actors, bodies, bodyOf, players: describePlayers, entity: entityOf, senses, things, gravity, voiceOf }: PuppetActionsOptions) {
   /** The puppet an op is about: the one it names, or else its agent's own body. */
   function puppetOf(args: Record<string, unknown>, named: unknown = args.id): string {
     if (typeof named === 'string') return named;
@@ -87,10 +90,28 @@ export function createPuppetActions({ actors, bodies, bodyOf, players: describeP
       name: actor.name,
       ...agentPose(actor.pos, actor.rot),
       state: actor.state,
+      ...puppetVoiceFields(voiceOf?.(actor.id, true) ?? 'silent'),
       ...(actor.agent ? { agent: true } : {}),
       ...(Object.keys(holding).length > 0 ? { holding } : {}),
       ...(actors.catchOf(actor.id) ? { catches: actors.catchOf(actor.id) } : {}),
     };
+  }
+
+  /**
+   * The puppets of both players, as `world_get` and rule scripts have them under `players.puppets`: where their eyes
+   * are and where they look, whose they are, and whether they are speaking. `agent`: it is an agent's body.
+   */
+  function describeShown(peers: { local: number; remote: number }): Array<Record<string, unknown>> {
+    return actors.shown().map(({ actor, own }) => ({
+      id: actor.id,
+      name: actor.name,
+      peer_id: own ? peers.local : peers.remote,
+      head: agentPose(actor.pos, actor.rot),
+      state: actor.state,
+      ...puppetVoiceFields(voiceOf?.(actor.id, own) ?? 'silent'),
+      ...(actor.agent ? { agent: true } : {}),
+      ...(own && Object.keys(actors.holding(actor.id)).length > 0 ? { holding: actors.holding(actor.id) } : {}),
+    }));
   }
 
   /** Where a puppet is to look: a point, an entity, or a player's head. */
@@ -156,5 +177,5 @@ export function createPuppetActions({ actors, bodies, bodyOf, players: describeP
     }
   }
 
-  return { act, puppetOf, puppetSpec, describePuppet, lookTarget, removePuppet, sensePuppet };
+  return { act, puppetOf, puppetSpec, describePuppet, describeShown, lookTarget, removePuppet, sensePuppet };
 }

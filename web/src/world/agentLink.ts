@@ -55,7 +55,7 @@ export interface PageOps {
   asset_list: { args: Record<string, never>; result: AssetListing };
   play_sound: { args: { id: string; stop?: boolean }; result: Record<string, never> };
   /** The sound of what an agent just said, made by the bridge: played from its body's head (world/agentVoice.ts). */
-  speak: { args: { audio_b64: string; mime: string; agent?: AgentRef; convo?: string }; result: { seconds: number; from: 'body' | 'nowhere'; waiting: number } | { muted: true } };
+  speak: { args: { audio_b64: string; mime: string; agent?: AgentRef; convo?: string }; result: { seconds: number; from: 'body' | 'nowhere'; waiting: number } | { muted: true; seconds?: number } };
   /** `view` defaults to `player`, `width` (256 to 1024, 4:3) to 768. */
   screenshot: { args: { view?: CaptureView; width?: number }; result: Screenshot };
   /** The caller's own voice (world/roomVoices.ts). Without `volume` it only asks. */
@@ -211,6 +211,12 @@ export interface AgentLinkOptions {
   /** An agent has something to tell the player (≤ MAX_SAY_CHARS). Show it as text, never as HTML. */
   /** `about`: of the hosted agent, the open conversation it is said in, and whether it is the answer of a turn. */
   onSay: (text: string, agent?: AgentRef, about?: { convo: string; reply: boolean }) => void;
+  /**
+   * What an agent said is taken to be spoken, so that its puppet is speaking from now on (world/puppetSpeech.ts).
+   * The function it gives back is called once all of it was given to the page as sound, was dropped or failed;
+   * with `voiced` false where nothing speaks here.
+   */
+  onSaying?: (text: string, about: { agent?: AgentRef; convo?: string }) => (voiced: boolean) => void;
   onStatus: (state: AgentLinkState, agents: number) => void;
   /** The list of agents changed, or what one of them is doing. */
   onAgents?: (agents: readonly AgentInfo[]) => void;

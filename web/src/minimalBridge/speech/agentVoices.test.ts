@@ -92,4 +92,42 @@ describe('the voice of an agent', () => {
     voices.aloud('Gone again.', agent, 'c1');
     await vi.waitFor(() => expect(unspoken).toHaveBeenCalledTimes(2));
   });
+
+  it('tells the page that its puppet is speaking, until all of it was given over', async () => {
+    const said: Array<[string, unknown]> = [];
+    const ended: boolean[] = [];
+    const saying = (text: string, about: unknown) => (said.push([text, about]), (voiced: boolean) => void ended.push(voiced));
+    let spoken = (): void => {};
+    const speech = { speak: vi.fn(() => new Promise<void>((resolve) => (spoken = resolve))), stopSpeaking: vi.fn() };
+    const { voices } = setup({ saying, speech });
+    voices.aloud('One. Two.', agent);
+    expect(said).toEqual([['One. Two.', { agent }]]);
+    expect(ended).toEqual([]);
+    spoken();
+    await vi.waitFor(() => expect(ended).toEqual([true]));
+
+    // A voice that fails ends it too.
+    const failing = setup({ saying, speech: { speak: vi.fn(async () => Promise.reject(new Error('no'))), stopSpeaking: vi.fn() } });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    failing.voices.aloud('Lost.', agent);
+    await vi.waitFor(() => expect(ended).toEqual([true, true]));
+
+    // Where no voice is chosen nothing speaks: it is only read.
+    const none = setup({ saying, prefs: () => ({}) as MinimalBridgePrefs });
+    none.voices.aloud('Read me.', agent);
+    await vi.waitFor(() => expect(ended).toEqual([true, true, false]));
+
+    // A persona's own voice: until its sound was given to the page.
+    const own = vi.fn(async () => ({ audio_b64: 'AAAA', mime: 'audio/wav', req: '', ok: true as const }));
+    const persona = setup({ saying, personas: () => ({ speak: own, voiceOffer: () => offerId('kokoro') }) });
+    persona.voices.aloud('Mine.', agent, 'c1');
+    expect(said.at(-1)).toEqual(['Mine.', { agent, convo: 'c1' }]);
+    await vi.waitFor(() => expect(ended).toHaveLength(4));
+    expect(persona.play).toHaveBeenCalledTimes(1);
+
+    // One that is hushed says nothing, and is not speaking.
+    persona.voices.hush('c1', true);
+    persona.voices.aloud('Unsaid.', agent, 'c1');
+    expect(said).toHaveLength(4);
+  });
 });

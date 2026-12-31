@@ -373,6 +373,18 @@ export class AgentVoice {
     return this.speakers.size === 0 ? NOBODY : [...this.speakers.keys()].filter((speaker) => !this.isSample(speaker));
   }
 
+  /**
+   * What there is of that speaker's sound: heard now, or waiting to be (for its turn, for a player who talks or
+   * holds it, or to be understood). Null once its last sound is over, although its turn lingers.
+   */
+  soundOf(speaker: string): 'playing' | 'waiting' | null {
+    const entry = this.speakers.get(speaker);
+    if (entry?.now) return 'playing';
+    if (entry && (entry.paused || entry.waiting.length > 0)) return 'waiting';
+    for (const coming of this.coming) if (coming.speaker === speaker && !coming.dropped) return 'waiting';
+    return null;
+  }
+
   /** What the held speakers have still to say, in order, for the build that takes the page over. */
   handOver(): HeldVoice[] {
     const ctx = this.opts.context();

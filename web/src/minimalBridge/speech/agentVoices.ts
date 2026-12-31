@@ -18,6 +18,8 @@ export interface AgentVoicesOptions {
   personas: () => Pick<MinimalPersonaHost, 'speak' | 'voiceOffer'> | null;
   /** Leaves the player a line saying why a voice is not the one they expect (hosts.ts, `voiceNote`). */
   unspoken?: SpeechCallbacks['unspoken'];
+  /** Tells the page that an agent's puppet is speaking, until what it gives back is called (world/puppetSpeech.ts). */
+  saying?: SpeechCallbacks['saying'];
 }
 
 export interface AgentVoices {
@@ -39,7 +41,7 @@ const keyOf = (id: string, convo?: string): string => convo ?? id;
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error)).replace(/\p{Cc}+/gu, ' ');
 
-export function createAgentVoices({ speech, catalog, prefs, play, personas, unspoken }: AgentVoicesOptions): AgentVoices {
+export function createAgentVoices({ speech, catalog, prefs, play, personas, unspoken, saying }: AgentVoicesOptions): AgentVoices {
   /** Why each one's own voice last failed: said once, and again after it worked or the reason changed. */
   const ownFailed = new Map<string, string>();
   const chosen = new Map<string, string>();
@@ -73,18 +75,29 @@ export function createAgentVoices({ speech, catalog, prefs, play, personas, unsp
       const cut = cuts.get(key);
       const voice = chosen.get(keyOf(agent.id, convo));
       const about = { agent, ...(convo !== undefined ? { convo } : {}) };
-      const usually = (): void => void speech.speak(text, about, voice).catch(warn('it could not be spoken'));
+      /** In the player's usual voice: its puppet is speaking until all of it was given to the page, dropped or failed. */
+      const inUsual = (...inVoice: [voice?: string | undefined]): void => {
+        // Where no voice is chosen nothing speaks: it is only read over the puppet's head.
+        const voiced = prefs().tts !== undefined;
+        const done = saying?.(text, about);
+        void speech
+          .speak(text, about, ...inVoice)
+          .catch(warn('it could not be spoken'))
+          .finally(() => done?.(voiced));
+      };
+      const usually = (): void => inUsual(voice);
       const host = personas();
       if (convo === undefined || !host) return usually();
       const spoken = spokenText(text);
       if (!spoken) return;
       const own = host.speak(convo, spoken, voice);
       if (!own) return usually();
+      const done = saying?.(text, about);
       void own.then(
         async (sound) => {
           ownFailed.delete(key);
-          if (cuts.get(key) !== cut) return;
-          if (sound.audio_b64 && sound.mime) await play({ audio_b64: sound.audio_b64, mime: sound.mime, agent, convo }).catch(warn('a persona could not be heard'));
+          if (cuts.get(key) === cut && sound.audio_b64 && sound.mime) await play({ audio_b64: sound.audio_b64, mime: sound.mime, agent, convo }).catch(warn('a persona could not be heard'));
+          done?.(true);
         },
         // Its voice's source is gone or does not speak: heard in the usual voice rather than not at all.
         (error: unknown) => {
@@ -92,8 +105,8 @@ export function createAgentVoices({ speech, catalog, prefs, play, personas, unsp
           const why = `Its own voice failed, so you hear the usual one (${reasonOf(error)}).`.slice(0, 300);
           if (ownFailed.get(key) !== why) unspoken?.(why, about);
           ownFailed.set(key, why);
-          if (cuts.get(key) !== cut) return;
-          void speech.speak(text, about).catch(warn('it could not be spoken'));
+          if (cuts.get(key) === cut) inUsual();
+          done?.(true);
         },
       );
     },
