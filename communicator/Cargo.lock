@@ -780,11 +780,13 @@ name = "comm-lobby"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "env_logger",
  "hex",
  "if-addrs",
  "log",
  "rand 0.8.8",
+ "ring",
  "serde",
  "serde_json",
  "str0m",

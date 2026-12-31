@@ -242,6 +242,7 @@ impl Dashboard {
                 }
                 pages::profiles::draw(&mut canvas, view.profiles, &self.selected_profile, armed);
             }
+            Page::Visibility => pages::visibility::draw(&mut canvas, view.config),
             Page::Logs => pages::logs::draw(&mut canvas, view.config, view.logs),
             Page::Layout => {}
         }

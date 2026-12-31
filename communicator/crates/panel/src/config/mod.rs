@@ -8,6 +8,8 @@ mod watch;
 use comm_core::layout::{default_layout, Layout};
 use comm_core::thresholds::Thresholds;
 
+use crate::show::WristShow;
+
 pub use load::{parse, Parsed};
 pub use save::to_json;
 pub use watch::ConfigWatcher;
@@ -18,8 +20,8 @@ pub const DEFAULT_BOLD_FONT: &str = DEFAULT_FONT;
 /// What the panel is fixed to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Attachment {
-    #[default]
     Head,
+    #[default]
     LeftWrist,
     RightWrist,
     /// Pinned in the room (standing space). "Room" on the dashboard.
@@ -107,9 +109,15 @@ pub struct Config {
     pub roll_deg: f64,
     pub left_wrist: WristPose,
     pub right_wrist: WristPose,
-    /// Fade a wrist panel out as its face turns away from the eyes.
+    /// A wrist panel shows only when looked at, by [`Config::wrist_show`]; off keeps it up.
     pub wrist_fade: bool,
-    pub wrist_fade_end_deg: f64,
+    pub wrist_show: WristShow,
+    /// The microphone is off while the headset is off the head.
+    pub mute_when_away: bool,
+    /// Values past their limits are drawn yellow and red.
+    pub warning_colors: bool,
+    /// No ground behind the panel's cards.
+    pub transparent: bool,
     /// 0 (no clock), 12 or 24.
     pub clock_format: u32,
     /// Width of one column, metres.
@@ -142,7 +150,7 @@ impl Default for Config {
         Self {
             visible: true,
             update_check: true,
-            attachment: Attachment::Head,
+            attachment: Attachment::LeftWrist,
             pos_x: -0.15,
             pos_y: -0.12,
             pos_z: -0.50,
@@ -152,7 +160,10 @@ impl Default for Config {
             left_wrist: WristPose::default(),
             right_wrist: WristPose::default(),
             wrist_fade: true,
-            wrist_fade_end_deg: 75.0,
+            wrist_show: WristShow::default(),
+            mute_when_away: true,
+            warning_colors: true,
+            transparent: false,
             clock_format: 24,
             width_m: 0.20,
             alpha: 0.9,
@@ -198,7 +209,8 @@ impl Config {
         (self.pos_x, self.pos_y, self.pos_z) = (d.pos_x, d.pos_y, d.pos_z);
         (self.yaw_deg, self.pitch_deg, self.roll_deg) = (d.yaw_deg, d.pitch_deg, d.roll_deg);
         (self.left_wrist, self.right_wrist) = (d.left_wrist, d.right_wrist);
-        (self.wrist_fade, self.wrist_fade_end_deg) = (d.wrist_fade, d.wrist_fade_end_deg);
+        (self.wrist_fade, self.wrist_show) = (d.wrist_fade, d.wrist_show);
+        (self.warning_colors, self.transparent) = (d.warning_colors, d.transparent);
         (self.clock_format, self.width_m, self.alpha) = (d.clock_format, d.width_m, d.alpha);
         self.detached_curve_deg = d.detached_curve_deg;
     }

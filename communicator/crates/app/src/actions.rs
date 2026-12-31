@@ -19,6 +19,7 @@ impl App {
         self.tab_dirty = true;
         match action {
             Action::Quit => self.quit = true,
+            Action::RecordPose => self.record_pose(now),
             Action::Autostart(on) => self.autostart.request(on),
             Action::Update(button) => match button {
                 UpdateButton::CheckNow => self.updates.check(now),

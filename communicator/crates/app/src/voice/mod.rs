@@ -35,6 +35,8 @@ pub(crate) enum VoiceIn {
 #[derive(Default)]
 pub(crate) struct Heard {
     pub talking: AtomicBool,
+    /// The microphone's samples while an agent is spoken to (16 kHz, 16 bit); none of it reaches the friend.
+    pub recording: Mutex<Option<Vec<u8>>>,
     /// Why there is no sound or no microphone; empty when fine.
     pub problem: Mutex<String>,
 }
@@ -108,6 +110,17 @@ impl Voice {
 
     pub fn earcon(&self, arrived: bool) {
         let _ = self.tx.send(VoiceIn::Earcon(arrived));
+    }
+
+    pub fn start_recording(&self) {
+        if let Ok(mut recording) = self.heard.recording.lock() {
+            *recording = Some(Vec::new());
+        }
+    }
+
+    /// What was said since [`Voice::start_recording`].
+    pub fn stop_recording(&self) -> Vec<u8> {
+        self.heard.recording.lock().ok().and_then(|mut r| r.take()).unwrap_or_default()
     }
 
     pub fn talking(&self) -> bool {

@@ -1,6 +1,7 @@
 //! One connection to the friend's page, from `hello` to its end. The host offers; the friend's later offers (shared
 //! screens) are answered in-band, with their video refused.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -13,6 +14,7 @@ use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc};
 use tokio::sync::mpsc;
 use vr_lobby_proto::{IceServer, Platform, SdpType, SignalingMessage};
 
+use crate::agents::{self, PersonKey, Talk};
 use crate::control::{self, Incoming};
 use crate::net::{Datagram, Sockets};
 use crate::signal::Connection;
@@ -30,6 +32,7 @@ pub(crate) struct Peer<'a> {
     pub name: &'a str,
     pub ice_servers: &'a [IceServer],
     pub muted: &'a mut bool,
+    pub key: Option<&'a PersonKey>,
     pub events: &'a mpsc::UnboundedSender<LobbyEvent>,
     pub loopback_only: bool,
 }
@@ -55,6 +58,13 @@ struct State {
     /// Since when there is no link.
     down_since: Instant,
     ever_up: bool,
+    agents: Talk,
+    /// Both descriptions' certificate fingerprints, which a proof of who we are is bound to.
+    prints: Vec<String>,
+    /// The description we offered, kept for `prints` until it is answered.
+    offered: String,
+    /// Control messages waiting for room on the channel.
+    outbox: VecDeque<String>,
 }
 
 impl Peer<'_> {
@@ -106,6 +116,7 @@ impl Peer<'_> {
         }
         let mut stream_open = true;
         loop {
+            pump(state);
             let timeout = self.drain(state, sockets, link).await?;
             if !state.rtc.is_alive() {
                 return Ok(Ended::Lost);
@@ -161,10 +172,12 @@ impl Peer<'_> {
                     .ok()?;
                 let answer = answer.to_sdp_string();
                 log::info!("answered an offer: {}", media_lines(&answer));
+                state.prints = agents::connection_prints(&answer, &sdp);
                 Some(SignalingMessage::Sdp { sdp_type: SdpType::Answer, sdp: answer })
             }
             SignalingMessage::Sdp { sdp_type: SdpType::Answer, sdp } => {
                 let pending = state.pending.take()?;
+                state.prints = agents::connection_prints(&state.offered, &sdp);
                 match SdpAnswer::from_sdp_string(&sdp) {
                     Ok(answer) => {
                         if let Err(e) = state.rtc.sdp_api().accept_answer(pending, answer) {
@@ -217,6 +230,10 @@ impl Peer<'_> {
                 if state.control_open {
                     send_control(state, &control::voice_state(self.id(), muted));
                 }
+            }
+            LobbyCommand::Ask { id, body, pcm } => {
+                let pieces = state.agents.voice(&id, &body, &pcm);
+                state.outbox.extend(pieces);
             }
             LobbyCommand::Shutdown => {}
         }
@@ -272,6 +289,10 @@ impl Peer<'_> {
                     send_control(state, &control::peer_info(self.id(), self.name));
                     send_control(state, &control::screen_limits(self.id()));
                     send_control(state, &control::voice_state(self.id(), *self.muted));
+                    if let Some(key) = self.key {
+                        let hello = state.agents.hello(key);
+                        state.outbox.extend(hello);
+                    }
                 }
                 // The world, its states and its assets: a voice client takes no part.
                 _ => {}
@@ -294,6 +315,15 @@ impl Peer<'_> {
                         let _ = self.events.send(LobbyEvent::Layout(layout));
                     }
                     Incoming::Signal(signal) => return self.signaling(state, signal),
+                    Incoming::Persona(piece) => {
+                        if let Some(key) = self.key {
+                            let outcome = state.agents.receive(&piece, key, &state.prints);
+                            state.outbox.extend(outcome.send);
+                            for event in outcome.events {
+                                let _ = self.events.send(LobbyEvent::Agent(event));
+                            }
+                        }
+                    }
                     Incoming::Other => {}
                 }
             }
@@ -343,6 +373,10 @@ fn new_state(sockets: &Sockets, now: Instant) -> Result<State> {
         ice: IceConnectionState::New,
         down_since: now,
         ever_up: false,
+        agents: Talk::default(),
+        prints: Vec::new(),
+        offered: String::new(),
+        outbox: VecDeque::new(),
     })
 }
 
@@ -363,12 +397,24 @@ fn offer(state: &mut State) -> SignalingMessage {
     }));
     let (offer, pending) = changes.apply().expect("an offer with media is a change");
     state.pending = Some(pending);
+    state.offered = offer.to_sdp_string();
     SignalingMessage::Sdp { sdp_type: SdpType::Offer, sdp: offer.to_sdp_string() }
 }
 
 fn send_control(state: &mut State, text: &str) {
     if let Some(mut channel) = state.control.and_then(|id| state.rtc.channel(id)) {
         let _ = channel.write(false, text.as_bytes());
+    }
+}
+
+/// Sends what waits, as far as the channel takes it.
+fn pump(state: &mut State) {
+    while let Some(text) = state.outbox.front() {
+        let Some(mut channel) = state.control.and_then(|id| state.rtc.channel(id)) else { return };
+        if !matches!(channel.write(false, text.as_bytes()), Ok(true)) {
+            return;
+        }
+        state.outbox.pop_front();
     }
 }
 

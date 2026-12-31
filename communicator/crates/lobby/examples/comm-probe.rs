@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use comm_lobby::pose::{LocalPose, Pose};
-use comm_lobby::{LobbyCommand, LobbyConfig, LobbyEvent};
+use comm_lobby::{AgentEvent, LobbyCommand, LobbyConfig, LobbyEvent};
 
 /// An Opus frame of 20 ms of silence.
 const SILENCE: [u8; 3] = [0xF8, 0xFF, 0xFE];
@@ -30,6 +30,7 @@ async fn main() -> anyhow::Result<()> {
     let end = Instant::now() + Duration::from_secs(seconds.parse()?);
     let mut tick = tokio::time::interval(Duration::from_millis(20));
     let (mut voice, mut poses, mut ticks) = (0u64, 0u64, 0u64);
+    let mut asked = false;
     while Instant::now() < end {
         tokio::select! {
             _ = tick.tick() => {
@@ -47,6 +48,14 @@ async fn main() -> anyhow::Result<()> {
             Some(event) = lobby.events.recv() => match event {
                 LobbyEvent::Voice(_) => voice += 1,
                 LobbyEvent::FriendPose(_) => poses += 1,
+                // Two seconds of silence for an agent that is not there: the page answers that it is not, which
+                // shows that it took our proof and put the pieces together.
+                LobbyEvent::Agent(AgentEvent::Agents(agents)) if !asked => {
+                    asked = true;
+                    println!("agents: {agents:?}");
+                    let ask = LobbyCommand::Ask { id: "nobody".into(), body: String::new(), pcm: vec![0; 64_000] };
+                    lobby.commands.send(ask)?;
+                }
                 other => println!("{other:?}"),
             },
         }

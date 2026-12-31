@@ -37,10 +37,16 @@ pub fn rtc_signal(signal: &SignalingMessage) -> Option<String> {
 
 #[derive(Debug, PartialEq)]
 pub enum Incoming {
-    PeerInfo { name: String },
-    VoiceState { muted: bool },
+    PeerInfo {
+        name: String,
+    },
+    VoiceState {
+        muted: bool,
+    },
     Layout(LobbyLayout),
     Signal(SignalingMessage),
+    /// A piece of the pages' talk about agents.
+    Persona(Value),
     Other,
 }
 
@@ -61,6 +67,7 @@ pub fn parse(text: &str) -> Incoming {
             .map_or(Incoming::Other, Incoming::Layout),
         Some("rtc_signal") => serde_json::from_value(value.get("signal").cloned().unwrap_or_default())
             .map_or(Incoming::Other, Incoming::Signal),
+        Some("persona") => Incoming::Persona(value),
         _ => Incoming::Other,
     }
 }

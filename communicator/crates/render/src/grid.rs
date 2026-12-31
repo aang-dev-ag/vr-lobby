@@ -10,6 +10,7 @@ use comm_core::metric::WidgetType;
 
 use crate::context::{Histories, WidgetContext};
 use crate::draw::{set_font_options, to_rgba, Fonts, Pen};
+use crate::menu::{self, Menu, Press};
 use crate::theme;
 use crate::widgets;
 use crate::COLUMN_WIDTH;
@@ -70,6 +71,10 @@ impl Geometry {
             tallest = tallest.max(y - PAD_Y);
         }
         let height = if tallest > 0 { tallest + 2 * PAD_Y } else { EMPTY_HEIGHT };
+        Self::sized(width, height, slots)
+    }
+
+    fn sized(width: i32, height: i32, slots: Vec<Slot>) -> Self {
         let max = f64::from(MAX_TEXTURE_SIDE);
         let scale = (max / f64::from(width)).min(max / f64::from(height)).min(1.0);
         let side = |v: i32| ((f64::from(v) * scale - 1e-9).ceil() as i32).min(MAX_TEXTURE_SIDE);
@@ -116,8 +121,10 @@ pub struct GridRenderer {
     static_dirty: bool,
     all_dirty: bool,
     overlay: Vec<String>,
+    menu: Menu,
     rgba: Vec<u8>,
     static_builds: u64,
+    transparent: bool,
 }
 
 impl GridRenderer {
@@ -140,7 +147,7 @@ impl GridRenderer {
             self.layout = Some(layout.clone());
             return false;
         }
-        let geometry = Geometry::of(layout, None);
+        let geometry = self.with_menu(Geometry::of(layout, None));
         self.layout = Some(layout.clone());
         self.apply(geometry);
         true
@@ -152,12 +159,37 @@ impl GridRenderer {
             self.set_layout(&default_layout());
         }
         let Some(layout) = &self.layout else { return false };
-        let geometry = Geometry::of(layout, Some(ctx));
+        let geometry = self.with_menu(Geometry::of(layout, Some(ctx)));
         if geometry.same(&self.geometry) {
             return false;
         }
         self.apply(geometry);
         true
+    }
+
+    /// The cards' geometry with room for the buttons below, if there are any.
+    fn with_menu(&self, cards: Geometry) -> Geometry {
+        if self.menu.height() == 0 {
+            return cards;
+        }
+        Geometry::sized(cards.width, cards.height + self.menu.height(), cards.slots)
+    }
+
+    /// The buttons under the cards; empty for none. True if they changed.
+    pub fn set_menu(&mut self, menu: Menu) -> bool {
+        if self.menu == menu {
+            return false;
+        }
+        self.menu = menu;
+        self.all_dirty = true;
+        true
+    }
+
+    /// The button at a point of the texture, origin at its top left.
+    pub fn menu_at(&self, x: f64, y: f64) -> Option<Press> {
+        let g = &self.geometry;
+        let top = f64::from(g.height - self.menu.height());
+        menu::hit(&self.menu, f64::from(g.width), x / g.scale, y / g.scale - top)
     }
 
     fn apply(&mut self, geometry: Geometry) {
@@ -179,6 +211,12 @@ impl GridRenderer {
         }
         self.geometry = geometry;
         self.static_dirty = true;
+    }
+
+    /// Cards alone, with nothing behind them.
+    pub fn set_transparent(&mut self, transparent: bool) {
+        self.static_dirty |= self.transparent != transparent;
+        self.transparent = transparent;
     }
 
     /// Forces the static layer to be rebuilt (fonts or theme changed).
@@ -209,7 +247,9 @@ impl GridRenderer {
         let pen = Pen { cr: &cr, fonts };
         // Opaque: the overlay's alpha fades the whole panel.
         let (w, h) = (f64::from(self.geometry.width), f64::from(self.geometry.height));
-        pen.fill_rounded(0.0, 0.0, w, h, 16.0, theme::BG);
+        if !self.transparent {
+            pen.fill_rounded(0.0, 0.0, w, h, 16.0, theme::BG);
+        }
         for slot in &self.geometry.slots {
             let (x, y) = (f64::from(slot.x), f64::from(slot.y));
             widgets::draw_static(&pen, x, y, &slot.widget, Some(slot.h));
@@ -280,6 +320,14 @@ impl GridRenderer {
                 restore_background(&cr)?;
             }
             widgets::draw(&pen, x, y, &slot.widget, ctx, &state.histories);
+            cr.restore()?;
+        }
+        // Only a full redraw changes the buttons: a change of them asks for one.
+        if full && self.menu.height() > 0 {
+            cr.save()?;
+            cr.scale(self.geometry.scale, self.geometry.scale);
+            let top = f64::from(self.geometry.height - self.menu.height());
+            menu::draw(&pen, top, f64::from(self.geometry.width), &self.menu);
             cr.restore()?;
         }
         if !self.overlay.is_empty() && (full || redrawn > 0) {

@@ -14,6 +14,7 @@ use comm_openvr::Vr;
 use comm_panel::config::LobbySettings;
 use tokio::sync::mpsc::UnboundedSender;
 
+use crate::chat::Chat;
 use crate::voice::{seats, Voice, VoiceSender};
 use crate::wake::Wake;
 
@@ -45,6 +46,7 @@ pub struct Link {
     layout: LobbyLayout,
     status: String,
     seat: Option<Seat>,
+    pub chat: Chat,
 }
 
 /// What the lobby is started with; a change of these restarts it.
@@ -71,6 +73,7 @@ impl Link {
             layout: LobbyLayout::default(),
             status: String::new(),
             seat: None,
+            chat: Chat::default(),
         })
     }
 
@@ -143,6 +146,7 @@ impl Link {
         self.friend_muted = false;
         self.connected_at = None;
         self.seat = None;
+        self.chat.clear();
         if let Ok(mut pose) = self.friend_pose.lock() {
             *pose = None;
         }
@@ -178,8 +182,41 @@ impl Link {
                 log::info!("lobby: {status}");
                 self.status = status;
             }
+            LobbyEvent::Agent(event) => {
+                if self.chat.event(event, now) {
+                    if let Some(running) = &self.running {
+                        running.voice.earcon(true);
+                    }
+                }
+            }
             // Routed to the audio and the pose before they get here.
             LobbyEvent::Voice(_) | LobbyEvent::FriendPose(_) => {}
+        }
+    }
+
+    /// Starts speaking to an agent, or sends what was said to the one already spoken to.
+    pub fn press_agent(&mut self, id: &str, now: f64) {
+        let Some(running) = &self.running else { return };
+        match self.chat.talking_to.take() {
+            Some(talking) => {
+                let pcm = running.voice.stop_recording();
+                let agent = self.chat.agents.iter().find(|a| a.id == talking);
+                match agent {
+                    // Under a third of a second is a slip of the finger.
+                    Some(agent) if pcm.len() > 10_000 => {
+                        let (id, body) = (agent.id.clone(), agent.body.clone());
+                        let _ = running.commands.send(LobbyCommand::Ask { id, body, pcm });
+                        self.chat.show("Sending…".into(), now);
+                    }
+                    Some(_) => self.chat.show("Too short, not sent.".into(), now),
+                    None => self.chat.show("It left before you finished.".into(), now),
+                }
+            }
+            None => {
+                running.voice.start_recording();
+                self.chat.talking_to = Some(id.to_owned());
+                self.chat.show("Listening. Press Send when done.".into(), now);
+            }
         }
     }
 

@@ -16,6 +16,7 @@ fn page_label(t: &'static UiText, page: Page) -> &'static str {
     match page {
         Page::Lobby => t.page_lobby,
         Page::Placement => t.page_placement,
+        Page::Visibility => t.page_visibility,
         Page::Layout => t.page_layout,
         Page::Profiles => t.page_profiles,
         Page::Logs => t.page_logs,

@@ -5,6 +5,7 @@
 //! The peer protocol's version is [`PEER_PROTOCOL_VERSION`]. What this client sends is the same in version 1 and 2,
 //! and of what a friend sends it ignores whatever it does not know, so both versions work.
 
+mod agents;
 mod control;
 mod manager;
 mod net;
@@ -12,6 +13,7 @@ mod peer;
 pub mod pose;
 mod signal;
 
+pub use agents::{Agent, AgentEvent};
 pub use manager::spawn;
 pub use vr_lobby_net::{parse_invite, read_stored_lobby};
 pub use vr_lobby_proto::{IceServer, LobbyLayout};
@@ -44,6 +46,12 @@ pub enum LobbyCommand {
     /// Where the player's head and hands are, and whether they are speaking. Sent as it comes.
     Pose(pose::LocalPose),
     Mute(bool),
+    /// A recording for one of the friend's agents: 16 kHz mono, 16 bit, low byte first.
+    Ask {
+        id: String,
+        body: String,
+        pcm: Vec<u8>,
+    },
     Shutdown,
 }
 
@@ -71,6 +79,8 @@ pub enum LobbyEvent {
     /// One Opus packet of the friend's voice.
     Voice(Vec<u8>),
     Status(String),
+    /// About the agents the friend runs.
+    Agent(AgentEvent),
 }
 
 pub struct LobbyHandle {

@@ -27,6 +27,14 @@ entry, icons, and a Steam Library non-Steam shortcut with custom artwork when St
 - **Start:** with SteamVR, from **Steam Library → Non-Steam → Frame Communicator**, or from the dashboard's **+**
   button. Launching it via the shortcut strips Steam's runtime overrides and runs it as `frame-communicator.service`
   outside Steam's reaper; starting it again shows or hides the panel.
+- **The panel:** on the left wrist. It shows only while you look at it: wrist turned your way, your head towards your
+  hand, and the hand close. The *Visibility* page sets the three limits and the delay, records your own wrist pose, or
+  keeps it up always. It also stays up while you are on the *Placement* or *Layout* page. Aim the other controller at it and pull
+  the trigger to press **Mute**, **Leave**/**Join** or **Settings**. While you aim at it the game does not get the
+  controllers. Head, right wrist and room placements are on the *Placement* page; only a wrist panel has buttons.
+- **Agents:** those your friend's lobby runs and lets you speak to have an **Ask** button above the row (up to three).
+  Press it, talk, and press **Send**; your friend does not hear that part. What was heard and the answer show as text,
+  with a sound when the answer arrives. Agents of your own lobby page are not there: that page is not in this lobby.
 - **Settings:** the *Communicator* tab in the SteamVR dashboard: Lobby, Placement, Layout, Profiles, Logs. Also
   `~/.config/frame-communicator/config.json`, read again when it changes.
 - **Lobby:** with an invite link typed in (or in `lobby.invite`) it joins that lobby; without one it hosts its own and

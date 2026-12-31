@@ -30,7 +30,7 @@ fn bad_values_are_clamped_and_reported() {
         parse(r#"{"alpha": 3, "width_m": "wide", "colour": 1, "attachment": "tail", "position": {"w": 1}}"#).unwrap();
     assert_eq!(parsed.config.alpha, 1.0);
     assert_eq!(parsed.config.width_m, 0.20);
-    assert_eq!(parsed.config.attachment, Attachment::Head);
+    assert_eq!(parsed.config.attachment, Attachment::LeftWrist);
     assert_eq!(parsed.warnings.len(), 5, "{:?}", parsed.warnings);
     assert!(parse("[]").is_err());
     assert!(parse("{").is_err());

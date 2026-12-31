@@ -8,18 +8,21 @@ pub enum Page {
     #[default]
     Lobby,
     Placement,
+    Visibility,
     Layout,
     Profiles,
     Logs,
 }
 
 impl Page {
-    pub const ALL: [Page; 5] = [Page::Lobby, Page::Placement, Page::Layout, Page::Profiles, Page::Logs];
+    pub const ALL: [Page; 6] =
+        [Page::Lobby, Page::Placement, Page::Visibility, Page::Layout, Page::Profiles, Page::Logs];
 
     pub fn name(self) -> &'static str {
         match self {
             Page::Lobby => "lobby",
             Page::Placement => "placement",
+            Page::Visibility => "visibility",
             Page::Layout => "layout",
             Page::Profiles => "profiles",
             Page::Logs => "logs",
@@ -94,7 +97,16 @@ pub enum Action {
     /// Degrees per press of the facing buttons: 1 or 5.
     AngleStep(u8),
     Fade(bool),
-    FadeAngle(i8),
+    FaceLimit(i8),
+    LookLimit(i8),
+    DistanceLimit(i8),
+    Delay(i8),
+    /// Record the wrist's pose as the one that shows the panel; the app does it.
+    RecordPose,
+    ForgetPose,
+    MuteWhenAway(bool),
+    Warnings(bool),
+    Transparent(bool),
     Size(i8),
     Opacity(i8),
     Clock(u32),

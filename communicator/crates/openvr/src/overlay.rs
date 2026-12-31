@@ -30,6 +30,8 @@ pub enum OverlayFlag {
     /// A "close" button under the dashboard icon.
     CloseButton,
     SmoothScroll,
+    /// While shown with pointer input, the controllers work it as a laser, also outside the dashboard.
+    Interactive,
 }
 
 impl OverlayFlag {
@@ -38,6 +40,7 @@ impl OverlayFlag {
             OverlayFlag::Premultiplied => sys::VROverlayFlags_IsPremultiplied,
             OverlayFlag::CloseButton => sys::VROverlayFlags_EnableControlBarClose,
             OverlayFlag::SmoothScroll => sys::VROverlayFlags_SendVRSmoothScrollEvents,
+            OverlayFlag::Interactive => sys::VROverlayFlags_MakeOverlaysInteractiveIfVisible,
         }
     }
 }
@@ -305,6 +308,12 @@ impl Vr {
     /// The controller pointing at the dashboard, or [`DEVICE_INVALID`].
     pub fn dashboard_pointer(&self) -> u32 {
         call!(self.overlay, GetPrimaryDashboardDevice())
+    }
+
+    /// Opens the dashboard on the tab with this key.
+    pub fn show_dashboard(&self, key: &str) {
+        let key = crate::c_string(key);
+        call!(self.overlay, ShowDashboard(key.as_ptr().cast_mut()));
     }
 
     /// Opens SteamVR's keyboard over `overlay`'s dashboard; [`Event::KeyboardDone`] follows.

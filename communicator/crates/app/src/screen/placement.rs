@@ -3,9 +3,8 @@
 use comm_openvr::{Hand, Matrix34, DEVICE_HMD};
 use comm_panel::config::{Attachment, Config, DetachedPose};
 use comm_panel::detached::{curvature, to_mat};
-use comm_panel::placement::{
-    attachment_transform, compose, wrist_facing_alpha, wrist_poll_interval, Presentation, WristFade,
-};
+use comm_panel::placement::{attachment_transform, compose, pointing_at, wrist_poll_interval, Presentation, WristFade};
+use comm_panel::show::{reading, Glance};
 
 use super::{check, Screen};
 
@@ -25,6 +24,7 @@ pub(crate) struct Placement {
     room: DetachedPose,
     curvature: f32,
     fade: WristFade,
+    glance: Glance,
     presentation: Presentation,
     wrist: Option<(Hand, f64, Option<u32>)>,
     next: f64,
@@ -41,6 +41,7 @@ impl Default for Placement {
             room: DetachedPose::default(),
             curvature: 0.0,
             fade: WristFade::default(),
+            glance: Glance::default(),
             presentation: Presentation::default(),
             wrist: None,
             next: 0.0,
@@ -76,6 +77,25 @@ impl Screen {
             self.placement.attached = Some(ROOM);
             self.placement.room = *pose;
         }
+    }
+
+    pub fn set_preview(&mut self, preview: bool, now: f64) {
+        if preview != self.preview {
+            self.preview = preview;
+            self.placement.next = now;
+        }
+    }
+
+    /// Where the wrist panel and the head are now.
+    pub fn wrist_and_head(&mut self, config: &Config, now: f64) -> Option<(Matrix34, Matrix34)> {
+        let hand = match config.attachment {
+            Attachment::LeftWrist => Hand::Left,
+            Attachment::RightWrist => Hand::Right,
+            _ => return None,
+        };
+        let device = self.wrist_device(hand, now)?;
+        let controller = self.vr.device_pose(device)?;
+        Some((compose(&controller, &self.placement.transform), self.vr.device_pose(DEVICE_HMD)?))
     }
 
     pub fn panel_shown(&self) -> bool {
@@ -117,6 +137,7 @@ impl Screen {
             _ => None,
         };
         let mut device = DEVICE_HMD;
+        let mut pointed = false;
         // False hides it at once.
         let mut present = config.visible;
         let mut target = 1.0;
@@ -138,17 +159,28 @@ impl Screen {
         } else {
             if let Some(hand) = hand.filter(|_| present) {
                 let found = self.wrist_device(hand, now);
-                let poses = self.vr.device_poses(found.map_or(1, |d| d + 1));
+                let other = self.vr.controller(if hand == Hand::Left { Hand::Right } else { Hand::Left });
+                let poses = self.vr.device_poses(found.max(other).map_or(1, |d| d + 1));
                 let pose = |d: u32| poses.get(d as usize).copied().flatten();
                 match (found, found.and_then(pose), pose(DEVICE_HMD)) {
                     (Some(found), Some(controller), Some(head)) => {
                         device = found;
-                        if config.wrist_fade {
-                            let panel = compose(&controller, &self.placement.transform);
-                            target = wrist_facing_alpha(&panel, &head, config.wrist_fade_end_deg);
+                        let panel = compose(&controller, &self.placement.transform);
+                        if let Some(aim) = other.and_then(pose) {
+                            let radius = f64::from(self.placement.width_m()) / 2.0;
+                            pointed = pointing_at(&aim, &panel, radius, self.pointed);
+                        }
+                        if config.wrist_fade && !self.preview {
+                            let show = &config.wrist_show;
+                            let at = reading(&panel, &head, show.face_dir);
+                            let shown = self.placement.glance.update(show, at, pointed, now);
+                            target = f64::from(u8::from(shown));
                         }
                     }
-                    _ => present = false,
+                    _ => {
+                        present = false;
+                        self.placement.glance.reset();
+                    }
                 }
             }
             if present && (self.placement.dirty || self.placement.attached != Some(device)) {
@@ -162,6 +194,8 @@ impl Screen {
             }
         }
         let shown = self.placement.fade.update(hand.is_some(), present, device, target, now);
+        // A panel that has mostly faded away takes no presses.
+        self.set_pointed(pointed && present && shown > 0.5);
         let (vr, panel) = (&self.vr, self.panel);
         retry |= self.placement.presentation.apply(
             config.alpha * shown,
@@ -170,7 +204,8 @@ impl Screen {
         );
         let mut interval = f64::INFINITY;
         if hand.is_some() && config.visible {
-            interval = wrist_poll_interval(shown, if present { target } else { 0.0 });
+            let target = if present { target } else { 0.0 };
+            interval = wrist_poll_interval(shown, target, self.placement.glance.pending());
         }
         if retry {
             interval = interval.min(RETRY_S);

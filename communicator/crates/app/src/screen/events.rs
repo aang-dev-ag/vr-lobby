@@ -29,6 +29,8 @@ pub struct Polled {
     pub keyboard_closed: bool,
     /// The laser pressing and releasing on the panel.
     pub grab: Vec<GrabInput>,
+    /// The laser on the panel: moves, presses and leaving it.
+    pub panel: Vec<Pointer>,
 }
 
 impl Screen {
@@ -45,10 +47,22 @@ impl Screen {
                 }
             }
         }
-        if system || self.interactive {
+        if system || self.input {
+            // SteamVR's origin is at the bottom left.
+            let height = f64::from(self.panel_texture.height);
+            let at = |x: f32, y: f32| (f64::from(x), height - f64::from(y));
             while let Some(event) = self.vr.next_overlay_event(self.panel) {
                 match event {
-                    Event::Down { device, .. } => polled.grab.push(GrabInput { down: true, device }),
+                    Event::Down { x, y, device } => {
+                        polled.grab.push(GrabInput { down: true, device });
+                        let (x, y) = at(x, y);
+                        polled.panel.push(Pointer::Down { x, y });
+                    }
+                    Event::Move { x, y } => {
+                        let (x, y) = at(x, y);
+                        polled.panel.push(Pointer::Move { x, y });
+                    }
+                    Event::Leave => polled.panel.push(Pointer::Leave),
                     Event::Up { device, .. } => polled.grab.push(GrabInput { down: false, device }),
                     Event::ImageFailed => log::warn!("vr: the panel's image failed"),
                     _ => {}
