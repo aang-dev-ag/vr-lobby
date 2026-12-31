@@ -11,6 +11,7 @@ import {
   PUPPET_OPS,
   RULES_LOG_LINE_CHARS,
   RULES_MAX_ERRORS_IN_A_ROW,
+  RULES_WATCHDOG_BUSY_MS,
   RULES_WATCHDOG_MS,
   WINDOW_OPS,
   type PuppetOp,
@@ -25,9 +26,6 @@ const MAX_IN_FLIGHT = 2;
 const MAX_WAITING_EVENTS = 1000;
 /** The sandbox has not started after this long: something is wrong with the browser, not the script. */
 const START_TIMEOUT_MS = 15_000;
-/** An unanswered script is only given up after this many looks, so that a page that stood still itself does not blame it. */
-const MIN_LOOKS = 3;
-export const WATCH_INTERVAL_MS = 500;
 /** Poses closer than this to the last ones sent are not sent again: m, and quaternion components. */
 const SAME = 1e-4;
 const MAX_POSES = 512;
@@ -59,8 +57,11 @@ export interface ScriptSetOptions {
   act: (op: ScriptOp, args: Record<string, unknown>) => unknown;
   log: (line: string) => void;
   onReady: () => void;
-  /** It cannot go on. Called once; the set has closed itself by then. */
-  onFailed: (reason: string) => void;
+  /**
+   * It cannot go on. Called once; the set has closed itself by then. `unanswered`: the watchdog stopped it, which
+   * is a suspicion and not a fact; `ran` says whether it had started.
+   */
+  onFailed: (reason: string, unanswered?: { ran: boolean }) => void;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -95,8 +96,13 @@ export class ScriptSet {
   /** `store.poseRevision` when the poses were last compared; -1: compare them again. */
   private lastPoseRev = -1;
 
-  private startedMs = -1;
-  private ping: { key: string; atMs: number; looks: number } | null = null;
+  /** How long the sandbox has been starting, in time the page ran. */
+  private startingMs = 0;
+  /**
+   * The question the script has yet to answer. `silentMs`: time the page vouches for (pageWatch.ts) since the
+   * script last gave any sign of life. `waitedMs`: the same since it was asked.
+   */
+  private ping: { key: string; silentMs: number; waitedMs: number } | null = null;
 
   constructor(private readonly opts: ScriptSetOptions) {
     this.sandbox = opts.createSandbox(buildWorkerSource(opts.source), {
@@ -111,10 +117,12 @@ export class ScriptSet {
     this.sandbox.close();
   }
 
-  private fail(reason: string): void {
+  private fail(reason: string, unanswered = false): void {
     if (this.state === 'closed') return;
+    const ran = this.state === 'ready';
     this.close();
-    this.opts.onFailed(reason);
+    if (unanswered) this.opts.onFailed(reason, { ran });
+    else this.opts.onFailed(reason);
   }
 
   private post(message: object): void {
@@ -249,23 +257,34 @@ export class ScriptSet {
     return poses;
   }
 
-  /** Every `WATCH_INTERVAL_MS`, on a timer rather than per frame: a hidden page has no frames. */
-  watch(nowMs: number): void {
+  /**
+   * Every `WATCH_INTERVAL_MS`, on a timer rather than per frame: a hidden page has no frames.
+   *
+   * `creditMs` is how much of the time since the last look counts against a script that has not answered: none
+   * of it while the page stood still or an empty sandbox did not answer either. `timerMs` is the same by the
+   * page's timer alone. Wall-clock time is never compared: a page that stalls must not make a script look stuck.
+   */
+  watch(creditMs: number, timerMs: number): void {
     if (this.state === 'closed') return;
     if (this.state === 'starting') {
-      if (this.startedMs < 0) this.startedMs = nowMs;
-      else if (nowMs - this.startedMs > START_TIMEOUT_MS) this.fail('the sandbox did not start');
+      this.startingMs += timerMs;
+      if (this.startingMs > START_TIMEOUT_MS) this.fail('the sandbox did not start');
       return;
     }
     if (!this.ping) {
       // Not to be guessed, so that a script cannot answer ahead and then never yield.
-      this.ping = { key: `${Math.random()}`, atMs: nowMs, looks: 0 };
+      this.ping = { key: `${Math.random()}`, silentMs: 0, waitedMs: 0 };
       this.post({ t: 'ping', k: this.ping.key });
       return;
     }
-    this.ping.looks++;
-    if (nowMs - this.ping.atMs < RULES_WATCHDOG_MS || this.ping.looks < MIN_LOOKS) return;
-    this.fail(`it did not answer for ${RULES_WATCHDOG_MS / 1000} s, as if in an endless loop, and was stopped`);
+    this.ping.silentMs += creditMs;
+    this.ping.waitedMs += creditMs;
+    if (this.ping.silentMs >= RULES_WATCHDOG_MS) {
+      this.fail(`it did not answer for ${RULES_WATCHDOG_MS / 1000} s, as if in an endless loop, and was stopped`, true);
+    } else if (this.ping.waitedMs >= RULES_WATCHDOG_BUSY_MS) {
+      // It works through a backlog, or says so: either way it has not come round to a question for this long.
+      this.fail(`it was busy for ${RULES_WATCHDOG_BUSY_MS / 1000} s without coming round to an answer, as if in a loop, and was stopped`, true);
+    }
   }
 
   // --- From the script ---
@@ -279,6 +298,8 @@ export class ScriptSet {
       return;
     }
     if (!isObject(m)) return;
+    // Whatever it says, it is not stuck in one place: a handler ended, or the shim said `busy` between two of them.
+    if (this.ping) this.ping.silentMs = 0;
     switch (m.t) {
       case 'up':
         if (this.state === 'starting') this.init();

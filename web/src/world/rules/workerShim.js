@@ -23,6 +23,7 @@
   const MAX_VARS = 64;
   const MAX_VAR_CHARS = 200;
   const MAX_TEXT = 500;
+  const BUSY_EVERY_MS = 250;
   const post = self.postMessage.bind(self);
   const send = (message) => post(JSON.stringify(message));
 
@@ -292,9 +293,16 @@
     if (m.players && players) players.value = m.players;
     // Time that passed while there was nothing to send.
     if (m.idle) time += m.idle;
+    // A long batch says between two events that it is getting on, so that the page does not take a backlog for an
+    // endless loop. A handler that never ends says nothing.
+    let said = Date.now();
     for (const event of m.events) {
       if (event.name === 'start') started = event;
       fire(event.name, event);
+      if (Date.now() - said >= BUSY_EVERY_MS) {
+        said = Date.now();
+        send({ t: 'busy' });
+      }
     }
     if (m.dt !== undefined) {
       time += m.dt;

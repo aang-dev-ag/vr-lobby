@@ -74,7 +74,15 @@ export function createPageOps(opts: PageOpsOptions): PageOpsRunner {
   const listRules = async (rules: Rules): Promise<Record<string, unknown>> => {
     const saved = await rules.saved?.();
     const problems = rules.problems?.() ?? [];
-    return { sets: rules.list(), friend: rules.friendSets(), ...(saved ? { saved } : {}), ...(problems.length ? { games_folder_problems: problems } : {}) };
+    // When the page or its sandboxes were slow, which is not the fault of a script that stopped then.
+    const stalls = rules.pageStalls?.() ?? [];
+    return {
+      sets: rules.list(),
+      friend: rules.friendSets(),
+      ...(saved ? { saved } : {}),
+      ...(problems.length ? { games_folder_problems: problems } : {}),
+      ...(stalls.length ? { page_stalls: stalls } : {}),
+    };
   };
 
   const unloadRules = async (rules: Rules, name: string, forget: boolean): Promise<Record<string, unknown>> => {

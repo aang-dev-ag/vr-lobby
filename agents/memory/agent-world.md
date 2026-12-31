@@ -31,7 +31,11 @@ it says otherwise, a point was read from the code.
 - **Seats are not around the origin.** Both players sit near `z = 1.7` to `1.95` and face -Z (`spatialTemplate.ts`). Things
   between them belong near `z = 1.1`, not at the origin.
 - **Rule scripts: the frame's policy is the guard, not the shim.** `world/rules/workerShim.js` only hides names for a
-  clearer error. After changing `scriptSource.ts`, `frameSandbox.ts` or the shim, run
+  clearer error. The watchdog counts a script's silence only in time the page vouches for (`pageWatch.ts`: its
+  timer on time, and a control sandbox with no script answering), never in wall-clock time; seen on 2026-12-31 in
+  headless Chromium, the old 2 s wall-clock rule was not fooled by a blocked or frozen page but stopped every script
+  at once on a backlog of events (2000 events at 5 ms each). What stopped the owner's scripts together was not
+  reproduced; a computer too busy to run the workers is the guess, which only the control covers. After changing `scriptSource.ts`, `frameSandbox.ts` or the shim, run
   `web/scripts/check-rules-sandbox.mjs` (needs Playwright; not part of `pnpm test`). `FRAME_SCRIPT_HASH` has to match the
   frame's script; `scriptSource.test.ts` shows the right one. Playwright's `request` event also fires for a request that
   the policy then blocks: count at a server. All attempts failed in headless Chromium 159 on 2026-12-27.
