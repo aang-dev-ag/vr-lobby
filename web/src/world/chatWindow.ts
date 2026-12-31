@@ -248,18 +248,6 @@ export class ChatWindows implements ScenePanel {
     return this.windows.filter((w) => this.isShared(w.key)).map((w) => ({ key: sharedKey(w.key), title: w.title, chat: w.chat, size: w.size, up: w.scrollUp, topId: w.topId, ...w.pose() }));
   }
 
-  /**
-   * Whether the player has the window of this conversation before their eyes: it shows, and stands within `withinRad`
-   * of where they look. `head` and `forward` in the room frame.
-   */
-  looksAt(key: string, head: THREE.Vector3, forward: THREE.Vector3, withinRad = 0.6): boolean {
-    const w = this.windows.find((x) => x.key === key);
-    if (!w) return false;
-    const to = w.window.group.position.clone().sub(head);
-    const len = to.length() * forward.length();
-    return len > 0 && Math.acos(Math.min(1, Math.max(-1, to.dot(forward) / len))) <= withinRad;
-  }
-
   /** Call once a frame. */
   update(): void {
     for (const w of this.windows) w.window.update(NO_HEAD);

@@ -89,8 +89,8 @@ export interface PersonaOptions {
   sendBridge: (frame: PageMessage) => boolean;
   /** Words for this player: a caption, also in VR. */
   say: (text: string) => void;
-  /** Writes `text` over a puppet; false where it cannot. */
-  bubble?: (body: string, text: string) => boolean;
+  /** What a persona of the friend's says: over its puppet, `body`, where it has one here. `named` says who it is from. */
+  friendAgentSays: (body: string | undefined, text: string, named: string) => void;
   /** The approval question came up, or went: the page asks one question of its player at a time. */
   onQuestion?: (up: boolean) => void;
   now?: () => number;
@@ -719,9 +719,8 @@ export function createPersonas(opts: PersonaOptions) {
         const text = `${line(message.name, MAX_NAME)}: ${block(message.text, MAX_SAY)}`;
         const id = String(message.id).slice(0, 24);
         addLine(id, text);
-        // Over its puppet, where it has one here; only one that has none is said in a caption.
         const body = model.friendRunning.find((r) => r.id === id)?.bodies?.[0];
-        if (body === undefined || !opts.bubble?.(body, block(message.text, MAX_SAY))) opts.say(text);
+        opts.friendAgentSays(body, block(message.text, MAX_SAY), text);
         break;
       }
       case 'borrow': {

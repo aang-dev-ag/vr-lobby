@@ -2,7 +2,7 @@ import type { UiContent } from '../ui/elements.ts';
 import type { Measure } from '../ui/text.ts';
 import { AskGuard } from './askGuard.ts';
 import { askKey, autoApproveAsk, type AutoApproveWish } from './hostedView.ts';
-import { PICKER_ROWS, panelContent, statusWhole, type HostTarget, type PanelActs, type PickerKind, type Sessions, type SessionsMode } from './panelContent.ts';
+import { PICKER_ROWS, panelContent, type HostTarget, type PanelActs, type PickerKind, type Sessions, type SessionsMode } from './panelContent.ts';
 import {
   cleanText,
   readErrors,
@@ -250,12 +250,6 @@ export class PanelModel {
     if (this.restarting) return;
     this.restarting = true;
     this.touch();
-  }
-
-  /** Whether the player can read all of `text` on the panel, as what the agent answered. */
-  showsReply(text: string): boolean {
-    const line = this.line;
-    return line !== undefined && !line.dim && !line.tail && line.text.trim() === oneLine(text).trim() && statusWhole(line.text, this.measure);
   }
 
   setChange(change: Change | null): void {
