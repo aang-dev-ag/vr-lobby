@@ -9,6 +9,7 @@
  * Per frame, in this order: move the hands' objects (`moveHeld`), then `step`.
  */
 import { isNewerSeq, type QuatTuple, type Vec3Tuple } from '../protocol/packets.ts';
+import { DRIVE_DELAY_SEC, DrivePath } from './drivePath.ts';
 import { createNoneBackend, makeBodyPose } from './physics/noneBackend.ts';
 import { createPhysicsBackend } from './physics/registry.ts';
 import { shapeBoundingRadius } from './shapeMath.ts';
@@ -49,11 +50,8 @@ const LOWEST_Y = -5;
 /** Contact events sent to the friend per second at most; a collapsing pile makes hundreds. */
 const MAX_FORWARDED_CONTACTS = 60;
 const HIT_MIN_MPS = 0.05;
-/**
- * A rule script drives a body at up to 30 Hz, and frames come faster: each pose is glided to over
- * this long, which costs that much delay and avoids visible steps.
- */
-const DRIVE_GLIDE_SEC = 1 / 30;
+/** A driven body that waits this long past its last pose for the next one has stopped. */
+const DRIVE_STOP_SEC = DRIVE_DELAY_SEC + 1 / 30;
 /**
  * What the friend's side claimed or moved this recently is not taken over by `drive`: they may be
  * picking it up, and the `grab` event that says so comes just after the claim.
@@ -268,7 +266,7 @@ class Tracked {
   /** Moved by `drive`, until it has come to rest. */
   driven = false;
   /** Where `drive` wants it; made on the first call, as few bodies are ever driven. */
-  goal: { pos: Vec3Tuple; rot: QuatTuple; leftSec: number; idleSec: number } | null = null;
+  goal: { pos: Vec3Tuple; rot: QuatTuple; path: DrivePath; idleSec: number } | null = null;
 
   constructor(public entity: WorldEntity) {
     this.owner = entity.owner;
@@ -787,34 +785,22 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
     backend.setPose(t.entity.id, t.pose.pos, t.pose.rot);
   }
 
-  /** One step of the way to where `drive` wants it. */
+  /** One frame of the way through the poses `drive` gave it (see `DrivePath`). */
   function glide(t: Tracked, dt: number): void {
     const { goal, pose } = t;
     if (!goal || dt <= 0) return;
     goal.idleSec += dt;
-    const k = goal.leftSec > dt ? dt / goal.leftSec : 1;
-    goal.leftSec -= dt;
-    const moving = pose.pos[0] !== goal.pos[0] || pose.pos[1] !== goal.pos[1] || pose.pos[2] !== goal.pos[2];
+    const { pos, rot } = pose;
+    const x = pos[0];
+    const y = pos[1];
+    const z = pos[2];
+    goal.path.step(dt, pos, rot);
     // Waiting for the next pose, it keeps its speed for the friend's side to carry on with.
-    if (moving) {
-      for (let i = 0; i < 3; i++) {
-        const d = goal.pos[i] - pose.pos[i];
-        pose.linvel[i] = (d * k) / dt;
-        pose.pos[i] = k === 1 ? goal.pos[i] : pose.pos[i] + d * k;
-      }
-    } else if (goal.idleSec > DRIVE_GLIDE_SEC * 2) {
+    if (pos[0] !== x || pos[1] !== y || pos[2] !== z) {
+      setVec(pose.linvel, (pos[0] - x) / dt, (pos[1] - y) / dt, (pos[2] - z) / dt);
+    } else if (goal.idleSec > DRIVE_STOP_SEC) {
       setVec(pose.linvel, 0, 0, 0);
     }
-    const { rot } = pose;
-    const same = rot[0] * goal.rot[0] + rot[1] * goal.rot[1] + rot[2] * goal.rot[2] + rot[3] * goal.rot[3];
-    const u = same < 0 ? -k : k;
-    let len = 0;
-    for (let i = 0; i < 4; i++) {
-      rot[i] = rot[i] * (1 - k) + goal.rot[i] * u;
-      len += rot[i] * rot[i];
-    }
-    len = Math.sqrt(len) || 1;
-    for (let i = 0; i < 4; i++) rot[i] /= len;
     if (t.inBackend) backend.setPose(t.entity.id, pose.pos, rot);
     if (goal.idleSec <= DRIVE_REST_SEC) return;
     t.driven = false;
@@ -1066,16 +1052,20 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
       if (t.owner !== localPeerId) {
         if (clockMs - t.lastHeardMs < DRIVE_YIELD_MS || !take(t)) return false;
       }
-      const goal = (t.goal ??= { pos: [0, 0, 0], rot: [0, 0, 0, 1], leftSec: 0, idleSec: 0 });
+      const goal = (t.goal ??= { pos: [0, 0, 0], rot: [0, 0, 0, 1], path: new DrivePath(), idleSec: 0 });
       for (let i = 0; i < 3; i++) goal.pos[i] = Math.max(-WORLD_BOUNDS_M, Math.min(WORLD_BOUNDS_M, pos[i]));
       for (let i = 0; i < 4; i++) goal.rot[i] = rot[i] / len;
       const far = Math.hypot(goal.pos[0] - t.pose.pos[0], goal.pos[1] - t.pose.pos[1], goal.pos[2] - t.pose.pos[2]) > SNAP_M;
+      // What a hand or the friend moved since does not go on along the old poses.
+      if (!t.driven) goal.path.clear();
       if (far) {
         copyInto(goal.pos, t.pose.pos);
         copyInto(goal.rot, t.pose.rot);
         setVec(t.pose.linvel, 0, 0, 0);
+        goal.path.reset(goal.pos, goal.rot);
+      } else {
+        goal.path.push(goal.pos, goal.rot, t.pose.pos, t.pose.rot);
       }
-      goal.leftSec = far ? 0 : DRIVE_GLIDE_SEC;
       goal.idleSec = 0;
       t.driven = true;
       t.asleep = false;

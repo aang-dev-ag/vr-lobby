@@ -61,7 +61,17 @@ export const removed = (entry: Entry): boolean => entry.dead.includes(entry.born
 
 export const conflicts = (entry: Entry): string[] => (removed(entry) ? [] : Object.keys(entry.fields).filter((k) => entry.fields[k]!.other));
 
-const withDead = (dead: readonly string[], more: readonly string[]): string[] => [...new Set([...dead, ...more])].slice(-MAX_DEAD);
+/**
+ * The removals of both lists, the last of them where there are too many. Those of `keep` stay whatever their
+ * place: the lists are kept sorted, not in the order of time, and a thing whose own removal was the one let go
+ * would stand as there again, with nothing left of it.
+ */
+function withDead(dead: readonly string[], more: readonly string[], keep: readonly string[] = more): string[] {
+  const all = [...new Set([...dead, ...more])];
+  if (all.length <= MAX_DEAD) return all;
+  const kept = all.filter((born) => keep.includes(born));
+  return [...all.filter((born) => !keep.includes(born)).slice(-Math.max(0, MAX_DEAD - kept.length)), ...kept];
+}
 
 const fresh = (item: Item, dead: string[], me: string): Entry => ({
   born: item.born,
@@ -90,7 +100,7 @@ export function observe(entry: Entry | undefined, item: Item, me: string): Entry
 /** The thing made as `born` was removed here. The same object when that was known. */
 export function bury(entry: Entry | undefined, born: string): Entry {
   if (entry?.dead.includes(born)) return entry;
-  const dead = withDead(entry?.dead ?? [], [born]);
+  const dead = withDead(entry?.dead ?? [], [born], entry ? [born, entry.born] : [born]);
   // A later one under the same id stands.
   if (entry && entry.born !== born && !dead.includes(entry.born)) return { ...entry, dead };
   return { born: entry?.born ?? born, dead, fields: {} };
@@ -123,7 +133,7 @@ function mergeField(mine: FieldState | undefined, theirs: FieldState | undefined
 /** What this side holds after hearing what the other one holds. */
 export function merge(mine: Entry | undefined, theirs: Entry, stands?: Stands): Entry {
   if (!mine) return settled({ born: theirs.born, dead: theirs.dead, fields: Object.fromEntries(Object.entries(theirs.fields).map(([k, f]) => [k, { value: f.value, v: f.v }])) });
-  const dead = withDead(mine.dead, theirs.dead);
+  const dead = withDead(mine.dead, theirs.dead, [mine.born, theirs.born]);
   if (mine.born !== theirs.born) {
     const mineGone = dead.includes(mine.born);
     const theirsGone = dead.includes(theirs.born);

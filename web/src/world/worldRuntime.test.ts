@@ -781,6 +781,28 @@ describe('drive', () => {
     expect(s.sent.length).toBe(packets);
   });
 
+  it('shows a steady motion at one speed, though two and three frames lie between the calls in turn', async () => {
+    const s = makeSide(0, { engine: 'none', gravity: [0, 0, 0] });
+    s.store.spawn(PADDLE);
+    await settled(s);
+    const xs: number[] = [];
+    let t = 0;
+    let phase = 0;
+    // As the rule sets tick: 30 times a second out of 72 frames, with the time since the last tick.
+    run(1, [s], () => {
+      xs.push(s.store.get('paddle')!.pos[0]);
+      t += FRAME_MS / 1000;
+      phase += FRAME_MS;
+      if (phase < 1000 / 30) return;
+      phase %= 1000 / 30;
+      s.runtime.drive('paddle', [t, 1, 0], LEVEL);
+    });
+    const steps = xs.slice(10).map((x, i) => x - xs[i + 9]);
+    // 13.9 mm in every frame; going to each pose over 1/30 s gave between 5.6 and 17.4 mm.
+    expect(Math.min(...steps)).toBeGreaterThan(0.0135);
+    expect(Math.max(...steps)).toBeLessThan(0.0143);
+  });
+
   it('shows on the other side, also when that side made the body', async () => {
     const [a, b] = makePair();
     a.store.spawn(PADDLE);
