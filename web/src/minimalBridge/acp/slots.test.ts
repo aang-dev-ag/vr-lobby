@@ -138,6 +138,85 @@ describe('a turn', () => {
   });
 });
 
+describe('the owner’s switch for auto-approve and personas', () => {
+  const EDIT = { kind: 'edit', title: 'Edit notes', locations: [{ path: '/work/notes.txt' }], rawInput: { file_path: '/work/notes.txt', new_string: 'hi' } };
+  const allowed = { outcome: { outcome: 'selected', optionId: 'yes' } };
+  const stored = (storage: MinimalStorage, auto_approve: boolean): Promise<void> =>
+    storage.put('prefs', 'prefs', { version: 1, video: {}, auto_approve, lend: false, remotes: [] });
+  const turnOn = (p: Page): void => {
+    p.host.setAutoApprove({ on: true });
+    p.host.setAutoApprove({ on: true, id: p.host.hostedAgent?.confirm?.id ?? '' });
+  };
+  const agentWith = (p: Page, text: string): Promise<FakeAgent> =>
+    wait(() => {
+      const found = p.bridge.agents.find((a) => a.prompt?.text.includes(text));
+      expect(found).toBeDefined();
+      return found as FakeAgent;
+    });
+  /** A question of the persona's that the player is asked. */
+  const asked = async (p: Page, agent: FakeAgent): Promise<void> => {
+    const question = agent.ask(EDIT);
+    await wait(() => expect(p.host.hostedAgent?.permission).toBeDefined());
+    expect(agent.answerTo(question)).toBeUndefined();
+    p.host.answerPermission(p.host.hostedAgent?.permission?.id ?? '', 'o2');
+    await wait(() => expect(agent.answerTo(question)).toBeDefined());
+  };
+
+  it('answers for every persona while it is on, and leaves each to its own while it is off', async () => {
+    const p = await opened();
+    const convo = await p.host.openPersona('claude', scout(), true);
+    const agent = await ask(p, 'edit it');
+    await asked(p, agent);
+    turnOn(p);
+    expect(p.host.autoApprove).toBe(true);
+    const unasked = agent.ask(EDIT);
+    await wait(() => expect(agent.answerTo(unasked)).toEqual(allowed));
+    // What the sandbox denies stays denied.
+    const blocked = agent.ask({ kind: 'execute', title: 'Run', rawInput: { command: 'rm -rf /' } });
+    await wait(() => expect(agent.answerTo(blocked)).toEqual({ outcome: { outcome: 'selected', optionId: 'no' } }));
+    p.host.setAutoApprove({ on: false });
+    await asked(p, agent);
+    agent.finish();
+
+    // Off: the one its owner lets run without asking still does.
+    p.host.closePersona(convo);
+    await p.host.openPersona('claude', { ...scout('v2'), id: 'trusted', autoApprove: true }, true);
+    expect(p.host.prompt('now yours')).toBe(true);
+    const trusted = await agentWith(p, 'now yours');
+    const own = trusted.ask(EDIT);
+    await wait(() => expect(trusted.answerTo(own)).toEqual(allowed));
+  });
+
+  it('is honoured as it was stored, and shown also with nobody in the room', async () => {
+    const storage = memoryStorage();
+    await stored(storage, true);
+    const p = page(new FakeBridge(), storage, { personasOnly: true });
+    await p.host.attach();
+    expect(p.host.hostedAgent).toBeNull();
+    expect(p.host.autoApprove).toBe(true);
+    await p.host.openPersona('claude', scout(), true);
+    expect(p.host.hostedAgent?.auto_approve).toBe(true);
+    const agent = await ask(p, 'edit it');
+    const unasked = agent.ask(EDIT);
+    await wait(() => expect(agent.answerTo(unasked)).toEqual(allowed));
+  });
+
+  it('never answers in a turn of the friend’s, also one that was running when the page was left', async () => {
+    const bridge = new FakeBridge();
+    const storage = memoryStorage();
+    await stored(storage, true);
+    const first = await opened(bridge, storage);
+    const convo = await first.host.openPersona('claude', scout(), true);
+    expect(first.host.prompt('theirs', { player: 'friend' })).toBe(true);
+    const agent = await agentWith(first, 'theirs');
+    await asked(first, agent);
+    first.host.dispose();
+    const second = await opened(bridge, storage);
+    await second.host.openPersona('claude', scout(), true, { instance: convo });
+    await asked(second, agent);
+  });
+});
+
 describe('whom a request is from', () => {
   afterEach(() => knowPlayers(() => ({ mine: '', friend: '' })));
 

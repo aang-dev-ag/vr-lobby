@@ -2,7 +2,7 @@
  * Pure and focused slot-lifecycle helpers for `slots.ts`: persistence records,
  * persona instance lookup/refresh/put-away, recovery candidates, and idle parking.
  */
-import { instanceName, type Bring, type PutAway, type StartWish } from '../../persona/instances.ts';
+import { ASSISTANT_ID, instanceName, type Bring, type PutAway, type StartWish } from '../../persona/instances.ts';
 import { stoodThere } from './comeback.ts';
 import type { AcpRecord, Records } from './records.ts';
 import type { LiveState } from './session.ts';
@@ -39,6 +39,7 @@ export function buildRecord(
     ...(slot.label !== undefined ? { label: slot.label } : {}),
     waiting: [...slot.waiting],
     ...(slot.place !== undefined ? { place: slot.place } : {}),
+    ...(slot.player !== undefined ? { player: slot.player } : {}),
   };
   if (title) record.title = title;
   if (slot.persona) {
@@ -67,7 +68,8 @@ export function keptRecord(
     .find(
       (r) =>
         r.persona?.id === talk.id &&
-        r.persona.version === talk.version &&
+        // The Assistant is this page's own words: one asked for by name goes on although they have changed since.
+        (r.persona.version === talk.version || (talk.id === ASSISTANT_ID && instance !== undefined)) &&
         r.source === source &&
         !r.archived &&
         (instance === undefined ? !slots.some((s) => s.acpId === r.id) : r.key === instance),

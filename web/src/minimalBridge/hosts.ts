@@ -549,7 +549,8 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     // Right after a reload it is for the one they had in front, which may not stand yet.
     const back = hosted.returning;
     if (back) return void back.then(() => takeRequest(request));
-    const outcome = request.source === 'voice' ? command(request.text) : null;
+    // Only the owner's own voice commands the lobby.
+    const outcome = request.source === 'voice' && request.player !== 'friend' ? command(request.text) : null;
     if (outcome === null) return mcp.hub.playerRequest(request satisfies PlayerRequest);
     const convo = hosted.sessions?.front;
     chat.add({ from: 'player', text: request.text, spoken: true, host: outcome, ...(convo && CONVO_KEY.test(convo) ? { convo } : {}) });

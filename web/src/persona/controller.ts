@@ -430,7 +430,7 @@ export function createPersonas(opts: PersonaOptions) {
       const other = model.theirs?.agents[0];
       const agent =
         own && model.me ? { owner: model.me, offer: own.id } : other && model.friend ? { owner: model.friend.key, offer: other.id } : null;
-      if (!agent) return note('Nothing to run it on yet: turn it on under All settings, Agents.');
+      if (!agent) return note('Nothing to run it on yet: turn it on under All settings, Personas.');
       const persona: PersonaV2 = {
         id: newId(),
         rev: 0,
@@ -450,7 +450,7 @@ export function createPersonas(opts: PersonaOptions) {
       const other = model.theirs?.agents[0];
       const agent =
         own && model.me ? { owner: model.me, offer: own.id } : other && model.friend ? { owner: model.friend.key, offer: other.id } : null;
-      if (!agent) return note('Nothing to run it on yet: turn it on under All settings, Agents.');
+      if (!agent) return note('Nothing to run it on yet: turn it on under All settings, Personas.');
       const { roomTools, voice } = guppiDefaults();
       const persona = createGuppiPersona({ id: newId(), agent, roomTools, ...(voice ? { voice } : {}) });
       save(persona);

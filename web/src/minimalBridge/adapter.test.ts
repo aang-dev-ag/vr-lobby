@@ -187,6 +187,28 @@ describe('the Minimal Bridge link', () => {
     expect(bridge.sent.slice(before).filter((f) => f.type !== 'exec.write')).toEqual([]);
   });
 
+  it('takes auto-approve from the owner’s menu or voice only, after a yes', async () => {
+    const { link, agent } = await setup();
+    await agent();
+    const shown = (): string | undefined => link.bridgeConfig?.settings.find((s) => s.key === 'auto_approve')?.value;
+    // The friend's words are words for the agent, whatever they say.
+    link.sendRequest('auto approve on', { source: 'voice', player: 'friend' });
+    expect(link.hostedAgent?.confirm).toBeUndefined();
+    await vi.waitFor(() => expect(link.hostedAgent?.status).toBe('working'));
+    expect(shown()).toBe('off');
+
+    expect(link.setBridgeSetting('auto_approve', 'on')).toBe(true);
+    expect(shown()).toBe('off');
+    const id = link.hostedAgent?.confirm?.id ?? '';
+    expect(link.setAutoApprove({ on: true, id })).toBe(true);
+    await vi.waitFor(() => expect(shown()).toBe('on'));
+    expect(link.setBridgeSetting('auto_approve', 'off')).toBe(true);
+    await vi.waitFor(() => expect(shown()).toBe('off'));
+
+    link.sendRequest('auto approve on', { source: 'voice' });
+    await vi.waitFor(() => expect(link.hostedAgent?.confirm).toBeDefined());
+  });
+
   it('says in the menu why a setting was not taken', async () => {
     const { link } = await setup();
     expect(link.setBridgeSetting('lend', 'maybe')).toBe(false);

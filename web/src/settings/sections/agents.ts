@@ -33,12 +33,12 @@ export function agentSettings(page: AgentsAccess): Setting[] {
     }];
   });
   return [
-    { ...at('on', 'Your agents', 'Personas', 'Connects to your lobby bridge for your agents'), kind: 'toggle', get: page.on, set: () => page.el('btn-ai-toggle').click() },
-    { ...at('manage', 'Your agents', 'Personas and agents', 'Add, edit, put away'), kind: 'action', button: () => 'Open', run: () => page.el('btn-personas').click() },
-    { ...at('voices', 'Your agents', 'Agent voices', 'What each of your agents speaks in'), kind: 'action', button: () => 'Choose', run: () => page.el('btn-agent-voice').click() },
-    { ...at('talk_to', 'Your agents', 'Talk goes to'), kind: 'choice', options: () => picks, get: page.talkPick, set: (pick) => page.setTalkPick(pick as TalkPick) },
+    { ...at('on', 'Your personas', 'Personas', 'Connects to your lobby bridge for them'), kind: 'toggle', get: page.on, set: () => page.el('btn-ai-toggle').click() },
+    { ...at('manage', 'Your personas', 'Manage them', 'Add, edit, put away'), kind: 'action', button: () => 'Open', run: () => page.el('btn-personas').click() },
+    { ...at('voices', 'Your personas', 'Their voices', 'What each persona speaks in'), kind: 'action', button: () => 'Choose', run: () => page.el('btn-agent-voice').click() },
+    { ...at('talk_to', 'Your personas', 'Talk goes to'), kind: 'choice', options: () => picks, get: page.talkPick, set: (pick) => page.setTalkPick(pick as TalkPick) },
     ...(assistant
-      ? [{ ...at('assistant', 'Your agents', 'Change settings by talking', assistant.running ? 'Use Talk and say what' : 'Calls your assistant; then use Talk'), kind: 'action' as const, button: () => 'Call assistant', run: () => page.personas.callAssistant((convo) => void page.link().frontConvo(convo)) }]
+      ? [{ ...at('assistant', 'Your personas', 'Change settings by talking', assistant.running ? 'Use Talk and say what' : 'Calls your assistant; then use Talk'), kind: 'action' as const, button: () => 'Call assistant', run: () => page.personas.callAssistant((convo) => void page.link().frontConvo(convo)) }]
       : []),
     ...hosted,
   ];

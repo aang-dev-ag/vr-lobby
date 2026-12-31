@@ -242,6 +242,9 @@ Personas window lists it too); it stands in the room and asks what to change.
   confirmation). A friend-triggered turn uses auto-approve only when both the owner's and friend's grants allow it. That
   covers what the friend says, what they press and the wakes that follow from it, also one that waited behind a turn
   of the owner's.
+- The owner's switch for all (**Bridge ▸ Configure ▸ Auto-approve**, or "auto approve on" by their own voice, either
+  confirmed on a persona's window) lets every persona this page hosts run without asking, whatever its own setting. It
+  never does so in a turn of the friend's. Off, each persona goes by its own setting above. It is kept in this browser.
 - Its instructions are [template.ts](../web/src/minimalBridge/assistant/template.ts), and only the page words them.
 
 ## 8. Built in three stages

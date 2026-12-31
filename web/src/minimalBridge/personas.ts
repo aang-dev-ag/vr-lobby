@@ -265,8 +265,15 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
   });
 
   const assistant = (): Persona | null => opts.assistant?.(roomToolGroups().map((g) => g.id)) ?? null;
-  /** Whatever a frame says the assistant is, it is this page's own: nobody else words what it does. */
-  const ownRecipe = (persona: PersonaV2): PersonaV2 | null => (persona.id === ASSISTANT_ID ? assistant() : persona);
+  /**
+   * Whatever a frame says the assistant is, it is this page's own: nobody else words what it does. One that is
+   * brought back (`instance`) stays on the agent it was on, which has its conversation.
+   */
+  const ownRecipe = (persona: PersonaV2, instance?: string): PersonaV2 | null => {
+    if (persona.id !== ASSISTANT_ID) return persona;
+    const own = assistant();
+    return own && instance !== undefined ? { ...own, agent: persona.agent } : own;
+  };
 
   const lending = async (): Promise<boolean> => {
     try {
@@ -421,8 +428,8 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
 
   const start = async (wanted: PersonaV2, front: boolean, wish: StartWish = {}): Promise<void> => {
     if (wish.instance !== undefined) held.delete(wish.instance);
-    const persona = ownRecipe(wanted);
-    if (!persona) return refused(wish, 'Not started: turn Personas on first, under All settings, Agents.');
+    const persona = ownRecipe(wanted, wish.instance);
+    if (!persona) return refused(wish, 'Not started: turn Personas on first, under All settings, Personas.');
     const why = checkPersona(persona);
     if (why !== null) return refused(wish, `Not started: ${why}.`);
     const digest = await personaDigest(persona);
@@ -522,7 +529,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     try {
       // The other player talks to it all the same; it asks its owner before each command.
       if (forFriend && wanted.id === ASSISTANT_ID) throw new Error('your assistant asks you itself');
-      const persona = ownRecipe(wanted);
+      const persona = ownRecipe(wanted, wish.instance);
       if (!persona) throw new Error('turn Personas on first');
       const why = checkPersona(persona);
       if (why !== null) throw new Error(why);

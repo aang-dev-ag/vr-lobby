@@ -340,6 +340,8 @@ export interface AgentLink {
   readonly agents: number;
   /** Who they are; empty unless `connected`, and with a bridge that does not name them. */
   readonly agentList: readonly AgentInfo[];
+  /** There are no agents to talk to by themselves, only personas' instances and guests (world/talkList.ts). */
+  readonly personasOnly?: boolean;
   /** The conversation so far, oldest first. Kept by the bridge; what was last seen stays here while it is away. */
   readonly chat: readonly ChatMessage[];
   connect(url: string, token: string): void;

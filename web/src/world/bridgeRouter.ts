@@ -102,6 +102,9 @@ export function createBridgeLink(opts: AgentLinkOptions, load: LoadMinimalBridge
     get agentList() {
       return active?.agentList ?? [];
     },
+    get personasOnly() {
+      return active?.personasOnly ?? false;
+    },
     get chat() {
       return (active ?? minimal ?? legacy).chat;
     },

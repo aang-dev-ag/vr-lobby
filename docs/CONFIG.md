@@ -37,7 +37,7 @@ are there only while their thing is: a screen, a bridge, a hosted agent.
 | | `speech.stt` | yes |
 | | `speech.tts`, `speech.voice.<name>`, `speech.stt.language`, `speech.stt.model`, `speech.tts.voice`, `speech.tts.model` | |
 | Comfort | `comfort.turning`, `.snap_angle`, `.turn_speed`, `.walking`, `.walking_speed`, `.forward`, `.walking_stick`, `.wrist_rotation`, `.vignette`, `.blink`, `.personal_space`, `.height_cm`, `.recentre`\*, `.reset` | |
-| Agents | `agents.on`, `agents.manage`, `agents.voices`, `agents.talk_to`, `agents.assistant`, `agents.model`, `agents.effort` | |
+| Personas | `agents.on`, `agents.manage`, `agents.voices`, `agents.talk_to`, `agents.assistant`, `agents.model`, `agents.effort` | |
 | | `agents.agent`, `agents.auto_approve`, `agents.lend`, `agents.tools.<name>`, `agents.bridge.<name>` | yes |
 | PC & connection | `pc.pairing`, `pc.helper_update`, `pc.helper_address`, `pc.helper_token`, `pc.turn_urls`, `pc.turn_user`, `pc.turn_password`, `bridge.<key>` | yes |
 | | `pc.fact.<n>`, `pc.reload`, `pc.bridge` | |

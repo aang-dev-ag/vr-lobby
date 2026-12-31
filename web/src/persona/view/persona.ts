@@ -53,7 +53,7 @@ function brain(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
   const out: UiElement[] = [
     Card('What it runs on, and whose computer', [
       ...agents.map((o) => chosen(o === agent, o.offer.name, o.whose, () => a.edit({ ...p, agent: { owner: o.owner, offer: o.offer.id } }))),
-      ...(agents.length === 0 ? [Text('Nothing to run it on yet: turn it on under All settings, Agents.', 'muted')] : []),
+      ...(agents.length === 0 ? [Text('Nothing to run it on yet: turn it on under All settings, Personas.', 'muted')] : []),
     ]),
   ];
   if (agent && agent.offer.models.length > 0) {

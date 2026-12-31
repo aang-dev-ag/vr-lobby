@@ -317,7 +317,7 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
       prefs,
       agents: current.acp.providers.providers.map((p) => p.id),
       agent: current.acp.providers.active,
-      autoApprove: current.acp.hostedAgent?.auto_approve === true,
+      autoApprove: current.acp.autoApprove,
       problem: settingProblem || storageProblem || current.video.soundProblem,
       roomSound: roomSoundTrial(),
     });
@@ -350,7 +350,13 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     const setting = bridgeConfig()?.settings.find((s) => s.key === key);
     if (!current || !manifest || !storage || !setting?.options.some((o) => o.value === value)) return false;
     if (key === 'agent') return current.acp.selectProvider(value);
-    if (key === 'auto_approve') return current.acp.setAutoApprove({ on: value === 'on' });
+    if (key === 'auto_approve') {
+      const done = current.acp.setAutoApprove({ on: value === 'on' });
+      config = null;
+      // The confirmation is shown on a persona's window, so there has to be one.
+      if (!done) report('Auto-approve is confirmed on a persona’s window: add a persona, then switch it on.');
+      return done;
+    }
     const change = prefsChange(key, value, manifest);
     if (!change) return false;
     savePrefs(change);
@@ -370,7 +376,7 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     report('');
     try {
       const done = applySetting(key, value);
-      if (!done) report('That could not be set just now. Try again once your bridge is connected.');
+      if (!done && !settingProblem) report('That could not be set just now. Try again once your bridge is connected.');
       return done;
     } catch (error) {
       failed('That could not be set')(error);
@@ -382,6 +388,7 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
   let token = '';
 
   return {
+    personasOnly: !deps.plainConversation,
     get state() {
       return state;
     },

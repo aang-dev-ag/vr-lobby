@@ -87,6 +87,8 @@ export interface MinimalAcpHost extends AcpHost {
   readonly returning: Promise<void> | null;
   /** Who a conversation is heard as; null when it is not open. */
   agentOf(convo: string): AgentRef | null;
+  /** Whether the owner's switch lets what is asked through (Bridge, Configure). */
+  readonly autoApprove: boolean;
   /** Which instance a conversation is, as the gate for moving others' bodies asks about it (moveGate.ts). */
   instanceOf(convo: string): Omit<Mover, 'guest'> | null;
   busy(convo: string): boolean;
@@ -183,6 +185,11 @@ class Host implements MinimalAcpHost {
     if (this.auto.on) agent.auto_approve = true;
     else if (this.auto.confirm !== null) agent.confirm = { id: this.auto.confirm, kind: 'auto_approve' };
     return agent;
+  }
+
+  /** The owner's switch as it stands, also with nobody in the room. */
+  get autoApprove(): boolean {
+    return this.auto.on;
   }
 
   get providers(): ProvidersState {
@@ -317,6 +324,8 @@ class Host implements MinimalAcpHost {
       slot.updatedMs = record.updated_ms;
       if (record.place !== undefined) slot.place = record.place;
       if (record.label !== undefined) slot.label = record.label;
+      // Whose turn was running when the page was left: the friend's stays theirs.
+      if (record.player !== undefined) slot.player = record.player;
     }
     this.slots.splice(this.comeback.placeIn(this.slots, slot.key), 0, slot);
     return slot;
@@ -326,16 +335,17 @@ class Host implements MinimalAcpHost {
   private settingsOf(slot: Slot): { introduction?: string | undefined; model?: string | undefined; effort?: string | undefined; autoApprove: () => boolean } {
     const { persona } = slot;
     const introduction = introductionOf(persona, [playerInstructions(slot.source), this.opts.about?.(slot.key) ?? ''].filter(Boolean).join('\n'));
-    // A persona approves by itself only where its owner allowed that; the player's switch is for their own.
+    // The owner's switch for all (Bridge, Configure): everything hosted here, but never in a turn of the friend's.
+    const switched = (): boolean => this.auto.on && this.slot(slot.key)?.player !== 'friend';
+    // With it off, a persona approves by itself only where its owner allowed that.
     if (persona) {
       const rawApprove = persona.autoApprove;
       // A function asks the grants itself; a plain yes is the owner's own, so it does not reach a friend's turn.
       const approve = typeof rawApprove === 'function' ? rawApprove : () => rawApprove === true && this.slot(slot.key)?.player !== 'friend';
-      return { introduction, model: persona.model, effort: persona.effort, autoApprove: approve };
+      return { introduction, model: persona.model, effort: persona.effort, autoApprove: () => switched() || approve() };
     }
     const chosen = this.prefs.agent === slot.source ? this.prefs : undefined;
-    // The friend's turns ask: running commands unasked is its owner's to give, per persona.
-    return { introduction, model: chosen?.model, effort: chosen?.effort, autoApprove: () => this.auto.on && this.slot(slot.key)?.player !== 'friend' };
+    return { introduction, model: chosen?.model, effort: chosen?.effort, autoApprove: switched };
   }
 
   private session(slot: Slot, channel: LineChannel, tag: string): AcpSession {

@@ -22,6 +22,8 @@ export interface AcpRecord extends StoredSession {
   paused?: boolean;
   interrupted?: boolean;
   front?: boolean;
+  /** Who the last turn was from (`Slot.player`). */
+  player?: PlayerSide;
   /** Its own for good: its lines, panel, pictures and place are filed under it. */
   key?: string;
   /** It stands in the room, or did when the page was left: then it stands there again. */

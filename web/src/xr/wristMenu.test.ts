@@ -120,6 +120,24 @@ describe('wrist menu layout', () => {
     expect(layout('quick', fullMenuState()).some((w) => w.kind === 'text' && w.text === '3 more under All settings')).toBe(true);
   });
 
+  it('says nothing of agents', () => {
+    // As the app words them (world/talkControl.ts), over the helper's made-up entries.
+    const full = fullMenuState();
+    const states: MenuState[] = [{ ...full, clipboard: { ...full.clipboard, items: full.clipboard.items.map((i) => ({ ...i, where: 'Sent' })) } }, menuState({ pictures: [] })];
+    for (const paired of [false, true]) {
+      for (const link of ['off', 'connected', 'unreachable', 'unauthorized'] as const) states.push(menuState({ agent: { on: paired, paired, link, count: 2 } }));
+    }
+    const inside: Array<Partial<MenuUi>> = [{}, { clipboardTab: 'pictures' }];
+    for (const ui of inside) {
+      for (const page of [...TAB_PAGES, 'status'] as const) {
+        for (const state of states) {
+          const words = layout('menu', state, { ...ui, page }).flatMap((w) => Object.entries(w).filter(([k]) => ['label', 'status', 'text', 'title', 'hint'].includes(k)).map(([, v]) => String(v)));
+          expect(words.filter((word) => /agent/i.test(word)), `${page} ${JSON.stringify(ui)}`).toEqual([]);
+        }
+      }
+    }
+  });
+
   it('has Undo and Clear beside the talk button once something was dictated', () => {
     expect(targets(layout('menu'))).not.toContain('dictation_undo');
     const row = layout('menu', fullMenuState()).filter((w) => ['mic', 'talk_to_agent', 'dictation_undo', 'dictation_clear'].includes(w.target ?? ''));

@@ -126,7 +126,7 @@ import { createAssetOps } from './world/assets/assetOps.ts';
 import type { WorldSoundsSnapshot } from './world/assets/worldSounds.ts';
 import { createWorldMedia, type WorldMedia } from './world/worldMedia.ts';
 import type { CaptureView } from './scene/captureTypes.ts';
-import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatOf, sessionName, sessionStateWord, panelSessions, withPersonas, type AgentRef, type SessionInfo } from './world/agentChat.ts';
+import { chatOf, sessionName, sessionStateWord, panelSessions, withPersonas, type AgentRef, type SessionInfo } from './world/agentChat.ts';
 import { ChatShareSender } from './world/chatShare.ts';
 import { FriendChatWindows } from './world/chatWindow.ts';
 import { Actors, HAND_REACH_M, shoulders, type PuppetSpec } from './world/actors.ts';
@@ -1314,6 +1314,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const { personas, questions } = createOwnerQuestions({ stage: lobbyScene, peer: () => peer, link: () => aiLink, storage: browserKeys, friendName: () => remoteDisplayName, say: (text) => showCaption(text), bodyOf: (convo) => agentBodies.bodyOf(convo), friendAgentSays: (body, text, named) => { if (body === undefined || !actorView.say(body, text, performance.now(), true)) captionOnPage(named); }, threads: { list: () => talkableNow().flatMap((t) => { const body = t.to ? agentBodies.bodyOf(t.key) : undefined; return body === undefined ? [] : [{ agent: t.key, name: t.name, body, thread: t.thread === true }]; }), say: (agent, text) => void aiLink.sendRequest(text, { to: agent }) } });
   /** The one agent the player talks to; null for whichever agent asks first. The name is for when it has left. */
   let aiTarget: AgentRef | null = handoff?.state.aiAgent?.target ?? null;
+  // Not in the entry chunk, which is at its size budget: the list is empty until this has come.
+  let talkList: typeof import('./world/talkList.ts') | null = null;
+  void import('./world/talkList.ts').then((module) => {
+    talkList = module;
+    renderAiAgents();
+  });
   // The conversations' windows, each owned by its agent's body (world/agentWindows.ts).
   const agentWindows: AgentWindows = new AgentWindows({
     scene: lobbyScene,
@@ -1957,6 +1963,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         agentWindows.sessionsChanged();
         agentWindows.frontChanged(all?.front ?? null);
         aiPanel.model.setSessions(panelSessions(all));
+        renderAiAgents();
         renderAiSessions();
         renderAiChat();
       },
@@ -2122,15 +2129,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         aiTarget = null;
       }
     }
-    // The hosted agent takes whatever is not for another one, so the first choice is that agent, by name.
-    const hostedName = agents.find((a) => a.id === HOSTED_AGENT_ID)?.name;
-    const options = [new Option(hostedName ? `${hostedName} (unless you choose another)` : agents.length > 1 ? 'Any agent (whichever asks first)' : 'Any agent', '')];
-    for (const a of agents) options.push(new Option(`${agentLabel(a)} · ${agentActivity(a, aiLink.hostedAgent?.status)}`, a.id));
-    // Chosen before the bridge went away: kept, so that it holds when the bridge is back.
-    if (aiTarget && !agents.some((a) => a.id === aiTarget!.id)) options.push(new Option(aiTarget.name, aiTarget.id));
-    aiTargetSelect.replaceChildren(...options);
-    aiTargetSelect.value = aiTarget?.id ?? '';
-    aiTargetSelect.disabled = agents.length === 0 && !aiTarget;
+    talkList?.renderTalkList(aiTargetSelect, aiLink, aiTarget);
     agentWindows.changed();
   }
 
@@ -2144,10 +2143,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     renderChatList(aiChat, chatOf(aiLink.chat, front, front), { onLink: readers.openOwnLink, onReady: renderAiChat });
   }
 
-  aiTargetSelect.onchange = () => {
-    const chosen = aiLink.agentList.find((a) => a.id === aiTargetSelect.value);
-    setAiTarget(chosen ? { id: chosen.id, name: chosen.name } : null);
-  };
+  aiTargetSelect.onchange = () => setAiTarget(talkList?.chooseRow(aiLink, aiTargetSelect.value) ?? null);
 
   function renderAiWorld(): void {
     if (handedOver) return;
