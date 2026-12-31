@@ -42,7 +42,8 @@ export function pcSettings(page: PcAccess): Setting[] {
     ...(config
       ? [
           ...config.facts.map((fact, i): Setting => ({ ...at(`fact.${i}`, 'Lobby bridge', fact.label), kind: 'info', get: () => fact.value })),
-          { ...at('reload', 'Lobby bridge', 'Read config.toml again'), kind: 'action' as const, button: () => 'Reload', run: () => void page.link().reloadBridge() },
+          // The bridge reads its file only as it starts, and this page connects again by itself to one that started anew.
+          { ...at('config', 'Lobby bridge', 'After editing config.toml by hand'), kind: 'info' as const, get: () => 'Restart the bridge from its tray icon. This page follows by itself.' },
         ]
       : [{ ...at('bridge', 'Lobby bridge', 'Lobby bridge'), kind: 'info' as const, get: () => note }]),
     {

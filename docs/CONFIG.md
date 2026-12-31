@@ -40,12 +40,33 @@ are there only while their thing is: a screen, a bridge, a hosted agent.
 | Personas | `agents.on`, `agents.manage`, `agents.voices`, `agents.talk_to`, `agents.assistant`, `agents.model`, `agents.effort` | |
 | | `agents.permissions` | yes |
 | PC & connection | `agents.bridge.<name>`, `pc.pairing`, `pc.helper_update`, `pc.helper_address`, `pc.helper_token`, `bridge.<key>` | yes |
-| | `pc.fact.<n>`, `pc.reload`, `pc.bridge` | |
+| | `pc.fact.<n>`, `pc.config`, `pc.bridge` | |
 
 \* also on the Quick tab.
 
 Keys stay the same from one build to the next: agents and scripts name a setting by them. A choice the bridge offers
 that this page does not know appears as `bridge.<key>` and asks.
+
+## A change holds at once
+
+A setting takes effect when it is changed, in the menu, on the wrist and by an agent alike. There is no step after
+it: nothing to read again, share again or start again by hand.
+
+- What is the page's own is read each time it is used (speech servers and their words, voices, tools on offer), or
+  followed at once by what runs. Screen sound is the page's: a forwarded screen's sound is always asked of the bridge
+  and passed on only while the setting is on, so on, off and "another PC's screen" change nothing about the stream.
+- Where the thing itself has to be started anew, the page does that by itself, only for what is affected, and the
+  menu says so in a line at its top (`AgentLink.settingNote`) while it happens: a forwarded screen for another
+  picture quality, or for the trial "from the screen" (its computer is asked to be silent as the stream starts). The
+  screen keeps its place and stays shared; its picture stands still until the new one arrives.
+- Where it has to wait, it waits by itself and the same line says for what: a hosted agent's model and effort chosen
+  in the middle of a turn are asked for when the turn ends.
+- Not so, on purpose: an edited persona reaches an instance that runs only with **Refresh** on that instance, which
+  replaces it and asks what it brings along.
+- The bridge's `config.toml` is not a setting of the page. The bridge reads it as it starts, so after editing it by
+  hand the bridge is restarted (tray icon), and the page, which connects again by itself, shows what it then has.
+
+A new setting keeps to this: read it where it is used, or tell what runs when it changes.
 
 ## Adding a setting
 

@@ -7,9 +7,9 @@
 import { holdHeadset, roomSoundTrial, type HeadsetHold } from '../audio/lobbyOutput.ts';
 import type { AgentInput } from '../screen/desktopAgent.ts';
 import type { KeyboardInput } from '../screen/forwardedScreens.ts';
-import type { BridgeVideoState } from '../world/bridgeVideo.ts';
+import type { BridgeVideoState, VideoPicture } from '../world/bridgeVideo.ts';
 import type { VideoSource } from '../world/linkFrames.ts';
-import type { MinimalStorage, MinimalTransport, MinimalVideoHost, VideoBridgeFrame, VideoStreamPrefs } from './contracts.ts';
+import type { MinimalBridgePrefs, MinimalStorage, MinimalTransport, MinimalVideoHost, VideoBridgeFrame, VideoStreamPrefs } from './contracts.ts';
 import type { PointerInput, VideoSourceManifest, KeyboardInput as WireKeyboardInput } from './wire.ts';
 
 /** The key of the one record in the `prefs` store. */
@@ -26,12 +26,14 @@ const SOUND_VERSION = 3;
 export interface MinimalVideoOptions {
   transport: Pick<MinimalTransport, 'state' | 'send' | 'version'>;
   storage: Pick<MinimalStorage, 'get'>;
+  /** The preferences as they are now, ahead of what is stored: a change is written a moment after it is made. */
+  prefs?: () => ScreenPrefs;
   onChange: (state: BridgeVideoState) => void;
   /** For tests. */
   createPeer?: () => RTCPeerConnection;
   /** The lobby's own sound. Without it no computer is asked not to play its sound. */
   audio?: () => Promise<AudioContext>;
-  /** What is shown with the bridge's settings (`soundProblem`) changed. */
+  /** What is shown with the bridge's settings (`soundProblem`, `note`) changed. */
   onSoundProblem?: () => void;
   /** Whether "from the screen" may be used here (audio/lobbyOutput.ts `roomSoundTrial`); for tests. */
   roomSound?: () => boolean;
@@ -43,9 +45,20 @@ export interface MinimalVideoOptions {
 export const SOUND_STAYS = 'Screen sound stays on this PC: the lobby could not be put on your headset.';
 export const SOUND_BACK = 'Screen sound is back on this PC: the lobby could not be kept on your headset. It stays so until the page is loaded again.';
 
+/** What of the player's preferences decides how a screen is asked for and heard. */
+export type ScreenPrefs = Pick<MinimalBridgePrefs, 'video' | 'screen_sound' | 'screen_sound_here' | 'screen_sound_room'>;
+
 export interface MinimalVideoAdapter extends MinimalVideoHost {
   /** Why a screen's sound does not come from the screen although that was chosen; '' when nothing is wrong. */
   readonly soundProblem: string;
+  /** What is being done by itself for a setting that was changed, in a line for the menu; '' when nothing is. */
+  readonly note: string;
+  /**
+   * The player changed the preferences: the screens that play follow at once. Whether their sound is heard and
+   * where is the page's own, so the picture is left alone; the picture's size and rate, and a computer that is
+   * asked to be silent, are part of the stream, which is then asked for anew with its screen kept in the room.
+   */
+  prefsChanged(prefs: ScreenPrefs): void;
   /** Asks for a picture that stands on its own, after one was lost. */
   keyframe(sourceId: string): boolean;
 }
@@ -103,8 +116,15 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
   const peers = new Map<string, RTCPeerConnection>();
   /** The sound of each that has one; it may come before the picture or after it. */
   const sounds = new Map<string, MediaStreamTrack>();
-  /** Those whose sound is played here too. */
-  const here = new Set<string>();
+  /** Whether screens' sound is on. Off, it still arrives and is passed on to nobody, so that on needs no new stream. */
+  let soundOn = false;
+  /** Their sound is another computer's, played here too. */
+  let hereOn = false;
+  /** What each stream that runs was asked for with: its picture, and whether its computer was to be silent. */
+  const asked = new Map<string, { stream: string; room: boolean }>();
+  /** Those whose stream is being asked for anew because a setting changed. */
+  const restarting = new Set<string>();
+  let note = '';
   /** Those whose computer was asked not to play it. */
   const room = new Set<string>();
   /** For those: the watch that the lobby is on the headset. No computer is silent without one. */
@@ -119,6 +139,25 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
     if (problem === soundProblem) return;
     soundProblem = problem;
     opts.onSoundProblem?.();
+  };
+
+  const tellNote = (): void => {
+    const names = [...restarting].map((id) => state.sources.find((s) => s.id === id)?.label ?? id);
+    const next = names.length ? `Starting ${names.join(', ')} again with your new setting; the screen stays where it is.` : '';
+    if (next === note) return;
+    note = next;
+    opts.onSoundProblem?.();
+  };
+
+  const canSound = (): boolean => (opts.transport.version ?? 0) >= SOUND_VERSION;
+
+  /** Whether that computer is to be asked not to play its sound, so that it is heard from the screen. */
+  const roomWanted = (prefs: ScreenPrefs | undefined): boolean =>
+    prefs?.screen_sound === true && prefs.screen_sound_room === true && prefs.screen_sound_here !== true && canSound() && (opts.roomSound ?? roomSoundTrial)();
+
+  const hear = (prefs: ScreenPrefs | undefined): void => {
+    soundOn = prefs?.screen_sound === true;
+    hereOn = prefs?.screen_sound_here === true;
   };
 
   const letGo = (sourceId: string): void => {
@@ -148,6 +187,9 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
     letGo(sourceId);
     close(sourceId);
     starts.delete(sourceId);
+    asked.delete(sourceId);
+    restarting.delete(sourceId);
+    tellNote();
   };
 
   const without = (sourceId: string): Pick<BridgeVideoState, 'wanted' | 'pictures'> => ({
@@ -165,22 +207,16 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
     set({ ...without(sourceId), problem });
   };
 
-  const ask = async (sourceId: string, token: symbol): Promise<void> => {
-    let stored: Partial<VideoStreamPrefs> | undefined;
-    let sound = false;
-    let inRoom = false;
+  const ask = async (sourceId: string, token: symbol, given?: ScreenPrefs): Promise<void> => {
+    let chosen = given;
     try {
-      const prefs = await opts.storage.get('prefs', PREFS_KEY);
-      stored = prefs?.video?.[sourceId];
-      sound = prefs?.screen_sound === true;
-      if (prefs?.screen_sound_here === true) here.add(sourceId);
-      else here.delete(sourceId);
-      inRoom = sound && prefs?.screen_sound_room === true && !here.has(sourceId) && (opts.roomSound ?? roomSoundTrial)();
+      chosen ??= opts.prefs?.() ?? (await opts.storage.get('prefs', PREFS_KEY)) ?? undefined;
     } catch (err) {
       console.warn('[vr-lobby] the video preferences cannot be read:', err);
     }
-    const asked = sound && (opts.transport.version ?? 0) >= SOUND_VERSION;
-    const wanted = asked && inRoom;
+    if (starts.get(sourceId) !== token) return;
+    hear(chosen);
+    const wanted = roomWanted(chosen);
     // First the lobby is put on the headset and seen to be there, and only then is the computer asked to be
     // silent: once it is, the default device is one nobody hears, and so would the lobby be.
     const hold = wanted && !roomLost ? await holdFor(sourceId) : null;
@@ -188,13 +224,15 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
       hold?.release();
       return;
     }
-    const prefs = streamPrefs(stored);
-    const audio = asked ? { audio: true, ...(hold === null ? {} : { mute_host_audio: true }) } : {};
+    const prefs = streamPrefs(chosen?.video?.[sourceId]);
+    // Asked for also while the sound is off: the computer sends it anyway, and turning it on then needs no new stream.
+    const audio = canSound() ? { audio: true, ...(hold === null ? {} : { mute_host_audio: true }) } : {};
     letGo(sourceId);
     if (hold !== null) {
       holds.set(sourceId, hold);
       room.add(sourceId);
     }
+    asked.set(sourceId, { stream: JSON.stringify(prefs), room: wanted });
     if (!opts.transport.send({ type: 'video.start', source_id: sourceId, ...prefs, ...audio })) {
       forget(sourceId);
       set({ ...without(sourceId), problem: 'The bridge is not connected.' });
@@ -237,11 +275,38 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
     void ask(sourceId, token);
   }
 
-  const heard = (sourceId: string, audio: MediaStreamTrack) => ({
-    audio,
-    ...(here.has(sourceId) ? { audioHere: true } : {}),
-    ...(room.has(sourceId) ? { audioRoom: true } : {}),
-  });
+  /** What a picture says of its sound: nothing while the sound is off. */
+  const heard = (sourceId: string, audio: MediaStreamTrack): Pick<VideoPicture, 'audio' | 'audioHere' | 'audioRoom'> =>
+    soundOn ? { audio, ...(hereOn ? { audioHere: true } : {}), ...(room.has(sourceId) ? { audioRoom: true } : {}) } : {};
+
+  /** The pictures as they are heard now; the pictures themselves are the same. */
+  const resound = (): void => {
+    const pictures = state.pictures.map((p): VideoPicture => {
+      const { audio: _audio, audioHere: _here, audioRoom: _room, ...silent } = p;
+      const audio = sounds.get(p.source.id);
+      return audio ? { ...silent, ...heard(p.source.id, audio) } : silent;
+    });
+    const same = pictures.every((p, i) => {
+      const old = state.pictures[i];
+      return old !== undefined && p.audio === old.audio && p.audioHere === old.audioHere && p.audioRoom === old.audioRoom;
+    });
+    if (!same) set({ pictures });
+  };
+
+  /**
+   * Asks for a stream that runs anew, because what changed is part of the stream. Its picture is kept, still,
+   * until the new one arrives in its place: the screen stays where it stands and stays shared.
+   */
+  const restart = (sourceId: string, prefs: ScreenPrefs): void => {
+    close(sourceId);
+    asked.delete(sourceId);
+    opts.transport.send({ type: 'video.stop', source_id: sourceId });
+    const token = Symbol(sourceId);
+    starts.set(sourceId, token);
+    restarting.add(sourceId);
+    tellNote();
+    void ask(sourceId, token, prefs);
+  };
 
   const answer = async (sourceId: string, sdp: string): Promise<void> => {
     close(sourceId);
@@ -271,6 +336,8 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
         const audio = sounds.get(sourceId);
         const picture = { stream: new MediaStream([ev.track]), track: ev.track, source, ...(audio ? heard(sourceId, audio) : {}) };
         set({ pictures: [...without(sourceId).pictures, picture] });
+        restarting.delete(sourceId);
+        tellNote();
       };
       pc.onconnectionstatechange = () => {
         if (current() && made.connectionState === 'failed') fail(sourceId, 'The video link to the bridge failed.');
@@ -324,6 +391,23 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
 
     get soundProblem() {
       return soundProblem;
+    },
+
+    get note() {
+      return note;
+    },
+
+    prefsChanged(prefs) {
+      hear(prefs);
+      // What was wrong with a computer that was to be silent is over once none is to be.
+      if (!roomWanted(prefs)) tellSound('');
+      for (const id of state.wanted) {
+        const was = asked.get(id);
+        const now = { stream: JSON.stringify(streamPrefs(prefs.video?.[id])), room: roomWanted(prefs) };
+        // One that is still being asked for was asked with what was set before.
+        if (was ? was.stream !== now.stream || was.room !== now.room : starts.has(id)) restart(id, prefs);
+      }
+      resound();
     },
 
     sources(manifest) {
@@ -381,9 +465,11 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
       for (const id of [...peers.keys()]) close(id);
       for (const id of [...holds.keys()]) letGo(id);
       sounds.clear();
-      here.clear();
       room.clear();
       starts.clear();
+      asked.clear();
+      restarting.clear();
+      tellNote();
       control.clear();
       if (state.sources.length === 0 && state.wanted.length === 0 && state.problem === undefined) return;
       // Not merged: what was known of this bridge (its problem, its keys) goes with it.

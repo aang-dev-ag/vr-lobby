@@ -30,12 +30,16 @@ export class FakeAgent {
   static refuses: string | null = null;
   /** Modes it does not take: asked for the key, it goes into the value and says so, as Claude Code does for `auto` on a model without it. */
   static lands: Record<string, string> = {};
+  /** Models every agent started from here on offers; it starts on the first. */
+  static models: string[] = [];
+  model = '';
 
   /** As a test found it: none of the above. */
   static reset(): void {
     FakeAgent.extraModes = [];
     FakeAgent.refuses = null;
     FakeAgent.lands = {};
+    FakeAgent.models = [];
   }
 
   constructor(private readonly write: (message: Json) => void) {}
@@ -53,7 +57,9 @@ export class FakeAgent {
       });
     } else if (method === 'session/new') {
       this.sessionId = `s${++FakeAgent.sessions}`;
-      reply({ sessionId: this.sessionId, ...this.modes() });
+      this.model = FakeAgent.models[0] ?? '';
+      const models = this.model ? { models: { currentModelId: this.model, availableModels: FakeAgent.models.map((modelId) => ({ modelId, name: modelId })) } } : {};
+      reply({ sessionId: this.sessionId, ...this.modes(), ...models });
     } else if (method === 'session/load') {
       this.sessionId = String(params.sessionId);
       this.update({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'earlier words\n\n(From the lobby: x)' } });
@@ -66,6 +72,9 @@ export class FakeAgent {
       }
       this.mode = FakeAgent.lands[asked] ?? asked;
       if (this.mode !== asked) this.update({ sessionUpdate: 'current_mode_update', currentModeId: this.mode });
+      reply({});
+    } else if (method === 'session/set_model') {
+      this.model = String(params.modelId);
       reply({});
     } else if (method === 'session/list') {
       reply({ sessions: [] });

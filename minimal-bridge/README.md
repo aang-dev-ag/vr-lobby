@@ -82,7 +82,8 @@ beside it.
 ## Screen sound
 
 In the room's Bridge settings, **Screen sound** says whether a shared screen is heard and where the sharer hears it.
-A change takes effect when the screen is shown next: close it and show it again.
+A change holds at once, also for a screen that is already shown: on, off and another PC's screen leave the picture alone;
+for "from the screen" the page asks for that screen's stream anew by itself, and the screen stays where it is.
 
 | Choice | The sharer hears their screen | Use it when |
 |---|---|---|
@@ -118,7 +119,7 @@ Set up, on the PC that shares:
 2. **The headset is the Windows default output** when you show the screen (SteamVR usually makes it so). The page keeps
    the lobby on whatever is the default then.
 3. **The microphone is allowed** for the lobby page: without it the browser names no output devices.
-4. **Screen sound: On: this PC, from the screen**, then show the screen.
+4. **Screen sound: On: this PC, from the screen**, with the screen shown or before showing it.
 
 Check it: with the screen up, **Settings > System > Sound** shows the virtual device as the output, and music on the PC
 comes from the screen. If the page cannot put or keep the lobby on the headset, it says so and has the PC play as before.

@@ -99,6 +99,41 @@ describe('the screens over a connection', () => {
     expect(transceivers).toHaveLength(2);
   });
 
+  it('turns a shared screen’s sound off and on, and takes a new picture for it, without touching the picture’s section', async () => {
+    const { channel, sent, transceivers, renegotiate } = setup();
+    channel.setFriendVersion(2);
+    channel.setFriendHears(true);
+    const sound = {} as MediaStreamTrack;
+    const shared = screen('a');
+    await channel.set([{ ...shared, sound }]);
+    const picture = transceivers[0];
+    expect(renegotiate).toHaveBeenCalledTimes(1);
+    const listed = () => (sent.at(-1) as Extract<ControlMessage, { type: 'screens' }>).screens[0];
+
+    // Off: one change of the sound's own section, and the picture goes on as it was.
+    await channel.set([shared]);
+    expect(renegotiate).toHaveBeenCalledTimes(2);
+    expect(picture).toMatchObject({ direction: 'sendonly', sender: { track: shared.track } });
+    expect(listed()).toMatchObject({ id: 'a', mid: '0' });
+    expect(listed()).not.toHaveProperty('sound_mid');
+
+    // On again: the section that is there is used, none is added.
+    await channel.set([{ ...shared, sound }]);
+    expect(renegotiate).toHaveBeenCalledTimes(3);
+    expect(transceivers).toHaveLength(2);
+    expect(picture).toMatchObject({ direction: 'sendonly', sender: { track: shared.track } });
+    expect(listed()).toMatchObject({ mid: '0', sound_mid: '1' });
+
+    // The same setting again, and a stream that was started anew for the same screen: nothing is negotiated.
+    await channel.set([{ ...shared, sound }]);
+    const next = { ...shared, track: { getSettings: () => ({ width: 1280, height: 720 }) } as unknown as MediaStreamTrack };
+    await channel.set([{ ...next, sound }]);
+    expect(renegotiate).toHaveBeenCalledTimes(3);
+    expect(transceivers).toHaveLength(2);
+    expect(picture).toMatchObject({ direction: 'sendonly', sender: { track: next.track } });
+    expect(listed()).toMatchObject({ id: 'a', mid: '0', sound_mid: '1' });
+  });
+
   it('gives the friend’s sound with the screen it belongs to', () => {
     const { channel, friend } = setup();
     const entry = { id: 'x', mid: '3', sound_mid: '4', label: 'X', width: 1, height: 1, pos: [0, 1, 0] as [number, number, number], yaw: 0, pitch: 0, size: 2 };

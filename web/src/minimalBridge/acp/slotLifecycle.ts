@@ -175,7 +175,8 @@ export function listPutAway(records: Records, slots: readonly Slot[]): PutAway[]
 
 /**
  * A persona's instance takes another model and effort. They are kept for when its agent next starts; true where
- * the agent that runs took them at once, which one that is busy or cannot change them does not.
+ * the agent that runs took them, at once or, in a turn, when that has ended (session.ts `setConfig`), which one
+ * that cannot change them does not.
  */
 export async function retuneSlot(slot: Slot, pick: { model?: string | undefined; effort?: string | undefined }): Promise<boolean> {
   const before = slot.persona;

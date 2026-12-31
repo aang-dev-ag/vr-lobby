@@ -180,6 +180,8 @@ export class AcpSession {
   private turnError: Failure | null = null;
   private connection: AcpConnection | null = null;
   private turn: Turn | null = null;
+  /** What was chosen of model and effort while a turn ran. */
+  private readonly wishes = new Map<ConfigKind, { value: string; settle: (done: boolean) => void }>();
   private questions: Question[] = [];
   private greeted = false;
   /** `session/load` is under way: what the agent sends meanwhile is the past. */
@@ -569,6 +571,7 @@ export class AcpSession {
     if (why) this.turnError = why;
     if (stop !== 'end_turn') this.traces.note('note', `the turn ended: ${stop}`);
     if (this.status === 'working' || this.status === 'waiting-permission') this.status = 'idle';
+    this.grantWishes();
     this.config.emit({ type: 'done', turn: turn.n, text: turn.text, stop });
     this.changed();
   }
@@ -723,8 +726,32 @@ export class AcpSession {
     return true;
   }
 
-  /** Changes the model or effort while idle. */
+  /** The model or effort that waits for the running turn to end. */
+  get waitingConfig(): ConfigKind[] {
+    return [...this.wishes.keys()];
+  }
+
+  /** The turn is over: what was chosen during it is asked for now, before the next request goes out. */
+  private grantWishes(): void {
+    const wishes = [...this.wishes];
+    this.wishes.clear();
+    for (const [kind, wish] of wishes) void (this.status === 'idle' ? this.setConfig(kind, wish.value) : Promise.resolve(false)).then(wish.settle);
+  }
+
+  /**
+   * Changes the model or effort: now while idle. During a turn it is kept and asked for by itself as soon as the
+   * turn has ended, and the answer comes then.
+   */
   async setConfig(kind: ConfigKind, value: string): Promise<boolean> {
+    if (this.turn && (this.status === 'working' || this.status === 'waiting-permission')) {
+      if (!this.options.selector(kind)?.available.some((o) => o.value === value)) return false;
+      // A later choice takes the place of one that still waits.
+      this.wishes.get(kind)?.settle(false);
+      return new Promise((settle) => {
+        this.wishes.set(kind, { value, settle });
+        this.changed();
+      });
+    }
     if (this.status !== 'idle' || this.turn) return false;
     const done = await this.applyOption(kind, value);
     // Another model may have the mode that the last one did not.

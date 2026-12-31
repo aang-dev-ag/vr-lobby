@@ -19,6 +19,8 @@ export interface ConfigDoorPage {
   registry: Registry;
   /** That section is on show: told whenever the open menu is looked over. */
   shown?: (section: SectionId) => void;
+  /** Why a setting of the bridge's was not made or kept, and what is being done or waited for so that one holds. */
+  notes?: () => { problem: string; note: string };
   /** What the Services tab lists. */
   services: () => Omit<ServicesModel, 'open'>;
 }
@@ -36,7 +38,10 @@ export function createConfigDoor(page: ConfigDoorPage) {
   let drawn = '';
   let looked = -Infinity;
 
-  const model = (): ConfigModel => ({ services: { ...page.services(), open: service }, section, settings: page.registry.list(), editing, problem });
+  const model = (): ConfigModel => {
+    const notes = page.notes?.();
+    return { services: { ...page.services(), open: service }, section, settings: page.registry.list(), editing, problem: problem || notes?.problem || '', note: notes?.note ?? '' };
+  };
 
   const render = (fresh = false): void => {
     if (!window || !content || (!fresh && !window.open)) return;

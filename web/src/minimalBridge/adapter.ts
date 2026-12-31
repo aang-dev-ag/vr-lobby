@@ -342,6 +342,8 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     if (!storage) return;
     prefs = change(prefs);
     config = null;
+    // The screens that play follow at once; speech and the offers read the preferences each time they are used.
+    hosts?.video.prefsChanged(prefs);
     void updatePrefs(storage, change)
       .then(() => hosts?.personas?.refresh())
       .catch(failed('The setting could not be saved'));
@@ -567,11 +569,9 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
       return bridgeConfig();
     },
     setBridgeSetting,
-    reloadBridge() {
-      if (!connected()) return false;
-      // Connecting again brings the manifest as it is now.
-      primary.connect(url, token);
-      return true;
+    get settingNote() {
+      const current = live();
+      return current ? [current.video.note, current.acp.waitingNote].filter(Boolean).join(' ') : '';
     },
     // Here a voice is a persona's or the player's usual one (docs/AGENT-LAYERS.md): there is none per puppet to pick.
     voices: NO_VOICE_LINK,

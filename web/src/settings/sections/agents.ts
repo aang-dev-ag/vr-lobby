@@ -25,7 +25,7 @@ export function agentSettings(page: AgentsAccess): Setting[] {
     const selector = link.hostedAgent?.[kind];
     if (!selector?.options.length) return [];
     return [{
-      ...at(kind, 'Hosted agent', kind === 'model' ? 'Model' : 'Effort', 'Can be changed while it is idle'),
+      ...at(kind, 'Hosted agent', kind === 'model' ? 'Model' : 'Effort', 'Changes at once; in the middle of a turn, when the turn ends'),
       kind: 'choice',
       options: () => selector.options,
       get: () => page.link().hostedAgent?.[kind]?.current ?? '',

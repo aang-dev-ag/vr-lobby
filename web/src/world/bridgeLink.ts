@@ -161,7 +161,9 @@ export function createBridgeLink(opts: AgentLinkOptions, load: LoadMinimalBridge
       return active?.bridgeConfig ?? null;
     },
     setBridgeSetting: (key, value) => active?.setBridgeSetting(key, value) ?? false,
-    reloadBridge: () => active?.reloadBridge() ?? false,
+    get settingNote() {
+      return active?.settingNote ?? '';
+    },
     get voices() {
       return active?.voices ?? NO_VOICE_LINK;
     },

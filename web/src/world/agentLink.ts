@@ -396,10 +396,16 @@ export interface AgentLink {
   readonly bridgeConfig: BridgeConfig | null;
   /** The words of the chosen speech servers, kept by the page. */
   readonly speechPrefs?: SpeechPrefsAccess | undefined;
-  /** Changes one of the offered settings in the bridge's config.toml. */
+  /**
+   * Changes one of the offered settings, which are this player's own and kept by the page. It holds at once: what
+   * runs follows by itself, and nothing has to be read again or started again by the player.
+   */
   setBridgeSetting(key: string, value: string): boolean;
-  /** Has the bridge read its config.toml again. */
-  reloadBridge(): boolean;
+  /**
+   * What the page is doing by itself, or waits for, so that a changed setting holds: a line for the menu, ''
+   * when there is nothing. Asked whenever the menu is looked over.
+   */
+  readonly settingNote: string;
   /** The voices of the player's bridge, and the player's choice among them (voices/voiceLink.ts). */
   readonly voices: VoiceLink;
   dispose(): void;

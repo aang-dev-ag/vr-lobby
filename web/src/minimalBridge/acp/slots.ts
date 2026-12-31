@@ -102,6 +102,8 @@ export interface MinimalAcpHost extends AcpHost {
    * is not among the agent's modes, or there is no window to confirm it on.
    */
   choosePermission(source: string, mode: string): boolean;
+  /** What waits for an agent's turn to end, in words for the menu; '' when nothing does. */
+  readonly waitingNote: string;
   /** What decides the mode of an agent may have changed (an approval of a persona): those that run follow. */
   syncModes(): void;
   /** Which instance a conversation is, as the gate for moving others' bodies asks about it (moveGate.ts). */
@@ -843,7 +845,8 @@ class Host implements MinimalAcpHost {
   setAgentConfig(kind: ConfigKind, value: string): boolean {
     const slot = this.connected ? this.frontSlot : undefined;
     const session = slot?.session;
-    if (!slot || !session || session.status !== 'idle') return false;
+    // During a turn the session keeps it and asks for it when the turn has ended.
+    if (!slot || !session || !['idle', 'working', 'waiting-permission'].includes(session.status)) return false;
     session
       .setConfig(kind, value)
       .then((done) => {
@@ -854,6 +857,11 @@ class Host implements MinimalAcpHost {
       })
       .catch((e: unknown) => console.warn('the agent could not be configured', e));
     return true;
+  }
+
+  get waitingNote(): string {
+    const slot = this.slots.find((s) => s.session?.waitingConfig.length);
+    return slot?.session ? `${nameOf(slot)} takes the new ${slot.session.waitingConfig.join(' and ')} when its turn ends.` : '';
   }
 
   answerPermission(id: string, optionId?: string): boolean {

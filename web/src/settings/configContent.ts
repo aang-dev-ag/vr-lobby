@@ -29,6 +29,8 @@ export interface ConfigModel {
   editing: Editing | null;
   /** Why the last change was not made. */
   problem: string;
+  /** What is being done by itself, or waited for, so that a changed setting holds. */
+  note: string;
 }
 
 /** How wide a row's words are at the least, and its controls at their right, in canvas pixels. */
@@ -119,7 +121,7 @@ export function configContent(model: ConfigModel, actions: ConfigActions): UiCon
   return {
     ...Window('Settings', body),
     chips: SECTIONS.map(({ id, label }) => ({ id, label, on: id === model.section, press: () => actions.section(id) })),
-    ...(model.problem ? { header: [Text(model.problem, 'warn')] } : {}),
+    ...(model.problem || model.note ? { header: [...(model.problem ? [Text(model.problem, 'warn')] : []), ...(model.note ? [Text(model.note)] : [])] } : {}),
   };
 }
 
@@ -128,5 +130,5 @@ export function configKey(model: ConfigModel): string {
   const shown = model.settings
     .filter((s) => s.section === model.section)
     .map((s) => [s.key, s.group, s.label, s.help, s.kind === 'action' ? s.button() : readSetting(s), s.kind === 'choice' ? s.options().map((o) => [o.value, o.name, o.look?.picture !== undefined]) : null]);
-  return JSON.stringify([model.section, model.editing, model.problem, shown, model.section === 'services' ? model.services : null]);
+  return JSON.stringify([model.section, model.editing, model.problem, model.note, shown, model.section === 'services' ? model.services : null]);
 }

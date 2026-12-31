@@ -193,6 +193,22 @@ the plan's audit of the legacy bridge and its research, not measured on this cod
   turns it on). The page now leaves a "Lobby:" line in the conversation when a line is muted, has no voice or fails.
 
 
+## Settings hold at once (2026-12-31, owner's request; rules in `docs/CONFIG.md`)
+
+- There is no "reload". The old button only connected the socket again, which started every stream and agent link
+  anew and so happened to apply everything; the bridge itself reads `config.toml` only as it starts.
+- `savePrefs` in `adapter.ts` is the one place a preference changes: it tells `video.prefsChanged`. Speech, voices and
+  offers read `prefs()` each time. A new preference that something running depends on is told there too.
+- A forwarded screen's sound is asked of the bridge whenever it can send it (`audio: true`), on or off: the sidecar
+  negotiates sound with the host either way (`sidecars/moonlight/src/main.rs`), the flag only forwards it. The
+  setting decides whether the picture carries `audio`. Do not go back to asking only when on: turning it on would
+  need a new stream.
+- A stream asked for anew (`restart` in `videoAdapter.ts`) keeps its picture in `state.pictures` until the new track
+  comes, so the screen keeps its id, place and video section to the friend (`replaceTrack`, no negotiation). The
+  sound's section is renegotiated once when sound goes and once when it comes (`net/screenChannel.ts`, unchanged).
+- Model and effort chosen during a turn wait in `AcpSession.setConfig` and are asked for at the turn's end.
+- Checked with unit tests only: not with a real Sunshine or Apollo host, two machines or a headset.
+
 ## Permission modes of a hosted agent (2026-12-31)
 
 - One control, one name: **Permissions**. Nothing in the code is called auto-approve any more but what reads old

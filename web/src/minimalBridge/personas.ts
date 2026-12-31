@@ -773,18 +773,18 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     if (!pick || !opts.setAssistant) return;
     await opts.setAssistant(pick);
     const to: PersonaV2['agent'] | undefined = assistant()?.agent;
-    let later = false;
+    const asked: Array<Promise<boolean>> = [];
     for (const r of running) {
       const { offer, model, effort } = r.persona.agent;
       if (!to || r.persona.id !== ASSISTANT_ID || r.convo === undefined || offer !== to.offer) continue;
       if (model === to.model && effort === to.effort) continue;
-      const now = (await opts.stage?.retune?.(r.convo, { model: to.model, effort: to.effort })) ?? false;
+      asked.push(opts.stage?.retune?.(r.convo, { model: to.model, effort: to.effort }) ?? Promise.resolve(false));
       r.persona = { ...r.persona, agent: to };
-      later ||= !now;
     }
-    if (later) notice('The Assistant in the room takes that when it next starts: it is busy, or cannot change it while it runs.');
+    // Shown as chosen at once: one that is in a turn answers only when the turn has ended, and takes it then.
     tellOffers();
     tellState();
+    if ((await Promise.all(asked)).includes(false)) notice('The Assistant in the room takes that when it next starts: its agent cannot change it while it runs.');
   };
 
   const people = (self: string, peer: Person | undefined): void => {

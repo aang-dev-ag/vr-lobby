@@ -556,6 +556,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
   const video = createMinimalVideoHost({
     transport: primary,
     storage,
+    prefs,
     onChange: (state) => page.onVideo?.(state),
     onSoundProblem: options.onHostedChange,
     ...(page.lobbyAudio ? { audio: page.lobbyAudio } : {}),

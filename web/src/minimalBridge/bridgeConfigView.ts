@@ -162,7 +162,7 @@ export function buildBridgeConfig({ manifest, primary, remotes, prefs, agents, a
       value: presetOf(prefs, screens),
       options: VIDEO_PRESETS.map((p) => ({ value: p.id, name: p.name })),
     });
-    // Takes effect when a screen is shown next.
+    // Both hold at once for the screens that play (videoAdapter.ts `prefsChanged`).
     // "From the screen" is a trial (audio/lobbyOutput.ts): where it is off, it is not offered, and one stored is plain "On".
     const sound = prefs.screen_sound !== true ? OFF : prefs.screen_sound_here === true ? HERE : prefs.screen_sound_room === true && roomSound ? ROOM : ON;
     settings.push({ key: 'video.sound', label: 'Screen sound', value: sound, options: roomSound ? SOUND : SOUND.filter((o) => o.value !== ROOM) });

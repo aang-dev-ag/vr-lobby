@@ -555,6 +555,116 @@ describe('the Minimal Bridge link', () => {
     expect(link.video.wanted).toEqual(['mac']);
   });
 
+  it('gives an agent in the middle of a turn another model as soon as the turn ends, by itself', async () => {
+    FakeAgent.models = ['opus', 'haiku'];
+    try {
+      const { link, agent } = await setup();
+      const fake = await agent();
+      const asked = (): unknown[] => fake.received.filter((m) => m.method === 'session/set_model');
+      await vi.waitFor(() => expect(link.hostedAgent?.model?.current).toBe('opus'));
+      link.sendRequest('count to a hundred');
+      await vi.waitFor(() => expect(fake.prompt).not.toBeNull());
+      expect(link.hostedAgent?.status).toBe('working');
+
+      expect(link.setAgentConfig('model', 'haiku')).toBe(true);
+      // Not into the turn that runs: the menu says what it waits for.
+      expect(asked()).toEqual([]);
+      expect(link.settingNote).toContain('takes the new model when its turn ends');
+      // What it does not offer is not kept.
+      expect(link.setAgentConfig('model', 'nothing')).toBe(true);
+      expect(link.settingNote).toContain('model');
+
+      fake.finish();
+      await vi.waitFor(() => expect(link.hostedAgent?.model?.current).toBe('haiku'));
+      expect(asked()).toHaveLength(1);
+      expect(fake.model).toBe('haiku');
+      expect(link.settingNote).toBe('');
+
+      // Idle, it is asked at once, as before.
+      expect(link.setAgentConfig('model', 'opus')).toBe(true);
+      await vi.waitFor(() => expect(fake.model).toBe('opus'));
+    } finally {
+      FakeAgent.reset();
+    }
+  });
+
+  it('makes a screen that plays follow a changed setting at once, with nothing read again', async () => {
+    vi.stubGlobal('MediaStream', class { constructor(readonly tracks: unknown[]) {} });
+    const peers: Array<{ ontrack: ((ev: unknown) => void) | null; closed: boolean }> = [];
+    const createPeer = (): RTCPeerConnection => {
+      const peer = {
+        ontrack: null,
+        onconnectionstatechange: null,
+        connectionState: 'new',
+        closed: false,
+        localDescription: { type: 'answer', sdp: 'answer' },
+        setRemoteDescription: async () => {},
+        createAnswer: async () => ({ type: 'answer', sdp: 'answer' }),
+        setLocalDescription: async () => {},
+        close: () => void (peer.closed = true),
+      };
+      peers.push(peer);
+      return peer as unknown as RTCPeerConnection;
+    };
+    try {
+      const { bridge, link } = await setup({ createPeer });
+      expect(link.startVideo('mac')).toBe(true);
+      await vi.waitFor(() => expect(bridge.sent.some((f) => f.type === 'video.start')).toBe(true));
+      bridge.say({ type: 'video.offer', source_id: 'mac', sdp: 'offer' });
+      await vi.waitFor(() => expect(bridge.sent.some((f) => f.type === 'video.answer')).toBe(true));
+      const video = { kind: 'video', contentHint: '' };
+      const audio = { kind: 'audio' };
+      peers[0]!.ontrack!({ receiver: {}, track: video });
+      peers[0]!.ontrack!({ receiver: {}, track: audio });
+      expect(link.video.pictures[0]?.audio).toBeUndefined();
+      const before = bridge.sent.length;
+      const connects = bridge.urls.length;
+
+      // The sound: heard, and silent again, on the picture that is there.
+      expect(link.setBridgeSetting('video.sound', 'on')).toBe(true);
+      expect(link.video.pictures[0]).toMatchObject({ track: video, audio });
+      expect(link.setBridgeSetting('video.sound', 'here')).toBe(true);
+      expect(link.video.pictures[0]).toMatchObject({ track: video, audio, audioHere: true });
+      expect(link.setBridgeSetting('video.sound', 'off')).toBe(true);
+      expect(link.video.pictures[0]?.track).toBe(video);
+      expect(link.video.pictures[0]?.audio).toBeUndefined();
+      expect(bridge.sent.slice(before).filter((f) => f.type.startsWith('video.'))).toEqual([]);
+      expect(peers[0]!.closed).toBe(false);
+      expect(link.settingNote).toBe('');
+
+      // The quality is part of the stream: that one is asked for anew by itself, and the menu says so meanwhile.
+      expect(link.setBridgeSetting('video.quality', 'low')).toBe(true);
+      await vi.waitFor(() => expect(bridge.sent.slice(before).map((f) => f.type).filter((t) => t.startsWith('video.'))).toEqual(['video.stop', 'video.start']));
+      expect(bridge.sent.at(-1)).toMatchObject({ type: 'video.start', source_id: 'mac', width: 1280, height: 720, fps: 30 });
+      expect(link.video.wanted).toEqual(['mac']);
+      expect(link.video.pictures[0]?.track).toBe(video);
+      expect(link.settingNote).toContain('mac');
+      bridge.say({ type: 'video.offer', source_id: 'mac', sdp: 'offer' });
+      await vi.waitFor(() => expect(peers).toHaveLength(2));
+      await vi.waitFor(() => expect(bridge.sent.filter((f) => f.type === 'video.answer')).toHaveLength(2));
+      const next = { kind: 'video', contentHint: '' };
+      peers[1]!.ontrack!({ receiver: {}, track: next });
+      expect(link.video.pictures.map((p) => p.track)).toEqual([next]);
+      expect(link.settingNote).toBe('');
+      // The link to the bridge was never made again.
+      expect(bridge.urls).toHaveLength(connects);
+      expect(link.state).toBe('connected');
+
+      // A screen shown right after a change is asked for with it, before the browser has stored it.
+      link.stopVideo('mac');
+      link.setBridgeSetting('video.sound', 'on');
+      link.startVideo('mac');
+      bridge.say({ type: 'video.offer', source_id: 'mac', sdp: 'offer' });
+      await vi.waitFor(() => expect(peers).toHaveLength(3));
+      await vi.waitFor(() => expect(bridge.sent.filter((f) => f.type === 'video.answer')).toHaveLength(3));
+      peers[2]!.ontrack!({ receiver: {}, track: video });
+      peers[2]!.ontrack!({ receiver: {}, track: audio });
+      expect(link.video.pictures[0]).toMatchObject({ track: video, audio });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('tears everything down on dispose', async () => {
     const { bridge, link, close, listeners, onStatus, agent } = await setup();
     await agent();

@@ -29,6 +29,7 @@ export function makeSettings(page: SettingsPage) {
       shown: (section) => {
         if (section === 'together') page.lookForGames();
       },
+      notes: () => ({ problem: page.link().bridgeConfig?.problem ?? '', note: page.link().settingNote }),
       services: () => ({ list: serviceCatalog(page.link().bridgeConfig), friend: services.friend?.name ?? null }),
     }),
   };
