@@ -457,6 +457,17 @@ behind the player is still noticed. It rises in about 0.15 s and falls in about 
 its own head; nothing is sent. A voice without a body is not changed, nor is the players' own voice chat. The angles
 and the floor are not yet tuned on a headset.
 
+**How loud a voice is, and that it never clips.** From the sound the voice engine made to the output
+([`agentVoice.ts`](../web/src/world/agentVoice.ts)): the loudness this player set for the puppet (0 to 2) times the
+one its agent set for itself (0 to 2, `puppet_volume`) times the gaze (0.15 to 1); then the fade under talk (0.25
+to 1); then the place, heard with the head's shape (HRTF) where the headset allows it, at the recorded level
+within 1.5 m and falling as 1.5 / distance beyond (half at 3 m). Nearer than 1.5 m it is not louder. All voices
+then leave through one limiter ([`voiceLimiter.ts`](../web/src/audio/voiceLimiter.ts)): up to 0.7 of full scale a
+voice passes as it is, above that its peaks are bent over and end at 0.98, so a voice made at full scale, both
+volumes at 2, the near ear's gain or two voices at once cannot clip the output (before 2026-12-31 they could). A
+voice at full scale loses about a decibel at its peaks. Players' voices and screen sound do not pass through it.
+Not yet heard on a headset.
+
 **Voices take turns, and give way to the players** ([`voiceFloor.ts`](../web/src/world/voiceFloor.ts)). Each page
 keeps its own queue for what its player hears.
 
