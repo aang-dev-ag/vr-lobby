@@ -172,6 +172,7 @@ export function createBridgeLink(opts: AgentLinkOptions, load: LoadMinimalBridge
       return active?.canControlConvo ?? false;
     },
     cancelAgent: () => active?.cancelAgent() ?? false,
+    interrupt: (key, player) => active?.interrupt(key, player),
     restartAgent: () => active?.restartAgent() ?? false,
     stopConvo: (key) => active?.stopConvo(key) ?? false,
     resumeConvo: (key, fallbackRestart) => active?.resumeConvo(key, fallbackRestart) ?? false,

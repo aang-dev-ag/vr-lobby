@@ -202,6 +202,15 @@ describe('conversations', () => {
     await wait(() => expect(agent.prompt?.text).toBe('next 1'));
   });
 
+  it('goes on with what waited once its turn is stopped, as by a slap on its puppet', async () => {
+    const p = await opened();
+    const agent = await ask(p, 'tell me a very long story');
+    p.host.prompt('never mind, you are lovely');
+    p.host.cancelConvo(p.host.sessions!.front!);
+    await vi.waitFor(() => expect(agent.prompt?.text).toContain('never mind, you are lovely'));
+    expect(agent.received.map((m) => m.method)).toContain('session/cancel');
+  });
+
   it('holds wakes while paused, and goes on when resumed', async () => {
     const p = await opened();
     const agent = await ask(p, 'long work');

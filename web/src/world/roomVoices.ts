@@ -9,6 +9,7 @@ import type { Vec3Tuple } from '../protocol/packets.ts';
 import { AgentVoice, VOICE_MAX_BYTES, type Gaze } from './agentVoice.ts';
 import { WorldError, type WorldVoiceMessage } from './types.ts';
 import { VoiceShare } from './voiceShare.ts';
+import type { PlayerSide } from '../ui/guest.ts';
 
 /** Who speaks: one of this side's agents (its conversation's key or its id), a puppet of this side by its id, or a puppet of the friend's. */
 export type VoiceOf = { kind: 'agent' | 'puppet' | 'their'; id: string };
@@ -33,6 +34,11 @@ export interface RoomVoicesOptions {
   hasPuppet: (puppet: string) => boolean;
   /** '1': the player hears puppets' voices. Anything else, and at first: muted. */
   stored: { read: () => string | null; write: (value: string) => void };
+  /**
+   * A puppet was slapped, this side's (`own`) or the friend's, by `player`: take its words away, and stop its
+   * agent where it is this side's.
+   */
+  slapped: (puppet: string, own: boolean, player: PlayerSide) => void;
   /** The page's button for the switch. */
   button: HTMLButtonElement;
   now?: () => number;
@@ -69,7 +75,28 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
       // A sound the browser cannot play is the friend's bridge's to put right.
       void agentVoice.speak(`${THEIR_VOICE}${actor}`, bytes).catch(() => undefined);
     },
+    hushed: (actor, own) => {
+      hush(actor, own, 'friend');
+      // The friend slapped one of this side's: they are told it is silent, and what was still on its way stops.
+      if (own) share.hush(actor, true);
+    },
   });
+
+  /** Cuts off what comes from that puppet, and what waits or is coming. */
+  const silence = (puppet: string, own: boolean): void => {
+    if (!own) return agentVoice.stop(`${THEIR_VOICE}${puppet}`);
+    if (friendNext?.puppet === puppet) friendNext = null;
+    agentVoice.stop((speaker) => {
+      const { kind, id } = whoOf(speaker);
+      return kind !== 'their' && (kind === 'puppet' ? id : opts.bodyOf({ convo: id, by: id })) === puppet;
+    });
+  };
+
+  /** A slap on a puppet, by `player`: silent for both, and the side it belongs to stops its agent. */
+  function hush(puppet: string, own: boolean, player: PlayerSide): void {
+    silence(puppet, own);
+    opts.slapped(puppet, own, player);
+  }
 
   function set(next: boolean): void {
     on = next;
@@ -147,6 +174,12 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
       const { seconds } = await agentVoice.speak(speaker, sound);
       shareSample(puppet, sound, seconds || SAMPLE_SECONDS);
       return seconds;
+    },
+
+    /** This player slapped that puppet. */
+    slap(puppet: string, own: boolean): void {
+      hush(puppet, own, 'mine');
+      share.hush(puppet, own);
     },
 
     /** Once a frame, after the poses. */

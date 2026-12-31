@@ -9,6 +9,7 @@ function pair(hears: [boolean, boolean] = [true, true]) {
   const sent: WorldVoiceMessage[][] = [[], []];
   const listening = [...hears];
   let lose: ((m: WorldVoiceMessage) => boolean) | null = null;
+  const slapped: Array<Array<[string, boolean]>> = [[], []];
   const sides: VoiceShare[] = [0, 1].map(
     (i) =>
       new VoiceShare({
@@ -19,6 +20,7 @@ function pair(hears: [boolean, boolean] = [true, true]) {
         },
         hears: () => listening[i],
         play: (actor, bytes) => heard[i].push({ actor, bytes }),
+        hushed: (actor, own) => slapped[i].push([actor, own]),
         now: () => now,
       }),
   );
@@ -28,7 +30,7 @@ function pair(hears: [boolean, boolean] = [true, true]) {
       for (const side of sides) side.update();
     }
   };
-  return { a: sides[0], b: sides[1], heard, sent, listening, frames, losing: (fn: typeof lose) => (lose = fn) };
+  return { a: sides[0], b: sides[1], heard, sent, listening, frames, losing: (fn: typeof lose) => (lose = fn), slapped };
 }
 
 const sound = (length: number): Uint8Array => Uint8Array.from({ length }, (_, i) => (i * 31 + 7) % 256);
@@ -108,14 +110,28 @@ describe("a puppet's voice, for both players", () => {
     expect(heard[1]).toHaveLength(1);
   });
 
+  it('gives up what is on its way of a slapped puppet’s voice, and tells the friend whose it is', () => {
+    const { a, b, heard, slapped, frames } = pair();
+    a.peerJoined();
+    b.peerJoined();
+    a.share('p1', sound(50_000));
+    frames(1);
+    a.hush('p1', true);
+    frames(20);
+    expect(heard[1]).toEqual([]);
+    expect(slapped[1]).toEqual([['p1', false]]);
+    b.hush('p1', false);
+    expect(slapped[0]).toEqual([['p1', true]]);
+  });
+
   it('says again whether its player listens, every few seconds, so that a page that forgot learns it', () => {
     let now = 0;
     const sent: WorldVoiceMessage[] = [];
     const heard: string[] = [];
     // The friend's page, which has been there all along and said so long ago.
-    const friend: VoiceShare = new VoiceShare({ send: (m) => void fresh.handleMessage(JSON.parse(JSON.stringify(m))), hears: () => true, play: (actor) => heard.push(actor), now: () => now });
+    const friend: VoiceShare = new VoiceShare({ send: (m) => void fresh.handleMessage(JSON.parse(JSON.stringify(m))), hears: () => true, play: (actor) => heard.push(actor), hushed: () => undefined, now: () => now });
     // This page was just replaced by a new build on the same connection: nobody says hello again.
-    const fresh: VoiceShare = new VoiceShare({ send: (m) => (sent.push(m), void friend.handleMessage(JSON.parse(JSON.stringify(m)))), hears: () => true, play: () => undefined, now: () => now });
+    const fresh: VoiceShare = new VoiceShare({ send: (m) => (sent.push(m), void friend.handleMessage(JSON.parse(JSON.stringify(m)))), hears: () => true, play: () => undefined, hushed: () => undefined, now: () => now });
     friend.peerJoined();
     // That went to the build before; this one has not heard it.
     fresh.peerClosed();
