@@ -25,3 +25,5 @@ registerPhysicsBackend('none', async () => createNoneBackend());
 registerPhysicsBackend('simple', async (config) => createSimpleBackend(config));
 // Its adapter is loaded with the engine, so that neither is part of the page until a room asks for it.
 registerPhysicsBackend('rapier', async (config) => (await import('./rapierBackend.ts')).createRapierBackend(config));
+// On trial. Loaded in the same way.
+registerPhysicsBackend('box3d', async (config) => (await import('./box3dBackend.ts')).createBox3dBackend(config));
