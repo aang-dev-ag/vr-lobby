@@ -184,7 +184,10 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
     // First the lobby is put on the headset and seen to be there, and only then is the computer asked to be
     // silent: once it is, the default device is one nobody hears, and so would the lobby be.
     const hold = wanted && !roomLost ? await holdFor(sourceId) : null;
-    if (starts.get(sourceId) !== token) return void hold?.release();
+    if (starts.get(sourceId) !== token) {
+      hold?.release();
+      return;
+    }
     const prefs = streamPrefs(stored);
     const audio = asked ? { audio: true, ...(hold === null ? {} : { mute_host_audio: true }) } : {};
     letGo(sourceId);
