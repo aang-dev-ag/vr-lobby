@@ -27,6 +27,7 @@ export function offerId(source: string): string {
 }
 
 const PROBE_TIMEOUT_MS = 3_000;
+export const MCP_RETRY_MS = 30_000;
 const PLAIN_VOICE_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_VOICES = 256;
 const MAX_MODELS = 256;
@@ -84,6 +85,8 @@ export interface OfferCatalog {
   /** Full offers for all agents, voice sources, and opted-in MCP servers. */
   offers(agents: readonly string[]): Pick<OffersV2, 'agents' | 'voices' | 'mcp'>;
   /** Synthesis settings for any offered voice source id (hashed or raw). */
+  /** Stops asking again. */
+  dispose(): void;
   voicePrefs(offer: string): TextToSpeechPrefs | null;
   /** Endpoint id for an opted-in MCP offer id (hashed or raw). */
   mcpEndpoint(offer: string): string | null;
@@ -193,6 +196,18 @@ export function createOfferCatalog(opts: OfferCatalogOptions): OfferCatalog {
     }
   };
 
+  /** A source whose program is not running yet is asked again, so its tools come without a press on anything. */
+  const retries = new Map<string, ReturnType<typeof setTimeout>>();
+  let disposed = false;
+  const retryLater = (endpointId: string): void => {
+    if (disposed || retries.has(endpointId)) return;
+    const timer = setTimeout(() => {
+      retries.delete(endpointId);
+      if ((opts.prefs().mcp_offers ?? []).includes(endpointId)) void probeMcpSource(endpointId);
+    }, MCP_RETRY_MS);
+    retries.set(endpointId, timer);
+  };
+
   const probeMcpSource = async (endpointId: string): Promise<void> => {
     if (probingMcp.has(endpointId)) return;
     probingMcp.add(endpointId);
@@ -208,6 +223,7 @@ export function createOfferCatalog(opts: OfferCatalogOptions): OfferCatalog {
       const next = { tools: [], error: message.slice(0, 200) };
       mcpCache.set(endpointId, next);
       if (JSON.stringify(next) !== before) opts.onChange();
+      retryLater(endpointId);
     } finally {
       probingMcp.delete(endpointId);
     }
@@ -265,6 +281,12 @@ export function createOfferCatalog(opts: OfferCatalogOptions): OfferCatalog {
         };
       });
       return { agents: agentOffers, voices, mcp: mcpOffers };
+    },
+
+    dispose() {
+      disposed = true;
+      for (const timer of retries.values()) clearTimeout(timer);
+      retries.clear();
     },
 
     voicePrefs(offer) {
