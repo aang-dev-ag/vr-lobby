@@ -13,15 +13,38 @@ export interface BodyPlace {
 export interface BodyPlaces {
   get(seat: number, home: string): BodyPlace | undefined;
   set(seat: number, home: string, place: BodyPlace): void;
+  /**
+   * Whether the body of `home` was taken out of the room on purpose and not asked back. Kept like the places, so
+   * that it is not there again after a reload or a live update, as if nobody had taken it away. A store without
+   * these remembers none.
+   */
+  isAway?(home: string): boolean;
+  setAway?(home: string, away: boolean): void;
 }
 
 /** So many are kept, the ones written last. */
 export const MAX_BODY_PLACES = 60;
+/** And so many bodies that were taken away, the ones taken last. */
+export const MAX_BODIES_AWAY = 30;
 
 const numbers = (v: unknown, n: number): boolean => Array.isArray(v) && v.length === n && v.every((x) => typeof x === 'number' && Number.isFinite(x));
 
 const KEY = 'vr-lobby.ai.bodyPlaces';
-const inBrowser = { read: () => readStored(KEY), write: (value: string) => writeStored(KEY, value) };
+const AWAY_KEY = 'vr-lobby.ai.bodiesAway';
+const inBrowser = {
+  read: () => readStored(KEY),
+  write: (value: string) => writeStored(KEY, value),
+  readAway: () => readStored(AWAY_KEY),
+  writeAway: (value: string) => writeStored(AWAY_KEY, value),
+};
+
+export interface BodyPlaceStore {
+  read: () => string | null;
+  write: (value: string) => void;
+  /** The homes of the bodies that were taken away, as a JSON list. Without these, none is remembered. */
+  readAway?: () => string | null;
+  writeAway?: (value: string) => void;
+}
 
 /** Those that are open, each with its own copy of what is stored. */
 const open = new Set<(homes: ReadonlySet<string>) => void>();
@@ -38,7 +61,7 @@ export function forgetBodyPlaces(homes: readonly string[]): void {
   for (const forget of open) forget(gone);
 }
 
-export function bodyPlaces(store: { read: () => string | null; write: (value: string) => void } = inBrowser): BodyPlaces {
+export function bodyPlaces(store: BodyPlaceStore = inBrowser): BodyPlaces {
   const all = new Map<string, BodyPlace>();
   try {
     const stored = JSON.parse(store.read() || '[]') as unknown;
@@ -49,11 +72,22 @@ export function bodyPlaces(store: { read: () => string | null; write: (value: st
   } catch {
     // Not ours to read: nothing is remembered.
   }
+  const away = new Set<string>();
+  try {
+    const stored = JSON.parse(store.readAway?.() || '[]') as unknown;
+    for (const home of Array.isArray(stored) ? stored.slice(-MAX_BODIES_AWAY) : []) if (typeof home === 'string') away.add(home);
+  } catch {
+    // As above.
+  }
+  const writeAway = (): void => store.writeAway?.(JSON.stringify([...away]));
   const id = (seat: number, home: string): string => `${seat}|${home}`;
   const write = (): void => store.write(JSON.stringify([...all].map(([key, p]) => [key, p.pos, p.rot])));
   open.add((homes) => {
     for (const key of all.keys()) if (homes.has(key.slice(key.indexOf('|') + 1))) all.delete(key);
     write();
+    const before = away.size;
+    for (const home of homes) away.delete(home);
+    if (away.size !== before) writeAway();
   });
   return {
     get: (seat, home) => all.get(id(seat, home)),
@@ -65,6 +99,17 @@ export function bodyPlaces(store: { read: () => string | null; write: (value: st
         all.delete(oldest);
       }
       write();
+    },
+    isAway: (home) => away.has(home),
+    setAway(home, gone) {
+      if (away.has(home) === gone) return;
+      away.delete(home);
+      if (gone) away.add(home);
+      for (const oldest of away) {
+        if (away.size <= MAX_BODIES_AWAY) break;
+        away.delete(oldest);
+      }
+      writeAway();
     },
   };
 }

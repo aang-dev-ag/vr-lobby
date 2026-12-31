@@ -225,6 +225,16 @@ export interface StoredGuest extends GuestThread {
   session: string;
 }
 
+/**
+ * An agent that connected by itself and gave itself a name, kept across a reload of the page: its MCP session goes
+ * on in the bridge, and is the same agent with the same puppet when it is next heard from.
+ */
+export interface StoredAgentName {
+  name: string;
+  /** The key of its MCP session. */
+  session: string;
+}
+
 /** A T3 Code thread a conversation asked to be told about (t3/watcher.ts). */
 export interface StoredThreadWatch {
   convo: string;
@@ -242,6 +252,8 @@ export interface MinimalBridgePrefs {
   thread_watches?: StoredThreadWatch[];
   /** The puppets of T3 Code threads that are not settled (mcp/guests.ts). */
   thread_guests?: StoredGuest[];
+  /** The names of the agents that connected by themselves, by their sessions (mcp/sessions.ts). */
+  agent_names?: StoredAgentName[];
   /** By video source. */
   video: Record<string, VideoStreamPrefs>;
   /**

@@ -32,6 +32,11 @@ export interface McpLifecycle {
   /** A request of it began (`1`) or ended (`-1`). */
   activity(session: McpSession, delta: 1 | -1): void;
   closed(session: McpSession): void;
+  /**
+   * Its bridge is not reached any more. The session may go on there: it is the same one when the bridge names it
+   * again, and nobody in the room until then.
+   */
+  away?(session: McpSession): void;
 }
 
 export interface McpIngressOptions {
@@ -211,11 +216,16 @@ export function createMcpIngressHost(options: McpIngressOptions): McpIngressHost
     frame(bridge: string, frame: McpBridgeFrame) {
       if (disposed) return;
       switch (frame.type) {
-        case 'mcp.session_open':
-          close(keyOf(bridge, frame.session_id));
-          sessionOf(bridge, frame.session_id, frame.tag);
+        // The bridge names a session before its first frame to this page, and again after the connection to it was
+        // lost: one that is known goes on as who it was. Its ids are random, so it is never another's.
+        case 'mcp.session_open': {
+          const key = keyOf(bridge, frame.session_id);
+          abortWhere((call) => call.session === key);
+          const session = sessionOf(bridge, frame.session_id, frame.tag);
+          if (frame.tag !== undefined) session.tag = frame.tag;
           return;
-        // A session this page has not seen opened is from before a reload; it is taken up.
+        }
+        // A session this page has not seen opened is from a bridge of before that; it is taken up.
         case 'mcp.request':
           void request(sessionOf(bridge, frame.session_id), frame.call_id, frame.payload);
           return;
@@ -238,10 +248,19 @@ export function createMcpIngressHost(options: McpIngressOptions): McpIngressHost
       };
     },
     drop(bridge) {
-      for (const [key, session] of sessions) if (session.bridge === bridge) close(key);
+      for (const [key, session] of sessions) {
+        if (session.bridge !== bridge) continue;
+        sessions.delete(key);
+        abortWhere((call) => call.session === key);
+        // With no way to say so, it has ended for whoever keeps track.
+        if (options.lifecycle?.away) options.lifecycle.away(session);
+        else options.lifecycle?.closed(session);
+      }
     },
+    // The page is left; the sessions go on in the bridge, for the page that is loaded next. Nothing has ended.
     dispose() {
-      for (const key of sessions.keys()) close(key);
+      abortWhere(() => true);
+      sessions.clear();
       disposed = true;
     },
   };

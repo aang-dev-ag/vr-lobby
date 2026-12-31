@@ -327,6 +327,8 @@ export class AgentBodies {
   private bodiless: string[] = [];
   /** Agents whose body was taken away: they get none until it is asked back or their session ends. */
   private readonly dismissed = new Set<string>();
+  /** What each agent that was listed is known by across a reload (`Talkable.home`), by its key. */
+  private readonly homes = new Map<string, string>();
   /** Nothing was known of the sessions at the last look. */
   private waited = false;
 
@@ -391,9 +393,12 @@ export class AgentBodies {
   dismiss(puppet: string): void {
     const key = this.keyOf(puppet);
     if (key === undefined) return;
-    this.record('removed', key, this.bodies.get(key)!, 'taken away on purpose');
+    const body = this.bodies.get(key)!;
+    this.record('removed', key, body, 'taken away on purpose');
     this.bodies.delete(key);
     this.dismissed.add(key);
+    // Also for the page that is loaded next.
+    if (body.home !== undefined) this.places.setAway?.(body.home, true);
   }
 
   /** Its body was taken away, and not asked back. */
@@ -403,7 +408,14 @@ export class AgentBodies {
 
   /** The player asks for a body that was taken away: it is made at the next look. */
   recall(key: string): boolean {
+    this.back(key);
     return this.dismissed.delete(key);
+  }
+
+  /** The body of `key` is not kept away any longer, on the next page either. */
+  private back(key: string): void {
+    const home = this.homes.get(key);
+    if (home !== undefined) this.places.setAway?.(home, false);
   }
 
   /** Whether there is a body to ask back. */
@@ -458,7 +470,7 @@ export class AgentBodies {
     }
     this.waited = false;
     // A key is another agent's once its session ended.
-    for (const key of this.dismissed) if (!here.has(key)) this.dismissed.delete(key);
+    this.keepAway(list, here);
     this.follow(list);
     const bodiless = this.bodiless;
     this.bodiless = [];
@@ -497,6 +509,23 @@ export class AgentBodies {
       this.record('removed', key, body, 'its agent stayed away for longer than the wait');
     }
     this.save(nowMs);
+  }
+
+  /** Who gets no body, as theirs was taken away: no longer those that left, and also those it was taken from before the page was loaded. */
+  private keepAway(list: readonly Talkable[], here: ReadonlySet<string>): void {
+    for (const key of this.dismissed) {
+      if (here.has(key)) continue;
+      this.back(key);
+      this.dismissed.delete(key);
+    }
+    for (const key of this.homes.keys()) if (!here.has(key)) this.homes.delete(key);
+    for (const t of list) {
+      if (t.home === undefined) continue;
+      this.homes.set(t.key, t.home);
+      if (this.bodies.has(t.key) || this.dismissed.has(t.key) || !this.places.isAway?.(t.home)) continue;
+      this.dismissed.add(t.key);
+      debugEvent('body.away', { key: t.key, name: t.name, home: t.home, why: 'it was taken away on purpose before the page was loaded' });
+    }
   }
 
   /**

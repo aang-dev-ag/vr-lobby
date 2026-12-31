@@ -472,15 +472,54 @@ describe('where a body was left', () => {
   const darts: Talkable = { key: 'c2', name: 'Darts', state: 'idle', convo: 'c2', home: 'convo:s-darts' };
 
   /** One load of the page: its own puppets, on the storage that stays. */
-  function load(kept: { value: string | null }, seat = () => 0) {
+  function load(kept: { value: string | null; away?: string | null }, seat = () => 0) {
     const actors = new Actors({ send: () => undefined });
-    const places = bodyPlaces({ read: () => kept.value, write: (v) => (kept.value = v) });
+    const places = bodyPlaces({ read: () => kept.value, write: (v) => (kept.value = v), readAway: () => kept.away ?? null, writeAway: (v) => (kept.away = v) });
     const around = (): Surroundings => ({ head: HEAD, seat: [HEAD[0], 0, HEAD[2]], forward: [0, -1], outward: 1, players: [HEAD], puppets: actors.list().map((a) => a.pos) });
     const bodies = new AgentBodies({ actors, around, places, seat });
     const at = (key: string): Vec3Tuple => actors.get(bodies.bodyOf(key)!)!.pos;
     const put = (key: string, pos: Vec3Tuple): unknown => actors.setPose(bodies.bodyOf(key)!, pos);
     return { actors, bodies, at, put };
   }
+
+  // What failed: an extra body that was removed (`puppet_remove`, Put away on its window) stood there again after
+  // every reload, as only the page that removed it knew.
+  it('stays away after the page was loaded anew when it was taken away, until it is asked back', () => {
+    const kept = { value: null as string | null, away: null as string | null };
+    const before = load(kept);
+    before.bodies.sync([chess, darts], 0);
+    const taken = before.bodies.bodyOf('c2')!;
+    before.bodies.dismiss(taken);
+    before.actors.remove(taken);
+
+    const after = load(kept);
+    after.bodies.sync([chess, darts], 0);
+    expect(after.actors.list().map((a) => a.name)).toEqual(['Chess']);
+    expect(after.bodies.anyDismissed).toBe(true);
+    expect(after.bodies.recall('c2')).toBe(true);
+    after.bodies.sync([chess, darts], 1);
+    expect(after.actors.list().map((a) => a.name)).toEqual(['Chess', 'Darts']);
+
+    const last = load(kept);
+    last.bodies.sync([chess, darts], 0);
+    expect(last.actors.list().map((a) => a.name)).toEqual(['Chess', 'Darts']);
+  });
+
+  it('has a body again once its agent left the room and came back, also on the next page', () => {
+    const kept = { value: null as string | null, away: null as string | null };
+    const before = load(kept);
+    before.bodies.sync([chess, darts], 0);
+    const taken = before.bodies.bodyOf('c2')!;
+    before.bodies.dismiss(taken);
+    before.actors.remove(taken);
+    // Put away, and brought back.
+    before.bodies.sync([chess], 1);
+    before.bodies.sync([chess, darts], 2);
+    expect(before.actors.list().map((a) => a.name)).toEqual(['Chess', 'Darts']);
+    const after = load(kept);
+    after.bodies.sync([chess, darts], 0);
+    expect(after.actors.list().map((a) => a.name)).toEqual(['Chess', 'Darts']);
+  });
 
   it('is where it is again after the page was loaded anew', () => {
     const kept = { value: null as string | null };

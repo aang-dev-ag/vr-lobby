@@ -225,6 +225,11 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       save: (guests) => void updatePrefs(storage, (before) => ({ ...before, thread_guests: guests })).catch(warn('the guests were not saved')),
       link: createThreadLink({ endpoint: () => t3Endpoint(federated.manifest), open: (endpoint) => t3.connect(endpoint) }),
     },
+    // The names agents gave themselves, for the sessions that outlive the page.
+    names: {
+      stored: prefs().agent_names ?? [],
+      save: (names) => void updatePrefs(storage, (before) => ({ ...before, agent_names: names })).catch(warn('the names of the agents were not saved')),
+    },
     // With no agent of the page's own, requests wait for one that connects by itself.
     control: () => (acp && acp.hostedAgent !== null ? { ask, handOver: (request, from, line) => ask(request, undefined, { from, line }) } : null),
     allows: (session, tool) => {

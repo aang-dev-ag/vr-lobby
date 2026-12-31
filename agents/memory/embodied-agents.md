@@ -200,3 +200,14 @@ and agents get `speaking` and `voice` (`silent`, `queued`, `speaking`, `paused`)
 `puppet_voice`: `web/src/world/puppetSpeech.ts`, fed by `agentVoices.aloud` (words taken), the page's sound
 (`AgentVoice.soundOf`), the muted `speak` op (length from the WAV header) and the friend's `world_voice_state`.
 Unit tests only so far: not heard with a real voice engine, and not tried between two pages.
+
+- **One body per agent across a reload (2026-12-31).** Three things made extra bodies, all in the page:
+  (1) a tool call from a hosted agent's MCP session (it has a `tag`) that arrived before its conversation was back
+  in the room was admitted as a guest, "Agent N", with a body that stayed; such a session is never a guest now, its
+  call waits (`OWN_WAIT_MS`, `mcp/roomMcp.ts`) and is then refused. (2) Leaving the page closed every MCP session
+  in the hub, so a thread's puppet was re-keyed and a plain agent's name was dropped, and the session that went on
+  in the bridge came back as a second "Agent N"; the page no longer ends sessions when it leaves or when the bridge
+  names them again, and keeps names by session (`agent_names` in the prefs). (3) A body taken away on purpose
+  (`puppet_remove`, Put away on its window) was remembered only by that page; it is kept by `home` now
+  (`bodyPlaces.ts`, `setAway`). Taking a persona's body away does not put the persona away: its conversation stays
+  open, and Put away in Personas is what ends it.
