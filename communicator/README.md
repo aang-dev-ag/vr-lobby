@@ -59,7 +59,7 @@ A build by hand can install those releases too, if it has the public key in it:
 
     cargo clippy --all-targets -- -D warnings && cargo test       # this computer
     ./build.sh clippy --all-targets -- -D warnings && ./build.sh test    # ARM64 Linux, in Docker
-    cargo fmt -p <crate>          # per crate: --all would reformat frame/ too
+    cargo fmt -p <crate>          # per crate: --all would reformat crates/ too
 
 Without SteamVR: `--dump-png panel.png --preset redux --fake-frames`, `--dump-settings-png tab.png --page lobby`,
 `--print`. With it: `--debug-dump` prints the running copy's readings. `cargo run -p comm-lobby --example comm-probe`
@@ -76,4 +76,5 @@ is a lobby peer without a headset.
 | `lobby` | the lobby peer (signaling, WebRTC) |
 | `app` | the program: overlays, Vulkan textures, voice, the lobby link |
 
-Audio and protocol types come from [`frame/`](../frame/) and the updater from [`bridge/`](../bridge/).
+Audio, networking and protocol types and the updater come from [`crates/`](../crates/) (`voice`, `net`, `proto`,
+`updater`).

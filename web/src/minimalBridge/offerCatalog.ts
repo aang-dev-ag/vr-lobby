@@ -4,7 +4,7 @@
  * - Multiple voice sources (`prefs.tts` + `prefs.voice_offers`) with Wyoming `describe` & HTTP `/voices` discovery.
  * - Opted-in HTTP MCP endpoints (`prefs.mcp_offers`) listed & invoked through `mcpClient.ts`.
  */
-import type { McpOffer, ToolOffer } from '../world/bridgeV2.ts';
+import type { McpOffer, ToolOffer } from '../world/linkFrames.ts';
 import type { AgentOfferV2, OffersV2 } from '../persona/instances.ts';
 import { isEffort } from '../persona/types.ts';
 import type { MinimalBridgePrefs, MinimalStorage, MinimalTransport, TextToSpeechPrefs } from './contracts.ts';

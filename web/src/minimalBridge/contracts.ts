@@ -1,6 +1,6 @@
 /**
  * What the parts of the Minimal Bridge client share (docs/MINIMAL-BRIDGE-PLAN.md §4, W1 to W6). The
- * bridge only forwards, so what the legacy bridge did itself happens behind these interfaces. The
+ * bridge only forwards, so everything else happens in the page, behind these interfaces. The
  * adapter puts them together into the `AgentLink` that the rest of the page already knows.
  *
  * Everything in src/minimalBridge/ is loaded with a dynamic `import()`: nothing outside it may import
@@ -178,7 +178,7 @@ export interface MinimalStorage {
   close(): void;
 }
 
-// --- The preferences the browser keeps, which the legacy bridge had in config.toml.
+// --- The preferences the browser keeps: the bridge's config.toml has none of them.
 
 export interface VideoStreamPrefs {
   width: number;
@@ -368,7 +368,7 @@ export interface AgentUiHost extends Pick<AgentLink, 'agentChange' | 'sendUiInpu
 
 /**
  * `listen` gives the page's own `ListenStream`, which keeps the recording until its text is there:
- * give it a `connect` that answers as the legacy `/v1/listen` socket did, from the speech worker.
+ * give it a `connect` that answers as a Deepgram-style listen socket does, from the speech worker.
  */
 export interface SpeechHost extends Pick<AgentLink, 'canListen'> {
   /** `prefs`: instead of the player's own speech to text, as for what the friend borrows. */
@@ -395,7 +395,7 @@ export interface LinkReaderHost extends Pick<AgentLink, 'canFetchLinks' | 'fetch
 
 export type PersonaCallbacks = Pick<AgentLinkOptions, 'onPersona' | 'onPersonaBridge'>;
 
-/** Speaks the persona frames of the legacy protocol with the page, which stays as it is. */
+/** Speaks the `persona.*` frames (world/linkFrames.ts) with the page. */
 export interface PersonaHost extends Pick<AgentLink, 'sendPersona'> {
   dispose(): void;
 }

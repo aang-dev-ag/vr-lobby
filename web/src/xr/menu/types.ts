@@ -114,7 +114,7 @@ export interface Roster {
   instances: readonly RosterInstance[];
   personas: readonly RosterPersona[];
   friend: string | null;
-  /** Instances are kept, so they can be deleted; a legacy bridge runs each persona once. */
+  /** Instances are kept, so they can be deleted. */
   keeps: boolean;
   /** This player's default assistant while none of its instances is in the room, to add it from. */
   missing?: RosterPersona;

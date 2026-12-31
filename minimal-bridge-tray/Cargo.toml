@@ -13,7 +13,7 @@ repository = "https://github.com/aang-dev-ag/vr-lobby"
 
 [dependencies]
 anyhow = "1"
-vr-lobby-updater = { path = "../bridge/crates/updater" }
+vr-lobby-updater = { path = "../crates/updater" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 muda = { version = "0.22", default-features = false }

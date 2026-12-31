@@ -13,7 +13,7 @@ const sessions = (open: Array<{ key: string; title: string; state?: 'working' | 
   sessions: [],
   current: null,
   can: true,
-  open: open.map((o) => ({ key: o.key, id: null, title: o.title, state: o.state ?? 'ready', canDesktop: false })),
+  open: open.map((o) => ({ key: o.key, id: null, title: o.title, state: o.state ?? 'ready' })),
   front,
   archived: [],
   canArchive: true,

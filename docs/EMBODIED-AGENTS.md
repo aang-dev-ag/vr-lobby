@@ -11,8 +11,8 @@ appears (§3a). It is spoken to like a person in the room (face it, hold the tal
 appears over its head, and its eyes show what the agent is doing. Puppets are additional actors: none takes the second
 player's place.
 
-It builds on what exists: the agent world ([AGENT-WORLD.md](AGENT-WORLD.md)), the bridge and its tools
-([bridge/README.md](../bridge/README.md)), and the hosted agent with a window per conversation
+It builds on what exists: the agent world ([AGENT-WORLD.md](AGENT-WORLD.md)), the bridge and the room's tools
+([minimal-bridge/README.md](../minimal-bridge/README.md)), and the hosted agent with a window per conversation
 ([ACP-AGENT-UI.md](ACP-AGENT-UI.md)).
 
 ## Status
@@ -27,7 +27,7 @@ It builds on what exists: the agent world ([AGENT-WORLD.md](AGENT-WORLD.md)), th
 | 5 | Every agent is a puppet: a body for each agent session and each open conversation, made and taken away by the page; the talk button is for the puppet the player faces; the wrist list is the way back | Built 2026-12-28 |
 | | Eye contact: while its player holds the talk control and speaks to it, an agent's body looks at that player's head, and turns back to what it did when they let go. The page does it; agents and scripts do nothing for it | Built 2026-12-28 |
 
-Step 5 was checked with unit tests and with [`web/scripts/check-agent-puppets.mjs`](../web/scripts/check-agent-puppets.mjs):
+Step 5 was checked with unit tests and with a script removed since (`web/scripts/check-agent-puppets.mjs`, which played the legacy bridge):
 two connected pages in headless Chromium, each in an emulated headset (IWER), each with a stand-in for its bridge.
 It showed a puppet per agent on both pages, the name following a rename, facing one of two puppets and the request
 going to that agent, nobody faced, the friend's agent refused, the wrist list, the puppet tools meaning the caller's
@@ -73,9 +73,6 @@ as before; the friend's page showed the same turns. A press let go in the middle
 while the button was down, were tried too. **Not seen in a real headset**: how fast the turn feels, and whether the
 eyes meet the player's, are untried.
 
-Not in `frame/`, on purpose ([AGENTS.md](../AGENTS.md)): the native client drops the two messages as unknown types, and
-its copy of a shared script has no `world.puppet`. It does see what a puppet holds move, and hears the `grab` and
-`release` events, as those are the world's own.
 
 ## 1. Principles
 
@@ -137,7 +134,7 @@ eyes, and goes at 1.6 m/s. What it holds is held as a player holds it: not simul
 - **No puppet, no doing.** An agent joins with its first call of a room tool, and every call asks the page whether
   it has its body (`agent_body`). One whose body the player took away, or for which there is no room, is refused
   everything until it has one; `lobby_set_name` alone goes through, as a thread names itself to get its own puppet
-  back. This holds under the Minimal Bridge; the legacy bridge serves its tools itself and does not ask.
+  back.
 - **Talking:** face the puppet you mean and hold the talk control. It lights up, and the strip in view names it. With
   no puppet faced, what is said goes where it went before, and the strip says that. Pointing at a body with a
   controller while pressing also chooses it. Puppets that are nobody's body cannot be talked to.
@@ -173,13 +170,13 @@ carries it ([`agentGizmo.ts`](../web/src/world/agentGizmo.ts), [`agentWindows.ts
 - **Trigger** on it, or the tip of an index finger or of a controller put into it, opens the agent's menu and makes
   that agent the one talked to: open or close the conversation, call it here, stop or resume the agent (for the hosted
   agent), its panel, a `Conversation` page
-  (thoughts, log, sharing the window, the desktop app), a new agent, putting the puppet away.
+  (thoughts, log, sharing the window), a new agent, putting the puppet away.
 - **Pointing at the body itself and pressing** still opens its window beside it.
 - **The window** is one agent's: its lines only. It stays where it is in the room when the body moves, and can be carried elsewhere by its handle.
   Its buttons: `Stop` and `Resume` in the title bar (for the hosted agent: `Stop` cancels the turn and holds queued
   prompts and wakes; `Resume` restarts if needed and continues where it left off or drains the held queue); `thoughts`
   and `log` show what the agent thought and did between the lines; `call here` calls the body
-  over and leaves the window where it is; `panel` (hosted agent) opens the panel the agent wrote, toward the body; `to desktop` where that exists.
+  over and leaves the window where it is; `panel` (hosted agent) opens the panel the agent wrote, toward the body.
 - **Thoughts and logs** of the hosted agent come from the bridge for every open conversation (`acp.trace`,
   [agent-ui.md §7](../protocol/agent-ui.md)). With a bridge from before it, the page notes what it hears of the one in
   front. An agent that connected by itself does not say what it thinks; its log has the puppet ops it called and what
@@ -188,7 +185,7 @@ carries it ([`agentGizmo.ts`](../web/src/world/agentGizmo.ts), [`agentWindows.ts
   keeps conversations, `New agent` (a new conversation, whose body comes to stand in front of the player). The
   `Conversation` and `Panel` buttons it had are gone.
 
-Checked on 2026-12-29 in emulated headsets ([`check-agent-puppets.mjs`](../web/scripts/check-agent-puppets.mjs):
+Checked on 2026-12-29 in emulated headsets (`check-agent-puppets.mjs`, removed since:
 the sign, touch to open and close its menu, grip to carry the body; a new agent and the trace rows once by hand with
 a stand-in). **Not seen in a real headset**: the distances, the size of the sign, whether a fingertip finds it, and
 where the window stands.
@@ -288,8 +285,8 @@ puppet after the task.
 
 Tested in the bridge (`hub/tasks.rs`, `tests/node.rs`) and in the page's unit tests. **Not seen in a headset.**
 
-**Whose body a tool call means.** The bridge now says who calls: `by`, the agent's id, beside `convo` for the hosted
-agent ([bridge-v2.md](../protocol/bridge-v2.md)). The puppet tools without an `id`, the picture from a puppet's eyes
+**Whose body a tool call means.** The page's MCP server says who calls: `by`, the agent's id, beside `convo` for the hosted
+agent (`callerArgs` in `web/src/minimalBridge/mcp/tools.ts`). The puppet tools without an `id`, the picture from a puppet's eyes
 without a `puppet`, the words over the head and the place the voice comes from all go by it
 ([`bodyOfCaller`](../web/src/world/agentBodies.ts)). With a bridge from before `by`, agents that connected by
 themselves cannot be told apart: the only one is meant, or else the one the player last talked to.
@@ -363,9 +360,9 @@ and the diagnostics name it (`actors.without`).
 | `lobby_screenshot` with `view: "puppet"` | The room from a puppet's eyes (`puppet`: its id). That puppet is left out; its eyes light up |
 | `world_get` | `players.puppets` lists the puppets of both players, with `peer_id` |
 
-Where a tool takes an `id` and none is given, it means the caller's own body. Which body that is: the bridge adds
-`by`, the caller's id, and for the hosted agent `convo`, the key of its open conversation, to these ops
-([page protocol](../protocol/bridge-v2.md)), and the page knows which puppet is whose (§3a).
+Where a tool takes an `id` and none is given, it means the caller's own body. Which body that is: the page's MCP server adds
+`by`, the caller's id, and for the hosted agent `convo`, the key of its open conversation, to these ops,
+and the page knows which puppet is whose (§3a).
 
 In a rule script ([AGENT-WORLD-GUIDE.md](AGENT-WORLD-GUIDE.md#rules-that-run-in-the-room)):
 
@@ -431,17 +428,16 @@ last question, so that a world with no curious puppet pays nothing ([`senses.ts`
 
 **Behaviors are scripts kept by name.** What an agent wrote for the fast side and found good, it saves (`behavior_save`);
 after that it, or any other agent of the player, starts it with `rules_load {"behavior": "follow"}` and a few variables.
-They are files in the bridge's config directory, so they outlast the agent that wrote them, and a player can read
-them. `follow` and `keeper` come with the bridge, written only with `world.puppet.sense` and the calls of §4
-([`behaviors.rs`](../bridge/crates/vr-lobby-bridge/src/behaviors.rs), [`behaviors/`](../bridge/crates/vr-lobby-bridge/assets/behaviors)). The bridge keeps
-them and not the page, because they belong to the player's agents and not to a room; and not the hosted agent's
+They are kept in the browser's storage, so they outlast the agent that wrote them
+([`behaviors.ts`](../web/src/minimalBridge/mcp/behaviors.ts)). `follow` and `keeper` come with the lobby, written only with `world.puppet.sense` and the calls of §4
+([`builtInBehaviors.ts`](../web/src/minimalBridge/mcp/builtInBehaviors.ts)). They are not kept in the hosted agent's
 workspace, because agents that connect by themselves have none.
 
-**A voice comes from the body.** With `[tts]` in the bridge's configuration ([bridge README](../bridge/README.md#voices)),
-what an agent says is turned into sound there and played by the page from the head of that agent's body, so that the
-player hears where it stands and turns to it ([`voice/`](../bridge/crates/vr-lobby-bridge/src/voice/mod.rs),
+**A voice comes from the body.** With a voice engine among the bridge's endpoints ([minimal-bridge/README.md](../minimal-bridge/README.md#voices-that-run-only-while-they-are-used)),
+what an agent says is turned into sound by it and played by the page from the head of that agent's body, so that the
+player hears where it stands and turns to it ([`ttsClient.ts`](../web/src/minimalBridge/speech/ttsClient.ts),
 [`agentVoice.ts`](../web/src/world/agentVoice.ts)).
-The bridge has no voice of its own, as it has no speech recognition of its own: the player names the program or the
+The lobby has no voice of its own, as it has no speech recognition of its own: the player names the program or the
 server. Every agent has a body since step 5, so every voice has a place; only one that went without a body (§3a,
 limits) is heard in no place.
 
@@ -473,14 +469,13 @@ player hears; all that is sent is whether that player is talking (`world_speakin
 The distance and the times are not yet tuned on a headset. A microphone that picks up the agents from loudspeakers would
 make them wait for themselves; the browser's echo cancellation is relied on for that.
 
-Under Minimal Bridge there is no `puppet_voice`: a voice is a persona's or the player's ([AGENT-LAYERS.md](AGENT-LAYERS.md)).
-With the legacy bridge, a puppet can have a voice of its own (`puppet_voice`), if the player's voice program has more than one. The bridge
-keeps which puppet has which voice, since it makes the sound; the page knows nothing of it, and asks nothing new of
-an older page. When an agent speaks, the bridge asks the page which puppet is its body (`puppet_list`) and speaks in
-that puppet's voice. So the voice belongs to the puppet, not the agent: an agent that gets another body speaks in
-that body's voice. It is forgotten when the puppet goes or the bridge stops.
+There is no `puppet_voice`: a voice is a persona's or the player's ([AGENT-LAYERS.md](AGENT-LAYERS.md)), and an agent
+may choose its own with `lobby_voice` for as long as the page lasts
+([`agentVoices.ts`](../web/src/minimalBridge/speech/agentVoices.ts)). The legacy bridge, removed on 2026-12-30, gave a
+puppet a voice of its own (`puppet_voice`).
 
-**The player chooses it too** (2026-12-29, with the legacy bridge): the **Voices** window, opened with **Choose a
+**The player chose it too** (2026-12-29, with the legacy bridge; with the Minimal Bridge the window has no voices to
+offer yet, see the end of this paragraph): the **Voices** window, opened with **Choose a
 voice** on the wrist menu's Agent page or **Agent Voice…** on the web page
 ([`voices/`](../web/src/world/voices/voicePicker.ts)). It lists the voices the player's own bridge offers by accent,
 with **All / Female / Male** to narrow them, for the agent the talk control would be for (another can be chosen).
@@ -492,8 +487,8 @@ both Female and Male, never guessed. The page keeps the choice (by what the agen
 as its place is) and tells the bridge again after a reload or a restart of the bridge, so it outlasts both. It does
 not outlast clearing the browser's site data, and it is per browser. What an agent chooses with `puppet_voice` is
 taken over as the choice. Samples are not played, nor sent to the friend, while the player has voices muted, and the
-window does not unmute them by itself. With a bridge from before, the window says that the bridge has to update; with
-the Minimal Bridge it says that a voice is a persona's ([protocol](../protocol/bridge-v2.md#33-a-puppets-voice)).
+window does not unmute them by itself. With
+the Minimal Bridge, whose client gives the window no voices (`NO_VOICE_LINK` in `web/src/minimalBridge/adapter.ts`), it says that a voice is a persona's.
 
 What the fast side still lacks: touch. A puppet's hand passes through things (§7), so nothing is felt.
 
@@ -580,15 +575,14 @@ API when a second game wants one.
 | Whom the talk button addresses, and the wrist list as the way back | [`web/src/world/talkAim.ts`](../web/src/world/talkAim.ts), tests beside it |
 | Wiring of both, the ops, captions, the picture from a puppet | `web/src/main.ts`, from "Puppets, and the agents whose body one is" |
 | Push-to-talk and dictation: the press, the page's and wrist's texts, the strip in view | [`web/src/world/talkControl.ts`](../web/src/world/talkControl.ts), tests beside it |
-| Two pages in emulated headsets | [`web/scripts/check-agent-puppets.mjs`](../web/scripts/check-agent-puppets.mjs) |
 | The view `puppet` | [`web/src/scene/sceneCapture.ts`](../web/src/scene/sceneCapture.ts) |
 | Messages | [`web/src/world/messages.ts`](../web/src/world/messages.ts), `WorldMsgActor` in [`protocol/schema.json`](../protocol/schema.json) |
-| Wake-ups | `wakeAgent` in `web/src/main.ts`, `sendWake` in [`agentLink.ts`](../web/src/world/agentLink.ts), `PageWake` in [`v2_page.rs`](../bridge/crates/bridge-proto/src/v2_page.rs), [`hub.rs`](../bridge/crates/vr-lobby-bridge/src/hub.rs), and [`hosted/player.rs`](../bridge/crates/vr-lobby-bridge/src/hosted/player.rs) |
-| Voice | [`voice/`](../bridge/crates/vr-lobby-bridge/src/voice/mod.rs) in the bridge; [`agentVoice.ts`](../web/src/world/agentVoice.ts), [`voiceShare.ts`](../web/src/world/voiceShare.ts) for the friend, and `speakOp` and `setVoices` in `web/src/main.ts`; the `Voices` button in [`wristMenu.ts`](../web/src/xr/wristMenu.ts) |
+| Wake-ups | `wakeAgent` in `web/src/main.ts`, `sendWake` in [`agentLink.ts`](../web/src/world/agentLink.ts) and [`adapter.ts`](../web/src/minimalBridge/adapter.ts), [`wakeHub.ts`](../web/src/minimalBridge/wakeHub.ts) |
+| Voice | [`speech/`](../web/src/minimalBridge/speech/ttsClient.ts) in the page's bridge client; [`agentVoice.ts`](../web/src/world/agentVoice.ts), [`voiceShare.ts`](../web/src/world/voiceShare.ts) for the friend, and `speakOp` and `setVoices` in `web/src/main.ts`; the `Voices` button in [`wristMenu.ts`](../web/src/xr/wristMenu.ts) |
 | Senses | [`senses.ts`](../web/src/world/senses.ts), `sensePuppet` in `web/src/main.ts` |
-| Behaviors | [`behaviors.rs`](../bridge/crates/vr-lobby-bridge/src/behaviors.rs) and the `behavior_*` tools in [`mcp/room.rs`](../bridge/crates/vr-lobby-bridge/src/mcp/room.rs); built-in ones in [`behaviors/`](../bridge/crates/vr-lobby-bridge/assets/behaviors), run by `web/src/world/examples.test.ts` |
+| Behaviors | [`behaviors.ts`](../web/src/minimalBridge/mcp/behaviors.ts) and the `behavior_*` tools in [`tools.ts`](../web/src/minimalBridge/mcp/tools.ts); built-in ones in [`builtInBehaviors.ts`](../web/src/minimalBridge/mcp/builtInBehaviors.ts), run by `web/src/world/examples.test.ts` |
 | Script calls | `PUPPET_OPS` in [`scriptSet.ts`](../web/src/world/rules/scriptSet.ts), `world.puppet` in [`workerShim.js`](../web/src/world/rules/workerShim.js) |
-| Tools | [`bridge/crates/vr-lobby-bridge/assets/tools.json`](../bridge/crates/vr-lobby-bridge/assets/tools.json) and [`mcp/puppets.rs`](../bridge/crates/vr-lobby-bridge/src/mcp/puppets.rs) |
+| Tools | [`toolsPuppets.ts`](../web/src/minimalBridge/mcp/toolsPuppets.ts) |
 
 In the code and on the wire a puppet is an *actor* (`world_actor`, `Actors`): the name from before step 1.5, kept so
 that the wire format did not change twice in a day.

@@ -1,13 +1,15 @@
 /**
  * The question whether an agent may change a setting that opens up something of the player's
- * (settings/agentAccess.ts): a window like the one about a script, which only the player's own press
+ * (settings/agentAccess.ts): a window which only the player's own press
  * answers. No window op of an agent reaches it.
  */
 import * as THREE from 'three';
 import type { Question } from '../settings/agentAccess.ts';
 import { Button, Text, Title, Window, type UiContent } from '../ui/elements.ts';
 import { UiWindows } from '../ui/windows.ts';
-import { ARM_MS } from './scriptQuestion.ts';
+
+/** The buttons work only after this long, so that a press that was on its way does nothing. */
+const ARM_MS = 1200;
 
 /** Unanswered so long, it is a no. */
 export const ANSWER_MS = 80_000;

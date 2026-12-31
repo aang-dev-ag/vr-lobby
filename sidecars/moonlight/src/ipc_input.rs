@@ -1,5 +1,5 @@
 //! The pointer, fingers, pens and gamepads, as the bridge tells of them. A copy of
-//! `frame/crates/proto/src/input.rs`.
+//! `crates/proto/src/input.rs`.
 
 use serde::{Deserialize, Serialize};
 

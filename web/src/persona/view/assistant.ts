@@ -4,7 +4,7 @@
  * Fetched when it is first opened (view.ts).
  */
 import { Button, Card, Text, Window, ownerOnly, type BarButton, type UiContent, type UiElement } from '../../ui/elements.ts';
-import type { Grant } from '../../world/bridgeV2.ts';
+import type { Grant } from '../../world/linkFrames.ts';
 import type { PersonaV2 } from '../instances.ts';
 import { chosen, grid, type PanelActions, type PanelModel, type Screen, type Tab } from './model.ts';
 import { permissionPicker } from './permissions.ts';

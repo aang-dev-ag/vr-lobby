@@ -12,7 +12,7 @@ import type { ActorView } from './actorView.ts';
 import type { Actors } from './actors.ts';
 import type { AgentLink } from './agentLink.ts';
 import { blobToBase64 } from './base64.ts';
-import type { Picture } from './bridgeV2.ts';
+import type { Picture } from './linkFrames.ts';
 import { PictureHistory } from './pictureHistory.ts';
 import { asOwnWords } from '../ui/guest.ts';
 import type { WorldView } from './worldView.ts';

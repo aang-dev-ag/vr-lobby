@@ -3,7 +3,7 @@
  * a bridge, and the voices (ttsClient.ts).
  */
 import { ListenStream, type ListenSocket } from '../../audio/listenStream.ts';
-import type { ListenEvent } from '../../world/bridgeV2.ts';
+import type { ListenEvent } from '../../world/linkFrames.ts';
 import type { Manifest } from '../wire.ts';
 import type { MinimalBridgePrefs, MinimalTransport, SpeechCallbacks, SpeechHost, SpeechToTextPrefs } from '../contracts.ts';
 import { createSpeechDsp, type SpeechDsp } from './dsp.ts';
@@ -33,7 +33,7 @@ export function sttAvailable(manifest: Manifest | null, prefs: SpeechToTextPrefs
   return manifest.endpoints.some((e) => e.id === prefs.source && e.protocol === wanted);
 }
 
-/** A socket that answers as the legacy `/v1/listen` did, from a backend behind the bridge. */
+/** A socket for a `ListenStream` (audio/listenStream.ts), answered from a backend behind the bridge. */
 export function listenSocket(options: {
   transport: MinimalTransport;
   dsp: SpeechDsp;

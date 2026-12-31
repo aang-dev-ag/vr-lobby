@@ -1,5 +1,5 @@
 # Builds the Frame Communicator (communicator/) for the Steam Frame and publishes it as a GitHub Release, which its
-# dashboard tab installs. As release-bridge.yml, which says why each step is there, but releases 0.1.<run number>,
+# dashboard tab installs. As release-minimal-bridge.yml, which says why each step is there: release 0.1.<run number>,
 # tagged communicator-v0.1.<run number>, signed with the same key.
 
 name: Release communicator
@@ -11,24 +11,14 @@ on:
   pull_request:
     paths:
       - "communicator/**"
-      - "bridge/Cargo.toml"
-      - "bridge/crates/updater/**"
-      - "frame/Cargo.toml"
-      - "frame/crates/proto/**"
-      - "frame/crates/net/**"
-      - "frame/crates/voice/**"
+      - "crates/**"
       - ".github/workflows/release-communicator.yml"
       - "!**/*.md"
   push:
     branches: [main]
     paths:
       - "communicator/**"
-      - "bridge/Cargo.toml"
-      - "bridge/crates/updater/**"
-      - "frame/Cargo.toml"
-      - "frame/crates/proto/**"
-      - "frame/crates/net/**"
-      - "frame/crates/voice/**"
+      - "crates/**"
       - ".github/workflows/release-communicator.yml"
       - "!**/*.md"
 

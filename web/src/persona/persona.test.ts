@@ -8,7 +8,7 @@ import { CHUNK_CHARS, createPersonaPeer, PACED_CHUNK_CHARS, PERSONA_PROTOCOL, ty
 import { PersonaStore, type Storage } from './store.ts';
 import { downgradeOffersV1, downgradePersonaV1, readOffers, readPersona, type PeerMessage } from './types.ts';
 import { isControlMessage } from '../protocol/packets.ts';
-import type { Persona } from '../world/bridgeV2.ts';
+import type { Persona } from '../world/linkFrames.ts';
 
 const PRINTS = ['sha-256 aa:bb', 'sha-256 cc:dd'];
 

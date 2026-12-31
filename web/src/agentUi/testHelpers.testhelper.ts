@@ -105,7 +105,7 @@ export async function harness(panel?: unknown, state?: unknown) {
     if (s === 'close') return 'host:close';
     const bare = s.slice(s.indexOf(':') + 1).split(' ')[0]!;
     if (s.startsWith('bar:')) return `host:${bare}`;
-    if (s.startsWith('chip:')) return bare === 'auto' ? 'host:auto-approve' : bare === 'plus' ? 'host:session:plus' : `host:${bare}`;
+    if (s.startsWith('chip:')) return bare === 'plus' ? 'host:session:plus' : `host:${bare}`;
     const node = /^key:(?:node|slider):\d+:([^:]+)/.exec(s);
     if (node) return `node:${node[1]}`;
     const host = s.slice('key:host:'.length);

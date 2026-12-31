@@ -1,8 +1,8 @@
 import { OPS_BOARD_RECIPE } from './opsBoardRecipe.ts';
 
 /**
- * What the agent is told about its panel: the guide, which the legacy bridge wrote into the
- * workspace as `AGENTS.md`, and the six starter recipes. `ui_recipes` gives them out.
+ * What the agent is told about its panel: the guide and the six starter recipes. `ui_recipes` gives
+ * them out.
  */
 export const AGENT_UI_GUIDE = `# Your panel in the VR lobby
 

@@ -1,7 +1,7 @@
 /** The question only the player answers. */
 import { ASKS_EVERY_TIME, type PermissionChoice } from '../../agentUi/permissionModes.ts';
 import { Button, Divider, Label, Text, Title, Window, type UiContent, type UiElement } from '../../ui/elements.ts';
-import type { Prompt } from '../../world/bridgeV2.ts';
+import type { Prompt } from '../../world/linkFrames.ts';
 import type { ApprovalPromptExt, MoveQuestion } from '../instances.ts';
 import { wholeText } from './model.ts';
 import { permissionPicker } from './permissions.ts';

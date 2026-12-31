@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { chooseRow, talkOptions, talkRows, type TalkLink } from './talkList.ts';
 
-const standing = (key: string, name: string) => ({ key, id: key, name, title: '', state: 'ready' as const, canDesktop: false, persona: true as const });
+const standing = (key: string, name: string) => ({ key, id: key, name, title: '', state: 'ready' as const, persona: true as const });
 const guest = { id: 'g1', name: 'Claude Code', listening: true };
 const hosted = { id: 'acp', name: 'Scout', listening: true };
 
@@ -46,7 +46,7 @@ describe('the "To" list where there are only personas', () => {
     expect(talkOptions(link([], null, [guest]), null).options[0]).toEqual(['Any guest (whichever asks first)', '']);
   });
 
-  it('stays the list of agents with the legacy bridge', () => {
+  it('stays the list of agents where there is a plain conversation', () => {
     const l = { ...link([]), personasOnly: false };
     expect(talkOptions(l, null).options.map(([label]) => label)).toEqual(['Scout (unless you choose another)', 'Scout · listening', 'Claude Code · listening']);
   });

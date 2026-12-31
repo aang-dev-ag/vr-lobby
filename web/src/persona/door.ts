@@ -6,7 +6,7 @@ import type { BridgeConfig } from '../world/bridgeSettings.ts';
 import type * as THREE from 'three';
 import type { ScenePanel } from '../ui/scenePanel.ts';
 import type { TalkStream } from '../world/agentTalk.ts';
-import type { BridgeMessage, PageMessage } from '../world/bridgeV2.ts';
+import type { BridgeMessage, PageMessage } from '../world/linkFrames.ts';
 import type { FriendListener } from '../world/talkAim.ts';
 import type { Personas, PersonaOptions } from './controller.ts';
 import type { RosterVerb } from './roster.ts';

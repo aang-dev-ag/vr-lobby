@@ -387,21 +387,6 @@ function chips(input: ContentInput, acts: PanelActs, measure: Measure, permissio
     // Beside the title: a new conversation without going through the list.
     chip('plus', '+', sessions.current === null ? null : 'session:new', { overDialog: up });
   }
-  // The player's switch, and while it is on the sign that it is. It keeps its place: at the right end, and there
-  // also while it can not be used, so that nothing moves into it under a pointer. Only of a bridge whose agent
-  // has no permission modes to choose among, which are among the selectors below.
-  const on = agent.auto_approve === true;
-  if (!agent.permissions) chip('auto', on ? 'auto-approve ON' : 'auto-approve off', 'auto-approve', {
-    tone: on ? 'warn' : 'muted',
-    edged: on,
-    right: true,
-    overDialog: true,
-    // It lets the agent run commands on its owner's computer.
-    ownerOnly: true,
-    // Not under the host's own question, which is about it.
-    gone: !canAutoApprove(agent) || !!agent.confirm,
-  });
-
   const list = input.providers?.providers ?? [];
   const selectors: Array<{ kind: PickerKind; label: string; enabled: boolean; mine?: true }> = [];
   if (list.length > 1) selectors.push({ kind: 'provider', label: `ACP: ${list.find((p) => p.id === input.providers?.active)?.name ?? agent.name}`, enabled: true });

@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 /**
- * Zero-dependency guardrail sensor of Minimal Bridge (docs/MINIMAL-BRIDGE-PLAN.md): stricter than
- * check-rust-bridge.mjs, with no ratchets and no overrides. It keeps the forwarder from growing
- * back into an application server.
+ * Zero-dependency guardrail sensor of Minimal Bridge (docs/MINIMAL-BRIDGE-PLAN.md), with no ratchets
+ * and no overrides. It keeps the forwarder from growing into an application server.
  *
  *   node scripts/check-minimal-bridge.mjs              # scans ./minimal-bridge (skips if absent)
  *   node scripts/check-minimal-bridge.mjs --dir <root> # scans <root>/minimal-bridge

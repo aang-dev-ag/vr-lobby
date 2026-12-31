@@ -3,29 +3,8 @@
 # something the build or its tests read. It runs no checks, to publish as fast as
 # possible: tests, typecheck and lint are in check-web.yml, which does not gate this.
 #
-# Beside the page it publishes the shared pack (pack/): extensions of the lobby
-# bridge that both players' bridges fetch (docs/BRIDGE-EXTENSIONS.md, "The shared
-# pack"), under /bridge-pack/v1/ as SHA256SUMS, SHA256SUMS.sig and files/.
-#
 #   build   the page. Runs pnpm and Vite, so it never sees a secret.
-#   pack    lays the pack out and has a released bridge check it. No secret.
-#   sign    signs SHA256SUMS. The only job with the pack key, and it runs none of
-#           the repository's code and installs nothing: it is handed the pack as
-#           an artifact and uses bash, coreutils and openssl. On any ref but main
-#           it signs with a key it makes up, to rehearse, and nothing is published.
-#   deploy  puts the two together and publishes, on main only.
-#
-# A pack that cannot be published never holds the page back: the page then goes out
-# with the pack that is on the site already, or with none if that cannot be had.
-# Bridges keep the last good pack they fetched either way.
-#
-# The pack key is not the release key of release-bridge.yml:
-# secrets.VR_LOBBY_PACK_SIGNING_KEY (Ed25519, PEM) and vars.VR_LOBBY_PACK_PUBKEY (its
-# 32 public bytes, hex or base64), which release builds of the bridge carry.
-#
-# /bridge-pack/v1/ is what bridges of pack format 1 read. A later format is
-# published beside it under another number, and v1 stays for as long as such bridges
-# are in use.
+#   deploy  publishes it, on main only.
 #
 # Repository setup: Settings -> Pages -> Build and deployment -> Source:
 # GitHub Actions. The Pages URL is https://<owner>.github.io/vr-lobby/.
@@ -44,14 +23,11 @@ on:
       - "!**/*.md"
       - "!docs/**"
       - "!agents/**"
-      - "!frame/**"
       - "!sidecars/**"
       - "web/**"
       # Checked against the code by web tests.
       - "docs/AGENT-WORLD-GUIDE.md"
       - "docs/WORLD-PHYSICS.md"
-      # The shared pack, its recipes (*.md) too.
-      - "pack/**"
   workflow_dispatch:
 
 permissions:
@@ -144,177 +120,9 @@ jobs:
           compression-level: 1
           retention-days: 1
 
-  # The pack, laid out as it is published, and checked by the bridge itself: the newest
-  # released bridge, which is what the players run, reads it as it would after fetching it.
-  # On an ARM runner because the Linux build of the bridge is for ARM.
-  pack:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 5
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Lay out the pack and list its files
-        run: scripts/build-pack-index.sh pack "$RUNNER_TEMP/pack"
-
-      - name: Have a released bridge check the pack
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VR_LOBBY_RELEASE_PUBKEY: ${{ vars.VR_LOBBY_RELEASE_PUBKEY }}
-        run: |
-          set -euo pipefail
-          work="$RUNNER_TEMP/bridge"
-          archive=vr-lobby-bridge-aarch64-unknown-linux-gnu.tar.gz
-          if [[ "$VR_LOBBY_RELEASE_PUBKEY" =~ ^[0-9a-fA-F]{64}$ ]]; then
-            printf '%s' "$VR_LOBBY_RELEASE_PUBKEY" | xxd -r -p > "$RUNNER_TEMP/raw"
-          else
-            printf '%s' "$VR_LOBBY_RELEASE_PUBKEY" | base64 -d > "$RUNNER_TEMP/raw"
-          fi
-          { printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00'; cat "$RUNNER_TEMP/raw"; } > "$RUNNER_TEMP/release.der"
-
-          # The newest releases, highest number first. One that is being published this minute
-          # may have no files yet, and one from before packs cannot check one: try the next.
-          tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/bridge-v0.2." --jq '.[].ref' |
-            sed -n 's#^refs/tags/\(bridge-v0\.2\.[0-9][0-9]*\)$#\1#p' | sort -t. -k3,3 -n -r | head -n 3)"
-          for tag in $tags; do
-            rm -rf "$work"
-            mkdir -p "$work"
-            if ! gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$work" \
-              --pattern "$archive" --pattern SHA256SUMS --pattern SHA256SUMS.sig; then
-              echo "::notice::$tag has no files to download (yet)"
-              continue
-            fi
-            # Only a bridge that the release key signed is run here.
-            base64 -d "$work/SHA256SUMS.sig" > "$work/sig"
-            openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey "$RUNNER_TEMP/release.der" \
-              -in "$work/SHA256SUMS" -sigfile "$work/sig"
-            (cd "$work" && sha256sum --strict --ignore-missing -c SHA256SUMS)
-            tar -C "$work" -xzf "$work/$archive" vr-lobby-bridge
-            if ! "$work/vr-lobby-bridge" pack --help > /dev/null 2>&1; then
-              echo "::notice::$tag is from before packs and cannot check one"
-              continue
-            fi
-            echo "Checking with $tag"
-            "$work/vr-lobby-bridge" pack check pack --index "$RUNNER_TEMP/pack/SHA256SUMS"
-            exit 0
-          done
-          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
-            echo "::warning::No released bridge could check the pack. A rehearsal goes on without the check."
-            exit 0
-          fi
-          echo "::error::No released bridge could check the pack, so it is not published."
-          exit 1
-
-      - name: Hand the pack to the signing job
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: pack-unsigned
-          path: ${{ runner.temp }}/pack
-          if-no-files-found: error
-          retention-days: 1
-
-  # The one job that has the pack key. It checks nothing out, installs nothing and runs
-  # nothing that came with the pack: the artifact is data, and what is signed is the list of
-  # hashes after this job has found for itself that the list is what the files are.
-  sign:
-    needs: pack
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - name: Take the pack
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: pack-unsigned
-          path: pack
-
-      - name: Check that the list is what the files are
-        run: |
-          set -euo pipefail
-          export LC_ALL=C
-          cd pack
-          name='[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}'
-          line="^[0-9a-f]{64}  (extensions\.toml|[a-z0-9][a-z0-9_-]{0,47}/(${name}|(recipes|behaviors)/${name}))$"
-          [[ "$(head -n 1 SHA256SUMS)" == "vr-lobby-pack v1" ]] || { echo "not a pack list" >&2; exit 1; }
-          (( $(stat -c %s SHA256SUMS) <= 65536 )) || { echo "the list is too large" >&2; exit 1; }
-          tail -n +2 SHA256SUMS > "$RUNNER_TEMP/sums"
-          if grep -qvE "$line" "$RUNNER_TEMP/sums"; then
-            echo "the list has a line that is not a file of a pack" >&2
-            exit 1
-          fi
-          mkdir -p files
-          [[ -z "$(find . -mindepth 1 ! -type f ! -type d)" ]] || { echo "not only files" >&2; exit 1; }
-          [[ "$(find . -mindepth 1 -maxdepth 1 | sort | tr '\n' ' ')" == "./SHA256SUMS ./files " ]] ||
-            { echo "more than the list and the files" >&2; exit 1; }
-          # Every file is listed, every listed file is there, and each has the hash it is listed with.
-          diff <(cut -c67- "$RUNNER_TEMP/sums" | sort) <(cd files && find . -type f | sed 's#^\./##' | sort)
-          if [[ -s "$RUNNER_TEMP/sums" ]]; then
-            (cd files && sha256sum --strict --quiet -c "$RUNNER_TEMP/sums")
-          fi
-
-      # The key reaches this step only, and only for main.
-      - name: Sign the list with the pack key
-        if: github.ref == 'refs/heads/main'
-        env:
-          VR_LOBBY_PACK_SIGNING_KEY: ${{ secrets.VR_LOBBY_PACK_SIGNING_KEY }}
-          VR_LOBBY_PACK_PUBKEY: ${{ vars.VR_LOBBY_PACK_PUBKEY }}
-        run: |
-          set -euo pipefail
-          if [[ -z "${VR_LOBBY_PACK_SIGNING_KEY}" || -z "${VR_LOBBY_PACK_PUBKEY}" ]]; then
-            echo "secrets.VR_LOBBY_PACK_SIGNING_KEY or vars.VR_LOBBY_PACK_PUBKEY is not set" >&2
-            exit 1
-          fi
-          umask 077
-          work="$(mktemp -d)"
-          trap 'rm -rf "$work"' EXIT
-          printf '%s\n' "$VR_LOBBY_PACK_SIGNING_KEY" > "$work/key.pem"
-          openssl pkeyutl -sign -rawin -inkey "$work/key.pem" -in pack/SHA256SUMS -out "$work/sig"
-          rm -f "$work/key.pem"
-
-          # The bridges carry the public key: a signature they cannot check must not go out.
-          if [[ "$VR_LOBBY_PACK_PUBKEY" =~ ^[0-9a-fA-F]{64}$ ]]; then
-            printf '%s' "$VR_LOBBY_PACK_PUBKEY" | xxd -r -p > "$work/raw"
-          else
-            printf '%s' "$VR_LOBBY_PACK_PUBKEY" | base64 -d > "$work/raw"
-          fi
-          { printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00'; cat "$work/raw"; } > "$work/pub.der"
-          openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey "$work/pub.der" \
-            -in pack/SHA256SUMS -sigfile "$work/sig"
-          base64 -w 0 "$work/sig" > pack/SHA256SUMS.sig
-          printf '\n' >> pack/SHA256SUMS.sig
-
-      # A rehearsal of the same steps, for a run started by hand on another branch. The key is
-      # made here and thrown away, and no bridge trusts it.
-      - name: Sign with a throwaway key (NOT FOR PUBLISHING)
-        if: github.ref != 'refs/heads/main'
-        run: |
-          set -euo pipefail
-          umask 077
-          work="$(mktemp -d)"
-          trap 'rm -rf "$work"' EXIT
-          openssl genpkey -algorithm ed25519 -out "$work/key.pem"
-          openssl pkeyutl -sign -rawin -inkey "$work/key.pem" -in pack/SHA256SUMS -out "$work/sig"
-          openssl pkey -in "$work/key.pem" -pubout -outform DER -out "$work/pub.der"
-          openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey "$work/pub.der" \
-            -in pack/SHA256SUMS -sigfile "$work/sig"
-          base64 -w 0 "$work/sig" > pack/SHA256SUMS.sig
-          printf '\n' >> pack/SHA256SUMS.sig
-          # The public half, for the rehearsal below to check against.
-          tail -c 32 "$work/pub.der" | xxd -p -c 64 > pack/THROWAWAY-KEY-NOT-FOR-PUBLISHING
-          echo "::warning::Signed with a throwaway key: a rehearsal, nothing of it is published."
-
-      - name: Hand the signed pack on
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ${{ github.ref == 'refs/heads/main' && 'pack-signed' || 'pack-rehearsal-NOT-FOR-PUBLISHING' }}
-          path: pack
-          if-no-files-found: error
-          retention-days: 1
-
   deploy:
-    needs: [build, pack, sign]
-    # Whatever became of the pack: the page goes out when it was built.
-    if: ${{ !cancelled() && needs.build.result == 'success' && github.ref == 'refs/heads/main' }}
+    needs: build
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -325,37 +133,14 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      # One script and nothing else of the repository.
-      - name: Check out the script that places the pack
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: scripts/place-pack.sh
-          sparse-checkout-cone-mode: false
-
       - name: Take the page
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: site
           path: site
 
-      - name: Take the signed pack
-        id: signed
-        if: needs.sign.result == 'success'
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: pack-signed
-          path: pack
-
       - name: Configure GitHub Pages
-        id: pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-
-      - name: Put the pack beside the page
-        env:
-          VR_LOBBY_PACK_PUBKEY: ${{ vars.VR_LOBBY_PACK_PUBKEY }}
-          SITE: ${{ steps.pages.outputs.base_url }}
-        run: scripts/place-pack.sh site "${{ steps.signed.outcome == 'success' && 'pack' || '' }}"
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
@@ -365,51 +150,3 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@cd2ce8fcbc39b97be8ca5fce6e763baed58fa128 # v5.0.0
-
-  # On a run started by hand on another branch: the same placing as the deploy job, with the
-  # rehearsal's throwaway key, and nothing is published.
-  rehearse:
-    needs: [build, pack, sign]
-    if: ${{ !cancelled() && needs.build.result == 'success' && github.ref != 'refs/heads/main' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Check out the script that places the pack
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: scripts/place-pack.sh
-          sparse-checkout-cone-mode: false
-
-      - name: Take the page
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: site
-          path: site
-
-      - name: Take the rehearsal's pack
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: pack-rehearsal-NOT-FOR-PUBLISHING
-          path: pack
-
-      - name: Place it as the deploy job would
-        run: |
-          set -euo pipefail
-          VR_LOBBY_PACK_PUBKEY="$(cat pack/THROWAWAY-KEY-NOT-FOR-PUBLISHING)"
-          export VR_LOBBY_PACK_PUBKEY
-          rm pack/THROWAWAY-KEY-NOT-FOR-PUBLISHING
-          scripts/place-pack.sh site pack
-          test -f site/index.html
-          test -s site/bridge-pack/v1/SHA256SUMS.sig
-          cat site/bridge-pack/v1/SHA256SUMS
-          find site/bridge-pack -type f | sort
-
-          # A pack that was changed after it was signed is not placed, and the page still is:
-          # with what the site has now, or with none.
-          echo "# changed" >> pack/files/extensions.toml
-          SITE="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}" scripts/place-pack.sh site pack
-          test -f site/index.html
-          if [[ -e site/bridge-pack ]]; then
-            echo "::error::a pack was placed that the rehearsal's key did not sign"
-            exit 1
-          fi

@@ -5,7 +5,7 @@
 import { MAX_GUEST_LINE, MAX_GUEST_LINES, type GuestFrame, type GuestLine, type GuestState, type HistoryMessage } from '../persona/guestInstances.ts';
 import type { PersonaV2, PutAway, StartWish } from '../persona/instances.ts';
 import type { ServiceStore } from '../services/store.ts';
-import type { Person } from '../world/bridgeV2.ts';
+import type { Person } from '../world/linkFrames.ts';
 
 /** What of the stage (personas.ts, `PersonaStage`) is used here. */
 export interface GuestStage {

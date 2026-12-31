@@ -146,7 +146,7 @@ protocol and peer version stay. The data channel needs no relay-specific work: i
 | Owner's page hidden, or the headset is taken off | The relay must run on messages, not on frames (`voiceShare` sends per frame). Timers in a hidden tab slow down; to be tried |
 | The owner's frame rate | Audio conversion for the friend runs in a worker ([performance gate](../AGENTS.md)) |
 | Old build on either side | No `service` channel: nothing offered, personas work as before |
-| Native clients (`frame/`, `communicator/`) | Ignore it; not ported |
+| Native client (`communicator/`) | Ignore it; not ported |
 
 ## 6. Order of work
 

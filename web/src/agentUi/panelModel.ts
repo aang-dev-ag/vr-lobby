@@ -386,8 +386,6 @@ export class PanelModel {
       case 'picker:next':
         if (this.picker) this.picker = { ...this.picker, page: this.picker.page + 1 };
         return this.touch();
-      case 'auto-approve':
-        return cb.onAutoApprove?.({ on: this.hostedAgent?.auto_approve !== true });
       case 'confirm:on':
       case 'confirm:on-waiting':
       case 'confirm:cancel': {

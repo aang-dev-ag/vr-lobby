@@ -68,10 +68,7 @@ export function createPersonaStage({ acp, heard, lost, modeOf, forget, greeting,
     nameOf: (convo) => acp.agentOf(convo)?.name,
     putAway: () => acp.putAway(),
     ...(history ? { history } : {}),
-    state(convo) {
-      const state = acp.stateOfConvo(convo);
-      return state === 'desktop' ? undefined : state;
-    },
+    state: (convo) => acp.stateOfConvo(convo),
     rename: (convo, name) => acp.rename(convo, name),
     syncModes: () => acp.syncModes(),
     retune: (convo, pick) => acp.retune(convo, pick),

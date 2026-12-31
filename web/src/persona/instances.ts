@@ -1,10 +1,9 @@
 /**
- * Instances of a persona (docs/AGENT-LAYERS.md): what only the page's own persona host (Minimal Bridge)
- * says and takes, on top of the `persona.*` frames. A legacy bridge runs each persona once: it says
- * nothing of the kind, and is sent nothing of it.
+ * Instances of a persona (docs/AGENT-LAYERS.md): what the page's own persona host
+ * (minimalBridge/personas.ts) says and takes, on top of the `persona.*` frames.
  */
 import type { PermissionChoice } from '../agentUi/permissionModes.ts';
-import type { AgentOffer, AgentPick, BridgeMessage, Offers, PageMessage, Persona } from '../world/bridgeV2.ts';
+import type { AgentOffer, AgentPick, BridgeMessage, Offers, PageMessage, Persona } from '../world/linkFrames.ts';
 
 /** What a refreshed instance takes along from the one it replaces. */
 export interface Bring {
@@ -41,8 +40,8 @@ export interface StartWish {
 }
 
 /**
- * Step 7 / persona protocol 2 extensions (`docs/AGENT-LAYERS.md` §8). Kept here rather than editing the
- * generated legacy `world/bridgeV2.ts` types.
+ * Step 7 / persona protocol 2 extensions (`docs/AGENT-LAYERS.md` §8). Kept here, on top of the
+ * `world/linkFrames.ts` types.
  */
 export interface AgentOfferExt {
   efforts?: string[];
@@ -71,7 +70,7 @@ export interface ApprovalPromptExt {
 export interface AutoApproveGrant {
   /** The permission mode the owner allowed for this persona + person, by the agent's id of it; without one it asks. */
   mode?: string;
-  /** Of a bridge that has only the one switch: the owner granted auto-approve. */
+  /** Granted before there were modes to choose: read as the mode `auto`. */
   auto_approve?: true;
 }
 

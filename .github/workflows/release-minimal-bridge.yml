@@ -1,7 +1,15 @@
 # Builds the Minimal Bridge with its tray and Moonlight sidecar and publishes them as a GitHub
-# Release, which the tray's "Update Now" installs. As release-bridge.yml, which says why each step
-# is there, but releases 0.1.<run number>, tagged minimal-bridge-v0.1.<run number>, signed with the
-# same key. No macOS build: its runners never picked up a job for this repository.
+# Release, which the tray's "Update Now" installs.
+#
+# Every push to main that changes what they are built from is release 0.1.<run number>, tagged
+# minimal-bridge-v0.1.<run number>. A tag minimal-bridge-v<semver> pushed by hand releases that
+# version from any branch, to try one out (do not tag 0.1.<number> by hand, it would hold back the
+# releases from main below it). Nothing is published unless Minimal Bridge CI passes.
+#
+# The updater installs only what is signed, so the release is refused without the key pair:
+# secrets.VR_LOBBY_RELEASE_SIGNING_KEY (Ed25519, PEM) and vars.VR_LOBBY_RELEASE_PUBKEY (the same
+# key's 32 public bytes, hex or base64), which is built into the tray. No macOS build: its runners
+# never picked up a job for this repository.
 
 name: Release minimal bridge
 
@@ -16,9 +24,9 @@ on:
     paths:
       - "minimal-bridge/**"
       - "minimal-bridge-tray/**"
-      - "bridge/crates/updater/**"
+      - "crates/updater/**"
       - "sidecars/moonlight/**"
-      - "frame/crates/proto/**"
+      - "crates/proto/**"
       - ".github/workflows/minimal-bridge-ci.yml"
       - ".github/workflows/release-minimal-bridge.yml"
       - "!**/*.md"
@@ -87,7 +95,7 @@ jobs:
             minimal-bridge
             minimal-bridge-tray
             sidecars/moonlight
-          # The action's own key leaves out profiles (see bridge-ci.yml).
+          # The action's own key leaves out profiles (see minimal-bridge-ci.yml).
           key: ${{ steps.profiles.outputs.hash }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true

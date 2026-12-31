@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { VoiceState } from '../bridgeV2.ts';
+import type { VoiceState } from '../linkFrames.ts';
 import type { VoiceBody } from './choices.ts';
 import { NO_VOICE_LINK, type VoiceLink } from './voiceLink.ts';
 import { createVoicePicker, type VoicePickerPage } from './voicePicker.ts';

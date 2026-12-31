@@ -3,7 +3,7 @@
  * interface. Built purely as data on top of the shared `character.ts` format so it works
  * across both bridges and approval prompts without changing generated wire types.
  */
-import type { AgentPick, Persona, VoiceOffer, VoicePick } from '../world/bridgeV2.ts';
+import type { AgentPick, Persona, VoiceOffer, VoicePick } from '../world/linkFrames.ts';
 import { writeInstructions } from './character.ts';
 import type { PersonaV2 } from './instances.ts';
 

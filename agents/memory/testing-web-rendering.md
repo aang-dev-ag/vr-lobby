@@ -28,10 +28,10 @@
   the script itself holds something.
 - Two connected pages without a second machine: `?transport=local&room=<id>&role=host` and `&role=guest` in one browser
   context (they find each other over a BroadcastChannel, so one origin). A bridge can be played with Playwright's
-  `context.routeWebSocket` on the address in `#agent=ws://127.0.0.1:<port>/v2/page?token=<43 letters>`; give each page
-  its own port. `web/scripts/check-agent-puppets.mjs` does both, with IWER headsets (turn one with
-  `__dev.quaternion.set`, press the talk button with `__dev.controllers.left.updateButtonValue('x-button', 1)`), and
-  serves a second build from the same origin (`OLD_DIST`) to run this build against the one before. Run on 2026-12-28
+  `context.routeWebSocket` on the address in `#agent=…`; give each page
+  its own port. A script did both until 2026-12-30 (`check-agent-puppets.mjs`, removed with the legacy bridge whose
+  protocol it played), with IWER headsets (turn one with
+  `__dev.quaternion.set`, press the talk button with `__dev.controllers.left.updateButtonValue('x-button', 1)`). Run on 2026-12-28
   with Playwright 1.66 and Chromium 1223 on Windows; `pnpm` there has to be 12 (`corepack pnpm@12.28.0`), as 9 refuses
   `pnpm-workspace.yaml`.
 - `pnpm lint` on Windows reports `no-static-three-examples` for `modelLoader.ts` (the rule compares a path with `/`);
@@ -48,8 +48,6 @@
   `route.fulfill` adds a CORS header by itself; to test a refusal, send one for another origin. Seen 2026-12-29.
 - With `fake-webxr.js` the local-floor point `[0, 1.6, 0]` is put on the player's seat (seat 0: `[-0.62, 1.5, 1.95]`, turned -0.14 rad), so
   convert room positions before posing `__xr.head` or a controller at something in the room. Seen 2026-12-29.
-- `check-agent-puppets.mjs` with `OLD_DIST` fails on a build that has puppet bodies already: it calls
-  `world.actors.toggle`, which the page no longer has. Run it without (seen 2026-12-29).
 
 ## Windows in the room, and two players, without a headset
 
@@ -71,7 +69,7 @@ bridge from the first.
   only the lobby's real signaling brings that pair back together, the local one never did.
 - `__vrLobbyDiag().world.actors.spawn(spec)` puts a puppet of this player's in the room without a bridge (`agent: true` for one that looks
   like an agent's body); `check-two-peers.mjs` uses it for a host with puppets. Real agents' bodies need a bridge: on 2026-12-29 a locally
-  built `vr-lobby-bridge` with the stand-in agent and three MCP clients gave a host four of them, and a guest (with one of its own from a
+  built legacy bridge (removed 2026-12-30) with the stand-in agent and three MCP clients gave a host four of them, and a guest (with one of its own from a
   second bridge, both pages in the emulated VR session of `fake-webxr.js`) joined and came back after a reload. Two pages of one browser
   profile share the stored pairing, so the second one takes the first one's bridge unless its storage is kept apart.
 - Until 2026-12-29 the status "Friend connected via tailcat" meant the signalling stream only (`net/tailcatSignaling.ts`), not that the players were together:

@@ -39,8 +39,8 @@ use components and to build missing ones as components (2026-12-29).
   `ui/window.ts` from the entry added about 38 KiB gzipped (layout, `marked`, HTML, video) while the measured file
   stayed the same. Add up the entry's static imports to see it (2026-12-29).
 - To see two builds side by side or press what has no script way in: `vite build --outDir <tmp>` with a temporary
-  `Object.assign(window, {…})` in `main.ts`, the previous commit's from `git archive HEAD web tools`, and the stand-in
-  bridge and IWER set-up of `check-agent-puppets.mjs`. The conversation windows' sharing was checked so, both ways
+  `Object.assign(window, {…})` in `main.ts`, the previous commit's from `git archive HEAD web tools`, and a stand-in
+  bridge with IWER headsets (the script that set them up, `check-agent-puppets.mjs`, was removed on 2026-12-30). The conversation windows' sharing was checked so, both ways
   against the build before (2026-12-29).
 - `UiWindow` compares nothing: its owner calls `setContent` only on a change. `agentUi/agentPanel.ts` compares the
   content as JSON, where a control's `press` counts as there or not; a plain `JSON.stringify` drops functions, and a

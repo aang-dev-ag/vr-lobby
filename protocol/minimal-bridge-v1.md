@@ -3,16 +3,16 @@
 What the lobby page and `vr-lobby-minimal-bridge` (`minimal-bridge/`) say to each other. The bridge only forwards
 what a web browser cannot do itself; what the frames carry means something to the page alone. Design:
 [docs/MINIMAL-BRIDGE-PLAN.md](../docs/MINIMAL-BRIDGE-PLAN.md). It is not part of the contract between players
-([README.md](README.md)), and it is independent of the legacy bridge's [protocol v2](bridge-v2.md).
+([README.md](README.md)). It is the only protocol between the page and a bridge.
 
 The types are [`minimal-bridge/crates/minimal-bridge-proto`](../minimal-bridge/crates/minimal-bridge-proto/src/lib.rs),
 from which [minimal-bridge-v1.schema.json](minimal-bridge-v1.schema.json) and
 [`web/src/minimalBridge/wire.ts`](../web/src/minimalBridge/wire.ts) are generated. **Status (2026-12-29): implemented in
-`minimal-bridge/` and `web/src/minimalBridge/` (behind lazy routing in `web/src/world/bridgeRouter.ts`).**
+`minimal-bridge/` and `web/src/minimalBridge/` (loaded lazily by `web/src/world/bridgeLink.ts`).**
 
 ## 1. Addresses
 
-A bridge listens on `127.0.0.1:47815` (the legacy bridge keeps `47810`, so both can run side by side).
+A bridge listens on `127.0.0.1:47815`.
 
 | Address | For | What |
 |---|---|---|
@@ -230,7 +230,7 @@ No base64 and no framing of its own.
 
 ## 7. `/minimal/v1/video/{source_id}`
 
-Optional, for a page that decodes itself (WebCodecs), of a source it has started. As the legacy bridge's video socket:
+Optional, for a page that decodes itself (WebCodecs), of a source it has started:
 a text frame `{"type":"config","codec":…}`, then one binary frame per picture: its time in microseconds (u64, big
 endian), a byte that is 1 for a keyframe, and the picture, H.264 and H.265 in Annex B form, AV1 as its units. The page sends the text `keyframe` to ask
 for one.

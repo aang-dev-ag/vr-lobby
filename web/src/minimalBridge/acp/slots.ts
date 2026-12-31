@@ -1,7 +1,7 @@
 /**
  * The hosted agent of the page: which agent is in use, its open conversations (each with a process of
- * its own), the requests that wait for them, and what the page is told. What the legacy bridge did in
- * `hosted/`, without a bridge: the bridge only runs the processes.
+ * its own), the requests that wait for them, and what the page is told. All of it is here:
+ * the bridge only runs the processes.
  */
 import type { AgentConfigSelector, HostedAgent, ProvidersState } from '../../agentUi/types.ts';
 import type { Bring, PutAway, StartWish } from '../../persona/instances.ts';

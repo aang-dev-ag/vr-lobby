@@ -1,7 +1,6 @@
 # Common UI in VR — research and plan (`IDEA-22`)
 
-*Plan of 2026-12-29, with the first slice built the same day. Scope: every UI element drawn in the room, in `web/`;
-`frame/` follows later ([AGENTS.md](../AGENTS.md)).*
+*Plan of 2026-12-29, with the first slice built the same day. Scope: every UI element drawn in the room, in `web/`.*
 
 ## Status
 
@@ -237,7 +236,7 @@ Each is its own change with tests, checked in the IWER emulator
    friend's page draws and presses it itself, stays open for later.
 6. **Rich content** in windows: Markdown (`IDEA-23`), images, screens; probe HTML.
 
-Later: the agent panel's format, and `frame/`.
+Later: the agent panel's format.
 
 ## 7. Risks
 

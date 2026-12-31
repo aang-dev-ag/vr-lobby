@@ -230,25 +230,17 @@ describe('pressing the agent panel', () => {
     expect(s.shown('A')).toBe(true);
   });
 
-  it('switches auto-approve on only through the question, whose buttons are guarded, and off at once', async () => {
+  it('turns a mode on only through the question, whose buttons are guarded', async () => {
     const s = await setup();
-    s.model.setAgent(readAgent({ name: 'A', status: 'idle' }));
     clock.ms = 1000;
-    s.click('host:auto-approve');
-    expect(s.calls.onAutoApprove).toHaveBeenLastCalledWith({ on: true });
-    expect(s.shown('auto-approve off')).toBe(true);
-    s.model.setAgent(readAgent({ name: 'A', status: 'idle', confirm: { id: 'c1', kind: 'auto_approve' } }));
+    s.model.setAgent(readAgent({ name: 'A', status: 'idle', confirm: { id: 'c1', kind: 'auto_approve', title: 'Turn it on?' } }));
     s.click('host:confirm:on');
-    expect(s.calls.onAutoApprove).toHaveBeenCalledTimes(1);
+    expect(s.calls.onAutoApprove).not.toHaveBeenCalled();
     clock.ms = 1500;
     s.click('host:confirm:on');
     s.click('host:confirm:cancel');
-    expect(s.calls.onAutoApprove).toHaveBeenCalledTimes(2);
+    expect(s.calls.onAutoApprove).toHaveBeenCalledTimes(1);
     expect(s.calls.onAutoApprove).toHaveBeenLastCalledWith({ on: true, id: 'c1' });
-    s.model.setAgent(readAgent({ name: 'A', status: 'working', auto_approve: true }));
-    expect(s.shown('auto-approve ON')).toBe(true);
-    s.click('host:auto-approve');
-    expect(s.calls.onAutoApprove).toHaveBeenLastCalledWith({ on: false });
     expect(s.calls.onInput).not.toHaveBeenCalled();
   });
 
@@ -265,7 +257,7 @@ describe('pressing the agent panel', () => {
     expect(s.calls.onSetConfig).not.toHaveBeenCalled();
   });
 
-  it('guards the buttons again when a question comes in under the one about auto-approve, or is left of it', async () => {
+  it('guards the buttons again when a question comes in under the one about a mode, or is left of it', async () => {
     const s = await setup();
     const confirm = { id: 'c1', kind: 'auto_approve' };
     s.model.setAgent(readAgent({ name: 'A', status: 'working', confirm }));

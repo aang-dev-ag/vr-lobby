@@ -23,7 +23,6 @@ function held(of: ChatWindowView) {
     onClose: note('close'),
     onStop: note('stop'),
     onResume: note('resume'),
-    onDesktop: note('desktop'),
     onCome: note('come'),
     onPanel: note('panel'),
     onScroll: note('scroll'),
@@ -71,7 +70,6 @@ describe('chat windows', () => {
       shared: () => false,
       onSelect: () => undefined,
       onClose: () => undefined,
-      onDesktop: () => undefined,
       onCome: () => undefined,
       onStop: () => undefined,
       onResume: () => undefined,
@@ -101,9 +99,9 @@ describe('chat windows', () => {
   });
 
   it('asks for what its buttons stand for', () => {
-    const { asked, pressRow, made } = held(view({ panel: 'closed', canDesktop: true }));
+    const { asked, pressRow, made } = held(view({ panel: 'closed' }));
     pressRow();
-    expect(asked).toEqual(['come c1', 'panel c1', 'desktop c1']);
+    expect(asked).toEqual(['come c1', 'panel c1']);
     expect(made.show).toEqual({ thoughts: true, log: true });
   });
 

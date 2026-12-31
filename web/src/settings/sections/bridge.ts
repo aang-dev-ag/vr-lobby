@@ -1,9 +1,8 @@
 /**
- * What the lobby bridge client offers to choose (minimalBridge/bridgeConfigView.ts, or a legacy bridge's
- * config.toml), each under the section it belongs to, and the words of the speech servers.
+ * What the lobby bridge client offers to choose (minimalBridge/bridgeConfigView.ts), each under the section it belongs to, and the words of the speech servers.
  */
 import type { AgentLink } from '../../world/agentLink.ts';
-import type { BridgeSetting } from '../../world/bridgeV2.ts';
+import type { BridgeSetting } from '../../world/linkFrames.ts';
 import { OFF, ON, type SectionId, type Setting } from '../registry.ts';
 
 interface Place {

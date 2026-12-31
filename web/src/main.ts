@@ -119,7 +119,7 @@ import {
   type Screenshot,
   type UiScreenshot,
 } from './world/agentLink.ts';
-import { createBridgeLink } from './world/bridgeRouter.ts';
+import { createBridgeLink } from './world/bridgeLink.ts';
 import { createAssetCache, indexedDbStorage, type AssetMeta } from './world/assets/assetCache.ts';
 import { createAssetOps } from './world/assets/assetOps.ts';
 import type { WorldSoundsSnapshot } from './world/assets/worldSounds.ts';
@@ -396,7 +396,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const aiSessionNew = $<HTMLButtonElement>('ai-session-new');
   const aiSessionArchive = $<HTMLButtonElement>('ai-session-archive');
   const aiSessionArchived = $<HTMLSelectElement>('ai-session-archived');
-  const aiSessionDesktop = $<HTMLButtonElement>('ai-session-desktop');
   const aiChat = $<HTMLDivElement>('ai-chat');
   const btnAiPanel = $<HTMLButtonElement>('btn-ai-panel');
   const btnAiSend = $<HTMLButtonElement>('btn-ai-send');
@@ -1306,6 +1305,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   lobbyScene.scene.add(readers.group);
   const roomUi = createRoomUi(lobbyScene, () => world.store, (text, to) => aiLink.sendRequest(text, to ? { to } : {}), readers.openOwnLink, (name, data, player) => world.store.emit(checkEmit({ name, peer_id: peerOfSide(player, world.store.localPeerId), ...(data === undefined || data === null ? {} : { data }) }), true), roomPresence({ actors: () => actors, chat: () => aiLink.chat, bodyOf: (by) => bodyOf({ by }), head: () => lobbyScene.getListenerPose().pos, isHeld: (id) => world.runtime.isHeld(id) }));
   roomNote = roomUi.note;
+  // Personas (docs/PERSONAS.md): custom agents the two players set up together, and the approvals only the player answers.
   // Personas (docs/PERSONAS.md): custom agents the two players set up together. With them, the questions only the player answers.
   const { personas, questions } = createOwnerQuestions({ stage: lobbyScene, peer: () => peer, link: () => aiLink, storage: browserKeys, friendName: () => remoteDisplayName, say: (text) => showCaption(text), bodyOf: (convo) => agentBodies.bodyOf(convo), friendAgentSays: (body, text, named) => { if (body === undefined || !actorView.say(body, text, performance.now(), true)) captionOnPage(named); }, threads: { list: () => talkableNow().flatMap((t) => { const body = t.to ? agentBodies.bodyOf(t.key) : undefined; return body === undefined ? [] : [{ agent: t.key, name: t.name, body, thread: t.thread === true }]; }), say: (agent, text) => void aiLink.sendRequest(text, { to: agent }) } });
   /** The one agent the player talks to; null for whichever agent asks first. The name is for when it has left. */
@@ -1689,9 +1689,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   /** The question that is open now, to tell a new one from more news about the same. */
   let aiAsked: string | null = null;
-  /** The same for the host's own question before auto-approve goes on. */
+  /** The same for the host's own question before a permission mode goes on. */
   let aiConfirm: string | null = null;
-  /** The player pressed the switch: that question comes up where they are looking already. */
+  /** The player chose the mode: that question comes up where they are looking already. */
   let aiSwitchPressed = false;
   /** Its status as last shown among the agents. */
   let aiHostedStatus: string | null = null;
@@ -2069,11 +2069,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     aiSessionArchive.title = all.canArchive
       ? 'Puts the conversation you are in away: it is kept, but no longer listed. You can bring it back.'
       : 'The lobby bridge on this PC is from before archiving. Restart it to archive conversations.';
-    // Only a conversation the Claude desktop app can go on with has the button.
-    const inFront = all.open.find((o) => o.key === all.front);
-    aiSessionDesktop.classList.toggle('hidden', !inFront?.canDesktop);
-    aiSessionDesktop.disabled = inFront?.state !== 'ready';
-    aiSessionDesktop.textContent = inFront?.state === 'desktop' ? 'On desktop' : 'To desktop';
     aiSessionArchived.classList.toggle('hidden', all.archived.length === 0);
     aiSessionArchived.replaceChildren(new Option(`Archived (${all.archived.length})…`, ''), ...all.archived.map((s) => new Option(`Restore: ${sessionName(s)}${when(s.changedMs)}`, s.id)));
     aiSessionArchived.value = '';
@@ -2084,10 +2079,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   aiSessionArchive.onclick = () => {
     const open = aiLink.sessions?.current;
     if (open) aiLink.archiveSession(open, true);
-  };
-  aiSessionDesktop.onclick = () => {
-    const front = aiLink.sessions?.front;
-    if (front) aiLink.desktopConvo(front);
   };
   aiSessionArchived.onchange = () => {
     const chosen = aiSessionArchived.value;

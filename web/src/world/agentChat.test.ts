@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  MAX_CHAT_MESSAGES,
   agentActivity,
   agentLabel,
   chatLine,
@@ -9,14 +8,11 @@ import {
   currentSessionName,
   PERSONA_CHOICE,
   withPersonas,
-  mergeChat,
   nextTarget,
-  readAgents,
-  readChatHistory,
   readChatMessage,
-  readSessions,
   talkTargetName,
   type AgentInfo,
+  type AgentSessions,
   type ChatMessage,
 } from './agentChat.ts';
 
@@ -28,23 +24,6 @@ const agents: AgentInfo[] = [
 const player = (id: number, extra: Partial<ChatMessage> = {}): ChatMessage => ({ id, at_ms: id, from: 'player', text: `ask ${id}`, ...extra });
 
 describe('agent chat', () => {
-  it('reads agents, dropping what is malformed and keeping names to one short line', () => {
-    expect(readAgents(undefined)).toEqual([]);
-    expect(
-      readAgents([
-        { id: 'a1', name: 'Agent 1', client: 'claude-code', listening: true },
-        { id: 'a1', name: 'again' },
-        { id: 'a3', name: `line\nbreak ${'x'.repeat(40)}`, listening: 'yes' },
-        { id: 'a4', name: '' },
-        { id: '', name: 'nobody' },
-      ]),
-    ).toEqual([
-      { id: 'a1', name: 'Agent 1', client: 'claude-code', listening: true },
-      { id: 'a3', name: 'line break xxxxxxxxxxxxx', listening: false },
-      { id: 'a4', name: 'a4', listening: false },
-    ]);
-  });
-
   it('reads messages, and keeps the player-only parts off what an agent said', () => {
     expect(readChatMessage({ id: 1, from: 'friend', text: 'x' })).toBeNull();
     expect(readChatMessage({ id: 1, from: 'agent' })).toBeNull();
@@ -58,18 +37,6 @@ describe('agent chat', () => {
     expect(readChatMessage({ id: 5, from: 'player', text: 'x', spoken: true, host: 'auto-approve\nis off' })).toMatchObject({ host: 'auto-approve is off' });
     expect(readChatMessage({ id: 5, from: 'agent', text: 'x', host: 'y' })).not.toHaveProperty('host');
     expect(readChatMessage({ id: 5, from: 'player', text: 'x', panel: 'yes' })).not.toHaveProperty('panel');
-    const many = Array.from({ length: MAX_CHAT_MESSAGES + 5 }, (_, i) => player(i));
-    expect(readChatHistory(many)).toHaveLength(MAX_CHAT_MESSAGES);
-    expect(readChatHistory(many)[0].id).toBe(5);
-  });
-
-  it('adds a new message at the end and replaces a changed one in place', () => {
-    const chat = [player(1), player(2)];
-    expect(mergeChat(chat, player(3)).map((m) => m.id)).toEqual([1, 2, 3]);
-    const merged = mergeChat(chat, player(1, { taken_by: builder }));
-    expect(merged.map((m) => [m.id, m.taken_by?.id])).toEqual([[1, 'a2'], [2, undefined]]);
-    const full = Array.from({ length: MAX_CHAT_MESSAGES }, (_, i) => player(i));
-    expect(mergeChat(full, player(999))).toHaveLength(MAX_CHAT_MESSAGES);
   });
 
   it('names who gets the next request: the choice, else the hosted agent, else the only one', () => {
@@ -81,46 +48,25 @@ describe('agent chat', () => {
     expect(talkTargetName([], null)).toBe('any agent');
   });
 
-  it('reads the hosted agent\'s conversations, and names the one that is open', () => {
-    const all = readSessions({
-      sessions: [{ id: 's1', title: ' Red  ball\n spawn ', changed_ms: 5 }, { id: 's2', state: 'working' }, { id: '' }, 'x', { id: 's3', title: 7, changed_ms: 'now', state: 'dancing' }],
-      current: 's2',
-      can: true,
-      archived: [{ id: 'a1', title: 'Put away', changed_ms: 2 }, { id: 's1' }, 5],
-    });
-    expect(all).toEqual({
+  it('names the conversation of the hosted agent that is open', () => {
+    const all: AgentSessions = {
       open: [],
       front: null,
       canArchive: true,
-      // One that is listed is not also put away.
-      archived: [{ id: 'a1', title: 'Put away', changedMs: 2 }],
-      sessions: [{ id: 's1', title: 'Red ball spawn', changedMs: 5 }, { id: 's2', title: '', changedMs: 0, state: 'working' }, { id: 's3', title: '', changedMs: 0 }],
+      archived: [],
+      sessions: [{ id: 's1', title: 'Red ball spawn', changedMs: 5 }, { id: 's2', title: '', changedMs: 0, state: 'working' }],
       current: 's2',
       can: true,
-    });
+    };
     expect(currentSessionName(all)).toBe('Untitled conversation');
     expect(currentSessionName({ ...all, current: 's1' })).toBe('Red ball spawn');
     // One that is not in the list is a new one, with nothing in it yet.
-    expect(readSessions({ sessions: [{ id: 's1' }], current: 'gone', can: true }).current).toBeNull();
-    expect(currentSessionName(readSessions({ sessions: [], current: null, can: true }))).toBe('New conversation');
-    expect(currentSessionName(readSessions({ sessions: 'no' }))).toBeNull();
+    expect(currentSessionName({ ...all, sessions: [], current: null })).toBe('New conversation');
+    expect(currentSessionName({ ...all, sessions: [], current: null, can: false })).toBeNull();
     expect(currentSessionName(null)).toBeNull();
-    expect(readSessions({ sessions: Array.from({ length: 20 }, (_, i) => ({ id: `s${i}` })), can: true }).sessions).toHaveLength(9);
   });
 
-  it('reads which conversations are open, and gives each window its own lines, whole', () => {
-    const all = readSessions({
-      sessions: [], can: true, front: 'c2',
-      open: [{ key: 'c1', id: 's1', title: ' Red  ball ', state: 'working', can_desktop: true, paused: true }, { key: 'c2', id: null, state: 'dancing', can_desktop: 'yes' }, { key: 'x' }, { key: 'c1' }, { key: 'c3', id: 's3', state: 'desktop' }, 7],
-    });
-    expect(all.open).toEqual([
-      { key: 'c1', id: 's1', title: 'Red ball', state: 'working', canDesktop: true, paused: true },
-      { key: 'c2', id: null, title: '', state: 'ready', canDesktop: false },
-      { key: 'c3', id: 's3', title: '', state: 'desktop', canDesktop: false },
-    ]);
-    expect(all.front).toBe('c2');
-    expect(readSessions({ open: [{ key: 'c1' }], front: 'c9' }).front).toBeNull();
-
+  it('gives each window its own lines, whole', () => {
     const line = (id: number, text: string, convo?: string): ChatMessage => readChatMessage({ id, from: 'agent', text, convo })!;
     const chat = [line(1, 'one', 'c1'), line(2, 'lobby'), line(3, 'two', 'c2'), line(4, 'bad', 'nope')];
     expect(chat[3].convo).toBeUndefined();
@@ -142,27 +88,17 @@ describe('agent chat', () => {
     expect(nextTarget([], null)).toBeNull();
   });
 
-  it('says what an agent is doing, and reads a silent one as such', () => {
-    const [silent] = readAgents([{ id: 'a5', name: 'Gone?', listening: false, silent: true }]);
+  it('says what an agent is doing', () => {
+    const silent: AgentInfo = { id: 'a5', name: 'Gone?', listening: false, silent: true };
     expect([agents[0], agents[1], silent].map((a) => agentActivity(a))).toEqual(['listening', 'busy', 'silent for a while']);
     const hosted = { id: 'acp', name: 'Mock', listening: false };
     expect([agentActivity(hosted, 'working'), agentActivity(hosted, 'error'), agentActivity(agents[1], 'error')]).toEqual(['busy', 'not running', 'busy']);
   });
 
-  it('reads what an agent said of its task, and nothing that is not one', () => {
-    const read = readAgents([
-      { id: 'a1', name: 'Voice picker', listening: false, task: { status: 'finished', thread: `thread\n12 ${'x'.repeat(100)}` } },
-      { id: 'a2', name: 'Golf', listening: false, task: { status: 'working' } },
-      { id: 'a3', name: 'Odd', listening: false, task: { status: 'resting' } },
-      { id: 'a4', name: 'Older bridge', listening: false },
-    ]);
-    expect(read[0].task?.status).toBe('finished');
-    expect(read[0].task?.thread).toHaveLength(80);
-    expect(read[0].task?.thread).toMatch(/^thread 12 x+$/);
-    expect(read[1].task).toEqual({ status: 'working' });
-    expect(read[2].task).toBeUndefined();
-    expect(read[3].task).toBeUndefined();
-    expect(read.map((a) => agentActivity(a))).toEqual(['finished', 'working', 'busy', 'busy']);
+  it('says what an agent said of its task', () => {
+    const working: AgentInfo = { id: 'a2', name: 'Golf', listening: false, task: { status: 'working' } };
+    const finished: AgentInfo = { id: 'a1', name: 'Voice picker', listening: false, task: { status: 'finished', thread: 'thread 12' } };
+    expect([finished, working, agents[1]].map((a) => agentActivity(a))).toEqual(['finished', 'working', 'busy']);
   });
 
   it('names an agent with its program unless the name already says it', () => {
@@ -227,8 +163,8 @@ describe('the lines of one agent', () => {
 });
 
 describe('the personas among the conversations', () => {
-  const all = readSessions({
-    sessions: [{ id: 's1', title: 'Red ball' }],
+  const all: AgentSessions = {
+    sessions: [{ id: 's1', title: 'Red ball', changedMs: 0 }],
     current: null,
     can: true,
     open: [
@@ -237,7 +173,8 @@ describe('the personas among the conversations', () => {
     ],
     front: 'c2',
     archived: [],
-  });
+    canArchive: true,
+  };
 
   it('lists a persona by the key it is open under, and marks it when it is in front', () => {
     const choices = withPersonas(all);

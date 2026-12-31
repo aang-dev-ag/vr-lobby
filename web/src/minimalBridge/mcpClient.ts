@@ -3,7 +3,7 @@
  * federated Minimal Bridges). Used by `offerCatalog.ts` to list and invoke opted-in HTTP MCP offers.
  */
 import { line } from '../persona/types.ts';
-import type { ToolOffer } from '../world/bridgeV2.ts';
+import type { ToolOffer } from '../world/linkFrames.ts';
 import type { MinimalTransport } from './contracts.ts';
 import { fromBase64, toBase64 } from './speech/bytes.ts';
 

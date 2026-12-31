@@ -9,7 +9,7 @@ Since 2026-12-30 (player's request): the **lobby menu is on the left wrist only*
 - A new key is page-only: `KEY_NAMES` and its virtual-key code in `protocol/keys.ts`. The helper, the bridge
   and the sidecar take any code going down and up and release what is held; keep them that way (the player's
   decision, 2026-12-30: no lists of keys or actions in programs that need their own update).
-- Keys on screens need helper 10 or bridge protocol 3; the legacy bridge presses none (Backspace and "Delete
+- Keys on screens need helper 10 or the bridge (Backspace and "Delete
   sentence" work everywhere). A screen cannot be read, so "Delete sentence" there erases only what was dictated
   there since the last click.
 

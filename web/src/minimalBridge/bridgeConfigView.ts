@@ -5,7 +5,7 @@
  */
 import type { AgentConfigSelector } from '../agentUi/types.ts';
 import type { BridgeConfig } from '../world/bridgeSettings.ts';
-import type { BridgeFact, BridgeSetting, SettingOption } from '../world/bridgeV2.ts';
+import type { BridgeFact, BridgeSetting, SettingOption } from '../world/linkFrames.ts';
 import type { AgentLinkState } from '../world/agentLink.ts';
 import { offerId } from '../services/store.ts';
 import type { MinimalBridgePrefs, RemoteBridge, SpeechToTextPrefs, TextToSpeechPrefs, VideoStreamPrefs } from './contracts.ts';

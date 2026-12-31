@@ -83,7 +83,6 @@ export class ChatWindows implements ScenePanel {
     onSelect(key: string): void;
     onStop?(key: string): void;
     onResume?(key: string): void;
-    onDesktop?(key: string): void;
     onCome?(key: string): void;
     onPanel?(key: string): void;
     onLink?(href: string, label: string): void;
@@ -97,7 +96,6 @@ export class ChatWindows implements ScenePanel {
       onClose: (key) => this.close(key),
       onStop: (key) => callbacks.onStop?.(key),
       onResume: (key) => callbacks.onResume?.(key),
-      onDesktop: (key) => callbacks.onDesktop?.(key),
       onCome: (key) => callbacks.onCome?.(key),
       onPanel: (key) => callbacks.onPanel?.(key),
       onScroll: () => undefined,
@@ -314,7 +312,6 @@ export class FriendChatWindows implements ScenePanel {
       onClose: none,
       onStop: none,
       onResume: none,
-      onDesktop: none,
       onCome: none,
       onPanel: none,
       onScroll: (key, up) => this.scrolled.set(key, up),

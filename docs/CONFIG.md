@@ -8,7 +8,7 @@ three:
   the player's alone: the friend does not see it, and no agent's window op reaches it.
 - **The Quick tab of the wrist menu**: the settings marked `quick`.
 - **The agents' tools** `settings_get` and `settings_set`, offered to every agent of the player through the Minimal
-  Bridge. The legacy bridge has no settings tools.
+  Bridge.
 
 ## Values and asking
 

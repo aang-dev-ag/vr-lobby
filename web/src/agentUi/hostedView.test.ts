@@ -12,12 +12,12 @@ describe('the hosted agent in words', () => {
   });
 });
 
-describe('the question before auto-approve goes on', () => {
+describe('the question before a mode goes on in which the agent asks less', () => {
   const confirm = { id: 'c1', kind: 'auto_approve' };
 
   it('says what it means, and takes a waiting question along only by a button of its own', () => {
     const alone = autoApproveAsk(readAgent({ name: 'A', status: 'idle', confirm })!)!;
-    expect(alone.title).toBe('The agent will run commands and change files without asking you. Turn on?');
+    expect(alone).toMatchObject({ heading: 'Permissions', title: 'The agent will ask you about less. Turn it on?' });
     expect(alone.buttons.map((b) => b.wish)).toEqual([{ on: true, id: 'c1' }, { on: false }]);
     const waiting = autoApproveAsk(readAgent({ ...PERMISSION_AGENT, confirm })!)!;
     expect(waiting.detail.join(' ')).toContain('npm install left-pad');
@@ -28,7 +28,7 @@ describe('the question before auto-approve goes on', () => {
     expect(autoApproveAsk(readAgent(PERMISSION_AGENT)!)).toBeNull();
   });
 
-  it('asks in the host’s words for the mode that was chosen, where the agent has modes to choose', () => {
+  it('asks in the host’s words for the mode that was chosen', () => {
     const title = 'In the mode "Auto", Claude will decide routine things itself, using its own safety check, and ask you about the rest. Turn it on?';
     const ask = autoApproveAsk(readAgent({ name: 'A', status: 'idle', confirm: { ...confirm, title } })!)!;
     expect(ask).toMatchObject({ heading: 'Permissions', title });

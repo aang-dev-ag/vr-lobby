@@ -1,5 +1,5 @@
-# Minimal Bridge (docs/MINIMAL-BRIDGE-PLAN.md): the forwarder-only alternative to bridge/. Its own
-# workspace, so that neither the legacy bridge nor frame/ can leak dependencies or profiles into it.
+# Minimal Bridge (docs/MINIMAL-BRIDGE-PLAN.md): the bridge that only forwards. Its own workspace, so
+# that no other program of this repository can leak dependencies or profiles into it.
 [workspace]
 members = ["crates/*"]
 resolver = "3"
@@ -13,7 +13,7 @@ repository = "https://github.com/aang-dev-ag/vr-lobby"
 
 [workspace.dependencies]
 vr-lobby-minimal-bridge-proto = { path = "crates/minimal-bridge-proto" }
-vr-lobby-proto = { path = "../frame/crates/proto" }
+vr-lobby-proto = { path = "../crates/proto" }
 
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }

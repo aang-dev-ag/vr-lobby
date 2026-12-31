@@ -1,4 +1,4 @@
-//! Local IPC wire format matching `frame/crates/proto/src/ipc.rs`: over a Unix domain socket, or a
+//! Local IPC wire format matching `crates/proto/src/ipc.rs`: over a Unix domain socket, or a
 //! named pipe on Windows.
 //!
 //! Frame format: `len: u32 BE` (`1 + payload.len()`) | `tag: u8` | `payload`.
@@ -28,7 +28,7 @@ const TAG_DAEMON_SIDECAR_KEYBOARD: u8 = 0x84;
 const TAG_DAEMON_SIDECAR_TOUCH: u8 = 0x85;
 const TAG_DAEMON_SIDECAR_GAMEPAD: u8 = 0x86;
 
-/// `vr-lobby-bridge` names the pipe it made; this is only the fallback.
+/// The bridge names the pipe it made; this is only the fallback.
 #[cfg(windows)]
 pub fn default_moonlight_sock_path() -> PathBuf {
     PathBuf::from(r"\\.\pipe\vr-lobby-moonlight")

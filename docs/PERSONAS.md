@@ -1,8 +1,12 @@
 # Personas
 
-> **Which bridge (2026-12-29).** What follows describes the legacy `bridge/` (v2), which owns personas and approvals.
-> Under [Minimal Bridge](MINIMAL-BRIDGE-PLAN.md) the page owns them (`web/src/minimalBridge/`), and what the friend
-> may use is what its owner shares under **Services** ([SERVICES.md](SERVICES.md)), in place of `lend` and offers.
+> **Who hosts them (2026-12-30).** The page is the persona host ([personas.ts](../web/src/minimalBridge/personas.ts)):
+> it keeps the approvals, asks the owner, starts the agents through the owner's [Minimal Bridge](MINIMAL-BRIDGE-PLAN.md)
+> and relays what is lent. This text was first written for a bridge that did all of that itself (removed 2026-12-30).
+> Where §2, §3 and §5 say "the owner's bridge" approves, prompts, checks or runs, that is now the owner's page
+> together with its bridge.
+> What the friend may use is what its owner shares under **Services** ([SERVICES.md](SERVICES.md)), in place of
+> `lend` and offers.
 
 Custom agents the players put together in VR. A new persona needs no code change and no rebuild: an owner declares once
 what their bridge may lend, and the rest is picked in the room.
@@ -16,52 +20,29 @@ or with a real agent.
 
 | | What it is | Where it lives |
 |---|---|---|
-| **Offer** | What an owner's bridge is willing to lend: an agent (with its subscription or login), a voice and where it is made, tools of an MCP server | The owner's `config.toml` |
-| **Persona** | A shared recipe either player can edit: name, instructions, agent, model, voice, room tools, MCP tools, auto-approve | Both players' pages (browser storage), kept in step over the control channel |
-| **Approval** | An owner's yes for one version of one persona to use their offers, for one person | `approvals.json` beside the owner's `config.toml` |
+| **Offer** | What an owner's bridge is willing to lend: an agent (with its subscription or login), a voice and where it is made, tools of an MCP server | The owner's page, from what their bridge can start and reach and what they switched on under **Bridge ▸ Configure** |
+| **Persona** | A shared recipe either player can edit: name, instructions, agent, model, voice, room tools, MCP tools | Both players' pages (browser storage), kept in step over the control channel |
+| **Approval** | An owner's yes for one version of one persona to use their offers, for one person | The owner's page (browser storage, [STORAGE.md](STORAGE.md)) |
 
 A persona only **refers** to offers. It can never hold a command, an environment variable or a secret, and none of those
 ever leaves the owner's computer: only ids, names, model and voice names and tool lists travel.
 
 ### Declaring offers
 
-An agent of `[[providers]]` and the voice of `[tts]` can be lent from the wrist menu, **Bridge ▸ Configure**, which
-writes the entries below. An entry with its own `models` or `voices`, and every `[[offers.mcp]]`, is edited in the file.
-
-```toml
-[[offers.agents]]
-id = "oc-mac"
-name = "OpenCode Go on my MacBook"
-provider = "mac-opencode"          # a [[providers]] entry
-models = ["opencode-go/glm-5", "opencode-go/kimi-k3"]   # default: the provider's `models`
-
-[[offers.voices]]
-id = "kokoro"
-name = "Kokoro on my MacBook"
-voices = ["af_heart", "am_puck"]   # default: the [tts] voices
-# tts = { protocol = "openai", url = "http://mac.local:8880/v1/audio/speech" }   # default: [tts]
-
-[[offers.mcp]]
-id = "home"
-name = "Home Assistant"
-url = "http://homeassistant.local:8123/mcp"   # or command = "…", args = […], env = { … }
-secret_ref = "keyring:home_assistant"         # sent as a bearer token; url only
-tools = ["HassTurnOn", "HassTurnOff"]         # default: all the server lists
-unasked = ["HassTurnOn"]                       # lent to a friend's persona, these run without asking
-```
-
-The command of an `[[offers.mcp]]` entry runs on the bridge's own computer. OpenCode runs isolated and does not see the
-MCP servers of the owner's own OpenCode setup, so they are declared here. The room's tools need no offer.
+The page puts the offers together ([offerCatalog.ts](../web/src/minimalBridge/offerCatalog.ts)): the agents the
+owner's bridge can start, with the models and efforts found for them; the voice sources; and the HTTP MCP endpoints of
+the bridge that the owner switched on. On the wrist menu, **Bridge ▸ Configure** has **Lend to their personas**, a
+switch for each further persona voice and one for each endpoint's MCP tools. What a program or an endpoint is stays in
+the bridge's `config.toml`. The room's tools need no offer.
 
 ## 2. Who holds what
 
 - The **agent owner** is whoever offered the persona's agent. The persona runs on their bridge, beside their usual
   hosted agent, as one more of its open conversations: with its own agent process, body in the room, chat window, panel,
-  tools and workspace (`<workspace>/personas/<id>`, no project folders). Up to **four** personas run at once on one
-  bridge. Stopping one takes only that one away; starting a changed version replaces the one that runs.
-- The other player's words go to the owner's **page**, from there to the owner's **bridge**, never to the agent. On the
-  Minimal Bridge every persona in the room hears both players, with nothing to allow first.
-- **A persona knows who it belongs to and who speaks to it** (Minimal Bridge). Its owner is named in its
+  and tools. Stopping one takes only that one away.
+- The other player's words go to the owner's **page**, which gives them to the persona. Every persona in the room
+  hears both players, with nothing to allow first.
+- **A persona knows who it belongs to and who speaks to it.** Its owner is named in its
   introduction, and every request ends with a line from the lobby: `From <name>, your owner.` or `From <name>, the
   other player, not your owner.`, by the names the players gave themselves. The same holds for a press on a button,
   for a rule set's wake (who last acted in the game) and for a timer (who started it). The page states it, so it
@@ -82,11 +63,6 @@ MCP servers of the owner's own OpenCode setup, so they are declared here. The ro
   or close it, it stands straight ahead and takes the pointer before anything it covers, it has a frame no other window can have, it is left out of pictures agents take, its buttons wait a
   moment before they work, and puppets cannot press windows at all.
 - A permission prompt for a risky action goes to the owner, also when the other player's words caused it.
-- **Auto-approve is part of the recipe.** With `auto_approve` on, the owner's bridge answers the agent's permission
-  questions itself (`allow_once`), also for requests of a friend who may talk to it. Either player can set it, but it
-  takes effect only with the owner's approval of that version, whose prompt says what it means. The owner's
-  auto-approve switch for their usual agent does not reach personas, and a persona's cannot be switched on by hand or
-  by voice; switching it off holds until the persona starts again.
 
 ### What this can and cannot hold back
 
@@ -148,12 +124,15 @@ speaker after 150 s, when nothing moves for 15 s, or when the connection goes. T
 so no number changes: a receiver of any build joins the pieces, and an older sender's burst is still taken. Who gives
 up sends the remaining parts with empty `data`, so that the receiver reads nothing and keeps nothing.
 
-## 6. Page to bridge
+## 6. Inside the page
 
-New frames of [protocol v2](../protocol/bridge-v2.md). A bridge that has them says `personas` in its capabilities, and
-a page that understands them says so in `sys.hello`; neither sends them to an end that did not, so the number stays.
+These were frames between the page and the removed bridge. They are now what the persona windows
+([controller.ts](../web/src/persona/controller.ts)) and the persona host
+([personas.ts](../web/src/minimalBridge/personas.ts)) pass each other inside the page, with the types in
+[linkFrames.ts](../web/src/world/linkFrames.ts). Nothing of it goes to the Minimal Bridge. The tables list the first
+ones; the code has more.
 
-| Client → bridge | |
+| Windows → host | |
 |---|---|
 | `persona.people { self, peer? }` | The player's key id, and the proved friend (`{ key, name }`) |
 | `persona.ask { persona, for_friend }` | Prompt my player for this |
@@ -161,13 +140,13 @@ a page that understands them says so in `sys.hello`; neither sends them to an en
 | `persona.revoke { persona_id, digest, peer }` | |
 | `persona.start { persona }` | |
 | `persona.stop { persona_id }` | |
-| `persona.say { persona_id, text, instance?, own? }` | Words from the friend's page; `instance`, sent only where instances are known of, is the one spoken to. `own`: this player said them there. The legacy bridge ignores it |
+| `persona.say { persona_id, text, instance?, own? }` | Words from the friend's page; `instance`, sent only where instances are known of, is the one spoken to. `own`: this player said them there |
 | `persona.lend { req, persona, call }` | The friend asks for a voice or tool of ours |
 | `persona.borrowed { req, ok, … }` | What the friend answered to `persona.borrow` |
 
-| Bridge → client | |
+| Host → windows | |
 |---|---|
-| `persona.offers { offers }` | What this bridge offers; on connect and when it changes |
+| `persona.offers { offers }` | What this player offers; on connect and when it changes |
 | `persona.state { running, approvals }` | `running` is a list; each entry's `convo` is the key of its conversation, once that is open |
 | `persona.prompt { prompt? }` | Ask the player; none: take the prompt away |
 | `persona.borrow { req, persona, call }` | Get this from the friend |
@@ -186,9 +165,7 @@ friend asked leaves you with whom you were.
 
 - Changing the model or provider of the usual agent leaves the personas as they are. A persona's own model and settings are
   not changed from its conversation.
-- A persona keeps its conversation from one start to the next until it is changed. On the legacy bridge its chat lines
-  are listed with the usual agent's current provider, so changing that hides earlier ones from the chat window.
-- On the Minimal Bridge a persona has **instances** ([AGENT-LAYERS.md](AGENT-LAYERS.md)), each a conversation of its own
+- A persona has **instances** ([AGENT-LAYERS.md](AGENT-LAYERS.md)), each a conversation of its own
   with its chat lines, panel, pictures and place in the room. **+ Add** in the Personas window makes one;
   adding again makes another, called "Scout 2" and so on. **Put away** takes one out of the room, and it is listed
   under the persona's **In the room** tab to be brought back as it was spawned, also after the persona was changed. What the other
@@ -203,8 +180,8 @@ friend asked leaves you with whom you were.
 
 **Character** is how a persona talks and behaves: ready-made traits and words of one's own, above its instructions in
 the window. It has no field of its own: it is the first paragraph of `instructions`
-([character.ts](../web/src/persona/character.ts)), so bridges, the other player and the approval question need not know
-of it. Both bridges take it.
+([character.ts](../web/src/persona/character.ts)), so the other player and the approval question need not know
+of it.
 
 **Inspect**, on a persona of yours and on each of its instances, shows everything it is given: what it is told part
 by part, its tools and which run unasked, and every setting. There you also write your own instructions for all
@@ -223,7 +200,7 @@ Assistant ([below](#the-default-assistant)).
 
 ## The default assistant
 
-Every player on the Minimal Bridge has one persona they did not make: **Assistant**, listed first. It has no character
+Every player with a bridge has one persona they did not make: **Assistant**, listed first. It has no character
 (neutral and direct), has all the room's tools, and also changes settings for them so that nothing is typed in the
 headset. It is added to the room and handled like any instance, but its persona is not edited or deleted. **Bridge ▸ Configure ▸ Change by talking** on the wrist menu calls it (the
 Personas window lists it too); it stands in the room and asks what to change.
@@ -268,11 +245,11 @@ Personas window lists it too); it stands in the room and asks what to change.
 - It is its owner's: it is not stored with the shared personas, the other player is not lent it, and a copy of it from
   their page is ignored. They can speak to it where it stands, as to any persona, and a rule set can wake it; it is
   told who did. What it says aloud is heard in the room like any agent's answer.
-- On the Minimal Bridge, persona protocol 2 adds discovered models and efforts across all agents, multiple voice
+- Persona protocol 2 adds discovered models and efforts across all agents, multiple voice
   sources (including Wyoming `describe` and HTTP `/voices` discovery), opted-in HTTP MCP tool offers (toggled under
   **Bridge ▸ Configure**), per-persona **Effort**, and per-persona body **Colour** (the collar keeps the owner's hue).
-  Peers still on v1 and legacy bridges receive downgraded v1 payloads.
-- On the Minimal Bridge, **Permissions** belong to the owner's approval rather than the shared recipe (changed
+  Peers still on v1 receive downgraded v1 payloads.
+- **Permissions** belong to the owner's approval rather than the shared recipe (changed
   2026-12-31; it was an Auto-approve switch that answered every question with yes). The choice is one of the
   permission modes the persona's agent itself offers, by the agent's names: for Claude Code "Manual" (asks every
   time), "Accept edits", "Plan" and "Auto", in which Claude decides routine things itself with its safety check and

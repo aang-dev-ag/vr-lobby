@@ -2,7 +2,7 @@
  * Project-specific Oxlint rules for web/src with self-contained 1-line fix hints.
  */
 const TOOLS_IMPORT_RE = /(?:^|\/)tools\//;
-const FRAME_IMPORT_RE = /(?:^|\/)(?:frame|sidecars)\//;
+const CRATES_IMPORT_RE = /(?:^|\/)(?:crates|sidecars)\//;
 const THREE_EXAMPLES_RE = /^three\/examples\//;
 const TEST_FILE_RE = /\.test\.ts$/;
 const COMMENT_RE = /\/\/|\/\*/;
@@ -43,14 +43,14 @@ export default {
         });
       },
     },
-    'no-frame-import': {
+    'no-crates-import': {
       create(context) {
         return importChecks(context, (node, value) => {
-          if (FRAME_IMPORT_RE.test(value)) {
+          if (CRATES_IMPORT_RE.test(value)) {
             context.report({
               node,
               message:
-                'web/src must stay decoupled from frame/ and sidecars/. Share wire formats via protocol/schema.json and protocol/test-vectors.json.',
+                'web/src must stay decoupled from crates/ and sidecars/. Share wire formats via protocol/schema.json and protocol/test-vectors.json.',
             });
           }
         });

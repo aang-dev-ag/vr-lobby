@@ -1,10 +1,9 @@
 /**
- * Personas as they come from outside: from the other player and from browser storage. The bridge
- * holds the same bounds (bridge/crates/vr-lobby-bridge/src/persona/def.rs) and enforces them; here they
+ * Personas as they come from outside: from the other player and from browser storage. These bounds
  * keep the page's own copies sane.
  */
 import type { GuestChat, GuestInstance, GuestOp } from './guestInstances.ts';
-import type { LendCall, Lent, McpPick, Offers, Persona } from '../world/bridgeV2.ts';
+import type { LendCall, Lent, McpPick, Offers, Persona } from '../world/linkFrames.ts';
 import { normalizePersonaColor } from './colors.ts';
 import type { OffersV2, PersonaV2 } from './instances.ts';
 
@@ -63,7 +62,7 @@ export function readEntry(v: unknown): Entry | null {
 
 export const isEffort = (v: unknown): v is string => typeof v === 'string' && v !== '' && v.length <= 64 && !/\p{Cc}/u.test(v);
 
-/** Strip protocol-2-only fields so a v1 peer or legacy bridge sees the exact v1 shape and digest. */
+/** Strip protocol-2-only fields so a v1 peer sees the exact v1 shape and digest. */
 export function downgradePersonaV1(p: PersonaV2): Persona {
   const { effort: _effort, ...agent } = p.agent;
   const { color: _color, ...rest } = p;

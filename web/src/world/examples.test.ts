@@ -4,8 +4,9 @@ import guide from '../../../docs/AGENT-WORLD-GUIDE.md?raw';
 import { hashAsset } from './assets/chunkCodec.ts';
 import { inspectAsset } from './assets/inspect.ts';
 import { assetRefs } from './assets/worldAssets.ts';
-import bridgeTools from '../../../bridge/crates/vr-lobby-bridge/assets/tools.json';
 import { validateEntitySpec, validatePatch, validatePhysicsConfig } from './messages.ts';
+import { BUILT_IN_BEHAVIORS } from '../minimalBridge/mcp/builtInBehaviors.ts';
+import { ROOM_TOOLS } from '../minimalBridge/mcp/tools.ts';
 import { listPhysicsEngines } from './physics/registry.ts';
 import { createInlineSandbox } from './rules/fakeSandbox.testhelper.ts';
 import { createRulesHost } from './rules/rulesHost.ts';
@@ -14,7 +15,7 @@ import { RULES_MAX_SOURCE_BYTES, type RulesHost } from './rules/types.ts';
 import type { EntityPatch, EntitySpec, PhysicsConfig, WorldStore } from './types.ts';
 import { createWorldStore } from './worldStore.ts';
 
-// Only this test reads from bridge/, protocol/, and docs/; the page itself must not import from there.
+// Only this test reads from protocol/ and docs/; the page itself must not import from there.
 interface Step {
   op: string;
   args: Record<string, unknown>;
@@ -25,13 +26,11 @@ const examples = import.meta.glob<{ title: string; steps: Step[] }>('../../../pr
   import: 'default',
 });
 
-/** The behaviors that come with the bridge: scripts under a header of comment lines (bridge/crates/vr-lobby-bridge/src/behaviors.rs). */
-const behaviors = import.meta.glob<string>('../../../bridge/crates/vr-lobby-bridge/assets/behaviors/*.js', { eager: true, import: 'default', query: '?raw' });
+/** A behavior that comes with the lobby. */
 const behavior = (name: string): { script: string; vars: Record<string, string | number | boolean> } => {
-  const text = behaviors[`../../../bridge/crates/vr-lobby-bridge/assets/behaviors/${name}.js`];
-  const [about, vars, ...script] = text.split('\n');
-  expect(about).toMatch(/^\/\/ about: \S/);
-  return { script: script.join('\n'), vars: JSON.parse(vars.replace(/^\/\/ vars: /, '')) };
+  const found = BUILT_IN_BEHAVIORS[name]!;
+  expect(found.about).toMatch(/\S/);
+  return found;
 };
 
 /** The files `asset_put` steps name, as `data:` addresses. */
@@ -399,7 +398,7 @@ describe('the examples with rule sets', () => {
   });
 
   it('those in the description of the MCP tool load', async () => {
-    const description = bridgeTools.room.find((t) => t.name === 'rules_load')?.description ?? '';
+    const description = ROOM_TOOLS.find((t) => t.name === 'rules_load')?.description ?? '';
     const quoted = [...description.matchAll(/^\{"name":.*\}$/gm)].map(([line]) => JSON.parse(line) as Step['args']);
     expect(quoted).toHaveLength(4);
     const store = makeStore();

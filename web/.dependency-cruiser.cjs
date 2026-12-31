@@ -9,11 +9,11 @@ module.exports = {
       to: { circular: true, dependencyTypesNot: ['type-only'] },
     },
     {
-      name: 'no-web-to-tools-or-frame',
+      name: 'no-web-to-tools-or-crates',
       severity: 'error',
-      comment: 'Production web/src code must not import from tools/, frame/, or sidecars/.',
+      comment: 'Production web/src code must not import from tools/, crates/, or sidecars/.',
       from: { path: '^src/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
-      to: { path: '(?:^|/)(?:tools|frame|sidecars)/' },
+      to: { path: '(?:^|/)(?:tools|crates|sidecars)/' },
     },
     {
       name: 'protocol-is-leaf',

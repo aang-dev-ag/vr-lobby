@@ -1,5 +1,6 @@
 # Minimal Bridge (minimal-bridge/, docs/MINIMAL-BRIDGE-PLAN.md) on Linux and Windows, with its
-# guardrail sensor and the license gate. Not on macOS, as bridge-ci.yml says why.
+# guardrail sensor and the license gate. Not on macOS: its runners never picked up a job for this
+# repository, so the runs hung. A Mac build is made and tested by hand.
 name: Minimal Bridge CI
 
 on:
@@ -9,8 +10,8 @@ on:
     paths:
       - "minimal-bridge/**"
       - "minimal-bridge-tray/**"
-      - "bridge/crates/updater/**"
-      - "frame/crates/proto/**"
+      - "crates/updater/**"
+      - "crates/proto/**"
       - "sidecars/moonlight/**"
       - "protocol/minimal-bridge-v1*"
       - "web/src/minimalBridge/wire.ts"
@@ -48,14 +49,17 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: minimal-bridge
-          # The action's key does not have the profiles (see bridge-ci.yml).
+          # The action's own key has the lock file, the dependencies of each manifest, the
+          # compiler and CARGO_* variables, but not the profiles, and a cache that matches it is
+          # never saved again: without them here, changing one means a rebuild on every run. Only
+          # the profiles, so that no other edit of Cargo.toml throws the cache away.
           key: lint-${{ steps.profiles.outputs.hash }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
       - name: Guardrails
         working-directory: ${{ github.workspace }}
         run: node scripts/check-minimal-bridge.mjs --cargo
-      # Not --all: that would reformat frame/, whose proto crate is a path dependency.
+      # Not --all: that would reformat crates/proto, a path dependency.
       - run: cargo fmt -p vr-lobby-minimal-bridge-proto -p vr-lobby-minimal-bridge -p xtask --check
       - run: cargo clippy --locked --all-targets -- -D warnings
 

@@ -2,7 +2,7 @@
 import { permissionChoice } from '../../agentUi/permissionModes.ts';
 import { describe, expect, it } from 'vitest';
 import { ASSISTANT_ID, type AssistantFrame, type PersonaV2, type SetAutoApproveFrame, type StateMessage } from '../../persona/instances.ts';
-import type { BridgeMessage, PageMessage, Prompt } from '../../world/bridgeV2.ts';
+import type { BridgeMessage, PageMessage, Prompt } from '../../world/linkFrames.ts';
 import type { MinimalBridgePrefs, MinimalStorage } from '../contracts.ts';
 import { createPersonaHost, versionOf } from '../personas.ts';
 import { defaultPrefs } from '../storage.ts';

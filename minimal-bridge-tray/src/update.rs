@@ -1,4 +1,4 @@
-//! What the shared updater (bridge/crates/updater) is told about the Minimal Bridge's releases.
+//! What the shared updater (crates/updater) is told about the Minimal Bridge's releases.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

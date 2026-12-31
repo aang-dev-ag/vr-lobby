@@ -219,7 +219,7 @@ const MOVING = ['puppet_move', 'puppet_look', 'puppet_pose', 'puppet_remove', 'p
 
 /**
  * A script's puppet ops, held to the same as its agent's own (docs/AGENT-LAYERS.md §5): another's body moves
- * only with the owner's yes, which `mayMove` asks. Without `mayMove` (the legacy bridge) nothing is held back.
+ * only with the owner's yes, which `mayMove` asks. Without `mayMove` nothing is held back.
  */
 export function gatedPuppets<Op extends string>(
   act: (op: Op, args: Record<string, unknown>) => unknown,

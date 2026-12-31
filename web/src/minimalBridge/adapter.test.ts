@@ -165,8 +165,6 @@ describe('the Minimal Bridge link', () => {
     ]);
     expect(config.settings.find((s) => s.key === 'permissions')).toMatchObject({ label: 'Permissions', value: 'default' });
     expect(link.video.sources.map((s) => s.id)).toEqual(['mac']);
-    expect(link.desktopConvo('c1')).toBe(false);
-    expect(link.answerScript({ id: 1, allow: true } as never)).toBe(false);
   });
 
   it('keeps a setting in the browser and tells the bridge nothing', async () => {
@@ -332,9 +330,9 @@ describe('the Minimal Bridge link', () => {
     await vi.waitFor(() => expect(bridge.agents.some((a) => a.prompt?.text.includes('later'))).toBe(true));
   });
 
-  it('dials the socket path for an address that names the bridge by its query', async () => {
+  it('dials the socket path for an address that leaves it out', async () => {
     const { bridge, link } = await setup();
-    link.connect('ws://127.0.0.1:47815/v2/page?bridge=minimal', 't');
+    link.connect('ws://127.0.0.1:47815/?bridge=minimal', 't');
     await vi.waitFor(() => expect(bridge.urls.at(-1)).toContain('/minimal/v1'));
   });
 

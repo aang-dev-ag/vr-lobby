@@ -87,7 +87,7 @@ const sentLines = (lines: readonly ChatWindowLine[]): TranscriptLine[] =>
     ];
   });
 
-type ChipId = 'thoughts' | 'log' | 'come' | 'panel' | 'desktop';
+type ChipId = 'thoughts' | 'log' | 'come' | 'panel';
 
 /** The buttons under the bar of one's own window. */
 function chipsOf(view: ChatWindowView, show: { thoughts: boolean; log: boolean }, press: (chip: ChipId) => void): BarButton[] {
@@ -98,9 +98,6 @@ function chipsOf(view: ChatWindowView, show: { thoughts: boolean; log: boolean }
     chip('come', 'call here'),
     ...(view.panel
       ? [chip('panel', view.panel === 'changed' ? '● panel' : 'panel', { on: view.panel === 'open', ...(view.panel === 'changed' ? { tone: 'warn' as const } : {}) })]
-      : []),
-    ...(view.canDesktop
-      ? [chip('desktop', view.desktop ? 'on desktop' : 'to desktop', { on: view.desktop === true, hint: view.desktop ? 'archive it there to have it back' : 'press to open it in the Claude app' })]
       : []),
   ];
 }
@@ -152,7 +149,7 @@ function contentOf(
 
 const sameItems = <T>(a: readonly T[] = [], b: readonly T[] = []): boolean => a === b || (a.length === b.length && a.every((item, i) => item === b[i]));
 /** What of a view shows besides what is said. */
-const SHOWN = ['title', 'mark', 'control', 'selected', 'owner', 'desktop', 'canDesktop', 'panel', 'noThoughts'] as const;
+const SHOWN = ['title', 'mark', 'control', 'selected', 'owner', 'panel', 'noThoughts'] as const;
 
 /** What a window asks of who holds it. Another player's window only tells of its scrolling. */
 export interface ChatWindowHost {
@@ -161,7 +158,6 @@ export interface ChatWindowHost {
   onClose(key: string): void;
   onStop(key: string): void;
   onResume(key: string): void;
-  onDesktop(key: string): void;
   onCome(key: string): void;
   onPanel(key: string): void;
   /** The reader scrolled it; `up`: rows from the newest line. */
@@ -294,8 +290,7 @@ export class ChatWindow {
   private press(chip: ChipId): void {
     if (chip === 'thoughts' || chip === 'log') this.setShow(chip, !this.show[chip]);
     else if (chip === 'come') this.host.onCome(this.key);
-    else if (chip === 'panel') this.host.onPanel(this.key);
-    else this.host.onDesktop(this.key);
+    else this.host.onPanel(this.key);
   }
 
   dispose(): void {

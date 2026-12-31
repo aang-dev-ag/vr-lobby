@@ -4,10 +4,10 @@ How to use the [agent world](AGENT-WORLD.md): the part for [a player](#for-a-pla
 room, the part for [an agent or its author](#for-an-agent-or-its-author) says how to build there, and the
 [worked examples](#worked-examples) go from a ball to a game with a score.
 
-> **Experimental.** The bridge is [`bridge/`](../bridge/README.md), written on 2026-12-28. It and the lobby page were
-> checked together with unit tests and in headless Chromium, with a stand-in agent. **Not yet used on a headset, over
-> a real connection between two machines, on Windows, or by an AI agent, Claude Code included.** What was checked of
-> the world itself: [phases](AGENT-WORLD.md#13-phases).
+> **Experimental.** The bridge is the Minimal Bridge, [`minimal-bridge/`](../minimal-bridge/README.md). The earlier
+> bridge, which this guide was written for, was removed on 2026-12-30, and the steps for a player below were brought
+> over from the code and have not been gone through anew. What was checked of the world itself:
+> [phases](AGENT-WORLD.md#13-phases).
 
 ---
 
@@ -21,35 +21,37 @@ connects the page to your agent, and the **drawer** what the **AI Agent** button
 
 ### 1. Start the bridge
 
-The bridge is one program, `vr-lobby-bridge`. Until there is a release to download, build it with
-[Rust](https://rustup.rs):
+The bridge is one program, `vr-lobby-minimal-bridge`. Build it with [Rust](https://rustup.rs):
 
 ```sh
-cd bridge
-cargo build --release          # target/release/vr-lobby-bridge
+cd minimal-bridge
+cargo build --release          # target/release/vr-lobby-minimal-bridge
 ```
 
 Then, once:
 
 ```sh
-vr-lobby-bridge config init    # writes config.toml
+vr-lobby-minimal-bridge config init    # writes config.toml
 ```
 
-and put your lobby's address into the file it names (`vr-lobby-bridge config edit` opens it). A lobby from `pnpm dev`
-or `pnpm preview` needs no line:
+and put the address your lobby is opened from into the file it names (`vr-lobby-minimal-bridge config path` says
+where it is). In the same file, set `enabled = true` under `[features.mcp_ingress]`, so that agents can join:
 
 ```toml
-[node]
+[server]
 origins = ["https://<owner>.github.io/vr-lobby/"]
+
+[features.mcp_ingress]
+enabled = true
 ```
 
-Run it in a window of its own, with `vr-lobby-bridge serve`, or with an icon in the tray or menu bar, with
-`vr-lobby-bridge tray`. To have it always running, `vr-lobby-bridge service install`. All commands:
-[bridge README](../bridge/README.md).
+Run it in a window of its own, with `vr-lobby-minimal-bridge serve`, or with an icon in the tray or menu bar, with
+`vr-lobby-minimal-bridge-tray`, which runs the bridge for you. More:
+[bridge README](../minimal-bridge/README.md).
 
 ### 2. Pair the page and turn the agent on
 
-1. Run `vr-lobby-bridge pair` (or choose **Copy Pairing Link** in the tray menu). Open the link, or press
+1. Run `vr-lobby-minimal-bridge pair` in a terminal. Open the link, or press
    **AI Agent** at the bottom of the page and paste the link or just the token into the pairing field. The browser
    remembers it. **Do not share the link**: it gives access to your bridge.
 2. Press **Turn agent on**. The page contacts nothing on your PC before you do.
@@ -63,28 +65,26 @@ The agent stays on for your next visits until you turn it off.
 With the bridge running, for Claude Code:
 
 ```sh
-claude mcp add --transport http vr-lobby http://127.0.0.1:47810/mcp
+claude mcp add --transport http vr-lobby http://127.0.0.1:47815/mcp
 ```
 
-Or let Claude Code start the bridge itself, over stdio. Then skip step 1's `serve`: the bridge runs as long as the
-session does.
+For an agent that speaks MCP over stdio only, the bridge has a command that passes it on to the same address. The
+bridge of step 1 must be running:
 
 ```sh
-claude mcp add vr-lobby -- /path/to/vr-lobby-bridge serve --stdio
+claude mcp add vr-lobby -- /path/to/vr-lobby-minimal-bridge mcp-stdio --url http://127.0.0.1:47815/mcp
 ```
 
-Use the first form if more than one session or agent is to join.
-
-**Sessions that were open before the bridge.** With a bridge that comes and goes with your agent, a Claude Code session may be
-older than it. Such a session can use the bridge only once it runs. Reconnect it there with `/mcp`, or start a new session
+**Sessions that were open before the bridge.** A Claude Code session that is older than the running bridge can use
+it only once it runs. Reconnect it there with `/mcp`, or start a new session
 after turning the agent on. Whether Claude Code also reconnects by itself, and how soon, has not been tried here.
 
-Any other MCP client: give it the Streamable HTTP address `http://127.0.0.1:47810/mcp` (no token), or the command
+Any other MCP client: give it the Streamable HTTP address `http://127.0.0.1:47815/mcp` (no token), or the command
 above for stdio.
 
 Then tell the agent: *"Listen for my requests in the VR lobby and carry them out."* It has to be told, since
-nothing starts an agent by itself. (The bridge can also run an agent of its own, which needs no telling: see
-[the hosted agent](../bridge/README.md#the-hosted-agent).)
+nothing starts an agent by itself. (The page can also run an agent of its own through the bridge, which needs no
+telling: see [the hosted agent](ACP-AGENT-UI.md).)
 
 ### 4. Ask for something
 
@@ -96,8 +96,8 @@ the caption.
 **The conversation.** Above the request box is everything you asked and everything your agents answered, newest at the
 bottom. Next to each of your requests it says where it is: *waiting to be picked up*, *received by Agent 1*, or *not
 delivered*. In VR, each agent has its own: walk up to its puppet and touch the icon over it, or press **Call agent** on the
-wrist menu. The window stands beside the puppet until you close it. The lobby bridge keeps the latest 1000
-lines until it is closed, so they are still there after you reload the page.
+wrist menu. The window stands beside the puppet until you close it. The page keeps the latest 1000
+lines in the browser, so they are still there after you reload the page.
 
 **More than one agent.** Every agent session that joins the bridge is listed under **To**, next to the request box, as
 *Agent 1*, *Agent 2*, … in the order they joined, until it gives itself a better name (tell it: *"call yourself
@@ -165,8 +165,10 @@ On the wrist menu, *Personas are off: see the Bridge tab*, *Listening… press a
 
 #### Set up transcription
 
-The bridge does not contain a speech model. It hands the sound to a program or a server that you choose in the
-`[stt]` part of its `config.toml`; the kinds it can talk to are in the [bridge README](../bridge/README.md#speech).
+The bridge does not contain a speech model. Its `config.toml` lists a server (`[[features.endpoints]]`) or a program
+(`[[features.executables]]` with `kind = "oneshot-file"`) that writes speech down, and the page hands the sound to the
+one you choose as **Speech to text** under Bridge ▸ Configure. What an entry can say is in the
+[bridge README](../minimal-bridge/README.md#what-an-entry-can-say).
 [whisper.cpp](https://github.com/ggml-org/whisper.cpp) runs on your own PC. *The commands below follow its
 documentation and have not been run with this bridge.*
 
@@ -178,8 +180,8 @@ cmake -B build
 cmake --build build -j --config Release
 ```
 
-`base.en` is for English and about 142 MiB. For other languages take a model without `.en`, such as `base`, and add
-`language = "de"` (your language) to `[stt]`. A larger model makes fewer mistakes and takes longer.
+`base.en` is for English and about 142 MiB. For other languages take a model without `.en`, such as `base`. A larger
+model makes fewer mistakes and takes longer.
 
 **As a server**, which keeps the model loaded and therefore answers sooner. In the folder of whisper.cpp:
 
@@ -188,25 +190,27 @@ cmake --build build -j --config Release
 ```
 
 ```toml
-[stt]
-protocol = "openai-batch"
+[[features.endpoints]]
+id = "whisper"
+protocol = "http"
 url = "http://127.0.0.1:8080/v1/audio/transcriptions"
 ```
+
+The page then offers it as *whisper (openai-batch)*.
 
 **As a program**, started for each recording, with `{file}` where the recording goes:
 
 ```toml
-[stt]
-protocol = "cmd"
-cmd = "/path/to/whisper.cpp/build/bin/whisper-cli -m /path/to/whisper.cpp/models/ggml-base.en.bin -nt -np -f {file}"
+[[features.executables]]
+id = "whisper-cli"
+kind = "oneshot-file"
+command = "/path/to/whisper.cpp/build/bin/whisper-cli -m /path/to/whisper.cpp/models/ggml-base.en.bin -nt -np -f {file}"
 ```
 
 `-nt` leaves out the timestamps and `-np` everything but the text. The program must print the text to standard output.
 
-A server that is not on your PC gets your voice. Put its key where `secret_ref` says, never into the file:
-[secrets](../bridge/README.md#secrets). To use a computer of your own for it, run the bridge there as an
-[endpoint](../bridge/README.md#agents-and-speech-on-another-computer). `vr-lobby-bridge stt-check <url or cmd> <wav>`
-tries a backend with a recording.
+A server that is not on your PC gets your voice. Put its key where the entry's `secret_ref` says, never into the file
+(`vr-lobby-minimal-bridge secret set <target>` stores one).
 
 ### 6. What your agent can see and run
 
@@ -247,7 +251,7 @@ things again; stop those as well.
 | Not paired. Start the lobby bridge on this PC and open the pairing link it gives, or paste it here. | The page has no token yet: step 2 |
 | Off. Paired and ready: turn the agent on to let it into the room. | The page contacts nothing |
 | Connecting to the bridge on this PC… If your browser asks for local network access, allow it. | Waiting for one of the two |
-| Connected to the bridge, but no agent has joined it yet. … | The bridge is fine; no MCP client has joined it. Requests wait there, up to 50. A script on [plain HTTP](#plain-http) is not counted |
+| Connected to the bridge, but no agent has joined it yet. … | The bridge is fine; no MCP client has joined it. Requests wait there, up to 50 |
 | Connected with *n* agents: … Ask for something below. | Ready. An agent that crashed is still counted for up to about 5 minutes |
 | Wrong pairing token. Paste the link or token the bridge gives now; the page then connects by itself. | The page has given up until you do |
 | Bridge not reachable. … | No answer. The page keeps trying, at most 30 seconds apart |
@@ -256,15 +260,15 @@ things again; stop those as well.
 ### If it does not work
 
 A browser does not tell a page *why* a local connection failed. "Not reachable" can be any of the first three
-rows, and only **the bridge's log** tells them apart: its window, or with the tray **Open Logs**.
+rows, and only **the bridge's log** tells them apart: its window, or with the tray **Open Log**.
 
 | The bridge | Cause | What to do |
 |---|---|---|
-| Is not running, or said that it cannot listen | Not running | Start it. If port 47810 is taken, another one runs already: use that one |
-| `refused a page; if that is your lobby, add its address to node.origins` | Wrong origin | Add the address it names to `node.origins` and restart it |
+| Is not running, or said that it cannot listen | Not running | Start it. If port 47815 is taken, another one runs already: use that one |
+| Runs, and the page is opened from an address that is not in its file | Wrong origin | Add the page's address to `origins` under `[server]` and restart it |
 | Says nothing new | The browser blocked the attempt, or the page is on another computer | Allow local network access in the site's settings (the icon left of the address). A lobby drawn by the headset's own browser cannot reach a bridge on your PC |
-| `refused a page with a wrong pairing token` | Old token | Pair again with `vr-lobby-bridge pair`. `pair --new-token` makes the earlier one invalid |
-| `lobby page connected` | The page is fine | Look at the agent: is the server listed under `/mcp` in Claude Code? After a restart of the bridge it has to reconnect there |
+| Runs, and the page says *Wrong pairing token* | Old token | Pair again with `vr-lobby-minimal-bridge pair`. `vr-lobby-minimal-bridge secret new` makes a new token, and the earlier one invalid |
+| Runs, and the page says that it is connected | The page is fine | Look at the agent: is the server listed under `/mcp` in Claude Code? After a restart of the bridge it has to reconnect there |
 
 If speech fails, [the line below the button](#5-talk-instead-of-typing) says why.
 
@@ -281,11 +285,10 @@ it can change the room, run rules in it, take pictures of it, and bring in model
 on your PC. **What you type or say to it in the lobby reaches it as an instruction**, with the permissions it has on
 your PC.
 
-An agent that the bridge [hosts](../bridge/README.md#the-hosted-agent) is kept in a mode in which it asks you before it runs a command. With
-**Auto-approve** in the drawer or on its panel, or "auto approve on" by voice, the bridge says yes for you: it then runs commands and changes files without
-asking you. A yellow sign shows while that is on; "auto approve off" ends it at once. With the Minimal Bridge there is
-a **Permissions** choice instead, which lists the agent's own modes: in Claude's "Auto" it decides routine things itself
-with its safety check and still asks you about the rest. Nothing says yes for you.
+An agent that the page [hosts](ACP-AGENT-UI.md) through the bridge asks you before it runs a command. Under **Permissions**, in the drawer
+or on its panel, you pick one of the agent's own modes instead: in Claude's "Auto" it decides routine things itself with its
+safety check and still asks you about the rest. Nothing says yes for you. "Auto approve on" by voice asks for that mode,
+which you confirm on its window; "auto approve off" has every agent ask again at once.
 
 ---
 
@@ -346,7 +349,7 @@ the last few lines of the page's connection log. It holds no names or addresses.
 | `world_set_physics` | `set_physics` | `{"engine":"simple","gravity":[0,-9.81,0]}` |
 | `world_events` | none | `{}`, or `{"max":100}` |
 | `lobby_next_request` | none | `{}`, or `{"timeout_s":50}` |
-| `lobby_say` | `say` | `{"text":"Done."}`, at most 500 characters. Your player sees it under your name and can read it back later, and so can the friend in the conversation's window, unless that is made private. Links and URLs are not allowed in `lobby_say` (put clickable links in your written reply or a window instead). If the player gave the bridge [a voice](../bridge/README.md#a-voice-for-agents), it is also spoken, from where your body stands, for both players if they turned voices on |
+| `lobby_say` | `say` | `{"text":"Done."}`, at most 500 characters. Your player sees it under your name and can read it back later, and so can the friend in the conversation's window, unless that is made private. Links and URLs are not allowed in `lobby_say` (put clickable links in your written reply or a window instead). If the player chose an **Agent voice** under Bridge ▸ Configure, it is also spoken, from where your body stands, for both players if they turned voices on |
 | `lobby_set_name` | none | `{"name":"Builder"}`, at most 24 characters: what your player calls you. A T3 Code thread gives `{"thread_id":"…"}` instead and is called by its thread title |
 | `lobby_lead` | none | `{}`: you are an agent the player talks to, and the sessions that do not lead are tasks, which then speak only when spoken to. Several sessions can lead at once (each calls it), and the agent the lobby hosts leads with them. What is said to nobody, and what a task or a lead that never asks does not take, goes to a lead that asks. `{"on":false}` gives it up. Returns `{id, name, lead, leads}` |
 | `lobby_task` | none | `{"status":"finished","note":"Merged."}`: how the task you were started for stands, without speaking; with `"agent":"Builder"`, for the session of that name. [One puppet for each task](EMBODIED-AGENTS.md#3c-one-puppet-for-each-task) |
@@ -381,7 +384,7 @@ the last few lines of the page's connection log. It holds no names or addresses.
 | `behavior_save` | none | `{"name":"circle","about":"A puppet walks in a circle. vars: puppet, radius.","script":"…","vars":{"puppet":"","radius":1}}` |
 | `behavior_remove` | none | `{"name":"circle"}` |
 
-The op is the name in [example files](#worked-examples) and in [plain HTTP](#plain-http). There the arguments of two
+The op is the name in [example files](#worked-examples) and in [the list of ops below](#ops-written-out). There the arguments of two
 ops are wrapped: `spawn` takes `{"spec": …}` and `set_physics` takes
 `{"physics": …}`. All fields and their ranges: [protocol/world.md](../protocol/world.md#entity).
 
@@ -421,16 +424,11 @@ with has none: hands and physics move it. **Say what belongs together**, or ever
 Give entities ids of your own (`goal`, `block-a1`). You can then refer to them without looking them up, and a
 second agent sees what they are.
 
-### Plain HTTP
+### Ops written out
 
-For a script that is not an MCP client. There is one route for every op, and one that takes a file. The token is in the
-`token` file of the bridge's [configuration folder](../bridge/README.md#run-a-node).
-
-```sh
-TOKEN=$(cat ~/.config/vr-lobby-bridge/token)        # macOS: ~/Library/Application Support/vr-lobby-bridge/token
-BRIDGE=http://127.0.0.1:47810/v2
-api() { curl -s "$BRIDGE/world/op/$1" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d "$2"; }
-```
+The earlier bridge had a plain HTTP route for every op, for a script that is not an MCP client. It went with that
+bridge on 2026-12-30, and MCP is now the only way in. Below, `api <op> '<arguments>'` is not a command to run: each
+line is one op with its arguments, written as the example files write them.
 
 ```sh
 api get '{}'
@@ -440,11 +438,7 @@ api update '{"id":"ball","patch":{"linvel":[0,3,0]}}'
 api say '{"text":"Catch!"}'
 api remove '{"id":"ball"}'
 api clear '{}'
-curl -s "$BRIDGE/asset" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: model/gltf-binary' --data-binary @chair.glb
 ```
-
-The answer is `{"ok":true,"result":…}` or `{"ok":false,"error":{"code":…,"message":…}}`. Events and the player's
-requests are not handed out this way: they are for agents, over MCP.
 
 ### Listening for requests
 
@@ -527,14 +521,6 @@ call gives `limit`.
 - A model that is still loading shows as its shape. If something looks like a plain box, check `world_assets` and take
   another picture.
 - The player sees how many pictures you took, and when.
-
-Over HTTP the picture comes as base64 in JSON, `{"mime":"image/jpeg","data_b64":…,"width":…,"height":…,"view":…}`.
-To save it as a file:
-
-```sh
-SHOT='{"view":"overview","width":1024}'
-api screenshot "$SHOT" | node -e 'process.stdin.toArray().then((c) => process.stdout.write(Buffer.from(JSON.parse(Buffer.concat(c)).result.data_b64, "base64")))' > room.jpg
-```
 
 Over MCP, recent pictures — a picture the player attached with **Show agent**, `lobby_screenshot`, and `ui_screenshot` —
 are kept in memory for 15 minutes (up to 16 pictures / 16 MiB) for that session or conversation. Call
@@ -631,17 +617,11 @@ Upload a file, get its **hash**, and use the hash in entities. An uploaded file 
 Each file has at most 4 MiB, and a room holds 64 files or 48 MiB together. A file that no entity uses gives way when
 there is no room for a new one.
 
-There are three ways to upload:
+There are two ways to upload:
 
 - **By path** (MCP): `world_upload_asset` with `{"path":"/home/me/chair.glb"}`. The path is absolute, on the computer
   where the bridge runs. This is the one to use for files.
 - **As data** (MCP): `{"data_b64":"…","mime":"image/png"}`, for something small that you made without saving it.
-- **Over HTTP**, with the file itself as the body:
-
-```sh
-curl -s "$BRIDGE/asset" -H "Authorization: Bearer $TOKEN" --data-binary @chair.glb
-ask assets
-```
 
 The result says what you uploaded:
 
@@ -758,15 +738,15 @@ rules_load {"name":"tail","behavior":"follow","vars":{"puppet":"p1","distance":1
 ```
 
 The behavior's own variables are its defaults, and those you give go over them. Write a behavior so that everything that
-differs from one use to the next (which puppet, which tag, how fast) comes from `world.vars`. Two come with the bridge:
+differs from one use to the next (which puppet, which tag, how fast) comes from `world.vars`. Two are built in:
 
 | Behavior | What it does | Variables |
 |---|---|---|
 | `follow` | A puppet follows a player, stops a little way off and looks at them | `puppet`, `player` (`mine` or `friend`), `distance`, `speed` |
 | `keeper` | A puppet guards the line across where it stands: it steps sideways to where a thing will pass and catches it. `saves` counts | `puppet`, `tag`, `width`, `speed` |
 
-Behaviors are files on the player's computer (`behaviors/` in the bridge's config directory, one `.js` each), shared by all
-the player's agents and kept through restarts; a player can read and edit them. A saved behavior with the name of a
+Behaviors are kept by the player's page, in the browser's storage, shared by all
+the player's agents and kept through reloads. A saved behavior with the name of a
 built-in one is used in its place. A behavior is not a [saved game](#rules-that-run-in-the-room): that is a button on the player's wrist
 menu, kept in the browser; a behavior is for agents, and nothing runs until one loads it. Nor is it a skill of the
 agent's own program: a behavior is a script that runs in the room.
@@ -1058,25 +1038,24 @@ world.on('tick', ({ dt }) => {
 
 ### Errors
 
-A refusal is a tool error of the form `code: message`; over HTTP it has a status as well. The message says what to
+A refusal is a tool error of the form `code: message`. The message says what to
 change.
 
-| Code | HTTP | Meaning | What to do |
-|---|---|---|---|
-| `invalid` | 400 | A field is missing, unknown or out of range, the engine is not there, a script does not start, or a file is not what it should be | Correct what the message names |
-| `limit` | 400 | A limit is reached: 256 entities, 16 KiB per message, 4 MiB per file, 64 files or 48 MiB, 8 rule sets, 3 pictures a second | The message says which |
-| `exists` | 409 | The id is taken | Update that entity, or choose another id |
-| `not_found` | 404 | No entity, asset, rule set or file of that name | `world_get`, `world_assets` or `rules_list`. A player may have removed the entity |
-| `no_page` | 503 | No lobby page is connected | Ask the player to turn the agent on, then try again |
-| `page_gone` | 503 | The page closed or reloaded before it answered | `world_get`, then decide whether to repeat |
-| `timeout` | 504 | No answer within 5 seconds (30 for an upload): the page is busy or its tab is frozen | It may still be done: `world_get` before repeating |
-| `unknown_op` | 404 | No such op, or a page older than the bridge | Check the name; reload the page |
-| `unauthorized` | 401 | HTTP only: wrong or missing token | Send the current token |
-| `unavailable` | 503 | The page will not do it just now. A screenshot is refused this way when a shared screen cannot be blanked | Try again later; nothing is wrong |
-| `internal` | 500 | The page failed | A fault in the lobby: report it |
+| Code | Meaning | What to do |
+|---|---|---|
+| `invalid` | A field is missing, unknown or out of range, the engine is not there, a script does not start, or a file is not what it should be | Correct what the message names |
+| `limit` | A limit is reached: 256 entities, 16 KiB per message, 4 MiB per file, 64 files or 48 MiB, 8 rule sets, 3 pictures a second | The message says which |
+| `exists` | The id is taken | Update that entity, or choose another id |
+| `not_found` | No entity, asset, rule set or file of that name | `world_get`, `world_assets` or `rules_list`. A player may have removed the entity |
+| `no_page` | No lobby page is connected | Ask the player to turn the agent on, then try again |
+| `page_gone` | The page closed or reloaded before it answered | `world_get`, then decide whether to repeat |
+| `timeout` | No answer within 5 seconds (30 for an upload): the page is busy or its tab is frozen | It may still be done: `world_get` before repeating |
+| `unknown_op` | No such op, or a page older than the bridge | Check the name; reload the page |
+| `unavailable` | The page will not do it just now. A screenshot is refused this way when a shared screen cannot be blanked | Try again later; nothing is wrong |
+| `internal` | The page failed | A fault in the lobby: report it |
 
-Over MCP, input that the tool's schema already rules out is refused by the bridge with the schema's own message
-instead of a code. Over HTTP, a request with an `Origin` header gets 403 with a body of another form.
+Input that the tool's schema already rules out is refused with the schema's own message
+instead of a code.
 
 ### Limits, and what is not possible
 
@@ -1099,12 +1078,9 @@ You cannot:
 ## Worked examples
 
 Each example is a file in [`protocol/examples/`](../protocol/examples/README.md), quoted here in
-full. A step is an op and its arguments; over MCP, `spec` and `physics` are the arguments themselves. To try one,
-with the bridge running and the page connected:
-
-```sh
-vr-lobby-bridge run-example protocol/examples/01-ball.json
-```
+full. A step is an op and its arguments; over MCP, `spec` and `physics` are the arguments themselves. Nothing runs
+such a file by itself (the earlier bridge's `run-example` went with it on 2026-12-30): an agent carries out the
+steps with its tools.
 
 Examples 1 to 5 use shapes, physics and a loop of your own; 6 adds files, 7 rules, and 8 a script. The examples use
 different ids and can be run one after another in the same room. Running one twice ends with
@@ -1271,7 +1247,7 @@ and say why with `lobby_say`.
 ```
 
 An `asset_put` step uploads a file and gets back its hash, which the next steps use. Over MCP that is
-`world_upload_asset` with the file's absolute `path`; over HTTP, `POST /v2/asset` with the file as the body. The hash
+`world_upload_asset` with the file's absolute `path`. The hash
 is that of the file's contents, so it can be written down here.
 
 The house is 1.6 m high with its origin at its feet: `scale` makes it 0.32 m, and `offset` puts its feet at the bottom

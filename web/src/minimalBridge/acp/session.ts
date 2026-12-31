@@ -47,7 +47,7 @@ export interface Timeouts {
   load: number;
   /** For the agent to change its mode or an option, or to list its sessions. */
   mode: number;
-  /** An unanswered confirmation of auto-approve goes away. */
+  /** An unanswered confirmation of a permission mode goes away. */
   confirm: number;
 }
 

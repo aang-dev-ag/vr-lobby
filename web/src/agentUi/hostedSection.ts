@@ -20,7 +20,6 @@ export interface HostedSectionCallbacks {
 export class HostedSection {
   private readonly part: (name: string) => HTMLElement;
   private asked: string | null = null;
-  private autoApprove = false;
   private readonly optionKeys = new Map<string, string>();
 
   constructor(
@@ -37,7 +36,6 @@ export class HostedSection {
     const resume = root.querySelector<HTMLElement>('[data-part="resume"]');
     if (resume) resume.onclick = () => callbacks.onResume?.();
     this.part('restart').onclick = () => callbacks.onRestart();
-    this.part('auto').onclick = () => callbacks.onAutoApprove({ on: !this.autoApprove });
     this.part('keep').onclick = () => callbacks.onChangeAction('keep');
     this.part('undo').onclick = () => callbacks.onChangeAction('undo');
     (this.part('provider') as HTMLSelectElement).onchange = (ev) => {
@@ -70,11 +68,6 @@ export class HostedSection {
     if (resume) resume.classList.toggle('hidden', !agent || !canResume(agent));
     this.part('restart').classList.toggle('hidden', !agent || !canRestart(agent));
     (this.part('restart') as HTMLButtonElement).disabled = restarting;
-    this.autoApprove = agent?.auto_approve === true;
-    // The switch of a bridge whose agent has no permission modes to choose among.
-    this.part('auto').classList.toggle('hidden', !agent || !canAutoApprove(agent) || !!agent.permissions);
-    this.part('auto').textContent = this.autoApprove ? 'Turn auto-approve off' : 'Auto-approve…';
-    this.part('auto-on').classList.toggle('hidden', !this.autoApprove);
     this.renderSelectors(agent, providers);
     this.show('mode', [agent?.mode ? `Its permission mode: ${agent.mode}` : '', agent?.permission_note ?? ''].filter(Boolean).join(' · '));
     this.show('error', agent?.error ? agent.error.message || agent.error.code : '');

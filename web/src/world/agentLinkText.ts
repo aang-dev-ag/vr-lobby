@@ -22,7 +22,7 @@ export function agentLinkText(state: AgentLinkState, link: Pick<AgentLink, 'agen
       case 'unreachable':
         return (
           'Bridge not reachable. Check that an up-to-date bridge is running on this PC, that it lists ' +
-          `${origin} in server.origins (or node.origins for the legacy bridge), and that your browser may use the local network.`
+          `${origin} in server.origins, and that your browser may use the local network.`
         );
     }
   }

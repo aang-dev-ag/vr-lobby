@@ -1,7 +1,6 @@
 /**
- * The page's ops as the room tools of the Minimal Bridge call them. With the legacy bridge they came over
- * the socket to world/agentLink.ts; here the MCP server is in the page, and they are called directly.
- * What they do is the same.
+ * The page's ops as the room tools call them. The MCP server is in the page, so they are called
+ * directly.
  */
 import { CAPTURE_DEFAULT_WIDTH, CAPTURE_MAX_WIDTH, CAPTURE_MIN_WIDTH, CAPTURE_VIEWS, type CaptureView } from '../scene/captureTypes.ts';
 import { readAgentRef } from '../world/agentChat.ts';
