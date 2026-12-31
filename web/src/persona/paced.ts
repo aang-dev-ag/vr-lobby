@@ -4,7 +4,7 @@
  * holds up every later control message and crowds out poses. So a piece is handed over only when
  * little is waiting, at no more than a set rate, and the whole is given up when the link cannot take it.
  */
-import { CONTROL_LOW_WATER_BYTES } from '../protocol/packets.ts';
+import { netLimit } from '../net/limits.ts';
 
 /** The channel pieces leave by. */
 export interface Line {
@@ -26,7 +26,18 @@ export interface Pace {
   maxMs: number;
 }
 
-export const PACE: Pace = { highWaterBytes: CONTROL_LOW_WATER_BYTES, bytesPerSec: 64 * 1024, minBytesPerSec: 20 * 1024, stallMs: 15_000, maxMs: 150_000 };
+/** As the player has it set (Settings, Network). */
+export function currentPace(): Pace {
+  const bytesPerSec = netLimit('sendRate') * 1024;
+  return {
+    highWaterBytes: netLimit('sendQueue') * 1024,
+    bytesPerSec,
+    // A least rate above the most one would make backing off speed up.
+    minBytesPerSec: Math.min(bytesPerSec, netLimit('slowRate') * 1024),
+    stallMs: netLimit('sendStall') * 1000,
+    maxMs: netLimit('sendTime') * 1000,
+  };
+}
 
 /** How often the queue is looked at when the channel does not say by itself that it drained. */
 const TICK_MS = 100;
@@ -59,7 +70,7 @@ export class PaceError extends Error {
  * Calls `send` for the pieces `0` to `count - 1` in order, as `line` takes them; `send` says how many
  * bytes the piece was. Throws a PaceError, with the pieces from then on not sent.
  */
-export async function sendPaced(count: number, send: (piece: number) => number, line: Line, signal?: AbortSignal, pace: Pace = PACE): Promise<void> {
+export async function sendPaced(count: number, send: (piece: number) => number, line: Line, signal?: AbortSignal, pace: Pace = currentPace()): Promise<void> {
   const started = Date.now();
   let moved = started;
   let due = started;

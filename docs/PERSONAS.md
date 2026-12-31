@@ -120,7 +120,8 @@ the number stays. The owner's page writes down only what is for a persona it has
 **Sending a recording.** It can be 5 MB, and it shares the control channel, and with the poses and voices one path,
 so it goes in paced pieces ([paced.ts](../web/src/persona/paced.ts)): 20 KiB each, at most about 40 KiB queued, at
 most 64 KiB a second (the longest takes 80 s), slower when the queue backs up, and given up with a message to the
-speaker after 150 s, when nothing moves for 15 s, or when the connection goes. The wire format is the same as before,
+speaker after 150 s, when nothing moves for 15 s, or when the connection goes. These are the defaults, which the sender
+can change under Settings, Network. The wire format is the same as before,
 so no number changes: a receiver of any build joins the pieces, and an older sender's burst is still taken. Who gives
 up sends the remaining parts with empty `data`, so that the receiver reads nothing and keeps nothing.
 
