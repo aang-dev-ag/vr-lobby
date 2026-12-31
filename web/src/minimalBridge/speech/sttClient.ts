@@ -113,6 +113,7 @@ export function createSpeechHost(options: SpeechHostOptions): SpeechHost {
     dsp,
     prefs: options.prefs,
     play: options.play,
+    ...(options.unspoken ? { unspoken: options.unspoken } : {}),
   });
   const recordings = new Set<ListenStream>();
   const canListen = (): boolean => options.transport.state === 'connected' && sttAvailable(options.transport.manifest, options.prefs().stt);

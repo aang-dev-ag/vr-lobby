@@ -1,3 +1,4 @@
+import { NO_VOICE } from './speech/ttsClient.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ASSISTANT_ID } from '../persona/instances.ts';
 import { ASSISTANT_GREETING, assistantPersona } from './assistant/template.ts';
@@ -242,7 +243,9 @@ describe('the Minimal Bridge link', () => {
     expect(fake.prompt!.text).not.toContain('ui_get_guide');
     fake.chunk('Done.');
     fake.finish();
-    await vi.waitFor(() => expect(link.chat.map((m) => m.text)).toEqual(['make a cube', 'Done.']));
+    // No voice is chosen here: the player is told once why the answer was not heard.
+    await vi.waitFor(() => expect(link.chat.map((m) => m.text)).toEqual(['make a cube', 'Done.', NO_VOICE]));
+    expect(link.chat[2]).toMatchObject({ from: 'player', event: 'Lobby', convo: 'c1' });
     expect(onSay).toHaveBeenCalledWith('Done.', { id: 'acp', name: 'Fake' }, { convo: 'c1', reply: true });
   });
 

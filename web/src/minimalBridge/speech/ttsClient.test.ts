@@ -4,7 +4,7 @@ import type { TextToSpeechPrefs } from '../contracts.ts';
 import { fromBase64, toBase64, wrapWav } from './bytes.ts';
 import { createSpeechDsp } from './dsp.ts';
 import { fakeTransport, prefs } from './fakeTransport.testhelper.ts';
-import { checkedSound, createSpeaker, type SpeakerOptions } from './ttsClient.ts';
+import { checkedSound, createSpeaker, NO_VOICE, type SpeakerOptions } from './ttsClient.ts';
 import { WyomingDecoder, encodeWyoming } from './wyoming.ts';
 
 const WAV = toBase64(wrapWav(22_050, 2, 1, new Uint8Array([1, 2, 3, 4])));
@@ -79,6 +79,23 @@ describe('text to speech', () => {
     await voices.speak('Hello');
     expect(voices.played).toEqual([]);
     expect(String(warn.mock.calls[0]?.[1])).toContain('no such voice');
+  });
+
+  it('tells the player why something was not spoken: the voice failed, or none is chosen', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fake = fakeTransport({ request: () => ({ ok: true, status: 404, body_b64: toBase64(new TextEncoder().encode('no such voice')) }) });
+    const told: Array<[string, unknown]> = [];
+    const play = (): Promise<PageOps['speak']['result']> => Promise.resolve({ seconds: 0, from: 'body', waiting: 0 });
+    const about = { agent: AGENT, convo: 'c1' };
+    const failing = prefs({ tts: openai });
+    await createSpeaker({ transport: fake.transport, dsp: createSpeechDsp(() => null), prefs: () => failing, play, unspoken: (why, of) => told.push([why, of]) }).speak('Hello', about);
+    expect(told).toHaveLength(1);
+    expect(told[0]![0]).toContain('“http” failed');
+    expect(told[0]![0]).toContain('no such voice');
+    expect(told[0]![1]).toEqual(about);
+    const none = prefs({});
+    await createSpeaker({ transport: fake.transport, dsp: createSpeechDsp(() => null), prefs: () => none, play, unspoken: (why, of) => told.push([why, of]) }).speak('Hello', about);
+    expect(told[1]).toEqual([NO_VOICE, about]);
   });
 
   it('keeps only a few answers waiting, and plays nothing after a stop', async () => {

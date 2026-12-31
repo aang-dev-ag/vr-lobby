@@ -64,6 +64,82 @@ export async function headsetOutput(): Promise<string | null> {
 
 type SinkContext = AudioContext & { readonly sinkId?: string; setSinkId(id: string): Promise<void> };
 
+/**
+ * "From the screen" is a trial: it makes a device nobody hears the PC's default, so a lobby that is not kept on the
+ * headset is silent, the friend's voice too. Off unless the player turned it on for this browser, with
+ * `?screen-sound=room` in the address or this key set to `1`.
+ */
+export const ROOM_SOUND_TRIAL = 'vr-lobby.screen-sound-from-screen';
+
+export function roomSoundTrial(): boolean {
+  try {
+    return localStorage.getItem(ROOM_SOUND_TRIAL) === '1' || new URLSearchParams(location.search).get('screen-sound') === 'room';
+  } catch {
+    return false;
+  }
+}
+
+/** How long the lobby's sound may take to be there before the host is left playing its own. */
+export const HOLD_WAIT_MS = 2000;
+
+export interface HeadsetHold {
+  /** The host no longer plays into another device for this: the watch ends. */
+  release(): void;
+}
+
+/**
+ * Puts the lobby's sound on the headset and sees that it is there: to be awaited before a host is asked not to
+ * play its sound, and null where it could not be done, in which case the host must not be asked. It is looked
+ * at again whenever the devices change and every `DEVICES_LOOK_MS`; once it no longer holds, the lobby follows
+ * the default device again and `lost` says why, for the caller to have the host play its sound as before.
+ */
+export async function holdHeadset(context: () => Promise<AudioContext>, lost: (why: string) => void): Promise<HeadsetHold | null> {
+  const id = await headsetOutput();
+  if (id === null) return null;
+  // A page nobody has touched yet has no sound, and may wait for it without end.
+  let late: ReturnType<typeof setTimeout> | undefined;
+  const ctx = (await Promise.race([context(), new Promise<null>((resolve) => (late = setTimeout(() => resolve(null), HOLD_WAIT_MS)))])) as SinkContext | null;
+  clearTimeout(late);
+  if (ctx === null) return null;
+
+  /** What is wrong with it; null while the lobby is on the headset. */
+  const wrong = async (): Promise<string | null> => {
+    try {
+      if (ctx.state !== 'running') return 'the lobby’s sound is not running';
+      const device = outputs(await navigator.mediaDevices.enumerateDevices()).find((d) => d.deviceId === id);
+      if (!device || VIRTUAL.test(device.label)) return 'the headset is no longer one of this PC’s sound devices';
+      if (ctx.sinkId !== id) await ctx.setSinkId(id);
+      return ctx.sinkId === id ? null : 'the browser did not put the lobby on the headset';
+    } catch (err) {
+      return `the browser refused the headset (${err instanceof Error ? err.name : 'error'})`;
+    }
+  };
+  if ((await wrong()) !== null) return null;
+
+  let done = false;
+  let busy = false;
+  const onLook = (): void => void look();
+  const stop = (): void => {
+    done = true;
+    clearInterval(timer);
+    navigator.mediaDevices.removeEventListener('devicechange', onLook);
+  };
+  const look = async (): Promise<void> => {
+    if (done || busy) return;
+    busy = true;
+    const why = await wrong();
+    busy = false;
+    if (why === null || done) return;
+    stop();
+    // The default is the headset again once the host plays its own sound.
+    if (ctx.state !== 'closed') await ctx.setSinkId('').catch(() => undefined);
+    lost(why);
+  };
+  const timer = setInterval(onLook, DEVICES_LOOK_MS);
+  navigator.mediaDevices.addEventListener('devicechange', onLook);
+  return { release: stop };
+}
+
 /** Keeps the room's audio on the headset while it is wanted, and says whether that separates it. */
 export class LobbyOutput {
   separated = false;

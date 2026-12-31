@@ -147,3 +147,15 @@ the plan's audit of `bridge/` and its research, not measured on this code.
   came after. The log is the page's memory (300 events, `web/src/diag/debugLog.ts`): a reload or live update empties
   it, so read it before reloading.
 - Record new events with `debugEvent`, on changes only, and nothing that was said or written, or opens something.
+
+## Screen sound "from the screen" (2026-12-30)
+
+- With `mute_host_audio`, Apollo makes "Steam Streaming Speakers" the Windows default for as long as the stream runs.
+  The owner then heard nothing at all, the friend's voice included (seen: Apollo's log and the Windows default). The
+  page had asked for it before pinning its `AudioContext`, pinned only once the sound track arrived, and never took
+  the request back. Which of these failed that night is not known: the owner's browser console was not read.
+- Since then it is a trial behind `?screen-sound=room`, and `holdHeadset` pins and checks before the host is asked.
+  Not tried on a headset with Apollo: `AudioContext.sinkId` says which device was asked for, not that it sounds.
+- Agents not heard: look first at Room, Persona voices (`vr-lobby.agentVoices` in `localStorage`, off until the player
+  turns it on). The page now leaves a "Lobby:" line in the conversation when a line is muted, has no voice or fails.
+

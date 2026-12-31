@@ -13,6 +13,18 @@ describe('the Screen sound setting', () => {
     expect(after('room')).toMatchObject({ screen_sound: true, screen_sound_here: false, screen_sound_room: true });
     expect(after('on')).toMatchObject({ screen_sound_room: false });
   });
+
+  it('offers "from the screen" only on trial, and shows one stored as plain "On" otherwise', () => {
+    const manifest = { endpoints: [], executables: [], video: [{ id: 'pc', control: true }], features: {} } as unknown as Manifest;
+    const prefs: MinimalBridgePrefs = { version: 1, video: {}, auto_approve: false, lend: false, remotes: [], screen_sound: true, screen_sound_room: true };
+    const sound = (roomSound?: boolean) => {
+      const { settings } = buildBridgeConfig({ manifest, primary: manifest, remotes: [], prefs, agents: [], agent: null, autoApprove: false, problem: '', ...(roomSound === undefined ? {} : { roomSound }) });
+      const found = settings.find((s) => s.key === 'video.sound')!;
+      return { value: found.value, options: found.options.map((o) => o.value) };
+    };
+    expect(sound()).toEqual({ value: 'on', options: ['on', 'here', 'off'] });
+    expect(sound(true)).toEqual({ value: 'room', options: ['on', 'room', 'here', 'off'] });
+  });
 });
 
 describe('the voices offered', () => {

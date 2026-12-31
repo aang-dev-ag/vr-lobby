@@ -122,9 +122,11 @@ export interface ConfigViewInput {
   agent: string | null;
   autoApprove: boolean;
   problem: string;
+  /** Whether "from the screen" is offered for a screen's sound (audio/lobbyOutput.ts `roomSoundTrial`). */
+  roomSound?: boolean;
 }
 
-export function buildBridgeConfig({ manifest, primary, remotes, prefs, agents, agent, autoApprove, problem }: ConfigViewInput): BridgeConfig {
+export function buildBridgeConfig({ manifest, primary, remotes, prefs, agents, agent, autoApprove, problem, roomSound }: ConfigViewInput): BridgeConfig {
   const settings: BridgeSetting[] = [];
   if (agents.length > 0) {
     settings.push({ key: 'agent', label: 'Agent', value: agent ?? '', options: agents.map((id) => ({ value: id, name: id })) });
@@ -138,8 +140,9 @@ export function buildBridgeConfig({ manifest, primary, remotes, prefs, agents, a
       options: VIDEO_PRESETS.map((p) => ({ value: p.id, name: p.name })),
     });
     // Takes effect when a screen is shown next.
-    const sound = prefs.screen_sound !== true ? OFF : prefs.screen_sound_here === true ? HERE : prefs.screen_sound_room === true ? ROOM : ON;
-    settings.push({ key: 'video.sound', label: 'Screen sound', value: sound, options: SOUND });
+    // "From the screen" is a trial (audio/lobbyOutput.ts): where it is off, it is not offered, and one stored is plain "On".
+    const sound = prefs.screen_sound !== true ? OFF : prefs.screen_sound_here === true ? HERE : prefs.screen_sound_room === true && roomSound ? ROOM : ON;
+    settings.push({ key: 'video.sound', label: 'Screen sound', value: sound, options: roomSound ? SOUND : SOUND.filter((o) => o.value !== ROOM) });
   }
   const stt = sttChoices(manifest, prefs.remotes);
   if (stt.length > 0) settings.push({ key: 'stt', label: 'Speech to text', value: choiceValue(prefs.stt), options: speechOptions(stt) });

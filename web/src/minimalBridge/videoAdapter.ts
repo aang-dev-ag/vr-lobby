@@ -4,7 +4,7 @@
  * for is kept in this browser. It gives the page the same `BridgeVideoState` as `world/bridgeVideo.ts`.
  * One connection for each source that is watched.
  */
-import { headsetOutput } from '../audio/lobbyOutput.ts';
+import { holdHeadset, roomSoundTrial, type HeadsetHold } from '../audio/lobbyOutput.ts';
 import type { AgentInput } from '../screen/desktopAgent.ts';
 import type { KeyboardInput } from '../screen/forwardedScreens.ts';
 import type { BridgeVideoState } from '../world/bridgeVideo.ts';
@@ -29,11 +29,23 @@ export interface MinimalVideoOptions {
   onChange: (state: BridgeVideoState) => void;
   /** For tests. */
   createPeer?: () => RTCPeerConnection;
-  /** The device the lobby can be kept on (audio/lobbyOutput.ts); for tests. */
-  headset?: () => Promise<string | null>;
+  /** The lobby's own sound. Without it no computer is asked not to play its sound. */
+  audio?: () => Promise<AudioContext>;
+  /** What is shown with the bridge's settings (`soundProblem`) changed. */
+  onSoundProblem?: () => void;
+  /** Whether "from the screen" may be used here (audio/lobbyOutput.ts `roomSoundTrial`); for tests. */
+  roomSound?: () => boolean;
+  /** Keeps the lobby on the headset (audio/lobbyOutput.ts `holdHeadset`); for tests. */
+  hold?: (lost: (why: string) => void) => Promise<HeadsetHold | null>;
 }
 
+/** Shown where a screen's sound was to come from the screen and does not. */
+export const SOUND_STAYS = 'Screen sound stays on this PC: the lobby could not be put on your headset.';
+export const SOUND_BACK = 'Screen sound is back on this PC: the lobby could not be kept on your headset. It stays so until the page is loaded again.';
+
 export interface MinimalVideoAdapter extends MinimalVideoHost {
+  /** Why a screen's sound does not come from the screen although that was chosen; '' when nothing is wrong. */
+  readonly soundProblem: string;
   /** Asks for a picture that stands on its own, after one was lost. */
   keyframe(sourceId: string): boolean;
 }
@@ -95,8 +107,25 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
   const here = new Set<string>();
   /** Those whose computer was asked not to play it. */
   const room = new Set<string>();
+  /** For those: the watch that the lobby is on the headset. No computer is silent without one. */
+  const holds = new Map<string, HeadsetHold>();
+  /** The lobby was not kept on the headset: no computer is asked to be silent again by this page. */
+  let roomLost = false;
+  let soundProblem = '';
   /** The latest `start` of each source: an earlier one that still reads the preferences gives up. */
   const starts = new Map<string, symbol>();
+
+  const tellSound = (problem: string): void => {
+    if (problem === soundProblem) return;
+    soundProblem = problem;
+    opts.onSoundProblem?.();
+  };
+
+  const letGo = (sourceId: string): void => {
+    holds.get(sourceId)?.release();
+    holds.delete(sourceId);
+    room.delete(sourceId);
+  };
 
   const set = (next: Partial<BridgeVideoState>): void => {
     const { problem: _, ...rest } = state;
@@ -116,6 +145,7 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
 
   /** Ends everything this page holds of one, without telling the bridge. */
   const forget = (sourceId: string): void => {
+    letGo(sourceId);
     close(sourceId);
     starts.delete(sourceId);
   };
@@ -145,27 +175,64 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
       sound = prefs?.screen_sound === true;
       if (prefs?.screen_sound_here === true) here.add(sourceId);
       else here.delete(sourceId);
-      inRoom = sound && prefs?.screen_sound_room === true && !here.has(sourceId);
+      inRoom = sound && prefs?.screen_sound_room === true && !here.has(sourceId) && (opts.roomSound ?? roomSoundTrial)();
     } catch (err) {
       console.warn('[vr-lobby] the video preferences cannot be read:', err);
     }
     const asked = sound && (opts.transport.version ?? 0) >= SOUND_VERSION;
-    // Asked first: once the computer stops playing its sound, the default device is another one.
-    const headset = asked && inRoom ? await (opts.headset ?? headsetOutput)().catch(() => null) : null;
-    if (starts.get(sourceId) !== token) return;
+    const wanted = asked && inRoom;
+    // First the lobby is put on the headset and seen to be there, and only then is the computer asked to be
+    // silent: once it is, the default device is one nobody hears, and so would the lobby be.
+    const hold = wanted && !roomLost ? await holdFor(sourceId) : null;
+    if (starts.get(sourceId) !== token) return void hold?.release();
     const prefs = streamPrefs(stored);
-    // Muted only where the lobby can be kept on the headset: else the player would hear nothing.
-    const audio = asked ? { audio: true, ...(headset === null ? {} : { mute_host_audio: true }) } : {};
-    if (headset === null) room.delete(sourceId);
-    else room.add(sourceId);
+    const audio = asked ? { audio: true, ...(hold === null ? {} : { mute_host_audio: true }) } : {};
+    letGo(sourceId);
+    if (hold !== null) {
+      holds.set(sourceId, hold);
+      room.add(sourceId);
+    }
     if (!opts.transport.send({ type: 'video.start', source_id: sourceId, ...prefs, ...audio })) {
       forget(sourceId);
       set({ ...without(sourceId), problem: 'The bridge is not connected.' });
       return;
     }
-    const problem = asked && inRoom && headset === null ? { problem: 'Its sound stays on this PC: no headset to keep the lobby on.' } : {};
-    set({ sources: patched(sourceId, { width: prefs.width, height: prefs.height, fps: prefs.fps, state: 'starting' }), ...problem });
+    const said = wanted && hold === null ? (roomLost ? SOUND_BACK : SOUND_STAYS) : '';
+    if (wanted) tellSound(said);
+    set({ sources: patched(sourceId, { width: prefs.width, height: prefs.height, fps: prefs.fps, state: 'starting' }), ...(said ? { problem: said } : {}) });
   };
+
+  /** Null where the lobby cannot be kept on the headset. */
+  async function holdFor(sourceId: string): Promise<HeadsetHold | null> {
+    const made: { hold: HeadsetHold | null } = { hold: null };
+    const lost = (why: string): void => {
+      if (made.hold !== null && holds.get(sourceId) === made.hold) soundBack(sourceId, why);
+    };
+    const audio = opts.audio;
+    try {
+      made.hold = opts.hold ? await opts.hold(lost) : audio ? await holdHeadset(audio, lost) : null;
+    } catch (err) {
+      console.warn('[vr-lobby] the lobby cannot be put on the headset:', err);
+    }
+    return made.hold;
+  }
+
+  /**
+   * The lobby is no longer on the headset while that computer is silent: it is shown again at once, playing its
+   * own sound, so that the default device is one the player hears.
+   */
+  function soundBack(sourceId: string, why: string): void {
+    console.warn(`[vr-lobby] the lobby is not on the headset any more (${why}): the screen's sound goes back to this PC`);
+    roomLost = true;
+    tellSound(SOUND_BACK);
+    if (!state.wanted.includes(sourceId)) return letGo(sourceId);
+    forget(sourceId);
+    opts.transport.send({ type: 'video.stop', source_id: sourceId });
+    const token = Symbol(sourceId);
+    starts.set(sourceId, token);
+    set({ pictures: without(sourceId).pictures, problem: SOUND_BACK });
+    void ask(sourceId, token);
+  }
 
   const heard = (sourceId: string, audio: MediaStreamTrack) => ({
     audio,
@@ -252,6 +319,10 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
       return state;
     },
 
+    get soundProblem() {
+      return soundProblem;
+    },
+
     sources(manifest) {
       const list: VideoSourceManifest[] = [];
       for (const item of manifest.video) {
@@ -305,6 +376,7 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
 
     reset() {
       for (const id of [...peers.keys()]) close(id);
+      for (const id of [...holds.keys()]) letGo(id);
       sounds.clear();
       here.clear();
       room.clear();
