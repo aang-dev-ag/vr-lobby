@@ -157,7 +157,7 @@ import { agentLinkText } from './world/agentLinkText.ts';
 import { listPhysicsEngines } from './world/physics/registry.ts';
 import { encodeBodyStatePackets } from './world/stateCodec.ts';
 import { WorldError, type EntitySpec, type WorldActor, type WorldActorMessage, type WorldChange, type WorldStore } from './world/types.ts';
-import { createFrameSandbox } from './world/rules/frameSandbox.ts';
+import { frameSandboxes } from './world/rules/frameSandbox.ts';
 import { keepRules, readKeptRules } from './world/rules/keptRules.ts';
 import { createRulesHost } from './world/rules/rulesHost.ts';
 import { createReloadKept } from './live/reloadKept.ts';
@@ -1794,9 +1794,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       wake: wakeAgent,
       window: (op, args) => roomUi.ops[op](args),
       say: (text, about) => (about ? roomUi.near(text, about, () => showCaption(text)) : showCaption(text)),
-      createSandbox: createFrameSandbox,
-      createControl: createFrameSandbox,
-      hidden: () => document.hidden,
+      ...frameSandboxes,
       requireAssets: (change) => media.assets.requireKnown(change),
       peerReady: () => peerEngines(store) !== null,
       send: (msg) => peer?.sendWorld(msg),
