@@ -13,6 +13,7 @@ import type { FriendScreen } from '../net/screenChannel.ts';
 import { describeCaptureTarget, type AgentInput, type DesktopAgentClient } from './desktopAgent.ts';
 import { createForwardedScreens, type ForwardedScreensOptions } from './forwardedScreens.ts';
 import { soundLevels } from '../audio/soundLevels.ts';
+import { BUILD_ID } from '../live/hotUpdate.ts';
 import type { ForwardedSound, FriendSound, ScreenSounds } from '../audio/screenSounds.ts';
 import { friendScreenGizmos } from './friendScreenGizmos.ts';
 import { MAX_SCREENS, type Placement } from './layout.ts';
@@ -139,6 +140,7 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
           talking: opts.talking,
           host: () => opts.peer()?.role === 'host',
           path: async () => (await opts.peer()?.echoPath()) ?? null,
+          build: BUILD_ID,
         });
         applySounds();
         share();
@@ -173,7 +175,7 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
       const heard = sounds?.toSend(s.id);
       return placement ? [{ id: s.id, track: s.track, forwarded: s.forwarded === true, label: s.label, width, height, placement, ...kind, ...heard }] : [];
     });
-    void opts.peer()?.setScreens([...own, ...opts.elements()].slice(0, MAX_SCREENS), sounds?.claim);
+    void opts.peer()?.setScreens([...own, ...opts.elements()].slice(0, MAX_SCREENS), sounds?.claim ?? { want: false, at: 0, build: BUILD_ID });
   }
 
   /** Each player can click only the screens they share themselves; says on each whether that works. */
@@ -471,6 +473,13 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
     /** Whose PC is heard, in a line for the menu, and whether "Take" does anything; null where no PC's sound is about. */
     get pcSound(): { line: string; take: boolean } | null {
       return sounds?.pcSound ?? null;
+    },
+
+    /** Who is heard, what is sent and what arrives, in plain sentences: for when a PC is not heard. */
+    get pcSoundDetail(): string {
+      if (sounds) return sounds.report.join(' ');
+      const friend = opts.peer()?.friendPcSound?.build;
+      return `No screen that has sound is in the room: no PC’s sound is sent or arrives here. This page is build ${BUILD_ID}; ${friend ? `your friend’s is build ${friend}` : 'your friend’s page does not say its build'}.`;
     },
 
     /** A newer build takes over: nothing is played, sent or watched by this one any more. */

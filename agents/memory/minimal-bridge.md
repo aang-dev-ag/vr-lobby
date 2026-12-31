@@ -128,11 +128,16 @@ the plan's audit of the legacy bridge and its research, not measured on this cod
   both sharing, and decided: rules in the page, no capture that leaves the browser out for now, never mute the tab.
   The rules (`web/src/audio/pcSound.ts`, `screenSounds.ts`): a page either sends its PC's sound or plays the
   friend's PC sound, never both (who: `pc_sound` claims in `screens`, last explicit choice, host on a tie); one sound
-  per PC; the page that is not heard silences the arriving PC sound while its own lobby plays what the other's
-  plays too (own microphone active, agent voice, world sound, chime, announcer, window video, a `here` screen),
-  plus a tail from the connection's statistics. The sender does not cut, except for a friend whose page is older.
-  The limit, which is by design: while the friend talks or an agent speaks, the friend does not hear the holder's
-  PC; a looping world sound silences it for as long as it runs.
+  per PC; the page that is not heard turns the arriving PC sound down to a tenth while its own lobby plays a voice
+  or a short sound that the other's plays too (own talk by `TalkFade`, an agent voice that plays now, a single
+  world sound, chime, announcer), plus a tail from the connection's statistics, for 10 s at most. The sender does
+  not cut, except for a friend whose page is older.
+- **Never count what goes on and on as "the room sounds", and never silence fully.** The first build did both
+  (any microphone level over a low mark, looping world sounds, window videos, `here` screens; gain 0), and on the
+  owner's setup neither player heard the other's PC at all (2026-12-31): in a real room one of those is always
+  on. Loops and videos heard twice are accepted. To tell why a PC is not heard, read `screens.pc_sound_detail`
+  (Settings > Sound, `settings_get`): holder, sent and received level and bytes, what turns it down, both builds;
+  each page tells the other in `pc_sound.heard` whether it hears it.
 - A sound section of the peer connection is never closed again: its track is taken out and put back
   (`screenChannel.ts` `syncSound`). Do not go back to `direction = 'inactive'` and a renegotiation for sound on/off.
 - A new source of lobby sound that both pages play has to say so (`web/src/ui/roomPlaying.ts`, `roomPlays` or

@@ -6,8 +6,11 @@
  * graph whose capture holds a marker tone for what its programs play and everything its lobby plays, which is
  * the friend's screen sound, a marker for the friend's voice and one for a sound of the room. One shares, then
  * both, for 30 s each: no marker may come back to the page that made it, the sharer's sound has no break while
- * nothing else sounds, and taking over or turning sound off and on leaves the picture running. All sound stays
- * inside the browser, which is started muted.
+ * nothing else sounds, and taking over or turning sound off and on leaves the picture running. Then a room as it
+ * really is (open microphones with noise, a looping sound, a window's video, an agent that speaks, the players
+ * talking in turn): the friend's PC must be heard nearly all the time, through take-overs, a live update and a
+ * reload, and each page must say what it sends and what arrives. With --old that build's rules are run in the
+ * same room, to show what they did. All sound stays inside the browser, which is started muted.
  *
  *   node scripts/check-screen-sound.mjs [--old <src of the build before, inside web/>]
  *
@@ -295,6 +298,7 @@ try {
               host: () => role === 'host',
               path: () => link[role].echoPath(),
               store,
+              build: `test-${role}`,
               roomPlaying,
             });
             Object.assign(side, {
@@ -581,6 +585,25 @@ try {
         check(now[other].friend.full / now[other].friend.n > 0.9 && now[who].friend.most < NONE && now[who].own.most < NONE, `${what}: the ${who}’s PC is heard by the ${other} (${share(now[other].friend, 'full')} of the time), and only that`);
       };
       await hears('host', 'both on');
+      // Each page can say why: what is sent, that the connection carries it, and that it sounds at the other end.
+      const said = (role) => run[role].sounds.report.join(' ');
+      check(
+        said('host').includes('Your PC’s sound is sent to your friend, and it sounds now. The connection carries it.') && said('host').includes('Your friend’s page says it arrives there and sounds.'),
+        `the host’s page says: ${said('host')}`,
+      );
+      check(
+        said('guest').includes('Your friend’s PC sound arrives here, and it sounds now. The connection carries it.') && said('guest').includes('your friend’s is build test-host'),
+        `the guest’s page says: ${said('guest')}`,
+      );
+      run.host.plays(false);
+      await wait(5000);
+      check(
+        run.host.sounds.pcSound.line === 'Your PC is the one heard, but nothing sounds from it now.' && run.guest.sounds.pcSound.line.startsWith('Your friend’s PC is the one heard, but nothing sounds from it now.'),
+        `nothing plays on the host’s PC: both menus say so (${run.host.sounds.pcSound.line} / ${run.guest.sounds.pcSound.line})`,
+      );
+      check(said('host').includes('Your friend’s page says that nothing of it sounds there.'), 'and the host’s page knows that the guest’s hears nothing');
+      run.host.plays(true);
+      await wait(1500);
       run.guest.take();
       await wait(1500);
       await hears('guest', 'the guest takes it');

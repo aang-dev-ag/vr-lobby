@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   CUT_MAX_MS,
+  pcSoundReport,
+  pcSoundTrouble,
+  type PcSoundState,
   CAPTURE_MS,
   DUCK_DOWN_S,
   DUCK_UP_S,
@@ -157,6 +160,82 @@ describe('whose PC is heard in the room', () => {
     expect(pcSoundLine('theirs', false)).toEqual({ line: 'Your friend’s PC sound is live.', take: false });
     expect(pcSoundLine('theirs', false, 'your voice').line).toBe('Your friend’s PC sound is live, and quieter while your voice is heard.');
     expect(pcSoundLine('none', true).take).toBe(false);
+  });
+});
+
+describe('why a PC’s sound is or is not heard', () => {
+  const state = (over: Partial<PcSoundState> = {}): PcSoundState => ({
+    of: 'mine',
+    ours: 'sent',
+    sentForMs: 60_000,
+    sentQuietMs: 0,
+    sentFlows: true,
+    sentCut: false,
+    friendAgrees: true,
+    friendHeard: true,
+    theirs: 'none',
+    gotQuietMs: 0,
+    gotFlows: null,
+    low: null,
+    spent: false,
+    build: 'new1',
+    friendBuild: 'new1',
+    ...over,
+  });
+
+  it('says of the one who sends: that it is sent, sounds, is carried, and heard over there', () => {
+    expect(pcSoundReport(state())).toEqual([
+      'Your PC is the one heard in the room.',
+      'Your PC’s sound is sent to your friend, and it sounds now. The connection carries it.',
+      'Your friend’s page says it arrives there and sounds.',
+      'No sound of your friend’s PC arrives here.',
+      'This page is build new1; your friend’s is build new1.',
+    ]);
+    expect(pcSoundTrouble(state())).toBeUndefined();
+  });
+
+  it('says when the capture is silent, when nothing is carried, and when the friend’s page hears nothing', () => {
+    const quiet = pcSoundReport(state({ sentQuietMs: 12_400, friendHeard: false }));
+    expect(quiet[1]).toBe('Your PC’s sound is sent to your friend, and it has been silent for 12 s. The connection carries it.');
+    expect(quiet[2]).toMatch(/^Silent means that nothing plays on your PC/);
+    expect(quiet[3]).toBe('Your friend’s page says that nothing of it sounds there.');
+    expect(pcSoundTrouble(state({ sentQuietMs: 12_400 }))).toBe('quiet');
+    expect(pcSoundReport(state({ sentFlows: false }))[1]).toMatch(/The connection carries none of it\.$/);
+    // Ours sounds here and not there. Not said in the first moments, before their page can know.
+    expect(pcSoundTrouble(state({ friendHeard: false }))).toBe('unheard');
+    expect(pcSoundTrouble(state({ friendHeard: false, sentForMs: 500 }))).toBeUndefined();
+    expect(pcSoundLine('mine', true, null, 'unheard').line).toBe('Your PC is the one heard, but your friend’s page says nothing of it sounds there.');
+    expect(pcSoundLine('mine', true, null, 'quiet').line).toBe('Your PC is the one heard, but nothing sounds from it now.');
+  });
+
+  it('says of an older page on the other side that it is cut while somebody talks, and that its build is not known', () => {
+    const lines = pcSoundReport(state({ friendAgrees: false, friendHeard: undefined, friendBuild: undefined, sentCut: true }));
+    expect(lines[2]).toBe('Your friend’s page does not say whose PC is heard (an older build, or it has not answered), so yours is cut while somebody talks, as it is now.');
+    expect(lines.at(-1)).toBe('This page is build new1; your friend’s page does not say its build: it is older, or not connected.');
+  });
+
+  it('says of the one who receives: that it arrives, how loud it is played, and what turns it down', () => {
+    const theirs = (over: Partial<PcSoundState> = {}) => state({ of: 'theirs', ours: 'waits', theirs: 'played', gotFlows: true, friendHeard: undefined, ...over });
+    expect(pcSoundReport(theirs()).slice(0, 4)).toEqual([
+      'Your friend’s PC is the one heard in the room.',
+      'Your PC’s sound is not sent, because your friend’s is the one heard: “Make your PC the one heard” changes that.',
+      'Your friend’s PC sound arrives here, and it sounds now. The connection carries it.',
+      'It plays as loud as it is.',
+    ]);
+    expect(pcSoundReport(theirs({ low: 'your voice' }))[3]).toBe('It is turned down now, while your voice is heard.');
+    expect(pcSoundReport(theirs({ spent: true }))[3]).toMatch(/over 10 s without a break/);
+    expect(pcSoundReport(theirs({ gotQuietMs: 5000, gotFlows: false }))[2]).toBe('Your friend’s PC sound arrives here, and it has been silent for 5 s. The connection carries none of it.');
+    expect(pcSoundTrouble(theirs({ gotQuietMs: 5000 }))).toBe('quiet');
+    expect(pcSoundLine('theirs', false, null, 'quiet').line).toBe('Your friend’s PC is the one heard, but nothing sounds from it now.');
+    // Their page says it shares its PC's sound, and no track of it is here.
+    expect(pcSoundReport(theirs({ ours: 'none', theirs: 'said' })).slice(1, 3)).toEqual([
+      'This page has no sound of your PC to send: no screen of your PC that has sound is shown to your friend.',
+      'Your friend’s page says it shares its PC’s sound, but none arrives here.',
+    ]);
+    expect(pcSoundTrouble(theirs({ theirs: 'said' }))).toBe('missing');
+    expect(pcSoundLine('theirs', true, null, 'missing')).toEqual({ line: 'Your friend’s PC is the one heard, but no sound of it arrives here. Yours waits: press Take.', take: true });
+    expect(pcSoundReport(state({ theirs: 'unplayed' }))[3]).toBe('Your friend’s PC sound arrives here and is not played, because yours is the one heard.');
+    expect(pcSoundReport(state({ of: 'none', ours: 'none' }))[0]).toBe('No PC’s sound is in the room.');
   });
 });
 

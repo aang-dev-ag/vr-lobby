@@ -3,7 +3,7 @@
  * friend's heard where the screens stand, this PC's on its way to the friend, and whose PC is the one heard
  * (audio/pcSound.ts).
  */
-import { echoDuck, echoTailMs, LOOK_MS, PcSoundTurn, pcSoundLine, TAIL_MS, type AtStore, type EchoPath } from './pcSound.ts';
+import { echoDuck, echoTailMs, LOOK_MS, PcSoundTurn, pcSoundLine, pcSoundReport, pcSoundTrouble, QUIET_MS, TAIL_MS, type AtStore, type EchoPath, type PcSoundState } from './pcSound.ts';
 import type { PcSoundClaim } from '../protocol/packets.ts';
 import { roomPlaying } from '../ui/roomPlaying.ts';
 import { ScreenSound, type SoundingScreen } from './screenSound.ts';
@@ -38,6 +38,8 @@ export interface ScreenSoundsOptions {
   host: () => boolean;
   /** What the connection says of the way to the friend and back; null without one. */
   path: () => Promise<EchoPath | null>;
+  /** Which build this page is: the friend's page is told, and the menu says both. */
+  build?: string;
   /** For tests. */
   store?: AtStore;
   roomPlaying?: () => string | null;
@@ -63,6 +65,18 @@ export class ScreenSounds {
   /** What sounded in the room last. */
   private source = 'the room';
   private tailMs = TAIL_MS;
+  /** This PC's sound is sent now. */
+  private sends = false;
+  /** When what is sent, and what arrives of the friend's PC, last sounded, or began. */
+  private sentAt = 0;
+  private sentSince = 0;
+  private gotAt = 0;
+  /** The friend's PC sound has sounded here in the last seconds: their page is told. */
+  private heard = false;
+  private heardAt = -Infinity;
+  /** Bytes of screens' sound the connection had carried when it was last asked, and whether they grow. */
+  private bytes: { sent: number | null; got: number | null } = { sent: null, got: null };
+  private flows: { sent: boolean | null; got: boolean | null } = { sent: null, got: null };
   private pathAt = -Infinity;
   private timer: ReturnType<typeof setInterval> | undefined;
 
@@ -103,14 +117,42 @@ export class ScreenSounds {
 
   /** What the friend is told of this PC's sound. */
   get claim(): PcSoundClaim {
-    return this.turn.claim;
+    return { ...this.turn.claim, ...(this.opts.build === undefined ? {} : { build: this.opts.build }), heard: this.heard };
   }
 
   /** The menu's line on whose PC is heard, and whether "Take" does anything; null where no PC's sound is about. */
   get pcSound(): { line: string; take: boolean } | null {
+    const state = this.state;
+    return state.of === 'none' && !this.claim.want ? null : pcSoundLine(state.of, this.claim.want, this.silent, pcSoundTrouble(state));
+  }
+
+  /** All of it, for saying why a PC's sound is or is not heard. */
+  get state(): PcSoundState {
+    const now = performance.now();
     const friendSends = [...this.friends.values()].some((s) => s.clean !== true);
-    const of = this.turn.of(this.opts.host(), friendSends);
-    return of === 'none' && !this.claim.want ? null : pcSoundLine(of, this.claim.want, this.silent);
+    const friend = this.turn.friend;
+    return {
+      of: this.turn.of(this.opts.host(), friendSends),
+      ours: this.pc === null ? 'none' : this.sends ? 'sent' : 'waits',
+      sentForMs: Math.max(0, now - this.sentSince),
+      sentQuietMs: Math.max(0, now - this.sentAt),
+      sentFlows: this.flows.sent,
+      sentCut: this.sending.isCut,
+      friendAgrees: this.turn.friendAgrees,
+      friendHeard: friend?.heard,
+      theirs: this.friendPc !== null ? 'played' : friendSends ? 'unplayed' : !friend?.want ? 'none' : this.turn.holds(this.opts.host()) ? 'waits' : 'said',
+      gotQuietMs: Math.max(0, now - this.gotAt),
+      gotFlows: this.flows.got,
+      low: this.silent,
+      spent: this.echo.spent,
+      build: this.opts.build ?? 'unknown',
+      friendBuild: friend?.build,
+    };
+  }
+
+  /** The same in plain sentences (Settings > Sound, which agents read too). */
+  get report(): string[] {
+    return pcSoundReport(this.state);
   }
 
   /**
@@ -132,13 +174,24 @@ export class ScreenSounds {
       // A PC has one sound: a page that sends it with every screen is heard once.
       else if (!holds && friendPc === null) played.set((friendPc = id), sound.track);
     }
+    const now = performance.now();
+    const sends = holds && this.pc !== null;
+    if (sends && !this.sends) this.sentAt = this.sentSince = now;
+    this.sends = sends;
+    if (friendPc !== this.friendPc) {
+      this.gotAt = now;
+      this.heardAt = -Infinity;
+    }
     this.friendPc = friendPc;
     this.friend.set(played);
     if (friendPc === null) {
-      clearInterval(this.timer);
-      this.timer = undefined;
       this.silent = null;
       this.friend.duck(null);
+    }
+    if (friendPc === null && !sends) {
+      clearInterval(this.timer);
+      this.timer = undefined;
+      this.heard = false;
     } else {
       this.timer ??= setInterval(() => this.look(), LOOK_MS);
       this.look();
@@ -155,9 +208,24 @@ export class ScreenSounds {
       this.pathAt = now;
       void this.opts
         .path()
-        .then((path) => (this.tailMs = echoTailMs(path)))
+        .then((path) => {
+          this.tailMs = echoTailMs(path);
+          const bytes = { sent: path?.sentBytes ?? null, got: path?.gotBytes ?? null };
+          const grows = (was: number | null, is: number | null): boolean | null => (was === null || is === null ? null : is > was);
+          this.flows = { sent: grows(this.bytes.sent, bytes.sent), got: grows(this.bytes.got, bytes.got) };
+          this.bytes = bytes;
+        })
         .catch(() => {});
     }
+    if (this.sends && this.sending.peak() > AUDIBLE) this.sentAt = now;
+    if (this.friendPc !== null && this.friend.peak((id) => id === this.friendPc) > AUDIBLE) this.gotAt = this.heardAt = now;
+    const heard = now - this.heardAt < QUIET_MS;
+    if (heard !== this.heard) {
+      this.heard = heard;
+      // The friend's page is told, so that it can say whether its PC is heard here.
+      this.opts.ready();
+    }
+    if (this.friendPc === null) return;
     const room = (this.opts.roomPlaying ?? roomPlaying)();
     if (room) this.source = room;
     this.silent = this.echo.cut(room !== null, this.tailMs, now) ? this.source : null;

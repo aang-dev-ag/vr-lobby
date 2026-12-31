@@ -88,6 +88,11 @@ export class PcSoundTurn {
     this.theirs = theirs;
   }
 
+  /** What the friend's page said last. */
+  get friend(): PcSoundClaim | null {
+    return this.theirs;
+  }
+
   holds(host: boolean): boolean {
     return holdsPcSound(this.claim, this.theirs, host);
   }
@@ -99,11 +104,26 @@ export class PcSoundTurn {
   }
 }
 
-/** The one line of the menu, and whether "Take" does anything. */
-export function pcSoundLine(of: PcSoundOf, want: boolean, silent: string | null = null): { line: string; take: boolean } {
-  if (of === 'mine') return { line: 'Your PC’s sound is live: your friend hears it.', take: false };
+/** A PC's sound that has not sounded for this long is quiet: the menu says so, and the friend's page is told. */
+export const QUIET_MS = 3000;
+
+/**
+ * What is the matter with the PC sound that is live: `quiet`, nothing sounds from it; `missing`, the friend's
+ * does not arrive here; `unheard`, ours sounds here and the friend's page says it does not there.
+ */
+export type PcSoundTrouble = 'quiet' | 'missing' | 'unheard';
+
+/** The one line of the menu, and whether "Take" does anything. It says what is, from the side that receives too. */
+export function pcSoundLine(of: PcSoundOf, want: boolean, silent: string | null = null, trouble?: PcSoundTrouble): { line: string; take: boolean } {
+  if (of === 'mine') {
+    if (trouble === 'quiet') return { line: 'Your PC is the one heard, but nothing sounds from it now.', take: false };
+    if (trouble === 'unheard') return { line: 'Your PC is the one heard, but your friend’s page says nothing of it sounds there.', take: false };
+    return { line: 'Your PC’s sound is live: your friend hears it.', take: false };
+  }
   if (of === 'none') return { line: 'No PC sound is live.', take: false };
-  const live = silent ? `Your friend’s PC sound is live, and quieter while ${silent} is heard.` : 'Your friend’s PC sound is live.';
+  let live = silent ? `Your friend’s PC sound is live, and quieter while ${silent} is heard.` : 'Your friend’s PC sound is live.';
+  if (trouble === 'missing') live = 'Your friend’s PC is the one heard, but no sound of it arrives here.';
+  else if (trouble === 'quiet') live = 'Your friend’s PC is the one heard, but nothing sounds from it now.';
   return want ? { line: `${live} Yours waits: press Take.`, take: true } : { line: live, take: false };
 }
 
@@ -138,8 +158,11 @@ export const DUCK_UP_S = 0.06;
 /** How often it is asked whether the room sounds. By a timer: a covered window draws no frames. */
 export const LOOK_MS = 50;
 
-/** What the connection says of the way there and back. */
+/** What the connection says of the way there and back, and of how much sound of screens it has carried. */
 export interface EchoPath {
+  /** Bytes of screens' sound sent and received so far; null where that is not known. */
+  sentBytes?: number | null;
+  gotBytes?: number | null;
   /** There and back over the network. */
   rttMs: number | null;
   /** How long sound that arrives here waits before it is played; the friend's page is taken to wait as long. */
@@ -194,4 +217,73 @@ export function echoDuck(): EchoDuck {
 export function fade(gain: Pick<AudioParam, 'setTargetAtTime' | 'cancelScheduledValues'>, cut: boolean, nowS: number): void {
   gain.cancelScheduledValues(nowS);
   gain.setTargetAtTime(cut ? DUCK_GAIN : 1, nowS, cut ? DUCK_DOWN_S : DUCK_UP_S);
+}
+
+/**
+ * Everything a page knows of the PC sound, for saying why it is or is not heard (Settings > Sound, and so the
+ * agents' `settings_get`).
+ */
+export interface PcSoundState {
+  of: PcSoundOf;
+  /** This PC's sound: there is none to send, it waits for the friend's, or it is sent. */
+  ours: 'none' | 'waits' | 'sent';
+  /** How long it has been sent, and how long the capture that is sent has not sounded. */
+  sentForMs: number;
+  sentQuietMs: number;
+  /** The connection carries what is sent: its bytes grow. Null where that is not known. */
+  sentFlows: boolean | null;
+  /** For a friend whose page is older, it is cut now while somebody talks. */
+  sentCut: boolean;
+  /** The friend's page says whose PC is heard. */
+  friendAgrees: boolean;
+  /** What the friend's page says of ours: it sounds there, or not. Absent from one that does not say. */
+  friendHeard: boolean | undefined;
+  /**
+   * The friend's PC sound: none arrives, theirs waits while ours is heard, their page says it shares one and
+   * none arrives, it arrives and is not played, or it is played.
+   */
+  theirs: 'none' | 'waits' | 'said' | 'unplayed' | 'played';
+  gotQuietMs: number;
+  gotFlows: boolean | null;
+  /** What sounds in the room, for which the friend's PC sound is low now. */
+  low: string | null;
+  /** The room has sounded for too long: it is not turned down any more. */
+  spent: boolean;
+  build: string;
+  friendBuild: string | undefined;
+}
+
+const sounding = (quietMs: number): string => (quietMs < QUIET_MS ? 'sounds now' : `has been silent for ${Math.round(quietMs / 1000)} s`);
+const carried = (flows: boolean | null): string => (flows === null ? '' : flows ? ' The connection carries it.' : ' The connection carries none of it.');
+
+/** What is the matter, for the menu's one line. */
+export function pcSoundTrouble(s: PcSoundState): PcSoundTrouble | undefined {
+  if (s.of === 'mine') return s.sentQuietMs >= QUIET_MS ? 'quiet' : s.friendHeard === false && s.sentForMs >= QUIET_MS ? 'unheard' : undefined;
+  if (s.of !== 'theirs') return undefined;
+  if (s.theirs === 'said' || s.theirs === 'none') return 'missing';
+  return s.theirs === 'played' && s.gotQuietMs >= QUIET_MS ? 'quiet' : undefined;
+}
+
+/** It all in plain sentences: who is heard, what is sent, what arrives, what is turned down and why, and the builds. */
+export function pcSoundReport(s: PcSoundState): string[] {
+  const lines = [s.of === 'mine' ? 'Your PC is the one heard in the room.' : s.of === 'theirs' ? 'Your friend’s PC is the one heard in the room.' : 'No PC’s sound is in the room.'];
+  if (s.ours === 'none') lines.push('This page has no sound of your PC to send: no screen of your PC that has sound is shown to your friend.');
+  else if (s.ours === 'waits') lines.push('Your PC’s sound is not sent, because your friend’s is the one heard: “Make your PC the one heard” changes that.');
+  else {
+    lines.push(`Your PC’s sound is sent to your friend, and it ${sounding(s.sentQuietMs)}.${carried(s.sentFlows)}`);
+    if (s.sentQuietMs >= QUIET_MS) lines.push('Silent means that nothing plays on your PC, or that the capture the bridge sends of it carries nothing.');
+    if (!s.friendAgrees) lines.push(`Your friend’s page does not say whose PC is heard (an older build, or it has not answered), so yours is cut while somebody talks${s.sentCut ? ', as it is now' : ''}.`);
+    else if (s.friendHeard === true) lines.push('Your friend’s page says it arrives there and sounds.');
+    else if (s.friendHeard === false) lines.push('Your friend’s page says that nothing of it sounds there.');
+  }
+  if (s.theirs === 'played') {
+    lines.push(`Your friend’s PC sound arrives here, and it ${sounding(s.gotQuietMs)}.${carried(s.gotFlows)}`);
+    if (s.low) lines.push(`It is turned down now, while ${s.low} is heard.`);
+    else lines.push(s.spent ? 'It plays as loud as it is: the room has sounded for over 10 s without a break, and it is no longer turned down for that.' : 'It plays as loud as it is.');
+  } else if (s.theirs === 'unplayed') lines.push('Your friend’s PC sound arrives here and is not played, because yours is the one heard.');
+  else if (s.theirs === 'waits') lines.push('Your friend’s PC sound waits, and is not sent here while yours is the one heard.');
+  else if (s.theirs === 'said') lines.push('Your friend’s page says it shares its PC’s sound, but none arrives here.');
+  else lines.push('No sound of your friend’s PC arrives here.');
+  lines.push(`This page is build ${s.build}; ${s.friendBuild ? `your friend’s is build ${s.friendBuild}` : 'your friend’s page does not say its build: it is older, or not connected'}.`);
+  return lines;
 }

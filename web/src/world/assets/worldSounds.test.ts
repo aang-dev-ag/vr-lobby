@@ -3,6 +3,7 @@ import type { AssetMeta } from './assetCache.ts';
 import { createWorldStore, restoreWorld, snapshotWorld } from '../worldStore.ts';
 import type { WorldStore } from '../types.ts';
 import { WorldSounds } from './worldSounds.ts';
+import { roomPlaying } from '../../ui/roomPlaying.ts';
 
 const HASH = 'a'.repeat(64);
 
@@ -113,6 +114,20 @@ describe('world sounds', () => {
     ctx.sources[0].onended!();
     expect(sounds.playingIds).toEqual([]);
     expect(ctx.sources[0].connected).toBe(false);
+  });
+
+  it('turn the friend’s PC sound down for a single sound while it plays, and never for a loop', async () => {
+    store.spawn({ id: 'music', sound: { asset: HASH, autoplay: true, loop: true } });
+    await settle();
+    expect(sounds.playingIds).toEqual(['music']);
+    // A loop goes on for as long as the game does: with it counted, the friend's PC was never heard.
+    expect(roomPlaying()).toBeNull();
+    store.spawn({ id: 'hit', sound: { asset: HASH, autoplay: true } });
+    await settle();
+    expect(roomPlaying()).toBe('a sound of the room');
+    ctx.sources[1].onended!();
+    expect(sounds.playingIds).toEqual(['music']);
+    expect(roomPlaying()).toBeNull();
   });
 
   it('start and stop by events', async () => {

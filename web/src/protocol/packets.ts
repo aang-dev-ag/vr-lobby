@@ -140,14 +140,23 @@ export interface PcSoundClaim {
   want: boolean;
   /** When its player last chose to be the one heard: a count both pages carry forward, not a time. */
   at: number;
+  /** Which build the page is, for telling why something is not heard. Absent from a build that does not say. */
+  build?: string;
+  /** The receiver's PC sound arrives at this page and has sounded in the last seconds. Absent likewise. */
+  heard?: boolean;
 }
 
 /** The most a claim's count is taken to be. */
 export const MAX_PC_SOUND_AT = 1e12;
 
+/** A build's name is no longer than this. */
+export const MAX_BUILD_CHARS = 64;
+
 export function isPcSoundClaim(value: unknown): value is PcSoundClaim {
   const claim = value as PcSoundClaim | null;
-  return typeof claim === 'object' && claim !== null && typeof claim.want === 'boolean' && Number.isInteger(claim.at) && claim.at >= 0 && claim.at <= MAX_PC_SOUND_AT;
+  if (typeof claim !== 'object' || claim === null) return false;
+  const said = (claim.build === undefined || (typeof claim.build === 'string' && claim.build.length <= MAX_BUILD_CHARS)) && ['undefined', 'boolean'].includes(typeof claim.heard);
+  return said && typeof claim.want === 'boolean' && Number.isInteger(claim.at) && claim.at >= 0 && claim.at <= MAX_PC_SOUND_AT;
 }
 
 /** One chunk of the two pages' talk about personas (persona/peer.ts, docs/PERSONAS.md §5). */
