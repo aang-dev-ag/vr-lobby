@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BridgeVideoState } from '../world/bridgeVideo.ts';
 import type { MinimalStorage, VideoStreamPrefs } from './contracts.ts';
-import { createMinimalVideoHost, DEFAULT_STREAM_PREFS, SOUND_BACK, SOUND_STAYS, type ScreenPrefs } from './videoAdapter.ts';
+import { createMinimalVideoHost, DEFAULT_STREAM_PREFS, type ScreenPrefs } from './videoAdapter.ts';
 import type { Manifest, PageFrame } from './wire.ts';
 
 const manifest = (video = [{ id: 'laptop', control: true }, { id: 'tv', control: false }]): Manifest => ({
@@ -47,12 +47,10 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));
 };
 
-function setup(video: Record<string, VideoStreamPrefs> = {}, extra: { version?: number; screen_sound?: boolean; screen_sound_here?: boolean; screen_sound_room?: boolean; headset?: string | null; trial?: boolean; answerSdp?: string } = {}) {
+function setup(video: Record<string, VideoStreamPrefs> = {}, extra: { version?: number; screen_sound?: boolean; screen_sound_here?: boolean; screen_sound_room?: boolean; answerSdp?: string } = {}) {
   const sent: PageFrame[] = [];
   const peers: FakePeer[] = [];
   const states: BridgeVideoState[] = [];
-  /** Each time the lobby was put on the headset: how to say that it no longer is, and whether the watch has ended. */
-  const holds: Array<{ lost: (why: string) => void; released: boolean }> = [];
   const transport = {
     ...(extra.version === undefined ? {} : { version: extra.version }),
     state: 'connected' as 'connected' | 'off',
@@ -67,13 +65,6 @@ function setup(video: Record<string, VideoStreamPrefs> = {}, extra: { version?: 
     transport,
     storage,
     onChange: (s) => states.push(s),
-    roomSound: () => extra.trial ?? true,
-    hold: async (lost) => {
-      if ((extra.headset ?? null) === null) return null;
-      const hold = { lost, released: false };
-      holds.push(hold);
-      return { release: () => void (hold.released = true) };
-    },
     createPeer: () => {
       const peer = new FakePeer();
       if (extra.answerSdp) peer.answerSdp = extra.answerSdp;
@@ -97,7 +88,7 @@ function setup(video: Record<string, VideoStreamPrefs> = {}, extra: { version?: 
     peer.ontrack!({ receiver: {}, track: tracks.audio });
     return { peer, tracks };
   };
-  return { host, sent, peers, states, transport, watch, play, holds, prefs: prefs as unknown as ScreenPrefs };
+  return { host, sent, peers, states, transport, watch, play, prefs: prefs as unknown as ScreenPrefs };
 }
 
 describe('the sources', () => {
@@ -163,71 +154,17 @@ describe('the sound', () => {
     }
   });
 
-  it('is taken off the computer only where the lobby can be kept on the headset', async () => {
-    for (const headset of ['index', null]) {
-      const t = setup({}, { version: 3, screen_sound: true, screen_sound_room: true, headset });
-      const peer = await t.watch('laptop');
-      expect((t.sent[0] as { mute_host_audio?: boolean }).mute_host_audio).toBe(headset ? true : undefined);
-      peer.ontrack!({ receiver: {}, track: { kind: 'video', contentHint: '' } });
-      peer.ontrack!({ receiver: {}, track: { kind: 'audio' } });
-      expect(t.host.state.pictures[0]!.audioRoom).toBe(headset ? true : undefined);
-      expect(t.states.some((s) => s.problem === SOUND_STAYS)).toBe(headset === null);
-      expect(t.host.soundProblem).toBe(headset === null ? SOUND_STAYS : '');
-    }
-  });
-
-  it('is not taken off the computer where "from the screen" is not on trial: one stored is plain "On"', async () => {
-    const t = setup({}, { version: 3, screen_sound: true, screen_sound_room: true, headset: 'index', trial: false });
-    const peer = await t.watch('laptop');
+  it('never asks the computer not to play its own sound: that would change its audio device', async () => {
+    // `screen_sound_room` is what a browser may still have stored from the mode that did.
+    const t = setup({}, { version: 3, screen_sound: true, screen_sound_room: true });
+    await t.play('laptop');
     expect(t.sent[0]).toMatchObject({ type: 'video.start', audio: true });
     expect(t.sent[0]).not.toHaveProperty('mute_host_audio');
-    expect(t.holds).toEqual([]);
-    peer.ontrack!({ receiver: {}, track: { kind: 'video', contentHint: '' } });
-    peer.ontrack!({ receiver: {}, track: { kind: 'audio' } });
-    expect(t.host.state.pictures[0]!.audioRoom).toBeUndefined();
-    expect(t.host.soundProblem).toBe('');
-  });
-
-  it('goes back to the computer at once when the lobby is no longer on the headset, and stays there', async () => {
-    const t = setup({}, { version: 3, screen_sound: true, screen_sound_room: true, headset: 'index' });
-    await t.watch('laptop');
-    expect(t.sent[0]).toMatchObject({ type: 'video.start', mute_host_audio: true });
+    // Nor when the stored setting is given as a change: the stream is left as it is.
     t.sent.length = 0;
-    t.holds[0]!.lost('the headset is gone');
-    await settle();
-    expect(t.holds[0]!.released).toBe(true);
-    // Stopped, so that the host puts its own device back, and shown again playing its own sound.
-    expect(t.sent.map((f) => f.type)).toEqual(['video.stop', 'video.start']);
-    expect(t.sent[1]).toMatchObject({ source_id: 'laptop', audio: true });
-    expect(t.sent[1]).not.toHaveProperty('mute_host_audio');
-    expect(t.host.state.wanted).toEqual(['laptop']);
-    expect(t.host.soundProblem).toBe(SOUND_BACK);
-    expect(t.states.some((s) => s.problem === SOUND_BACK)).toBe(true);
-    // Its sound is this PC's own again.
-    t.host.frame({ type: 'video.offer', source_id: 'laptop', sdp: 'offer-sdp' });
-    await settle();
-    const peer = t.peers.at(-1)!;
-    peer.ontrack!({ receiver: {}, track: { kind: 'video', contentHint: '' } });
-    peer.ontrack!({ receiver: {}, track: { kind: 'audio' } });
-    expect(t.host.state.pictures[0]!.audioRoom).toBeUndefined();
-    // Nor is it tried again by this page: nobody is asked to be silent.
-    t.host.stop('laptop');
-    t.sent.length = 0;
-    await t.watch('laptop');
-    expect(t.sent[0]).not.toHaveProperty('mute_host_audio');
-    expect(t.holds).toHaveLength(1);
-  });
-
-  it('ends the watch on the headset with the screen, and a late loss changes nothing', async () => {
-    const t = setup({}, { version: 3, screen_sound: true, screen_sound_room: true, headset: 'index' });
-    await t.watch('laptop');
-    t.host.stop('laptop');
-    expect(t.holds[0]!.released).toBe(true);
-    t.sent.length = 0;
-    t.holds[0]!.lost('late');
+    t.host.prefsChanged({ ...t.prefs, screen_sound: true, screen_sound_room: true } as ScreenPrefs);
     await settle();
     expect(t.sent).toEqual([]);
-    expect(t.host.soundProblem).toBe('');
   });
 
   it('goes with the picture whichever comes first, and is answered in stereo', async () => {
@@ -424,30 +361,6 @@ describe('a setting changed while a screen plays', () => {
     t.host.prefsChanged({ ...t.prefs, video: { laptop: smaller } });
     await settle();
     expect(t.sent).toEqual([]);
-  });
-
-  it('asks for the stream anew when its computer is to be silent, or no longer', async () => {
-    const t = setup({}, { version: 3, screen_sound: true, headset: 'index' });
-    await t.play('laptop');
-    t.sent.length = 0;
-
-    t.host.prefsChanged({ ...t.prefs, screen_sound: true, screen_sound_room: true });
-    await settle();
-    expect(t.sent).toEqual([
-      { type: 'video.stop', source_id: 'laptop' },
-      { type: 'video.start', source_id: 'laptop', ...DEFAULT_STREAM_PREFS, audio: true, mute_host_audio: true },
-    ]);
-    expect(t.holds).toHaveLength(1);
-
-    t.sent.length = 0;
-    t.host.prefsChanged({ ...t.prefs, screen_sound: false, screen_sound_room: false });
-    await settle();
-    expect(t.sent).toEqual([
-      { type: 'video.stop', source_id: 'laptop' },
-      { type: 'video.start', source_id: 'laptop', ...DEFAULT_STREAM_PREFS, audio: true },
-    ]);
-    // The watch on the headset ends with the silence.
-    expect(t.holds[0]!.released).toBe(true);
   });
 
   it('drops the note with a screen that is taken down while it starts anew', async () => {

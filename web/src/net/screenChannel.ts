@@ -4,7 +4,7 @@
  * together with their tracks. A friend on version 1 gets our first screen only, as `screen_state`.
  */
 import { netLimit } from './limits.ts';
-import { MAX_SHARED_SCREENS, PROTOCOL_VERSION, type ControlMessage, type Placement, type WireScreen } from '../protocol/packets.ts';
+import { MAX_SHARED_SCREENS, PROTOCOL_VERSION, type ControlMessage, type PcSoundClaim, type Placement, type WireScreen } from '../protocol/packets.ts';
 import {
   DEFAULT_SCREEN_LIMITS,
   SHARE_BITRATE_PROFILES,
@@ -29,7 +29,7 @@ export interface SharedScreen {
   mirrored?: boolean;
   /** What the screen plays, for a friend who can take it. */
   sound?: MediaStreamTrack;
-  /** `sound` holds nothing the lobby plays here, the friend's screen included. */
+  /** `sound` is another computer's; false when it is a capture of this PC, the lobby in it. */
   soundClean?: boolean;
 }
 
@@ -62,6 +62,8 @@ export interface ScreenHandoff {
   soundSenders?: Array<[string, RTCRtpSender]>;
   spareSound?: RTCRtpSender[];
   friendHears?: boolean;
+  /** Absent from a build before one PC's sound was in the room at a time. */
+  friendPcSound?: PcSoundClaim | null;
 }
 
 export interface ScreenChannelDeps {
@@ -99,6 +101,10 @@ export class ScreenChannel {
   private friendState: ScreenHandoff['friendState'] = null;
   private queue: Promise<void> = Promise.resolve();
   private saidSharing = false;
+  /** What is said of this PC's sound with every list of screens. */
+  private pcSound: PcSoundClaim = { want: false, at: 0 };
+  /** What the friend's page said of theirs; null from one that says nothing. */
+  private theirPcSound: PcSoundClaim | null = null;
 
   constructor(private readonly deps: ScreenChannelDeps) {}
 
@@ -133,9 +139,15 @@ export class ScreenChannel {
     return this.spareSound.includes(sender) || [...this.soundSenders.values()].includes(sender);
   }
 
-  set(screens: readonly SharedScreen[]): Promise<void> {
+  set(screens: readonly SharedScreen[], pcSound: PcSoundClaim = this.pcSound): Promise<void> {
     this.screens = screens;
+    this.pcSound = pcSound;
     return this.apply();
+  }
+
+  /** What the friend's page last said of its PC's sound (audio/pcSound.ts). */
+  get friendPcSound(): PcSoundClaim | null {
+    return this.theirPcSound;
   }
 
   /** A connection was made after the screens were chosen. */
@@ -189,7 +201,11 @@ export class ScreenChannel {
     this.announce();
   }
 
-  /** One send-only audio section for each of our screens that has sound, for a friend who can take it. */
+  /**
+   * One send-only audio section for each of our screens that has sound, for a friend who can take it. A section
+   * that is there stays as it is when its sound goes or comes back: only its track is taken out or put in, so
+   * turning sound on or off, or the other PC taking over, negotiates nothing and leaves the picture alone.
+   */
   private async syncSound(pc: RTCPeerConnection, screens: readonly SharedScreen[]): Promise<boolean> {
     const wanted = new Map(this.friendHears ? screens.flatMap((s) => (s.sound ? [[s.id, s.sound] as const] : [])) : []);
     let changed = false;
@@ -198,9 +214,6 @@ export class ScreenChannel {
       this.soundSenders.delete(id);
       this.spareSound.push(sender);
       await sender.replaceTrack(null);
-      const tr = pc.getTransceivers().find((t) => t.sender === sender);
-      if (tr) tr.direction = 'inactive';
-      changed = true;
     }
     for (const [id, track] of wanted) {
       const sender = this.soundSenders.get(id);
@@ -212,12 +225,16 @@ export class ScreenChannel {
       let tr = spare && pc.getTransceivers().find((t) => t.sender === spare);
       if (spare && tr) {
         await spare.replaceTrack(track);
-        tr.direction = 'sendonly';
+        // One that an earlier build had closed is opened again.
+        if (tr.direction !== 'sendonly') {
+          tr.direction = 'sendonly';
+          changed = true;
+        }
       } else {
         tr = pc.addTransceiver(track, { direction: 'sendonly', streams: [new MediaStream([track])] });
+        changed = true;
       }
       this.soundSenders.set(id, tr.sender);
-      changed = true;
     }
     return changed;
   }
@@ -307,7 +324,9 @@ export class ScreenChannel {
       const extra = { ...(s.usable ? { usable: true } : {}), ...sound };
       return [{ id: s.id, mid, label: s.label.slice(0, 128), width: s.width, height: s.height, pos, yaw, pitch, size, ...extra }];
     });
-    this.deps.send({ type: 'screens', peer_id, screens });
+    // A friend whose word on theirs is not known is asked for it: this page may be new, as after a live update.
+    const ask = this.theirPcSound === null ? { ask: true } : {};
+    this.deps.send({ type: 'screens', peer_id, screens, pc_sound: { ...this.pcSound, ...ask } });
   }
 
   /** The control channel opened: say it all again. */
@@ -338,6 +357,8 @@ export class ScreenChannel {
       // Only a friend who speaks version 2 sends it.
       this.setFriendVersion(Math.max(2, this.friendVersion));
       this.friendList = msg.screens;
+      this.theirPcSound = msg.pc_sound ? { want: msg.pc_sound.want, at: msg.pc_sound.at } : null;
+      if (msg.pc_sound?.ask === true) this.announce();
     } else if (msg.type === 'screen_state') {
       this.friendList = null;
       this.friendState = msg.sharing ? { label: msg.label ?? 'Steam Window', width: msg.width, height: msg.height } : null;
@@ -380,6 +401,7 @@ export class ScreenChannel {
       soundSenders: [...this.soundSenders],
       spareSound: this.spareSound,
       friendHears: this.friendHears,
+      friendPcSound: this.theirPcSound,
     };
   }
 
@@ -393,6 +415,7 @@ export class ScreenChannel {
     for (const [id, sender] of h.soundSenders ?? []) this.soundSenders.set(id, sender);
     this.spareSound = [...(h.spareSound ?? [])];
     this.friendHears = h.friendHears ?? false;
+    this.theirPcSound = h.friendPcSound ?? null;
     this.saidSharing = this.senders.size > 0;
   }
 
@@ -433,6 +456,7 @@ export class ScreenChannel {
     this.spareSound = [];
     this.sounds.clear();
     this.friendHears = false;
+    this.theirPcSound = null;
     this.friendList = null;
     this.friendState = null;
     this.saidSharing = false;

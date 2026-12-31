@@ -269,6 +269,15 @@ describe('two copies of the room', () => {
     expect(world.get('one')?.pos).toEqual([2, 1, 0]);
   });
 
+  it('does not put a thing into the room of which only the id is known', async () => {
+    const a = await makeStore();
+    const { world } = load(a, 0, () => {});
+    const room = createSources({ store: a, isHost: () => true, world: () => world, placed: () => {}, personas: () => {} }).find((s) => s.kind === 'room')!;
+    room.write('rung', { born: 'b1', fields: {} }, false, false);
+    expect(world.get('rung')).toBeUndefined();
+    expect(a.opened(savedRoomKind).get('rung')).toBeUndefined();
+  });
+
   it('shares personas and their removal, and never anything that has no source', async () => {
     vi.useFakeTimers();
     const [a, b] = [await makeStore(), await makeStore()];

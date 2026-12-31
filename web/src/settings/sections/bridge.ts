@@ -92,12 +92,16 @@ function placeOf(key: string): Place {
 
 const isSwitch = (s: BridgeSetting): boolean => s.options.length === 2 && s.options.every((o) => o.value === ON || o.value === OFF);
 
-export function bridgeSettings(link: () => AgentLink): Setting[] {
+/** `chose`: the player set one of the bridge's settings, by its key there. */
+export function bridgeSettings(link: () => AgentLink, chose: (key: string, value: string) => void = () => {}): Setting[] {
   const settings = (link().bridgeConfig?.settings ?? []).map((s): Setting => {
     const { key, section, group, label, help, keywords, hidden, why } = placeOf(s.key);
     const at = { key, section, group, label: label?.('') ?? s.label, ...(help ? { help } : {}), ...(keywords ? { keywords } : {}), ...(hidden ? { hidden } : {}), ...(why ? { confirm: why } : {}) };
     const get = (): string => link().bridgeConfig?.settings.find((now) => now.key === s.key)?.value ?? s.value;
-    const set = (value: string): void => void link().setBridgeSetting(s.key, value);
+    const set = (value: string): void => {
+      link().setBridgeSetting(s.key, value);
+      chose(s.key, value);
+    };
     if (isSwitch(s)) return { ...at, kind: 'toggle', get: () => get() === ON, set: (on) => set(on ? ON : OFF) };
     return { ...at, kind: 'choice', options: () => s.options, get, set };
   });

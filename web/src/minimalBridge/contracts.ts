@@ -246,7 +246,7 @@ export interface MinimalBridgePrefs {
   video: Record<string, VideoStreamPrefs>;
   /**
    * True asks for the sound of forwarded screens, for the friend. Off unless chosen: a PC's capture has all
-   * it plays, the lobby's voices included (audio/screenSoundSend.ts).
+   * it plays, the lobby's voices included (audio/pcSound.ts).
    */
   screen_sound?: boolean;
   /**
@@ -254,11 +254,6 @@ export interface MinimalBridgePrefs {
    * are taken for this PC's, which plays it itself.
    */
   screen_sound_here?: boolean;
-  /**
-   * With `screen_sound`, without `screen_sound_here`: the screens are this PC's and are heard from where they
-   * stand. The host is asked not to play its sound and the lobby stays on the headset (audio/lobbyOutput.ts).
-   */
-  screen_sound_room?: boolean;
   stt?: SpeechToTextPrefs;
   tts?: TextToSpeechPrefs;
   /** Additional TTS sources offered to personas beyond `tts`. */

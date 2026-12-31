@@ -559,7 +559,6 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     prefs,
     onChange: (state) => page.onVideo?.(state),
     onSoundProblem: options.onHostedChange,
-    ...(page.lobbyAudio ? { audio: page.lobbyAudio } : {}),
     ...(page.createPeer ? { createPeer: page.createPeer } : {}),
   });
 

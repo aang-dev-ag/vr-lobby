@@ -5,6 +5,7 @@ import { toBase64 } from './speech/bytes.ts';
 import { encodeWyoming } from './speech/wyoming.ts';
 import { createMemoryMinimalStorage, defaultPrefs } from './storage.ts';
 import type { MinimalBridgePrefs } from './contracts.ts';
+import { createServiceStore, sharedOffers } from '../services/store.ts';
 
 describe('createOfferCatalog', () => {
   it('persists models and efforts across agents and discovers HTTP and Wyoming voices plus MCP tools', async () => {
@@ -99,5 +100,64 @@ describe('createOfferCatalog', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('auto-offers manifest tts endpoints without voice_offers while keeping sharing opt-in and excluding stt/mcp', async () => {
+    const probed: string[] = [];
+    const prefs: MinimalBridgePrefs = {
+      ...defaultPrefs(),
+      tts: { protocol: 'openai-http', source: 'kokoro-tts', voice: 'bm_lewis' },
+    };
+    const catalog = createOfferCatalog({
+      storage: createMemoryMinimalStorage(),
+      prefs: () => prefs,
+      onChange: () => {},
+      transport: {
+        manifest: {
+          executables: [],
+          endpoints: [
+            { id: 'kokoro-tts', protocol: 'http', provides: ['tts'] },
+            { id: 'guppi-tts', protocol: 'http', provides: ['tts'] },
+            { id: 'fluidvoice-stt', protocol: 'http', provides: ['stt'] },
+            { id: 't3', protocol: 'http', provides: ['mcp'] },
+          ],
+          video: [],
+          features: { web_fetch: false, open_url: false, file_read: false },
+        },
+        async request(frame) {
+          const asked = frame as unknown as { type: string; id?: string; path_suffix?: string };
+          if (asked.type === 'http.request' && asked.path_suffix === 'voices' && asked.id) {
+            probed.push(asked.id);
+            const voices = asked.id === 'guppi-tts' ? ['guppi'] : ['bm_lewis', 'af_heart'];
+            return {
+              type: 'http.response',
+              req_id: 1,
+              ok: true,
+              status: 200,
+              headers: [],
+              body_b64: toBase64(new TextEncoder().encode(JSON.stringify({ voices }))),
+            } as never;
+          }
+          throw new Error(`unexpected request: ${JSON.stringify(asked)}`);
+        },
+        async openStream() {
+          throw new Error('unexpected stream');
+        },
+      },
+    });
+
+    await catalog.refresh({ voices: true, mcp: false });
+    expect(probed).toEqual(['kokoro-tts', 'guppi-tts']);
+    const offers = catalog.offers([]);
+    expect(offers.voices).toEqual([
+      { id: offerId('kokoro-tts'), name: 'kokoro-tts', voices: ['bm_lewis', 'af_heart'] },
+      { id: offerId('guppi-tts'), name: 'guppi-tts', voices: ['guppi'] },
+    ]);
+    expect(catalog.voicePrefs(offerId('guppi-tts'))).toEqual({ protocol: 'openai-http', source: 'guppi-tts' });
+
+    const services = createServiceStore(null);
+    const shared = sharedOffers({ ...offers, room_tools: [] }, services);
+    expect(shared.voices).toEqual([]);
+    catalog.dispose();
   });
 });

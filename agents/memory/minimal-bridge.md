@@ -122,15 +122,25 @@ the plan's audit of the legacy bridge and its research, not measured on this cod
   Windows, AV1/H.265.
 - A release archive's `FILES` lists what the tray installs, so a release may add a file. A tray older than that
   installs the known names only.
-- "Screen sound" (2026-12-30), set-up in `minimal-bridge/README.md`. A host captures the Windows default device. By
-  default that is the headset (seen in Apollo 0.4.6's log on the owner's PC, `audio_sink` and `virtual_sink` empty), so
-  the capture holds the lobby: the screen is not replayed to the sharer, and the sent copy is cut while the lobby
-  voices the friend or an agent or plays the friend's screen (`audio/screenSoundSend.ts`, `soundGate`). "From the
-  screen" sends `mute_host_audio` (Apollo then makes Steam Streaming Speakers the default: read in its v0.4.6 source)
-  and pins the lobby to the headset with `AudioContext.setSinkId` (`audio/lobbyOutput.ts`); it counts as apart only
-  while the default is seen to be another device. Still leaks in the default set-up: world sounds, earcons, windows'
-  videos. Checked in headless Chromium (`scripts/check-screen-sound.mjs`, both sharing included), not with a real
-  Sunshine or Apollo host or a headset.
+- "Screen sound" (2026-12-30; rules of 2026-12-31), `docs/SCREEN-AUDIO-ARCHITECTURE.md` §5. A host captures the
+  Windows default device, which is the headset the lobby plays on (seen in Apollo 0.4.6's log on the owner's PC,
+  `audio_sink` and `virtual_sink` empty), so a PC's screen sound holds the lobby. The owner had a feedback loop with
+  both sharing, and decided: rules in the page, no capture that leaves the browser out for now, never mute the tab.
+  The rules (`web/src/audio/pcSound.ts`, `screenSounds.ts`): a page either sends its PC's sound or plays the
+  friend's PC sound, never both (who: `pc_sound` claims in `screens`, last explicit choice, host on a tie); one sound
+  per PC; the page that is not heard silences the arriving PC sound while its own lobby plays what the other's
+  plays too (own microphone active, agent voice, world sound, chime, announcer, window video, a `here` screen),
+  plus a tail from the connection's statistics. The sender does not cut, except for a friend whose page is older.
+  The limit, which is by design: while the friend talks or an agent speaks, the friend does not hear the holder's
+  PC; a looping world sound silences it for as long as it runs.
+- A sound section of the peer connection is never closed again: its track is taken out and put back
+  (`screenChannel.ts` `syncSound`). Do not go back to `direction = 'inactive'` and a renegotiation for sound on/off.
+- A new source of lobby sound that both pages play has to say so (`web/src/ui/roomPlaying.ts`, `roomPlays` or
+  `roomPlaysWhile`), or the friend of a sharer hears it twice.
+- Checked in headless Chromium only (`scripts/check-screen-sound.mjs`: marker tones for each PC, each voice and a
+  room sound, 30 s with one sharer and with both, take-overs without a lost frame, the build before on the other
+  side). Not with a real Sunshine or Apollo host or a headset: the 450 ms allowed for the capture path
+  (`CAPTURE_MS`) is an estimate; the checklist is in `docs/SCREEN-AUDIO-ARCHITECTURE.md` §6a.
 
 ## Dependencies (seen with `cargo deny check`, 2026-12-29)
 
@@ -181,14 +191,13 @@ the plan's audit of the legacy bridge and its research, not measured on this cod
   it, so read it before reloading.
 - Record new events with `debugEvent`, on changes only, and nothing that was said or written, or opens something.
 
-## Screen sound "from the screen" (2026-12-30)
+## Screen sound "from the screen" (2026-12-30, removed 2026-12-31)
 
 - With `mute_host_audio`, Apollo makes "Steam Streaming Speakers" the Windows default for as long as the stream runs.
-  The owner then heard nothing at all, the friend's voice included (seen: Apollo's log and the Windows default). The
-  page had asked for it before pinning its `AudioContext`, pinned only once the sound track arrived, and never took
-  the request back. Which of these failed that night is not known: the owner's browser console was not read.
-- Since then it is a trial behind `?screen-sound=room`, and `holdHeadset` pins and checks before the host is asked.
-  Not tried on a headset with Apollo: `AudioContext.sinkId` says which device was asked for, not that it sounds.
+  The owner then heard nothing at all, the friend's voice included (seen: Apollo's log and the Windows default).
+- The mode, its `?screen-sound=room` switch and `lobbyOutput.ts` are removed from the page. The page never sends
+  `mute_host_audio` and never calls `setSinkId`: nothing may change a Windows audio device. The bridge and the
+  sidecar still accept the flag. Do not bring it back without the owner asking.
 - Agents not heard: look first at Room, Persona voices (`vr-lobby.agentVoices` in `localStorage`, off until the player
   turns it on). The page now leaves a "Lobby:" line in the conversation when a line is muted, has no voice or fails.
 

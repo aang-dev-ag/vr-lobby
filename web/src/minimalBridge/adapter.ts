@@ -18,7 +18,6 @@ import type { BridgeVideoState } from '../world/bridgeVideo.ts';
 import type { WorldChange } from '../world/types.ts';
 import { actingPlayer, changeSide, ownWords, peerOfSide } from '../ui/guest.ts';
 import type { PlayerMessage } from './mcp/sessions.ts';
-import { roomSoundTrial } from '../audio/lobbyOutput.ts';
 import { buildBridgeConfig, prefsChange, sttPrefsOf } from './bridgeConfigView.ts';
 import type { FederationManager, MinimalBridgePrefs, MinimalStorage, MinimalTransport } from './contracts.ts';
 import { createBridgeFiles } from './games/bridgeFiles.ts';
@@ -321,8 +320,7 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
       agents: current.acp.providers.providers.map((p) => p.id),
       agent: current.acp.providers.active,
       permissions: current.acp.providers.active === null ? null : current.acp.permissionsOf(current.acp.providers.active),
-      problem: settingProblem || storageProblem || current.video.soundProblem,
-      roomSound: roomSoundTrial(),
+      problem: settingProblem || storageProblem,
     });
     return config;
   };

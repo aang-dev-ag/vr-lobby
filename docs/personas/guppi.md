@@ -83,13 +83,16 @@ You are GUPPI, a non-sentient naval-ops AMI. Speak in clipped, strictly literal,
 
 ## Recommended Voice Setup
 
-Use [`tools/voice-tts/server.py`](../../tools/voice-tts/server.py) on Apple Silicon:
+Use [`tools/voice-tts/server.py`](../../tools/voice-tts/server.py) on Apple Silicon, or a local
+OpenAI-compatible voice-cloning server backed by [`LuxTTS`](https://github.com/ysharma3501/LuxTTS):
 
-- **Primary (`chatterbox`):** Record or prepare a clean, gravelly baritone reference clip (more than 5 seconds, mono WAV) at `~/.config/vr-lobby/voices/guppi.wav`, launch:
-  ```sh
-  uv run tools/voice-tts/server.py --engine chatterbox
-  ```
-  and pick voice `guppi` in the persona editor.
+- **Primary clone (`chatterbox` or `LuxTTS`):** Record or prepare a clean, gravelly baritone reference
+  clip (more than 5 seconds, mono WAV) at `~/.config/vr-lobby/voices/guppi.wav`.
+  - With `chatterbox`: launch `uv run tools/voice-tts/server.py --engine chatterbox` and pick voice `guppi`.
+  - With `LuxTTS`: serve `~/.config/vr-lobby/voices/guppi.wav` on a separate loopback OpenAI-compatible
+    endpoint (for example `id = "guppi-tts"`, `provides = ["tts"]`, `url = "http://127.0.0.1:47792/v1/audio/speech"`)
+    so Kokoro stays running for other personas; add an optional matching `guppi.txt` transcript beside the
+    WAV so LuxTTS skips re-transcribing it. **From GUPPI** picks `guppi` automatically across offered voice servers.
 - **Fast fallback (`kokoro`):** **From GUPPI** automatically selects the best offered
   voice, in the owner's ranking by ear: `bm_lewis` (British male), `am_michael`, `am_adam`,
   `bm_george`. Launch with one of those speakers:

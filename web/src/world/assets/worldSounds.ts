@@ -5,6 +5,7 @@
  */
 import type { WorldChange, WorldEvent, WorldSound, WorldStore } from '../types.ts';
 import type { WorldAssets } from './worldAssets.ts';
+import { roomPlaysWhile } from '../../ui/roomPlaying.ts';
 
 /** More at once are hard to tell apart, and each costs time on the audio thread. The oldest gives way. */
 const MAX_PLAYING = 16;
@@ -74,6 +75,8 @@ export class WorldSounds {
       if (sound) this.set(id, sound, sound.autoplay === true && sound.loop === true);
     }
     this.stops.push(
+      // Both lobbies play the world's sounds: they are left out of the friend's PC sound.
+      roomPlaysWhile(() => this.playing.size > 0),
       opts.store.subscribe((change) => this.onChange(change)),
       opts.assets.subscribe((hash) => {
         if (this.decoded.has(hash)) this.tryWaiting();

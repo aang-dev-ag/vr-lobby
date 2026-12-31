@@ -81,64 +81,34 @@ beside it.
 
 ## Screen sound
 
-In the room's Bridge settings, **Screen sound** says whether a shared screen is heard and where the sharer hears it.
-A change holds at once, also for a screen that is already shown: on, off and another PC's screen leave the picture alone;
-for "from the screen" the page asks for that screen's stream anew by itself, and the screen stays where it is.
+In the room's Bridge settings, **Screen sound** says whether a shared screen is heard and whose it is.
+A change holds at once, also for a screen that is already shown, and leaves the picture alone.
 
 | Choice | The sharer hears their screen | Use it when |
 |---|---|---|
 | On: this PC’s screen | from the PC itself, as usual | the default: nothing on the PC changes |
-| On: this PC, from the screen | from the screen in the room | a trial, offered only where it was turned on (below): a headset on this PC, with Sunshine or Apollo on it |
 | On: another PC’s screen | from the screen in the room | the screen is another computer’s |
 | Off | from the PC itself; the friend hears nothing | |
 
-### Heard from the screen
+Nothing here changes a Windows audio device, and the page never asks the host not to play its own sound. (A trial
+that did, "from the screen", is removed: it left a player hearing nothing on 2026-12-30.)
 
-**A trial, off by default.** On 2026-12-30 it left a player hearing nothing at all, the friend's voice included: the
-host had made the virtual device the default and the lobby was not on the headset. The choice is therefore offered
-only in a browser where it was turned on, with `?screen-sound=room` in the lobby's address or
-`localStorage['vr-lobby.screen-sound-from-screen'] = '1'`; anywhere else a stored "from the screen" is plain "On:
-this PC’s screen". Try it with someone at the PC who can pick the headset again in Windows.
+### One PC's sound in the room at a time
 
-The page asks the host to be silent only after it has put the lobby on the headset and seen it there
-(`holdHeadset`, `web/src/audio/lobbyOutput.ts`), looks again whenever the devices change and twice a second, and
-when the lobby is no longer there it shows the screen again at once with the PC playing its own sound, says so with
-the bridge's settings, and does not try again until the page is loaded anew. What it can see is which device the
-browser says the lobby is on, not whether sound comes out of it.
+A host captures everything its PC plays, and the lobby plays on that same device: the friend's voice, the agents,
+the room's sounds and the friend's screen are all in the capture. Two PCs sending that to each other would howl. So
+the page keeps to three rules (how: [docs/SCREEN-AUDIO-ARCHITECTURE.md §5](../docs/SCREEN-AUDIO-ARCHITECTURE.md#5-one-pcs-sound-in-the-room-at-a-time)):
 
-The page asks the host not to play its sound (Moonlight's "mute host audio"). Sunshine or Apollo then makes a virtual
-device the Windows default for as long as the stream runs, captures that one, and puts the old default back. The page
-keeps the lobby itself (voices, agents, room sounds, the screens) on the headset. So the PC's sound is heard only at
-the screen, and the friend gets none of the lobby back.
+- **One PC is heard at a time.** A page either sends its PC's sound or plays the friend's, never both. The one who
+  chose last is heard: by showing a screen, by turning Screen sound on, or with **Take** in Settings > Sound,
+  where one line says whose PC sound is live. When that player turns it off or leaves, the other's is heard.
+- **One PC, one sound**, however many of its screens are shared.
+- **Nothing is heard twice.** While you talk, an agent speaks, or a room sound, chime or window video plays, your
+  page silences the friend's PC sound for those moments and a little after, because their PC plays those too.
 
-Set up, on the PC that shares:
-
-1. **A virtual audio device.** With Steam installed, "Speakers (Steam Streaming Speakers)" is there and both hosts use
-   it on their own; in Sunshine or Apollo leave **Virtual Sink** and **Audio Sink** empty. Without it, set
-   `virtual_sink` to another virtual device (for example VB-Audio's cable) and restart the host.
-2. **The headset is the Windows default output** when you show the screen (SteamVR usually makes it so). The page keeps
-   the lobby on whatever is the default then.
-3. **The microphone is allowed** for the lobby page: without it the browser names no output devices.
-4. **Screen sound: On: this PC, from the screen**, with the screen shown or before showing it.
-
-Check it: with the screen up, **Settings > System > Sound** shows the virtual device as the output, and music on the PC
-comes from the screen. If the page cannot put or keep the lobby on the headset, it says so and has the PC play as before.
-If the default does not change, the page carries on as "On: this PC’s screen".
-
-- A program set to a particular output (in itself, or in Windows' volume mixer) does not follow the default: it stays
-  flat in that device and nobody else hears it. Set it to "Default".
-- Leave the lobby's browser on "Default" in Windows' volume mixer. The page picks the headset itself.
-- While the screen is up, the volume keys and the taskbar's volume are the virtual device's.
-- The sound comes through the capture, as the picture does, so it is later than the PC's own playing (expect about
-  0.1 s; not measured).
-- If the host ever leaves the virtual device as the default (it crashed, say), pick the headset again in Windows.
-
-### Both players sharing at once
-
-A PC that plays its own sound captures the lobby with it, the friend's screen included, and would send that back. A
-page whose lobby is in its capture therefore does not send its screen's sound while it plays the friend's: one side is
-heard at a time, the one that sounded first (the lobby's host, when both start together), and the other once that is
-quiet for about a second. A PC set up as above is not held back.
+The limit: while the friend talks or an agent speaks, the friend does not hear your PC for those moments. A
+looping room sound or a video left playing in a window keeps it silent for as long as it runs. Another computer's
+screen ("On: another PC’s screen") is not a capture of the PC and is always heard.
 
 ## Tray icon and updates
 
