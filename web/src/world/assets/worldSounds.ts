@@ -22,12 +22,16 @@ export interface WorldSoundsOptions {
   /** Head-related filters; without them only left and right are told apart, which costs far less. */
   hrtf: boolean;
   now?: () => number;
+  /** What this player has that entity's sound multiplied by (audio/soundLevels.ts). */
+  levelOf?: (id: string) => number;
 }
 
 interface Voice {
   source: AudioBufferSourceNode;
   gain: GainNode;
   panner: PannerNode;
+  /** The player's own loudness the gain was last sent towards. */
+  level: number;
   /** On the context's clock, set back by where it started. */
   startedAt: number;
   x: number;
@@ -149,8 +153,8 @@ export class WorldSounds {
     const before = item.sound;
     item.sound = sound;
     if (item.voice) {
-      const { gain, panner, source } = item.voice;
-      gain.gain.setTargetAtTime(sound.volume ?? 1, gain.context.currentTime, FADE_S);
+      const { gain, panner, source, level } = item.voice;
+      gain.gain.setTargetAtTime((sound.volume ?? 1) * level, gain.context.currentTime, FADE_S);
       panner.refDistance = sound.ref_distance ?? 1;
       source.loop = sound.loop === true;
     }
@@ -240,7 +244,8 @@ export class WorldSounds {
     source.buffer = buffer;
     source.loop = sound.loop === true;
     const gain = ctx.createGain();
-    gain.gain.value = sound.volume ?? 1;
+    const level = this.opts.levelOf?.(item.id) ?? 1;
+    gain.gain.value = (sound.volume ?? 1) * level;
     const panner = ctx.createPanner();
     panner.panningModel = this.opts.hrtf ? 'HRTF' : 'equalpower';
     panner.distanceModel = 'inverse';
@@ -248,7 +253,7 @@ export class WorldSounds {
     panner.rolloffFactor = 1;
     source.connect(gain).connect(panner).connect(this.output(ctx));
     const offset = from % buffer.duration;
-    const voice: Voice = { source, gain, panner, startedAt: ctx.currentTime - offset, x: 0, y: 0, z: 0 };
+    const voice: Voice = { source, gain, panner, level, startedAt: ctx.currentTime - offset, x: 0, y: 0, z: 0 };
     const p = this.opts.positionOf(item.id);
     if (p) {
       voice.x = p.x;
@@ -273,7 +278,12 @@ export class WorldSounds {
   /** Once per frame, after the poses. */
   update(): void {
     this.tryWaiting();
-    for (const { id, voice } of this.playing) {
+    for (const { id, sound, voice } of this.playing) {
+      const level = this.opts.levelOf?.(id) ?? 1;
+      if (voice && level !== voice.level) {
+        voice.level = level;
+        voice.gain.gain.setTargetAtTime((sound.volume ?? 1) * level, voice.gain.context.currentTime, FADE_S);
+      }
       const p = this.opts.positionOf(id);
       if (!p || !voice || (p.x === voice.x && p.y === voice.y && p.z === voice.z)) continue;
       voice.x = p.x;

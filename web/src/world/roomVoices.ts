@@ -6,7 +6,10 @@
  * Voices are muted until the player turns them on, and nothing here turns them on for them.
  */
 import type { Vec3Tuple } from '../protocol/packets.ts';
+import { soundLevels } from '../audio/soundLevels.ts';
+import { agentGizmoKey } from './agentGizmo.ts';
 import { AgentVoice, VOICE_MAX_BYTES, type Gaze } from './agentVoice.ts';
+import { theirPuppetGizmos, theirPuppetKey, type TheirPuppet } from './theirPuppetGizmos.ts';
 import { WorldError, type WorldVoiceMessage } from './types.ts';
 import { PlayerTalking, TalkHold, type TalkSigns } from './voiceFloor.ts';
 import { VoiceShare } from './voiceShare.ts';
@@ -32,6 +35,10 @@ export interface RoomVoicesOptions {
   bodyOf: (args: Record<string, unknown>) => string | undefined;
   /** Whether that puppet of this side's is in the room. */
   hasPuppet: (puppet: string) => boolean;
+  /** The agent whose body that puppet of this side's is. */
+  keyOf?: (puppet: string) => string | undefined;
+  /** The friend's puppets that are in the room. */
+  theirPuppets?: () => readonly TheirPuppet[];
   /** '1': the player hears puppets' voices. Anything else, and at first: muted. */
   stored: { read: () => string | null; write: (value: string) => void };
   /** A puppet was slapped, this side's (`own`) or the friend's: take its words away, and quiet its agent where it is this side's. */
@@ -50,6 +57,15 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
         ? { kind: 'puppet', id: speaker.slice(PUPPET_VOICE.length) }
         : { kind: 'agent', id: speaker };
 
+  /** How loud this player has a voice: that of its agent's gizmo, or of the friend's puppet's. */
+  const levelOf = (speaker: string): number => {
+    const { kind, id } = whoOf(speaker);
+    if (kind === 'their') return soundLevels.gain(theirPuppetKey(id));
+    const puppet = kind === 'puppet' ? id : opts.bodyOf({ convo: id, by: id });
+    return soundLevels.gain(agentGizmoKey((puppet !== undefined ? opts.keyOf?.(puppet) : undefined) ?? id));
+  };
+  const theirGizmos = theirPuppetGizmos(() => opts.theirPuppets?.() ?? []);
+
   /** Whether this player talks: agents wait for them, here and on the friend's page. */
   const talking = new PlayerTalking();
   /** The friend's page may be an older one, which says that its player talks for as long as its microphone hears anything. */
@@ -62,6 +78,7 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
       return { x, y, z };
     },
     gaze: opts.gaze,
+    levelOf,
     hrtf: opts.hrtf,
     talking: () => {
       const at = now();
@@ -144,6 +161,8 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
   return {
     agentVoice,
     share,
+    /** The gizmos of the friend's puppets, for how loud they are here. */
+    movables: theirGizmos,
     get on(): boolean {
       return on;
     },

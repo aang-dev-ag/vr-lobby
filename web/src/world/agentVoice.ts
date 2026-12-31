@@ -69,6 +69,8 @@ export interface AgentVoiceOptions {
   hrtf: boolean;
   /** Whether this player or the friend is talking: no agent speaks then. */
   talking?: () => boolean;
+  /** What this player has that speaker's voice multiplied by (audio/soundLevels.ts). */
+  levelOf?: (speaker: string) => number;
   /** A sample was asked for by the player: it takes no turn, and is not held. */
   isSample?: (speaker: string) => boolean;
   now?: () => number;
@@ -84,8 +86,8 @@ interface Speaking {
   startedAt: number;
   /** Null: it is heard in no place. */
   panner: PannerNode | null;
-  /** How loud it is by where the player looks. Null as the panner is. */
-  gain: GainNode | null;
+  /** How loud it is: by where the player looks, where it has a place, and by what they set. */
+  gain: GainNode;
   /** The loudness the gain was last sent towards. */
   level: number;
   x: number;
@@ -152,6 +154,10 @@ export class AgentVoice {
     return this.opts.isSample?.(speaker) ?? false;
   }
 
+  private levelOf(speaker: string): number {
+    return this.opts.levelOf?.(speaker) ?? 1;
+  }
+
   /** Cuts short who has to be quiet, ends the turns that are over, and lets in who may speak now. */
   private takeTurns(): void {
     const ctx = this.opts.context();
@@ -216,7 +222,8 @@ export class AgentVoice {
     const source = ctx.createBufferSource();
     source.buffer = next.buffer;
     const head = this.opts.headOf(speaker);
-    const said: Speaking = { source, ...next, startedAt: ctx.currentTime, panner: null, gain: null, level: 1, x: head?.x ?? 0, y: head?.y ?? 0, z: head?.z ?? 0 };
+    const gain = ctx.createGain();
+    const said: Speaking = { source, ...next, startedAt: ctx.currentTime, panner: null, gain, level: this.levelOf(speaker), x: head?.x ?? 0, y: head?.y ?? 0, z: head?.z ?? 0 };
     if (head) {
       const panner = ctx.createPanner();
       panner.panningModel = this.opts.hrtf ? 'HRTF' : 'equalpower';
@@ -227,15 +234,13 @@ export class AgentVoice {
       panner.positionY.value = head.y;
       panner.positionZ.value = head.z;
       // What begins while the player looks elsewhere begins quietly.
-      const gain = ctx.createGain();
-      said.level = gazeGain(this.opts.gaze(), head);
-      gain.gain.value = said.level;
+      said.level *= gazeGain(this.opts.gaze(), head);
       source.connect(gain).connect(panner).connect(ctx.destination);
       said.panner = panner;
-      said.gain = gain;
     } else {
-      source.connect(ctx.destination);
+      source.connect(gain).connect(ctx.destination);
     }
+    gain.gain.value = said.level;
     source.onended = () => {
       this.unplug(said);
       if (entry.now !== said) return;
@@ -262,7 +267,7 @@ export class AgentVoice {
 
   private unplug({ source, gain, panner }: Speaking): void {
     source.disconnect();
-    gain?.disconnect();
+    gain.disconnect();
     panner?.disconnect();
   }
 
@@ -270,11 +275,11 @@ export class AgentVoice {
   update(): void {
     this.takeTurns();
     for (const [speaker, { now }] of this.speakers) {
-      if (!now?.panner || !now.gain) continue;
-      const t = now.panner.context.currentTime;
+      if (!now) continue;
+      const t = now.gain.context.currentTime;
       // A body that is gone leaves its voice where it last was.
-      const head = this.opts.headOf(speaker);
-      if (head && (head.x !== now.x || head.y !== now.y || head.z !== now.z)) {
+      const head = now.panner && this.opts.headOf(speaker);
+      if (now.panner && head && (head.x !== now.x || head.y !== now.y || head.z !== now.z)) {
         now.x = head.x;
         now.y = head.y;
         now.z = head.z;
@@ -282,7 +287,7 @@ export class AgentVoice {
         now.panner.positionY.setTargetAtTime(head.y, t, 0.015);
         now.panner.positionZ.setTargetAtTime(head.z, t, 0.015);
       }
-      const level = gazeGain(this.opts.gaze(), now);
+      const level = this.levelOf(speaker) * (now.panner ? gazeGain(this.opts.gaze(), now) : 1);
       if (Math.abs(level - now.level) < GAZE_STEP) continue;
       // The gain eases from wherever it has got to: no step is heard.
       now.gain.gain.setTargetAtTime(level, t, level > now.level ? GAZE_UP_S : GAZE_DOWN_S);

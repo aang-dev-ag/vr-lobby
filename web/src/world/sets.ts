@@ -16,6 +16,15 @@ export function groupTag({ tags }: Pick<WorldEntity, 'tags'>): string | null {
   return tags?.includes(PROTOTYPE_TAG) ? (tags.find((t) => t.startsWith('p-')) ?? null) : null;
 }
 
+export const worldKey = (id: string): string => `world:${id}`;
+export const groupKey = (tag: string): string => `group:${tag}`;
+
+/** The key of the gizmo that an entity is moved, and its sound set, by. */
+export function gizmoKey(entity: Pick<WorldEntity, 'id' | 'tags'>): string {
+  const tag = groupTag(entity);
+  return tag === null ? worldKey(entity.id) : groupKey(tag);
+}
+
 /**
  * Whether an entity is scenery, which the players arrange by a gizmo. What is played with is not: what a
  * hand can pick up, what physics or a script moves, and what only notices overlaps (a goal).

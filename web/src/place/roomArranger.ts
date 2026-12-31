@@ -42,9 +42,12 @@ function standing(bounds: Readonly<{ width: number; height: number; depth: numbe
 
 /** Whether a change can alter which world things there are to move; where they are is read from them. */
 function changesMembers(change: WorldChange): boolean {
-  if (change.kind === 'update') return 'tags' in change.patch || 'body' in change.patch || 'grabbable' in change.patch;
+  if (change.kind === 'update') return 'tags' in change.patch || 'body' in change.patch || 'grabbable' in change.patch || 'sound' in change.patch;
   return change.kind === 'spawn' || change.kind === 'remove' || change.kind === 'reset';
 }
+
+/** Scenery, and whatever makes sound: its mute and volume are in its gizmo's menu. */
+const hasGizmo = (entity: WorldEntity): boolean => isArrangeable(entity) || entity.sound !== undefined;
 
 export function createRoomArranger(options: RoomPlacementOptions, book: PlacementBook, moved: (item: PlacementItem) => void): Arranger {
   const { scene, desk } = options;
@@ -101,13 +104,13 @@ export function createRoomArranger(options: RoomPlacementOptions, book: Placemen
         group.members.push(entity);
         continue;
       }
-      if (!isArrangeable(entity)) continue;
+      if (!hasGizmo(entity)) continue;
       let movable = entities.get(entity.id);
       if (!movable) entities.set(entity.id, (movable = worldMovable(entity.id, deps)));
       list.push(movable);
     }
     // What is all played with, such as a lone ball, has no gizmo: hands and physics move it.
-    for (const { members, movable } of groups.values()) if (members.some(isArrangeable)) list.push(movable);
+    for (const { members, movable } of groups.values()) if (members.some(hasGizmo)) list.push(movable);
     return list;
   }
 

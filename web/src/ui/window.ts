@@ -1,3 +1,4 @@
+import type { SoundLevel } from './soundOptions.ts';
 import * as THREE from 'three';
 import type { Placement } from '../protocol/packets.ts';
 import { openSpot } from '../scene/openSpot.ts';
@@ -173,6 +174,15 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
 
   get title(): string {
     return this.content.title;
+  }
+
+  /** The mute and volume of the videos it shows, for its gizmo's menu; null when it shows none with sound. */
+  get videoSound(): SoundLevel | null {
+    return this.videos.sound;
+  }
+
+  setVideoSound(patch: Partial<SoundLevel>): void {
+    this.videos.setSound(patch);
   }
 
   get shared(): boolean {

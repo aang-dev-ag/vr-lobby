@@ -65,6 +65,31 @@ describe('a thing of the agent world', () => {
   });
 });
 
+describe('a thing that makes sound', () => {
+  const sound = { asset: 'a'.repeat(64) };
+  const ids = (movable: { options?(): readonly { id: string }[] }): string[] => (movable.options?.() ?? []).map((o) => o.id);
+
+  it('has a mute button and a volume slider in its menu, one that does not has neither', async () => {
+    const { store, view, runtime, book, frame } = await makeRoom();
+    store.spawn({ ...PILLAR });
+    store.spawn({ ...PILLAR, id: 'bell', sound });
+    frame();
+    expect(ids(worldMovable('pillar', { store, runtime, view, book }))).toEqual([]);
+    expect(ids(worldMovable('bell', { store, runtime, view, book }))).toEqual(['sound-mute', 'sound-volume']);
+  });
+
+  it('stands over a set that is all played with, which has a gizmo for its sound alone', async () => {
+    const { store, view, runtime, book, frame } = await makeRoom();
+    store.spawn({ id: 'horn', pos: [1, 1, -1], grabbable: true, tags: ['g-horns'], shape: { kind: 'box', size: [0.2, 0.2, 0.2] }, sound });
+    frame();
+    const movable = groupMovable('g-horns', [store.get('horn')!], { store, runtime, view, book });
+    expect(ids(movable)).toEqual(['sound-mute', 'sound-volume']);
+    const top = movable.top(new THREE.Vector3());
+    expect([top.x, top.z]).toEqual([1, -1]);
+    expect(Number.isFinite(top.y)).toBe(true);
+  });
+});
+
 describe('what was built as one set', () => {
   const lane = (): Thing[] => [
     { name: 'sign', specs: make.sign([1, 0, 0], 'Bowling') },
