@@ -10,20 +10,14 @@ describe('the Screen sound setting', () => {
     expect(after('on')).toMatchObject({ screen_sound: true, screen_sound_here: false });
     expect(after('here')).toMatchObject({ screen_sound: true, screen_sound_here: true });
     expect(after('off')).toMatchObject({ screen_sound: false, screen_sound_here: false });
-    expect(after('room')).toMatchObject({ screen_sound: true, screen_sound_here: false, screen_sound_room: true });
-    expect(after('on')).toMatchObject({ screen_sound_room: false });
   });
 
-  it('offers "from the screen" only on trial, and shows one stored as plain "On" otherwise', () => {
+  it('no longer offers "from the screen": one a browser still has stored is plain "On"', () => {
     const manifest = { endpoints: [], executables: [], video: [{ id: 'pc', control: true }], features: {} } as unknown as Manifest;
-    const prefs: MinimalBridgePrefs = { version: 1, video: {}, auto_approve: false, lend: false, remotes: [], screen_sound: true, screen_sound_room: true };
-    const sound = (roomSound?: boolean) => {
-      const { settings } = buildBridgeConfig({ manifest, primary: manifest, remotes: [], prefs, agents: [], agent: null, permissions: null, problem: '', ...(roomSound === undefined ? {} : { roomSound }) });
-      const found = settings.find((s) => s.key === 'video.sound')!;
-      return { value: found.value, options: found.options.map((o) => o.value) };
-    };
-    expect(sound()).toEqual({ value: 'on', options: ['on', 'here', 'off'] });
-    expect(sound(true)).toEqual({ value: 'room', options: ['on', 'room', 'here', 'off'] });
+    const prefs = { version: 1, video: {}, auto_approve: false, lend: false, remotes: [], screen_sound: true, screen_sound_room: true } as MinimalBridgePrefs;
+    const { settings } = buildBridgeConfig({ manifest, primary: manifest, remotes: [], prefs, agents: [], agent: null, permissions: null, problem: '' });
+    const found = settings.find((s) => s.key === 'video.sound')!;
+    expect({ value: found.value, options: found.options.map((o) => o.value) }).toEqual({ value: 'on', options: ['on', 'here', 'off'] });
   });
 });
 

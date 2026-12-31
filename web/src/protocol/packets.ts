@@ -127,10 +127,27 @@ export interface WireScreen extends Placement {
    */
   sound_mid?: string;
   /**
-   * With `sound_mid`: true when the sound holds nothing its sender's lobby plays; false when it may, and its
-   * sender cuts it while playing the receiver's screen sound. A build without it neither sends nor reads this.
+   * With `sound_mid`: true when the sound is another computer's; false when it is a capture of the sender's PC,
+   * which holds what its lobby plays. A build without it neither sends nor reads this, and its sound is taken
+   * for its PC's.
    */
   sound_clean?: boolean;
+}
+
+/** What a page says of its PC's sound, in every `screens` message (audio/pcSound.ts). */
+export interface PcSoundClaim {
+  /** It shares a screen of its PC with sound. */
+  want: boolean;
+  /** When its player last chose to be the one heard: a count both pages carry forward, not a time. */
+  at: number;
+}
+
+/** The most a claim's count is taken to be. */
+export const MAX_PC_SOUND_AT = 1e12;
+
+export function isPcSoundClaim(value: unknown): value is PcSoundClaim {
+  const claim = value as PcSoundClaim | null;
+  return typeof claim === 'object' && claim !== null && typeof claim.want === 'boolean' && Number.isInteger(claim.at) && claim.at >= 0 && claim.at <= MAX_PC_SOUND_AT;
 }
 
 /** One chunk of the two pages' talk about personas (persona/peer.ts, docs/PERSONAS.md §5). */
@@ -212,6 +229,14 @@ export type ControlMessage =
       type: 'screens';
       peer_id: number;
       screens: WireScreen[];
+      /**
+       * Whether the sender shares its PC's sound, and when its player last chose to be the one heard: one PC's
+       * sound is in the room at a time (audio/pcSound.ts). A build without it neither sends nor reads this.
+       */
+      pc_sound?: PcSoundClaim & {
+        /** The sender does not know the receiver's: it answers with its own list. */
+        ask?: boolean;
+      };
     }
   | PanelMessage
   | {
@@ -698,7 +723,7 @@ function isPointer(v: Record<string, unknown>): boolean {
 }
 
 function isScreenList(v: Record<string, unknown>): boolean {
-  return isPeerId(v.peer_id) && Array.isArray(v.screens) && v.screens.length <= MAX_SHARED_SCREENS && v.screens.every(isWireScreen);
+  return isPeerId(v.peer_id) && Array.isArray(v.screens) && v.screens.length <= MAX_SHARED_SCREENS && v.screens.every(isWireScreen) && (v.pc_sound === undefined || (isPcSoundClaim(v.pc_sound) && ['undefined', 'boolean'].includes(typeof (v.pc_sound as { ask?: unknown }).ask)));
 }
 
 function isPersonaChunk(v: Record<string, unknown>): boolean {

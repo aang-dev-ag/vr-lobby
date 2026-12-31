@@ -10,6 +10,7 @@ import {
 } from './avatar/index.ts';
 import { GAME_VOICE_GRACE_MS, GAME_VOICE_REASON, GameVoice } from './audio/gameVoice.ts';
 import { playEarcon } from './audio/earcon.ts';
+import { MIC_HEARD_MS, MIC_HEARD_RMS, roomPlays } from './ui/roomPlaying.ts';
 import { SpatialVoiceEngine } from './audio/spatialVoice.ts';
 import {
   BUILD_ID,
@@ -1864,7 +1865,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       ...questions.link,
       takeScreenshot,
       onVideo: (video) => screenControls.onBridgeVideo(video),
-      lobbyAudio: () => voiceEngine.ensureContext(),
       rules: savedGames.agentRules,
       friendBehaviors,
       gamesFolder,
@@ -2623,6 +2623,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     world.view.update(dtSec, listener.pos);
     world.media.sounds.update();
     roomVoices.update({ held: talk.holding, heard: localFace.speaking && voiceOn(), friend: voiceEngine.getRemoteAudioPeak(`peer-${remotePeerId}`) });
+    // The friend's lobby plays our voice, breaths and quiet words too: left out of their PC's sound for that long.
+    if ((localFace.speaking || localFace.rms > MIC_HEARD_RMS) && voiceOn()) roomPlays('mic', MIC_HEARD_MS);
     watchSlaps(worldMs);
     voicePicker.update();
     settings.update(lobbyScene.getListenerPose().pos, nowMs);
@@ -3403,6 +3405,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     readers.dispose();
     pinned.dispose();
     screenLink.dispose();
+    screenControls.dispose();
     aiPanel.dispose();
     changes.dispose();
     room.arranger.dispose();

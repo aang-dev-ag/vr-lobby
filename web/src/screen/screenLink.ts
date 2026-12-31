@@ -134,7 +134,11 @@ export function createScreenLink(opts: ScreenLinkOptions) {
       if (shared.update(worldMs)) opts.controls().share();
       guest.update();
     },
-    peerLeft: (): void => guest.peerLeft(),
+    peerLeft: (): void => {
+      guest.peerLeft();
+      // Their PC is no longer heard: ours is, when it waited.
+      opts.controls().hearFriend([], true);
+    },
     dispose(): void {
       shared.dispose();
       guest.dispose();
