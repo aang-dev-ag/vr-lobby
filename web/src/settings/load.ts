@@ -6,6 +6,7 @@ import { serviceCatalog } from '../services/catalog.ts';
 import { services } from '../services/store.ts';
 import { createAgentSettings, type Question } from './agentAccess.ts';
 import { createConfigDoor, type ConfigDoorPage } from './configDoor.ts';
+import { menuLayout } from './menuLayout.ts';
 import { createPageSettings, type PageAccess } from './pageSettings.ts';
 import { quickSettings } from './quick.ts';
 
@@ -22,13 +23,16 @@ export function makeSettings(page: SettingsPage) {
   return {
     registry,
     agents: createAgentSettings(registry, page.ask),
-    quick: () => quickSettings(registry),
+    quick: () => quickSettings(registry, menuLayout()),
+    /** What the wrist menu's first tab is: the settings at hand, or the button that opens the menu. */
+    home: () => menuLayout().wrist,
     door: createConfigDoor({
       stage: page.stage,
       registry,
-      shown: (section) => {
-        if (section === 'games') page.lookForGames();
+      shown: (sections) => {
+        if (sections.includes('games')) page.lookForGames();
       },
+      layout: menuLayout,
       notes: () => ({ problem: page.link().bridgeConfig?.problem ?? '', note: page.link().settingNote }),
       services: () => ({ list: serviceCatalog(page.link().bridgeConfig), friend: services.friend?.name ?? null }),
     }),

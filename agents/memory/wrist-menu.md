@@ -76,3 +76,16 @@ rows with `wrap`, so the layout does it at every width, also while the corner is
 
 Unverified on a headset: pulling the corner in VR, and whether painting the largest canvas (about twice the one it
 opens with) on a changed setting costs a frame. Checked by tests and by pictures of the window at four widths.
+
+## Each player arranges their own menu (2026-12-31, player's request)
+
+The player found the settings on the wrist and in the window "too much" and wants them in one place; the friend may
+want it otherwise. So the arrangement is a document per player in the browser's store
+([docs/MENU-LAYOUT.md](../../docs/MENU-LAYOUT.md), `settings/menuLayout.ts`), chosen with `menu.arrangement`:
+`split` (as before, the default), `one` (no Home page on the wrist; its first tab opens the window, which starts
+with a Home tab), or `mine` (their document, written by an agent to `menu.document`).
+
+- A new setting needs nothing for it: it is in the room's tabs, and under *More* in a player's own.
+- The window's tabs are no longer `SECTIONS` but `arrange()`; `ConfigModel.section` is a tab id.
+- "One place" was my reading of "in one place that I can pop out": the window, opened from the wrist. Not confirmed
+  by the player, and unverified on a headset.

@@ -39,6 +39,8 @@ export function createSettings(page: SettingsPage) {
     /** The config menu, to the scene. */
     panel,
     quick: (): readonly QuickSetting[] => made?.quick() ?? [],
+    /** Whether the wrist menu has the settings at hand, or only the button that opens the menu (menuLayout.ts). */
+    home: (): 'settings' | 'button' => made?.home() ?? 'settings',
     write(key: string, value: string): void {
       made?.registry.write(key, value);
     },

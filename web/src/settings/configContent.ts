@@ -4,7 +4,8 @@
  */
 import { Button, Card, Column, Label, Slider, Text, Toggle, Window, type UiContent, type UiElement } from '../ui/elements.ts';
 import { servicesBody, type ServicesModel } from '../services/view.ts';
-import { grouped, inMenuOrder, readSetting, sectionLabel, sectionWords, SECTIONS, type SectionId, type Setting } from './registry.ts';
+import { arrange, placesOf, type MenuLayout, type MenuTab } from './menuLayout.ts';
+import { inMenuOrder, readSetting, type SectionId, type Setting } from './registry.ts';
 import { SEARCH, searchSettings } from './search.ts';
 
 /** The text setting being typed into, or the search field (`SEARCH`). */
@@ -15,7 +16,8 @@ export interface Editing {
 }
 
 export interface ConfigActions {
-  section: (id: SectionId) => void;
+  /** Shows a tab (`MenuTab.id`). */
+  section: (id: string) => void;
   write: (key: string, value: string) => void;
   /** Starts typing into a text setting. */
   edit: (setting: Setting) => void;
@@ -30,7 +32,10 @@ export interface ConfigActions {
 
 export interface ConfigModel {
   services: ServicesModel;
-  section: SectionId;
+  /** How this player has their menu arranged (menuLayout.ts). */
+  layout: MenuLayout;
+  /** The tab on show (`MenuTab.id`); one that is not there shows the first. */
+  section: string;
   settings: readonly Setting[];
   editing: Editing | null;
   /** Why the last change was not made. */
@@ -126,23 +131,39 @@ function line(setting: Setting, beside: readonly Setting[], model: ConfigModel, 
   );
 }
 
+/** The menu as the player has it arranged: its tabs, the one on show, and the one the services are listed on. */
+function menuOf(model: ConfigModel): { tabs: MenuTab[]; tab: MenuTab; services: MenuTab } {
+  const tabs = arrange(model.settings, model.layout);
+  // The services have pages of their own, listed at the end of Setup, or of the last tab where there is no Setup.
+  return { tabs, tab: tabs.find((tab) => tab.id === model.section) ?? tabs[0]!, services: tabs.find((tab) => tab.id === 'setup') ?? tabs.at(-1)! };
+}
+
 /** The settings a search goes through: all that the menu shows, with the words they are found by. */
 function searched(model: ConfigModel) {
   const names = new Map(model.services.list.map((service) => [service.ref, service.name]));
-  return inMenuOrder(model.settings)
+  const menu = menuOf(model);
+  // Where each stands: its tab and group. Those at hand are found where they are at home.
+  const places = placesOf(menu.tabs);
+  const placeOf = (s: Setting): { tab: MenuTab; group: string } => places.get(s) ?? (s.beside !== undefined ? places.get(model.settings.find((other) => other.key === s.beside)!) : undefined) ?? { tab: menu.services, group: s.group };
+  // In the order of the menu. The room's own order also has what stands on a service's page in its place.
+  const all = model.layout.tabs ? [...new Set([...places.keys(), ...inMenuOrder(model.settings)])] : inMenuOrder(model.settings);
+  return all
     .filter((s) => !s.hidden)
-    .map((setting) => ({
-      setting,
-      key: setting.key,
-      label: setting.label,
-      help: setting.help,
-      group: setting.group,
-      section: sectionWords(setting.section),
-      keywords: setting.keywords,
-      options: setting.kind === 'choice' ? setting.options().map((o) => o.name) : undefined,
-      // Where it is: its tab and group, or the service whose page it is on.
-      where: `${sectionLabel(setting.section)} › ${(setting.service && names.get(setting.service)) || setting.group}`,
-    }));
+    .map((setting) => {
+      const { tab, group } = placeOf(setting);
+      return {
+        setting,
+        key: setting.key,
+        label: setting.label,
+        help: setting.help,
+        group,
+        section: tab.words,
+        keywords: setting.keywords,
+        options: setting.kind === 'choice' ? setting.options().map((o) => o.name) : undefined,
+        // Where it is: its tab and group, or the service whose page it is on.
+        where: `${tab.label} › ${(setting.service && names.get(setting.service)) || group}`,
+      };
+    });
 }
 
 /** What a search found, the best first: each a row to change it there and then, under where it is in the menu. */
@@ -177,17 +198,17 @@ export function configContent(model: ConfigModel, actions: ConfigActions): UiCon
   const beside = (s: Setting): Setting[] => model.settings.filter((other) => other.beside === s.key);
   const row = (s: Setting, where?: string): UiElement => line(s, beside(s), model, actions, where);
   const searching = model.query.trim() !== '';
-  // The services have pages of their own, listed at the end of Setup.
-  const cards = (section: SectionId): UiElement[] => grouped(model.settings.filter((s) => s.service === undefined), section).map(([group, settings]) => Card(group, settings.map((s) => row(s))));
-  const service = model.section === 'setup' && model.services.open !== null;
+  const menu = menuOf(model);
+  const cards = menu.tab.groups.map(([group, settings]) => Card(group, settings.map((s) => row(s))));
+  const services = menu.tab === menu.services;
   const body = searching
     ? results(model, row)
-    : service
+    : services && model.services.open !== null
       ? servicesBody(model.services, model.settings, actions.service, row)
-      : [...cards(model.section), ...(model.section === 'setup' ? servicesBody(model.services, model.settings, actions.service, row) : [])];
+      : [...cards, ...(services ? servicesBody(model.services, model.settings, actions.service, row) : [])];
   return {
     ...Window('Settings', [cardsOf(body)]),
-    chips: SECTIONS.map(({ id, label }) => ({ id, label, on: !searching && id === model.section, press: () => actions.section(id) })),
+    chips: menu.tabs.map(({ id, label }) => ({ id, label, on: !searching && id === menu.tab.id, press: () => actions.section(id) })),
     header: [searchField(model, actions), ...(model.problem ? [Text(model.problem, 'warn')] : []), ...(model.note ? [Text(model.note)] : [])],
   };
 }
@@ -195,7 +216,20 @@ export function configContent(model: ConfigModel, actions: ConfigActions): UiCon
 /** Everything the content shows, to tell whether it has to be drawn again. */
 export function configKey(model: ConfigModel): string {
   const searching = model.query.trim() !== '';
-  const shown = (searching ? found(model).map((hit) => hit.setting) : model.settings.filter((s) => s.section === model.section))
+  const menu = menuOf(model);
+  const services = menu.tab === menu.services;
+  const on = new Set(menu.tab.groups.flatMap(([, settings]) => settings));
+  // With those of the tab, what stands beside one of them, and on the services' tab what is on their pages.
+  const here = (s: Setting): boolean => on.has(s) || (s.beside !== undefined && [...on].some((other) => other.key === s.beside)) || (services && s.service !== undefined);
+  const shown = (searching ? found(model).map((hit) => hit.setting) : model.settings.filter(here))
     .map((s) => [s.key, s.group, s.label, s.help, s.kind === 'action' ? s.button() : readSetting(s), s.kind === 'choice' ? s.options().map((o) => [o.value, o.name, o.look?.picture !== undefined]) : null]);
-  return JSON.stringify([model.section, model.query, model.editing, model.problem, model.note, shown, model.section === 'setup' ? model.services : null]);
+  const tabs = menu.tabs.map((tab) => [tab.id, tab.label]);
+  const groups = menu.tab.groups.map(([group, settings]) => [group, settings.map((s) => s.key)]);
+  return JSON.stringify([menu.tab.id, tabs, groups, model.query, model.editing, model.problem, model.note, shown, services ? model.services : null]);
+}
+
+/** The sections the settings on show are of, for what is only looked for while it is shown (the games folder). */
+export function sectionsShown(model: ConfigModel): SectionId[] {
+  if (model.query.trim() !== '') return [];
+  return [...new Set(menuOf(model).tab.groups.flatMap(([, settings]) => settings.map((s) => s.section)))];
 }
