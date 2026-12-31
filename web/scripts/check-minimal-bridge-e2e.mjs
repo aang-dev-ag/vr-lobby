@@ -5,8 +5,9 @@
  *   node scripts/check-minimal-bridge-e2e.mjs        in web/
  *
  * The page's sources are bundled with Vite into a temporary site, so that the Origin, the WebSocket,
- * IndexedDB, the workers and the lazy chunks are a browser's. A scripted ACP agent is the hosted agent,
- * and this script is its MCP client. `CHROME` names another Chromium, `MINIMAL_BRIDGE_BIN` another
+ * IndexedDB, the workers and the lazy chunks are a browser's. A scripted ACP agent is what the personas run
+ * on, and this script is its MCP client. Personas are asked for by the page's own persona controller, and
+ * what it asks the player is answered yes. `CHROME` names another Chromium, `MINIMAL_BRIDGE_BIN` another
  * bridge. Needs no Playwright.
  *
  * Exit codes: 0 = pass, 1 = failed, 3 = Chromium not found.
@@ -23,7 +24,8 @@ import { build } from 'vite';
 
 const WEB = fileURLToPath(new URL('../', import.meta.url));
 const BRIDGE_DIR = join(WEB, '..', 'minimal-bridge');
-const BINARY = process.env.MINIMAL_BRIDGE_BIN ?? join(BRIDGE_DIR, 'target', 'debug', 'vr-lobby-minimal-bridge');
+const TARGET = process.env.CARGO_TARGET_DIR ?? join(BRIDGE_DIR, 'target');
+const BINARY = process.env.MINIMAL_BRIDGE_BIN ?? join(TARGET, 'debug', `vr-lobby-minimal-bridge${process.platform === 'win32' ? '.exe' : ''}`);
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.wasm': 'application/wasm' };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -74,9 +76,12 @@ async function freePort() {
   return port;
 }
 
-/** A scripted ACP agent: it writes down the MCP server it was given, for this script to be its client. */
+/**
+ * A scripted ACP agent: it writes down the MCP server it was given, for this script to be its client, and every
+ * prompt it is sent.
+ */
 const AGENT = `
-import { writeFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 const out = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
 createInterface({ input: process.stdin }).on('line', (line) => {
@@ -85,8 +90,11 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     out({ id, result: { protocolVersion: 1, agentInfo: { title: 'E2E' }, agentCapabilities: { mcpCapabilities: { http: true } } } });
   } else if (method === 'session/new') {
     writeFileSync(process.argv[2], JSON.stringify(params.mcpServers));
-    out({ id, result: { sessionId: 'e2e-session' } });
-  } else if (method === 'session/prompt') out({ id, result: { stopReason: 'end_turn' } });
+    out({ id, result: { sessionId: 'e2e-session-' + process.pid } });
+  } else if (method === 'session/prompt') {
+    appendFileSync(process.argv[2] + '.prompts', JSON.stringify(params.prompt) + '\\n');
+    out({ id, result: { stopReason: 'end_turn' } });
+  }
   else if (id !== undefined && method) out({ id, result: {} });
 });
 `;
@@ -103,21 +111,52 @@ function harnessSource() {
 import { parseAgentFragment } from ${src('world/agentLink.ts')};
 import { createBridgeLink } from ${src('world/bridgeRouter.ts')};
 import { createWorldStore } from ${src('world/worldStore.ts')};
+import { createPersonas } from ${src('persona/controller.ts')};
+import { indexedKeyStorage, loadPersonKey } from ${src('persona/identity.ts')};
+import * as THREE from ${JSON.stringify(join(WEB, 'node_modules', 'three', 'build', 'three.module.js'))};
 
 const store = createWorldStore({ localPeerId: 0, engines: () => ['simple'], send: () => {} });
 const statuses = [];
+let state = null;
+let personas = null;
 const link = createBridgeLink({
   store,
   getPlayers: () => ({ marker: 'e2e-player' }),
   listEngines: () => ['simple'],
   onSay: () => {},
-  onStatus: (state) => statuses.push(state),
+  // Every caller has its puppet, as the page sees to it (world/agentBodies.ts).
+  asyncOps: { agent_body: async () => ({ puppet: 'p1' }) },
+  onStatus: (next) => statuses.push(next),
+  onPersonaBridge: (up) => personas.bridge(up),
+  onPersona: (message) => {
+    if (message.type === 'persona.state') state = message;
+    // The owner says yes, for good.
+    const asked = message.type === 'persona.prompt' ? message.prompt : null;
+    if (asked) setTimeout(() => link.sendPersona({ type: 'persona.answer', id: asked.id, allow: true, session: false }));
+    personas.frame(message);
+  },
+});
+const nothing = () => {};
+personas = createPersonas({
+  scene: new THREE.Scene(),
+  head: () => ({ pos: new THREE.Vector3(0, 1.5, 0), forward: new THREE.Vector3(0, 0, -1) }),
+  key: loadPersonKey(indexedKeyStorage()),
+  storage: localStorage,
+  field: { open: nothing, setSelection: nothing, clear: nothing, close: nothing, element: () => null, guestLabel: () => null, ownerBusy: () => false, guestIdle: () => false, edit: nothing },
+  sendPeer: nothing,
+  fingerprints: () => [],
+  friendName: () => 'them',
+  sendBridge: (frame) => link.sendPersona(frame),
+  say: nothing,
+  friendAgentSays: nothing,
 });
 store.spawn({ id: 'e2e-ball', pos: [0, 1, 1], shape: { kind: 'sphere', size: [0.1] } });
 window.e2e = {
   parseAgentFragment,
   link,
   statuses,
+  personas,
+  state: () => state,
   storage: () => import(${src('minimalBridge/storage.ts')}),
   transport: () => import(${src('minimalBridge/transport.ts')}),
 };
@@ -261,7 +300,7 @@ async function main() {
     servers.push(trap);
     const trapPort = await listen(trap);
 
-    console.log('Bundling the page from web/src …');
+    console.log('Bundling the page from web/src â€¦');
     const site = await buildSite(work);
     const pages = staticServer(site);
     servers.push(pages);
@@ -342,11 +381,35 @@ roots = [${JSON.stringify(root)}]
     assert.equal(await browser.run(() => window.e2e.link.answerScript({ id: 'x', allow: true })), false);
     passed('desktopConvo() and answerScript() are false');
 
-    // 2. /mcp: HTTP -> Rust -> WebSocket -> the page -> back.
-    await until(() => existsSync(mcpFile), 'the hosted agent to be given the room’s MCP server');
+    // 2. An empty room: no agent runs by itself, also not for what is said there.
+    const inRoom = () => browser.run(() => (window.e2e.link.sessions?.open ?? []).map((o) => ({ key: o.key, name: o.name })));
+    const roomNames = async () => (await inRoom()).map((o) => o.name);
+    const front = () => browser.run(() => window.e2e.link.sessions?.front);
+    const heard = () => (existsSync(`${mcpFile}.prompts`) ? readFileSync(`${mcpFile}.prompts`, 'utf8') : '');
+    await until(() => browser.run(() => Boolean(window.e2e.state()?.assistant)), 'the Assistant to be offered');
+    await sleep(500);
+    assert.ok(!existsSync(mcpFile), 'an agent was started with nobody in the room');
+    assert.deepEqual(await inRoom(), []);
+    await browser.run(() => window.e2e.link.sendRequest('words into an empty room'));
+    await sleep(500);
+    assert.ok(!existsSync(mcpFile), 'words into an empty room started an agent');
+    assert.deepEqual(await inRoom(), []);
+    const unanswered = await browser.run(() => window.e2e.link.chat.map((m) => ({ text: m.text, taken: m.taken_by !== undefined || m.agent !== undefined })));
+    assert.deepEqual(unanswered, [{ text: 'words into an empty room', taken: false }]);
+    passed('nothing runs in an empty room; what is said there is listed, and taken by nobody');
+    await browser.run(() => window.e2e.personas.callAssistant(() => {}));
+    await until(async () => (await inRoom()).length === 1, 'the Assistant to stand');
+    await until(() => browser.run(() => window.e2e.link.hostedAgent?.status === 'idle'), 'the Assistant to be ready');
+    assert.deepEqual(await roomNames(), ['Assistant']);
+    await browser.run(() => window.e2e.link.sendRequest('first words'));
+    await until(() => heard().includes('first words'), 'the Assistant to hear the first words');
+    passed('the Assistant, once called, stands and hears what is said');
+
+    // /mcp: HTTP -> Rust -> WebSocket -> the page -> back.
+    await until(() => existsSync(mcpFile), 'the hosted agent to be given the roomâ€™s MCP server');
     const [server] = JSON.parse(readFileSync(mcpFile, 'utf8'));
     assert.match(server.url, new RegExp(`^http://127\\.0\\.0\\.1:${port}/mcp\\?tag=acp-`));
-    passed('the page spawned the ACP agent through exec and gave it /mcp?tag=acp-…');
+    passed('the page spawned the ACP agent through exec and gave it /mcp?tag=acp-â€¦');
     const mcp = mcpClient(server.url);
     const init = await mcp('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } });
     assert.ok(init.serverInfo?.name);
@@ -356,10 +419,10 @@ roots = [${JSON.stringify(root)}]
     for (const name of ['world_get', 'ui_recipes', 'ui_set']) assert.ok(names.includes(name), `tools/list lacks ${name}`);
     passed(`mcp tools/list: ${names.length} tools`);
     const world = await mcp('tools/call', { name: 'world_get', arguments: {} });
-    assert.notEqual(world.isError, true);
+    assert.notEqual(world.isError, true, world.content.map((c) => c.text ?? '').join(''));
     const worldText = world.content.map((c) => c.text ?? '').join('');
     assert.ok(worldText.includes('e2e-ball') && worldText.includes('e2e-player'), worldText.slice(0, 500));
-    passed('mcp tools/call world_get returns the page’s own world store');
+    passed('mcp tools/call world_get returns the pageâ€™s own world store');
     const guide = await mcp('tools/call', { name: 'ui_recipes', arguments: { name: 'guide' } });
     assert.notEqual(guide.isError, true);
     const guideText = guide.content.map((c) => c.text ?? '').join('');
@@ -389,7 +452,18 @@ roots = [${JSON.stringify(root)}]
     assert.ok((await chunks()).some((n) => /^linkWorker-.*\.js$/.test(n)), 'the link worker chunk was not loaded');
     passed('link.fetchLink("hello.txt") reads through fs.read and the link worker');
 
-    // A reload keeps the preference and takes up the agent's process rather than starting another.
+    // Two stand, and the first of them is in front.
+    await browser.run(() => window.e2e.link.sendPersona({ type: 'persona.start', persona: window.e2e.state().assistant, fresh: true }));
+    await until(async () => (await inRoom()).length === 2, 'a second Assistant to stand');
+    await until(() => browser.run(() => window.e2e.link.hostedAgent?.status === 'idle'), 'the second to be ready');
+    const stood = await inRoom();
+    assert.deepEqual(stood.map((o) => o.name), ['Assistant', 'Assistant 2']);
+    assert.equal(await browser.run((key) => window.e2e.link.frontConvo(key), stood[0].key), true);
+    await until(async () => (await front()) === stood[0].key, 'the first to be in front');
+    // The page writes a little after a change.
+    await sleep(1000);
+
+    // A reload keeps the preference and takes up the agents' processes rather than starting others.
     rmSync(mcpFile);
     await open();
     await browser.run(({ url, token: t }) => window.e2e.link.connect(url, t), pairing);
@@ -397,6 +471,26 @@ roots = [${JSON.stringify(root)}]
     const lend = await browser.run(() => window.e2e.link.bridgeConfig.settings.find((s) => s.key === 'lend').value);
     assert.equal(lend, 'on');
     passed('after a page reload the setting is still on');
+    const back = async () => {
+      await until(async () => (await inRoom()).length === 2 && (await front()) === stood[0].key, 'both to stand again, the same one in front');
+      assert.deepEqual(await inRoom(), stood);
+      assert.ok(!existsSync(mcpFile), 'the reloaded page opened a new session instead of taking the old one up');
+    };
+    await back();
+    passed('after a page reload the instances stand again, in the same order, with the same one in front');
+
+    // Words said at once, before anybody stands again, are for the one that was in front.
+    await sleep(1000);
+    await open();
+    await browser.run(async ({ url, token: t }) => {
+      window.e2e.link.connect(url, t);
+      while (!window.e2e.link.sendRequest('said right after the reload')) await new Promise((r) => setTimeout(r, 5));
+    }, pairing);
+    await until(() => heard().includes('said right after the reload'), 'the words said at once to be heard');
+    await back();
+    const chat = await browser.run(() => window.e2e.link.chat.filter((m) => m.text === 'said right after the reload').map((m) => ({ convo: m.convo, lost: m.undelivered === true })));
+    assert.deepEqual(chat, [{ convo: stood[0].key, lost: false }]);
+    passed('what is said right after a reload reaches the one that was in front');
     await browser.run(() => window.e2e.link.disconnect());
 
     // 3. exec over the real transport: a process outlives the connection.
@@ -431,12 +525,12 @@ roots = [${JSON.stringify(root)}]
       return { handles: listed.handles, truncated: attached.truncated, replay, after: lines.at(-1).line };
     });
     assert.ok(again.handles.some((h) => h.handle_id === spawned.handle && h.id === 'echo'));
-    assert.equal(again.handles.filter((h) => h.id === 'agent').length, 1, 'the reloaded page started a second agent');
+    assert.equal(again.handles.filter((h) => h.id === 'agent').length, 2, 'a reloaded page started another agent');
     assert.ok(!existsSync(mcpFile), 'the reloaded page opened a new session instead of attaching');
     assert.deepEqual(again.replay, [[0, 'echo:first']]);
     assert.equal(again.truncated, false);
     assert.equal(again.after, 'echo:second');
-    passed('after disconnect: exec.list, exec.attach replays seq 0, the process still answers; one agent process only');
+    passed('after disconnect: exec.list, exec.attach replays seq 0, the process still answers; one agent process for each instance');
 
     // 4. The boundaries, asked of the bridge itself.
     const bounded = await browser.run(async (target) => {
