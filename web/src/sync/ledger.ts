@@ -101,7 +101,13 @@ function settled(entry: Entry): Entry {
   return removed(entry) ? { born: entry.born, dead: [...entry.dead].sort(), fields: {} } : { ...entry, dead: [...entry.dead].sort() };
 }
 
-function mergeField(mine: FieldState | undefined, theirs: FieldState | undefined): FieldState {
+/**
+ * Which side stands where two changes did not see each other while the two players are in the room together:
+ * there nobody is asked. Without it, as when the two meet, that is a conflict.
+ */
+export type Stands = 'mine' | 'theirs';
+
+function mergeField(mine: FieldState | undefined, theirs: FieldState | undefined, stands?: Stands): FieldState {
   if (!theirs) return mine!;
   if (!mine) return { value: theirs.value, v: theirs.v };
   if (same(mine.value, theirs.value)) return { value: mine.value, v: join(mine.v, theirs.v) };
@@ -109,23 +115,25 @@ function mergeField(mine: FieldState | undefined, theirs: FieldState | undefined
   if (newer) return { value: theirs.value, v: theirs.v };
   // They have not seen mine, and mine has seen theirs: theirs is old news.
   if (covers(mine.v, theirs.v) && !covers(theirs.v, mine.v)) return { value: mine.value, v: mine.v };
+  // Both sides arrive at the same value and version, each from its own end. A conflict that waits for a pick stays one.
+  if (stands && !mine.other) return { value: stands === 'mine' ? mine.value : theirs.value, v: join(mine.v, theirs.v) };
   return { value: mine.value, v: mine.v, other: { value: theirs.value, v: theirs.v } };
 }
 
 /** What this side holds after hearing what the other one holds. */
-export function merge(mine: Entry | undefined, theirs: Entry): Entry {
+export function merge(mine: Entry | undefined, theirs: Entry, stands?: Stands): Entry {
   if (!mine) return settled({ born: theirs.born, dead: theirs.dead, fields: Object.fromEntries(Object.entries(theirs.fields).map(([k, f]) => [k, { value: f.value, v: f.v }])) });
   const dead = withDead(mine.dead, theirs.dead);
   if (mine.born !== theirs.born) {
     const mineGone = dead.includes(mine.born);
     const theirsGone = dead.includes(theirs.born);
-    if (mineGone && !theirsGone) return merge(undefined, { ...theirs, dead });
+    if (mineGone && !theirsGone) return merge(undefined, { ...theirs, dead }, stands);
     if (theirsGone && !mineGone) return settled({ ...mine, dead });
     // Made apart under one id: compared like two copies of one thing, under the same `born` on both sides.
   }
   const born = mine.born === theirs.born ? mine.born : [mine.born, theirs.born].sort()[0]!;
   const fields: Entry['fields'] = {};
-  for (const key of new Set([...Object.keys(mine.fields), ...Object.keys(theirs.fields)])) fields[key] = mergeField(mine.fields[key], theirs.fields[key]);
+  for (const key of new Set([...Object.keys(mine.fields), ...Object.keys(theirs.fields)])) fields[key] = mergeField(mine.fields[key], theirs.fields[key], stands);
   return settled({ born, dead, fields });
 }
 

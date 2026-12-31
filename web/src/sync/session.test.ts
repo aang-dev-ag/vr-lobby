@@ -47,7 +47,7 @@ function load(store: Store, peerId: number, send: (msg: unknown) => void): Page 
 }
 
 /** Joins the two: the world protocol first, then the comparison, as main.ts does. */
-function meet(a: Store, b: Store): [Page, Page] {
+function meet(a: Store, b: Store, together = false): [Page, Page] {
   const pages: Page[] = [];
   const toWorld = (to: number) => (msg: unknown) => wire.push(() => pages[to]!.world.handleMessage(structuredClone(msg)));
   pages[0] = load(a, 0, toWorld(1));
@@ -66,6 +66,8 @@ function meet(a: Store, b: Store): [Page, Page] {
       }),
       ledger: page.store.opened(ledgerKind),
       replica: i === 0 ? 'a' : 'b',
+      stands: () => i === 0,
+      together,
       send: (chunk: SyncChunk) => wire.push(() => pages[1 - i]!.session!.receive(structuredClone(chunk))),
       onTaken: (kind) => {
         if (kind === 'room') page.keeper.compared(i === 0);
@@ -155,6 +157,49 @@ describe('two copies of the room', () => {
     await settle();
     expect([saved(a), saved(b), live(host), live(guest)]).toEqual([['one:#0000ff'], ['one:#0000ff'], ['one:#0000ff'], ['one:#0000ff']]);
     expect([host.session!.conflicts(), guest.session!.conflicts()]).toEqual([[], []]);
+    part(host, guest);
+  });
+
+  it('asks nothing about changes that cross on the way while the two are together', async () => {
+    vi.useFakeTimers();
+    const [a, b] = [await makeStore(), await makeStore()];
+    const STEPS = 12;
+    const [host, guest] = meet(a, b);
+    await settle();
+    host.world.spawn(ball('one'));
+    await settle();
+    // A rule set recolours it faster than the copies are sent, so each page writes down another colour at times.
+    const color = (step: number): string => `#0000${step.toString(16).padStart(2, '0')}`;
+    for (let step = 1; step <= STEPS; step++) {
+      host.world.update('one', { material: { color: color(step) } });
+      // What is sent takes up to 50 ms to arrive.
+      await vi.advanceTimersByTimeAsync(50);
+      deliver();
+      await vi.advanceTimersByTimeAsync(50);
+    }
+    await settle();
+    await settle();
+    expect([host.session!.conflicts(), guest.session!.conflicts()]).toEqual([[], []]);
+    expect([saved(a), saved(b), live(host), live(guest)]).toEqual(Array.from({ length: 4 }, () => [`one:${color(STEPS)}`]));
+    expect(a.opened(ledgerKind).get('room/one')).toEqual(b.opened(ledgerKind).get('room/one'));
+    part(host, guest);
+  });
+
+  it('asks nothing when a live update renews a page, and the host’s stands', async () => {
+    vi.useFakeTimers();
+    const [a, b] = [await makeStore(), await makeStore()];
+    alone(a).spawn(ball('one'));
+    let [host, guest] = meet(a, b);
+    await settle();
+    part(host, guest);
+    // What the two copies were left with by a swap in the middle of changes.
+    alone(a).update('one', { material: { color: '#00ff00' } });
+    alone(b).update('one', { material: { color: '#0000ff' } });
+    [host, guest] = meet(a, b, true);
+    await settle();
+    await settle();
+    expect([host.session!.conflicts(), guest.session!.conflicts()]).toEqual([[], []]);
+    expect([saved(a), saved(b)]).toEqual([['one:#00ff00'], ['one:#00ff00']]);
     part(host, guest);
   });
 

@@ -124,6 +124,15 @@ for a shared thing, sent. Nothing is merged letter by letter, and no text CRDT (
 The stored copies are compared **when the two players join**. They can differ after time apart, or because of a
 fault. While both are there, saved changes pass to the other as they are made, as objects and placements do now.
 
+**Only joining can ask a player.** Once a kind has been compared, the two are together and the live room is what
+counts. Each page writes down what it sees there on its own, half a second behind, so when something changes
+several times a second (a rule set recolouring a screen) the two pages write down different values that did not
+see each other. That is not two players disagreeing: the host's value stands, as in the live room, both pages
+arrive at the same value and version, and nobody is asked. The same holds for the whole exchange after a live
+update renewed one of the pages while the friend was there (`again` in its `hello`): they were not apart. A
+conflict found at joining, and not yet picked, stays one. Before 2026-12-31 every such crossing was a conflict,
+which froze that object's saved copy and asked again after every burst of changes.
+
 Each field of a shared record carries a small version vector `{replica: counter}`, so the comparison tells which
 of three cases it is:
 
