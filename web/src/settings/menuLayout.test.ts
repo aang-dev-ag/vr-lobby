@@ -86,7 +86,7 @@ describe('the tabs of the window', () => {
     expect(tabs[1]!.groups.map(([group, rows]) => [group, keys(rows)])).toEqual([['Hear', ['sound.thing.music', 'sound.thing.video', 'sound.microphone']]]);
     expect(tabs.at(-1)).toMatchObject({ id: MORE_TAB });
     expect(tabs.at(-1)!.groups.map(([group, rows]) => [group, keys(rows)])).toEqual([
-      ['Games: Table and shelf', ['room.game_table']],
+      ['Assets: Table and shelf', ['room.game_table']],
       ['Moving: Where you are', ['comfort.height_cm']],
     ]);
   });

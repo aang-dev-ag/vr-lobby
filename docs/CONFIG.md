@@ -86,10 +86,10 @@ are there only while their thing is: a screen, a bridge, a persona in front.
 | | Your personas | `agents.manage` | |
 | | The persona you face | `agents.model`, `agents.effort` | |
 | | Ask first | `agents.permissions` | yes |
-| Games | Table and shelf | `room.game_table`\* | |
+| Assets | Table and shelf | `room.game_table`\* | |
 | | | `games.load`, `games.shelf` | yes |
-| | Games your personas made | `games.saved.<game>`, `games.delete.<game>` | |
-| | Games in your games folder | `games.saved.<game>` | |
+| | Folders | `games.new_folder` | |
+| | Games, Art, Experiments, and a group for every added folder | `games.saved.<name>`, `games.delete.<name>`, `games.folder.<name>` | |
 | Moving | Where you are | `comfort.recentre`\*, `comfort.height_cm` | |
 | | Turning | `comfort.turning`, `.snap_angle`, `.turn_speed` | |
 | | Walking | `comfort.walking`, `.walking_speed`, `.forward`, `.walking_stick` | |

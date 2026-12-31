@@ -737,13 +737,24 @@ that starts and stops it without an agent, also after a reload. A saved game sta
 build everything itself: spawn in the script, or in a rule on `start`. Give each of its entities the `tag` (a `g-` one
 also gives the game [one gizmo](#gizmos-what-the-players-can-move)): stopping the game from the menu unloads the set and
 removes them. `assets` are the hashes its entities use; their files are stored with the game and put back before it
-starts. There is room for 6 games with titles of up to 28 characters and 3 million characters of storage together;
-saving under a name again replaces that game. `rules_list` gives them as `saved` (name, title, running), and
-`rules_unload` with `"forget": true` deletes one, loaded or not. Do either only when the player asks.
+starts. There is room for 48 saved things with titles of up to 28 characters and 3 million characters of storage
+together; saving under a name again replaces that game. `rules_list` gives them as `saved` (name, title, running, and
+`in`, its folder), and `rules_unload` with `"forget": true` deletes one, loaded or not. Do either only when the player
+asks.
+
+**Art, experiments and folders.** The player's menu has a tab **Assets** with a folder for games, one for art, one for
+experiments, and those the players or their agents add (12 at most). Anything worth keeping is saved as a game is: a
+set that builds it. `"in"` in `save` names its folder, for example
+`"save": { "title": "Sunset Drive", "tag": "g-sunset", "in": "art" }`; a name that is no folder yet makes one, and
+without `in` it goes to `games`. Saved again without `in`, a thing stays where it is. Its switch on the menu brings it
+back at any time, built where its script puts it: write positions from `world.players().local` if it should stand in
+front of the player. The player moves a thing with **Folder of …** beside its switch and makes a folder with **Add a
+folder**; an agent does the same with `settings_set` of `games.folder.<name>` and `games.new_folder`. What was saved
+before there were folders is in `games`, or in the folder its title names before a colon ("Art: Sunset Drive").
 
 #### The games folder
 
-A game can also be files in a folder on the player's computer. It is then on their menu (**All settings**, **Games**)
+A game can also be files in a folder on the player's computer. It is then on their menu (**All settings**, **Assets**)
 beside the saved games, with no agent and nothing to run:
 
 ```
@@ -760,6 +771,7 @@ games/<folder>/<script files>
 | `script` | The rule script: a file in the game's folder, or below it with `/`; never `..` or an absolute path. UTF-8, at most 64 KiB. Required |
 | `name` | Name of the rule set. Without it the folder's name, which then has to be one: lower-case letters, digits, `-` and `_`, at most 48 |
 | `shared` | `true`: the friend's page runs a [copy](#shared-scripts) |
+| `in` | Its folder of the Assets tab, such as `art`. Without it `games`; the player can file it elsewhere on the menu |
 | `tag` | Entities with it are removed when the game is stopped. A `g-` tag also gives the game [one gizmo](#gizmos-what-the-players-can-move) |
 | `vars` | First values, as for `rules_load` (at most 64) |
 | `behaviors` | At most 8 [behaviors](#behaviors-scripts-kept-by-name) that come with the game: `name`, `about` (one line of at most 300 characters), `vars` (at most 16) and `script`, a file as above |

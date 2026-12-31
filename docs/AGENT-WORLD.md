@@ -289,8 +289,8 @@ talk through events. The copies share nothing but the world.
 stays in the list as stopped, so that the agent can see it and ask before loading it again.
 
 **Saved games** (`web/src/world/rules/savedGames.ts`). `rules_load` with `save` keeps the set's source, its first
-variables and the files of the assets it names in the browser's `localStorage`, under a title. The wrist menu shows a
-button for each (6 at most) in its Custom games drawer: pressing it puts the assets back and loads the set, or unloads it and removes the entities
+variables and the files of the assets it names in the page's store, under a title. The menu's Assets tab has a
+switch for each (48 at most), in folders (games, art, experiments and added ones, `assetFolders.ts`): pressing it puts the assets back and loads the set, or unloads it and removes the entities
 that carry the game's tag. This is the one way a set outlives a reload, and it takes a press by the player: nothing
 starts by itself. The save is checked before the set is loaded and written only after it loaded, so a set that does
 not run is not kept. Saved games are local to the player whose agent saved them.
