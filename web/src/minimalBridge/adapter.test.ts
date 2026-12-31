@@ -160,8 +160,6 @@ describe('the Minimal Bridge link', () => {
       'video.sound',
       'stt',
       'tts',
-      'voice.openai-http:whisper',
-      'voice.oneshot-file:say',
       'mcp.whisper',
       'lend',
       'auto_approve',
@@ -595,7 +593,7 @@ describe('the agents and voices of a second bridge', () => {
     await idle('mac-bridge/opencode');
     expect(link.providers.providers.map((p) => p.id)).toEqual(['mac-bridge/opencode', 'mac-bridge/antigravity', 'mac-bridge/pi']);
     expect(setting('remote.mac-bridge')?.value).toBe('on');
-    expect(values('stt')).toEqual(['off', 'openai-batch:mac-bridge/fluidvoice-stt', 'openai-batch:mac-bridge/kokoro-tts']);
+    expect(values('stt')).toEqual(['off', 'openai-batch:mac-bridge/fluidvoice-stt']);
     expect(values('tts')).toContain('openai-http:mac-bridge/kokoro-tts');
     expect(link.bridgeConfig?.facts.find((f) => f.label === 'Bridges')?.value).toBe('mac-bridge (connected)');
     expect((await storage.get('prefs', 'prefs'))?.remotes).toEqual([{ id: 'mac-bridge', kind: 'tunneled', endpoint_id: 'mac-bridge', token: '' }]);

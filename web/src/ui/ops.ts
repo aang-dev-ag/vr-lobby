@@ -16,6 +16,8 @@ export type Op =
   | { op: 'icon'; x: number; y: number; size: number; icon: StatusIcon; color: string }
   /** A picture that is ready to be drawn. */
   | { op: 'image'; x: number; y: number; w: number; h: number; image: CanvasImageSource }
+  /** A tile of controls.ts, lit like a box while it is pointed at. */
+  | { op: 'tile'; x: number; y: number; w: number; h: number; label: string; selected: boolean; picture?: HTMLCanvasElement; swatch: readonly string[]; hit: number }
   /** A place the window lays something of its own over, such as a video; nothing is drawn for it. */
   | { op: 'live'; x: number; y: number; w: number; h: number; slot: string };
 

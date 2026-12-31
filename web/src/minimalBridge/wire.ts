@@ -17,6 +17,11 @@ export const MINIMAL_CLOSE_REPLACED = 4409;
  */
 export type ExecutableKind = "stdio-lines" | "oneshot-file" | "stdio-bytes" | "pty";
 
+/**
+ * What a program or an endpoint is for, where its configuration says. The page sorts its choices by it.
+ */
+export type Provides = "stt" | "tts" | "mcp";
+
 export type ExecutableManifest = { id: string, kind: ExecutableKind, 
 /**
  * The folder it runs in, where one is configured.
@@ -25,11 +30,19 @@ cwd?: string,
 /**
  * `exec.spawn` may set its variables and folders (protocol 2).
  */
-page_env?: boolean, };
+page_env?: boolean, 
+/**
+ * What it is for, if the configuration says. An added field: an older page ignores it.
+ */
+provides?: Array<Provides>, };
 
 export type EndpointProtocol = "http" | "ws" | "tcp" | "udp";
 
-export type EndpointManifest = { id: string, protocol: EndpointProtocol, };
+export type EndpointManifest = { id: string, protocol: EndpointProtocol, 
+/**
+ * What it is for, if the configuration says. An added field: an older page ignores it.
+ */
+provides?: Array<Provides>, };
 
 export type VideoSourceManifest = { id: string, 
 /**

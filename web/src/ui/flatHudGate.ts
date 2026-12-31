@@ -62,3 +62,33 @@ export function gameShelfLabel(wanted: boolean, games: number | null, outdated: 
   if (outdated) return 'Game Shelf: update helper';
   return ready ? 'Game Shelf: loading…' : 'Game Shelf: waiting for helper';
 }
+
+export interface ShelfState {
+  wanted: boolean;
+  helper: { shelfOutdated: boolean; state: string };
+  games: ReadonlyArray<{ appId: number }> | null;
+  theirs: ReadonlyArray<{ appId: number }> | null;
+  problem: string | null;
+  /** How many games wait for the player's tick. */
+  undecided: () => number;
+}
+
+/** What the shelf is doing, and what the button that reads the games says. */
+export function gameShelfText({ wanted, helper, games, theirs, problem, undecided }: ShelfState): { gamesLabel: string; gamesStatus: string } {
+  if (!wanted) return { gamesLabel: 'Load my games', gamesStatus: 'Puts your VR games on the table' };
+  const status = (): string => {
+    if (helper.shelfOutdated) return 'Helper is too old: update it under PC & connection';
+    if (helper.state !== 'ready' && !games) {
+      return helper.state === 'connecting' ? 'Looking for the helper…' : 'Helper not running: start it on the page';
+    }
+    if (problem && !games?.length) return problem;
+    if (!games) return 'Reading your Steam games…';
+    // Nothing is offered without the player's tick, and the tick list is on the page.
+    const waiting = undecided();
+    if (waiting > 0) return `${waiting} waiting for your OK on the page`;
+    if (games.length === 0) return 'No games to offer';
+    const both = games.filter((g) => theirs?.some((r) => r.appId === g.appId)).length;
+    return `${games.length} on the table` + (theirs ? `, ${both} you both have` : '');
+  };
+  return { gamesLabel: games ? 'Reload my games' : 'Load my games', gamesStatus: status() };
+}

@@ -20,6 +20,18 @@ pub enum ExecutableKind {
     Pty,
 }
 
+/// What a program or an endpoint is for, where its configuration says. The page sorts its choices by it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum Provides {
+    /// Writes down speech.
+    Stt,
+    /// Speaks text.
+    Tts,
+    /// An MCP server.
+    Mcp,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 pub struct ExecutableManifest {
     pub id: String,
@@ -32,6 +44,10 @@ pub struct ExecutableManifest {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub page_env: bool,
+    /// What it is for, if the configuration says. An added field: an older page ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub provides: Option<Vec<Provides>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
@@ -51,6 +67,10 @@ pub enum EndpointProtocol {
 pub struct EndpointManifest {
     pub id: String,
     pub protocol: EndpointProtocol,
+    /// What it is for, if the configuration says. An added field: an older page ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub provides: Option<Vec<Provides>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]

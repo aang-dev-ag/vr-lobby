@@ -300,8 +300,7 @@ at 1.5 m:
 
 | | Host | Guest | Shared screens |
 |---|---|---|---|
-| Side by side (the usual layout) | `x = -0.62, z = 1.95` | `x = 0.62, z = 1.95` | near `x = ±1.05, y = 1.5, z = -0.35` |
-| Facing inwards | `x = -0.78, z = 1.72` | `x = 0.78, z = 1.72` | near `x = ±1.25, y = 1.54, z = -0.55` |
+| Seats | `x = -0.62, z = 1.95` | `x = 0.62, z = 1.95` | near `x = ±1.05, y = 1.5, z = -0.35` |
 
 So:
 

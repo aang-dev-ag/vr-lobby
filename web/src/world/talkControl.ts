@@ -142,7 +142,7 @@ export function createTalkControl(opts: TalkControlOptions) {
       const friends = opts.friends();
       // Their persona needs nothing of this player's: no agent and no bridge.
       if (friends && 'listen' in friends) return null;
-      if (!opts.on()) return 'Not sent: personas are off. Turn them on under Bridge on the wrist menu.';
+      if (!opts.on()) return 'Not sent: personas are off. Turn them on under All settings, Personas.';
       if (opts.link().state !== 'connected') return 'Not sent: the lobby bridge is not connected.';
       if (!opts.link().canListen) return 'Not sent: speech is not set up in the lobby bridge ([stt] in its configuration).';
       // The friend's agent is faced: it is theirs to talk to, and nobody else is meant, so nothing is recorded.

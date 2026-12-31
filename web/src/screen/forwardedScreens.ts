@@ -4,7 +4,7 @@
  * The link to the bridge itself is world/bridgeVideo.ts.
  */
 import { keyEvents, type KeyEvent, type KeyStroke } from '../protocol/keys.ts';
-import type { ScreenMenu } from '../xr/wristMenu.ts';
+import type { ScreenMenu } from '../xr/menu/types.ts';
 import type { BridgeVideoState } from '../world/bridgeVideo.ts';
 import type { AgentInput } from './desktopAgent.ts';
 

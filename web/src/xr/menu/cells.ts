@@ -47,29 +47,3 @@ export function pageCount(items: number, each: number): number {
 }
 
 export const clampPage = (wanted: number, items: number, each: number): number => Math.min(pageCount(items, each) - 1, Math.max(0, wanted));
-
-export interface PickList {
-  title: string;
-  back: MenuTarget;
-  /** `target` null: it cannot be chosen now. */
-  options: ReadonlyArray<{ name: string; selected: boolean; target: MenuTarget | null; dim?: boolean }>;
-  page: number;
-  perPage: number;
-  /** `<turn>:prev` and `<turn>:next` turn the pages. */
-  turn: 'pick_page' | 'bridge_page';
-}
-
-/** A list to choose one of, in place of a page's own content. */
-export function pickList({ title, back, options, page, perPage, turn }: PickList): Widget[] {
-  const y = BODY_Y;
-  const out: Widget[] = [
-    button({ x: PAD, y, w: 220, h: 72 }, back, '‹ Back', { center: true }),
-    { kind: 'text', style: 'label', text: title, rect: { x: PAD + 248, y: y + 20, w: INNER_W - 248, h: 32 } },
-  ];
-  const at = clampPage(page, options.length, perPage);
-  options.slice(at * perPage, (at + 1) * perPage).forEach((option, i) => {
-    out.push(button(row(y + 88 + i * 92, 82), option.target, option.name, { tone: option.selected ? 'on' : 'plain', dim: option.dim === true }));
-  });
-  pager(out, y + 88 + perPage * 92, at, pageCount(options.length, perPage), `${turn}:prev`, `${turn}:next`);
-  return out;
-}

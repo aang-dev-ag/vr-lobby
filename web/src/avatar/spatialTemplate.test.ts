@@ -28,22 +28,20 @@ describe('SpatialTemplate', () => {
     expect(local[2]).toBeCloseTo(0, 6);
     expect(yawFromQuat(applyRigToQuat(rig, quatFromYaw(headYaw)))).toBeCloseTo(0, 6);
 
-    for (const layout of ['co-watch', 'conversational'] as const) {
-      for (const seatIndex of [0, 1]) {
-        const tpl = new SpatialTemplate(layout);
-        const seat = getSeatAnchor(layout, seatIndex);
-        // What peers see (seat ∘ wire delta) ...
-        const world = tpl.toWorldPose(seatIndex, local, applyRigToQuat(rig, quatFromYaw(headYaw)));
-        expect(world.position[0]).toBeCloseTo(seat.position[0], 6);
-        expect(world.position[1]).toBeCloseTo(SHARED_EYE_HEIGHT_M, 6);
-        expect(world.position[2]).toBeCloseTo(seat.position[2], 6);
-        expect(yawFromQuat(world.quaternion)).toBeCloseTo(seat.yawRad, 6);
-        // ... is exactly where the local view is rendered from (world rig ∘ tracked head).
-        const viewed = applyRigToPoint(rigToWorld(seat, rig), headPos);
-        expect(viewed[0]).toBeCloseTo(world.position[0], 6);
-        expect(viewed[1]).toBeCloseTo(world.position[1], 6);
-        expect(viewed[2]).toBeCloseTo(world.position[2], 6);
-      }
+    for (const seatIndex of [0, 1]) {
+      const tpl = new SpatialTemplate();
+      const seat = getSeatAnchor(seatIndex);
+      // What peers see (seat ∘ wire delta) ...
+      const world = tpl.toWorldPose(seatIndex, local, applyRigToQuat(rig, quatFromYaw(headYaw)));
+      expect(world.position[0]).toBeCloseTo(seat.position[0], 6);
+      expect(world.position[1]).toBeCloseTo(SHARED_EYE_HEIGHT_M, 6);
+      expect(world.position[2]).toBeCloseTo(seat.position[2], 6);
+      expect(yawFromQuat(world.quaternion)).toBeCloseTo(seat.yawRad, 6);
+      // ... is exactly where the local view is rendered from (world rig ∘ tracked head).
+      const viewed = applyRigToPoint(rigToWorld(seat, rig), headPos);
+      expect(viewed[0]).toBeCloseTo(world.position[0], 6);
+      expect(viewed[1]).toBeCloseTo(world.position[1], 6);
+      expect(viewed[2]).toBeCloseTo(world.position[2], 6);
     }
   });
 
@@ -73,12 +71,9 @@ describe('SpatialTemplate', () => {
     expect(turned.yawRad - rig.yawRad).toBeCloseTo(Math.PI / 6, 6);
   });
 
-  it('separates conversational and co-watch seats symmetrically without overlap', () => {
-    for (const layout of ['co-watch', 'conversational'] as const) {
-      const a = getSeatAnchor(layout, 0);
-      const b = getSeatAnchor(layout, 1);
-      const dist = Math.hypot(a.position[0] - b.position[0], a.position[2] - b.position[2]);
-      expect(dist).toBeGreaterThan(1.0);
-    }
+  it('seats the two symmetrically without overlap', () => {
+    const [a, b] = [getSeatAnchor(0), getSeatAnchor(1)];
+    expect(a.position[0]).toBeCloseTo(-b.position[0], 6);
+    expect(b.position[0] - a.position[0]).toBeGreaterThan(1.0);
   });
 });

@@ -1,5 +1,4 @@
 import { EMPTY_VIEW } from '../../diag/diagnostics.ts';
-import { DEFAULT_COMFORT } from '../comfort.ts';
 import type { MenuState } from './types.ts';
 
 /** A lobby as the menu is told of it, with little going on; tests change what they are about. */
@@ -7,13 +6,7 @@ export function menuState(more: Partial<MenuState> = {}): MenuState {
   return {
     mic: { muted: false, paused: false },
     friend: { connected: false, name: 'Alex' },
-    layout: 'co-watch',
-    gameTable: false,
-    gamesLabel: 'Load games',
-    gamesStatus: '',
-    helperLabel: 'Helper',
-    helperStatus: '',
-    bridge: { note: 'Turn your agent on', config: null },
+    quick: [],
     talkLabel: 'Talk',
     talkStatus: '',
     talking: false,
@@ -21,12 +14,8 @@ export function menuState(more: Partial<MenuState> = {}): MenuState {
     pictureStatus: '',
     pictures: [],
     agent: { on: true, paired: true, link: 'connected', count: 1 },
-    voices: false,
-    savedGames: [],
     clipboard: { target: null, note: 'Click a text field or open a controllable screen', items: [] },
-    screen: { status: '', sources: [], mouse: true, mouseStatus: '' },
     diagnostics: EMPTY_VIEW,
-    settings: DEFAULT_COMFORT,
     ...more,
   };
 }
@@ -36,21 +25,11 @@ export function fullMenuState(): MenuState {
   return menuState({
     friend: { connected: true, name: 'A friend with quite a long name indeed' },
     dictation: { canUndo: true },
-    bridge: {
-      note: '',
-      assistant: { running: true },
-      config: {
-        problem: 'config.toml was not taken',
-        facts: Array.from({ length: 14 }, (_, i) => ({ label: `Fact ${i}`, value: 'value' })),
-        settings: Array.from({ length: 9 }, (_, i) => ({
-          key: `k${i}`,
-          label: `Setting ${i}`,
-          value: 'v0',
-          options: Array.from({ length: 9 }, (_, j) => ({ value: `v${j}`, name: `Value ${j}` })),
-        })),
-      },
-    },
-    savedGames: Array.from({ length: 6 }, (_, i) => ({ title: `Game ${i}`, running: i === 1 })),
+    quick: [
+      { key: 'sound.friend_volume', label: 'Your friend’s voice', kind: 'choice', value: '100', options: ['50', '100', '150'].map((v) => ({ value: v, name: `${v}%` })) },
+      ...Array.from({ length: 9 }, (_, i) => ({ key: `screens.show.s${i}`, label: `Screen ${i}`, kind: 'toggle' as const, on: i === 1 })),
+      { key: 'comfort.recentre', label: 'Recentre', kind: 'action' },
+    ],
     roster: {
       instances: [
         ...Array.from({ length: 4 }, (_, i) => ({ id: `c${i + 1}`, name: `Scout ${i + 1}`, persona: 'Scout', state: 'room' as const, talk: `c${i + 1}`, talking: i === 0, status: 'Working' })),
@@ -79,6 +58,5 @@ export function fullMenuState(): MenuState {
       ],
     },
     pictures: Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, at: `10:4${i}`, attached: i === 0 })),
-    screen: { status: 'Choose a screen', sources: Array.from({ length: 7 }, (_, i) => ({ id: `s${i}`, label: `Screen ${i}`, state: 'off' as const })), mouse: true, mouseStatus: 'On' },
   });
 }

@@ -29,15 +29,3 @@ export function readBridgeConfig(msg: Record<string, unknown>): BridgeConfig {
     problem: cleanText(msg.problem, 200),
   };
 }
-
-/** What the wrist menu's Bridge tab has of the bridge: its configuration, or why there is none. */
-export interface BridgeMenu {
-  note: string;
-  config: BridgeConfig | null;
-}
-
-export function bridgeMenu(link: { state: string; hasSettings: boolean; bridgeConfig: BridgeConfig | null } | null): BridgeMenu {
-  if (!link || link.state !== 'connected') return { note: 'Turn Personas on to reach your bridge', config: null };
-  if (!link.hasSettings) return { note: 'Update your lobby bridge to see its settings here', config: null };
-  return { note: link.bridgeConfig ? '' : 'Asking your bridge…', config: link.bridgeConfig };
-}

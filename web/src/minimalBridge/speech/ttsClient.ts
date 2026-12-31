@@ -184,7 +184,7 @@ export interface Speaker {
 
 const speakerOf = ({ convo, agent }: About): string => convo ?? agent?.id ?? '';
 
-export const NO_VOICE = 'Not spoken: no voice is chosen. Pick one under Bridge, Configure, Agent voice.';
+export const NO_VOICE = 'Not spoken: no voice is chosen. Pick one under All settings, Sound & voice, Speech.';
 
 export function createSpeaker(options: SpeakerOptions): Speaker {
   let waiting: Said[] = [];

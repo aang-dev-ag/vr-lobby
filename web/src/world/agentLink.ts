@@ -1,4 +1,5 @@
 import { ListenStream, type ListenOptions } from '../audio/listenStream.ts';
+import type { AgentSettings } from '../settings/agentAccess.ts';
 import { readTrace, type TracePiece } from './agentTrace.ts';
 import { readBridgeConfig, type BridgeConfig } from './bridgeSettings.ts';
 import { VOICE_CAPABILITY, createVoiceFrames, type VoiceLink } from './voices/voiceLink.ts';
@@ -233,7 +234,15 @@ export interface AgentSocket {
   close(): void;
 }
 
+export interface SpeechPrefsAccess {
+  get(): { stt?: object | undefined; tts?: object | undefined };
+  /** Empty leaves it to the server. */
+  setWord(kind: 'stt' | 'tts', field: 'language' | 'model' | 'voice', value: string): void;
+}
+
 export interface AgentLinkOptions {
+  /** The page's config map, where the client of the bridge offers it to agents (Minimal Bridge). */
+  settings?: AgentSettings;
   store: WorldStore;
   /** Head and hand poses of both players, for the agent's `world_get`. */
   getPlayers: () => unknown;
@@ -428,6 +437,8 @@ export interface AgentLink {
   readonly hasSettings: boolean;
   /** Its configuration; null until it has said. */
   readonly bridgeConfig: BridgeConfig | null;
+  /** The words of the chosen speech servers, kept by the page; absent with a legacy bridge, which keeps them itself. */
+  readonly speechPrefs?: SpeechPrefsAccess | undefined;
   /** Changes one of the offered settings in the bridge's config.toml. */
   setBridgeSetting(key: string, value: string): boolean;
   /** Has the bridge read its config.toml again. */

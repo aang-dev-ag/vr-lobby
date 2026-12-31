@@ -352,10 +352,12 @@ pub fn build_manifest(config: &Config, local: &SocketAddr, mcp_stdio: &Path) -> 
         kind: e.kind,
         cwd: e.cwd.clone(),
         page_env: e.page_env,
+        provides: e.provides.clone(),
     });
     let endpoints = features.endpoints.iter().map(|e| EndpointManifest {
         id: e.id.clone(),
         protocol: e.protocol,
+        provides: e.provides.clone(),
     });
     let sources = features.video.sources.iter();
     let video = sources.filter(|_| features.video.enabled);

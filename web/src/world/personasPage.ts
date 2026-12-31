@@ -15,7 +15,6 @@ export interface PersonasPageDeps {
   link(): Link;
   on(): boolean;
   paired(): boolean;
-  power(): void;
   talkable(): Talkable[];
   talkKey(): string | null;
   talkTo(key: string): void;
@@ -25,14 +24,13 @@ export interface PersonasPageDeps {
   setTarget(target: AgentRef | null): void;
   /** Takes the body of one that connected by itself out of the room. */
   dismiss(key: string): void;
-  voices(): { on: boolean; set(on: boolean): void };
   personas(): {
     roster(): Roster;
     press(verb: RosterVerb, ids: readonly string[]): void;
   };
 }
 
-type Presses = 'agent_power' | 'agent_voices' | 'roster';
+type Presses = 'roster';
 
 const STATUS = { idle: 'Waiting for you', working: 'Working', asking: 'Asks you something' } as const;
 
@@ -72,8 +70,6 @@ export function createPersonasPage(deps: PersonasPageDeps) {
   };
 
   const actions: Pick<MenuActions, Presses> = {
-    agent_power: () => deps.power(),
-    agent_voices: () => deps.voices().set(!deps.voices().on),
     roster: (value) => {
       const colon = value.indexOf(':');
       const verb = colon < 0 ? value : value.slice(0, colon);

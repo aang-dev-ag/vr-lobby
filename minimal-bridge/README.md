@@ -36,6 +36,7 @@ keyring, which does not outlive a reboot.
 |---|---|
 | `[[features.executables]]` `kind` | `stdio-lines` (lines), `stdio-bytes` (bytes as they are), `pty` (in a terminal), `oneshot-file` (runs once) |
 | `file_ext` | the ending of the `{file}` of a `oneshot-file`; `wav` when absent |
+| `provides`, on an executable or an endpoint | what it is for: a list of `stt`, `tts`, `mcp`; the page offers it for that alone. `[]`: none of these. Where it is left out, the page goes by the id, and offers a `oneshot-file` for speech only when the id says so (`tts`, `say`, …; `stt`, `whisper`, …) |
 | `grace_ttl_s` | how long a running program outlives the page's connection: 60 s, at most 86400 |
 | `[[features.endpoints]]` `protocol` and `url` | `http` (`http://`, `https://`), `ws` (`ws://`, `wss://`), `tcp` (`tcp://`, or `tls://` with a verified certificate), `udp` (`udp://`) |
 | `auth`, with `secret_ref` | `none`, `bearer`, `token`, `ws-subprotocol`, `header` or `query` (named by `auth_name`), `preamble` (`tcp`: `preamble = "AUTH {secret}\n"`) |

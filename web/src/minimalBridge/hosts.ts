@@ -7,7 +7,8 @@ import type { AgentInfo, AgentRef, ChatMessage } from '../world/agentChat.ts';
 import { HOSTED_AGENT_ID } from '../world/agentChat.ts';
 import type { AgentLinkOptions, PageOps, PlayerRequest, IdeasSource } from '../world/agentLink.ts';
 import type { OpCaller } from '../world/agentBodies.ts';
-import { createSettingsTools, isSettingsTool, type SettingsAccess } from './assistant/settingsTools.ts';
+import { createSettingsTools, isSettingsTool } from './assistant/settingsTools.ts';
+import type { AgentSettings } from '../settings/agentAccess.ts';
 import { assistantPick, keepPick, offeredPick } from './assistant/runsOn.ts';
 import { createSummoner } from './assistant/summon.ts';
 import { ASSISTANT_INSTRUCTIONS, assistantPersona } from './assistant/template.ts';
@@ -15,7 +16,6 @@ import { createAcpHost, type MinimalAcpHost } from './acp/slots.ts';
 import { createAgentSetup } from './acp/inspect.ts';
 import { provideAgentSetup } from '../persona/agentSetup.ts';
 import { handedOverNote, wakeContextNote } from './acp/prompts.ts';
-import { ASSISTANT_ID } from '../persona/instances.ts';
 import { createAgentUiHost, type AgentUiPanels } from './agentUi/runtime.ts';
 import type { FederationManager, LinkReaderHost, McpSession, McpToolResult, MinimalBridgePrefs, MinimalStorage, MinimalTransport, SpeechHost } from './contracts.ts';
 import { createAgentVoices } from './speech/agentVoices.ts';
@@ -62,8 +62,8 @@ export interface HostsOptions {
   storage: MinimalStorage;
   /** The preferences as last stored. */
   prefs: () => MinimalBridgePrefs;
-  /** The page's own settings, for the assistant to change. */
-  settings: SettingsAccess;
+  /** The page's config map, for the player's agents to read and change. */
+  settings?: AgentSettings | undefined;
   onAgents: (agents: AgentInfo[]) => void;
   onChat: (chat: readonly ChatMessage[]) => void;
   /** The hosted agent, its conversations or the agents to choose from changed. */
@@ -114,7 +114,7 @@ const wordsOf = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{
 
 const warn = (what: string) => (error: unknown): void => console.warn(`[vr-lobby] ${what}`, error);
 
-const VOICES_MUTED = 'Not heard: persona voices are muted. Turn them on under Room, Persona voices.';
+const VOICES_MUTED = 'Not heard: persona voices are muted. Turn on Persona voices on the wrist menu.';
 
 export async function createHosts(options: HostsOptions): Promise<Hosts> {
   const { page, ops, primary, storage, prefs } = options;
@@ -198,8 +198,6 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
 
   const voices = createAgentVoices({ speech, catalog, prefs, play, personas: () => personas, unspoken: voiceNote });
   const aloud = voices.aloud;
-
-  const isAssistant = (convo: string | null | undefined): boolean => convo != null && personas?.of(convo)?.persona.id === ASSISTANT_ID;
 
   /**
    * Whether it is a conversation the page hosts, which can be woken by a thread. Asked of the agent host, which
@@ -292,7 +290,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     const delivered = acp?.prompt(request.text, { notes, ...(request.player ? { player: request.player } : {}), ...(key !== undefined ? { convo: key } : {}), ...(wake ? { rules: wake.rules } : {}) });
     if (!delivered) {
       chat.amend(line, (m: ChatMessage) => ({ ...m, undelivered: true }));
-      if (key === undefined && !wake && !options.plainConversation) page.onSay('Nobody is in the room to hear you. Add a persona from the wrist menu.');
+      if (key === undefined && !wake && !options.plainConversation) page.onSay('Nobody is in the room to hear you. Add a persona on the Personas tab of the wrist menu.');
     } else if (handed && key !== undefined) chat.amend(line, (m: ChatMessage) => ({ ...m, taken_by: hostedRef(key) }));
   }
 
@@ -481,8 +479,8 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       return { ...result, content: [...result.content, { type: 'text', text: `Saved as "${stored.id}"; call lobby_get_picture to fetch or share it.` }] };
     },
   });
-  // The assistant's way to the page's settings; no other conversation is offered it.
-  mcp.host.addTools(createSettingsTools(options.settings, (session) => isAssistant(convoOf(session))));
+  // The player's settings, for every agent of theirs.
+  if (options.settings) mcp.host.addTools(createSettingsTools(options.settings, (session) => mcp.hub.caller(session).name));
   // Each instance's own notes and scheduled wake-ups.
   const hostedInstance = (session: McpSession) => {
     const convo = convoOf(session);

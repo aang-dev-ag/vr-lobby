@@ -2,31 +2,23 @@ import * as THREE from 'three';
 import { EMPTY_VIEW } from '../diag/diagnostics.ts';
 import { paintPanel } from '../ui/paint.ts';
 import { PALETTE } from '../ui/theme.ts';
-import { DEFAULT_COMFORT } from './comfort.ts';
 import type { HandPose, Handedness } from './hands.ts';
 import { Face, WristAnchor } from './wrist.ts';
-import { navigateBridge } from './menu/bridgePage.ts';
-import { MENU_H, MENU_W, pageCount } from './menu/cells.ts';
+import { MENU_H, MENU_W } from './menu/cells.ts';
 import { navigateClipboard } from './menu/clipboardPage.ts';
-import { INITIAL_UI,  SCREENS_PER_PAGE, layoutMenu, viewRect, widgetAt, type MenuUi } from './menu/pages.ts';
+import { INITIAL_UI, layoutMenu, viewRect, widgetAt, type MenuUi } from './menu/pages.ts';
 import { navigateRoster, ROSTER_UI } from './menu/rosterPage.ts';
-import type { MenuPage, MenuState, MenuTarget, MenuView, SettingsTab } from './menu/types.ts';
+import type { MenuPage, MenuState, MenuTarget, MenuView } from './menu/types.ts';
 import { paintWidgets, radiusOf, widgetKey, type Painters, type Widget } from './menu/widgets.ts';
 
 export { viewRect };
 export { backOfHand, backTurnedToFace } from './wrist.ts';
-export type { MenuState, MenuTarget, MenuView, ScreenMenu } from './menu/types.ts';
+export type { MenuState, MenuTarget, MenuView } from './menu/types.ts';
 
 const EMPTY_STATE: MenuState = {
   mic: { muted: false, paused: false },
   friend: { connected: false, name: 'Friend' },
-  layout: 'co-watch',
-  gameTable: true,
-  gamesLabel: 'Load my games',
-  gamesStatus: '',
-  helperLabel: 'Update helper',
-  helperStatus: '',
-  bridge: { note: '', config: null },
+  quick: [],
   talkLabel: 'Talk',
   talkStatus: '',
   talking: false,
@@ -34,12 +26,8 @@ const EMPTY_STATE: MenuState = {
   pictureStatus: '',
   pictures: [],
   agent: { on: false, paired: false, link: 'off', count: 0 },
-  voices: false,
-  savedGames: [],
   clipboard: { target: null, note: '', items: [] },
-  screen: { status: '', sources: [], mouse: true, mouseStatus: '' },
   diagnostics: EMPTY_VIEW,
-  settings: DEFAULT_COMFORT,
 };
 
 /** A widget's key without the numbers on a chip, which change by themselves. */
@@ -64,32 +52,26 @@ export class WristMenu {
   /** False for the copy that draws a panel standing in the room. */
   private readonly worn: boolean;
   private readonly painters: Painters;
-  private readonly thumbnails: ReadonlyMap<string, HTMLCanvasElement>;
   private readonly face: Face<MenuTarget>;
   /** The view that is painted and pointed at: `menu` on the wrist, maybe a single page in the room. */
   private view: MenuView = 'menu';
   private readonly anchor: WristAnchor;
   private readonly ui: MenuUi = { ...INITIAL_UI, roster: { ...ROSTER_UI } };
   private state: MenuState = EMPTY_STATE;
-  private selectedId: string;
   /** The widgets as last laid out, for the view they were laid out for. */
   private laid: { view: MenuView; widgets: Widget[] } | null = null;
   /** What the canvas was last painted from: `steady` is all of it but the numbers on chips. */
-  private painted: { widgets: Widget[]; thumbnails: number; steady: string } | null = null;
+  private painted: { widgets: Widget[]; steady: string } | null = null;
 
   private readonly tmpDir = new THREE.Vector3();
   private readonly tmpOrigin = new THREE.Vector3();
 
   constructor(
-    selectedId: string,
-    thumbnails: ReadonlyMap<string, HTMLCanvasElement>,
     onPress: (target: MenuTarget) => void,
     worn = true,
   ) {
     this.worn = worn;
-    this.selectedId = selectedId;
-    this.thumbnails = thumbnails;
-    this.painters = { thumbnail: (id) => thumbnails.get(id), diag: null };
+    this.painters = { diag: null };
     this.onPress = onPress;
     this.face = new Face<MenuTarget>({
       size: { w: MENU_W, h: MENU_H },
@@ -118,12 +100,6 @@ export class WristMenu {
   /** The page the menu is on. It stays on it when closed. */
   get page(): MenuPage {
     return this.ui.page;
-  }
-
-  setSelected(backdropId: string): void {
-    if (backdropId === this.selectedId) return;
-    this.selectedId = backdropId;
-    this.laid = null;
   }
 
   setState(state: MenuState): void {
@@ -180,7 +156,6 @@ export class WristMenu {
     // It opens again on the same page, but not in the middle of a list.
     this.ui.roster.picked = null;
     this.ui.roster.asked = null;
-    this.navigate('bridge_back');
     this.ui.clipboardView = null;
     this.laid = null;
     this.face.group.visible = false;
@@ -253,29 +228,22 @@ export class WristMenu {
     if (kind === 'tab') {
       ui.page = value as MenuPage;
       ui.roster = { ...ROSTER_UI };
-      ui.bridgePick = null;
-      ui.bridgePage = 0;
       ui.clipboardView = null;
       ui.clipboardPage = 0;
       ui.pictureView = null;
       ui.picturePage = 0;
       this.loadDiag('menu');
-    } else if (kind === 'settings_tab') {
-      ui.settingsTab = value as SettingsTab;
     } else if (kind === 'diag_tab') {
       ui.diagTab = value as MenuUi['diagTab'];
-    } else if (kind === 'screen_page') {
-      const last = pageCount(this.state.screen.sources.length, SCREENS_PER_PAGE) - 1;
-      ui.screenPage = Math.min(last, Math.max(0, ui.screenPage + (value === 'next' ? 1 : -1)));
     } else {
-      return navigateRoster(target, ui.roster, this.state) || navigateBridge(target, ui, this.state) || navigateClipboard(target, ui, this.state);
+      return navigateRoster(target, ui.roster, this.state) || navigateClipboard(target, ui, this.state);
     }
     return true;
   }
 
   private widgets(view: MenuView): Widget[] {
     if (this.laid?.view !== view) {
-      this.laid = { view, widgets: layoutMenu(view, this.ui, this.state, this.selectedId, { worn: this.worn, diagReady: this.painters.diag !== null }) };
+      this.laid = { view, widgets: layoutMenu(view, this.ui, this.state, { worn: this.worn, diagReady: this.painters.diag !== null }) };
     }
     return this.laid.widgets;
   }
@@ -315,8 +283,8 @@ export class WristMenu {
   private draw(view: MenuView): boolean {
     const widgets = this.widgets(view);
     const last = this.painted;
-    if (last && last.widgets === widgets && last.thumbnails === this.thumbnails.size) return false;
-    let steady = `${view}|${this.thumbnails.size}`;
+    if (last && last.widgets === widgets) return false;
+    let steady: string = view;
     let numbers = '';
     for (const w of widgets) {
       steady += `|${steadyKey(w)}`;
@@ -332,7 +300,7 @@ export class WristMenu {
     const chips = last?.steady === steady ? widgets.filter((widget) => widget.kind === 'chip') : [];
     const painted =
       chips.length === 1 ? this.face.patch(key, chips[0]!.rect, (ctx) => paint(ctx, chips)) : this.face.paint(key, (ctx) => paint(ctx, widgets));
-    this.painted = { widgets, thumbnails: this.thumbnails.size, steady };
+    this.painted = { widgets, steady };
     return painted;
   }
 }

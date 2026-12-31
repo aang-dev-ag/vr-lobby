@@ -7,10 +7,12 @@
 import type * as THREE from 'three';
 import { createPersonaDoor, type PersonaPage } from '../persona/door.ts';
 import { PanelStack } from '../scene/panelStack.ts';
+import type { Question } from '../settings/agentAccess.ts';
 import type { ScenePanel } from '../ui/scenePanel.ts';
 import type { TalkStream } from '../world/agentTalk.ts';
 import type { PageMessage, ScriptAnswer } from '../world/bridgeV2.ts';
 import type { ScriptQuestion } from './scriptQuestion.ts';
+import type { SettingQuestion } from './settingQuestion.ts';
 
 export interface OwnerQuestionsPage extends Omit<PersonaPage, 'link' | 'onQuestion'> {
   /** The link to the own bridge, looked up each time: it is made anew. */
@@ -82,25 +84,87 @@ function scriptDoor(page: OwnerQuestionsPage) {
   };
 }
 
+/** The question about an agent's change of a setting, loaded when the first one is asked. */
+function settingDoor(page: OwnerQuestionsPage) {
+  let impl: Promise<SettingQuestion> | null = null;
+  let loaded: SettingQuestion | null = null;
+  let held = false;
+  let disposed = false;
+
+  const load = (): Promise<SettingQuestion> => {
+    impl ??= import('./settingQuestion.ts').then(({ createSettingQuestion }) => {
+      loaded = createSettingQuestion({ scene: page.stage.scene, head: () => page.stage.getListenerPose(), say: page.say });
+      loaded.hold(held);
+      return loaded;
+    });
+    return impl;
+  };
+
+  const of = (): ScenePanel | null => loaded?.question ?? null;
+  const panel: ScenePanel = {
+    intersect: (origin, direction, holding) => of()?.intersect(origin, direction, holding) ?? null,
+    aim: (origin, direction) => of()?.aim(origin, direction) ?? null,
+    clearAim: () => of()?.clearAim(),
+    press: () => of()?.press() ?? false,
+    release: () => of()?.release(),
+    scroll: (dy) => of()?.scroll(dy),
+  };
+
+  return {
+    panel,
+    /** False where it could not be shown. */
+    ask: (question: Question): Promise<boolean> =>
+      load().then(
+        (q) => (disposed ? false : q.ask(question)),
+        (err: unknown) => {
+          console.warn('[vr-lobby] the question about a setting cannot be shown:', err);
+          impl = null;
+          return false;
+        },
+      ),
+    hold(on: boolean): void {
+      held = on;
+      loaded?.hold(on);
+    },
+    groups: (): readonly THREE.Object3D[] => (loaded ? [loaded.group] : []),
+    update: (): void => loaded?.update(),
+    dispose(): void {
+      disposed = true;
+      loaded?.dispose();
+    },
+  };
+}
+
 export function createOwnerQuestions(page: OwnerQuestionsPage) {
+  const settings = settingDoor(page);
   const scripts = scriptDoor(page);
-  const personas = createPersonaDoor({ ...page, onQuestion: (up) => scripts.hold(up) });
-  const question: ScenePanel = new PanelStack(() => [personas.question, scripts.panel]);
+  const personas = createPersonaDoor({
+    ...page,
+    onQuestion: (up) => {
+      scripts.hold(up);
+      settings.hold(up);
+    },
+  });
+  const question: ScenePanel = new PanelStack(() => [personas.question, scripts.panel, settings.panel]);
 
   const questions = {
+    /** Whether an agent may change a setting of the player's. */
+    askSetting: settings.ask,
     /** What takes the pointer before everything else (scene/panelStack.ts). */
     question,
     /** What the page's link to its bridge is made with. */
     link: { ...personas.link, onScriptPrompt: (prompt: unknown): void => scripts.prompt(prompt) },
     /** What an agent's picture of the room leaves out. */
-    groups: (): readonly THREE.Object3D[] => [...personas.groups(), ...scripts.groups()],
+    groups: (): readonly THREE.Object3D[] => [...personas.groups(), ...scripts.groups(), ...settings.groups()],
     update(): void {
       personas.update();
       scripts.update();
+      settings.update();
     },
     dispose(): void {
       personas.dispose();
       scripts.dispose();
+      settings.dispose();
     },
   };
   return { personas, questions };

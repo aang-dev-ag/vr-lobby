@@ -480,7 +480,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
   const start = async (wanted: PersonaV2, front: boolean, wish: StartWish = {}): Promise<void> => {
     if (wish.instance !== undefined) held.delete(wish.instance);
     const persona = ownRecipe(wanted, wish.instance);
-    if (!persona) return refused(wish, 'Not started: turn Personas on first, under Bridge on the wrist menu.');
+    if (!persona) return refused(wish, 'Not started: turn Personas on first, under All settings, Personas.');
     const why = checkPersona(persona);
     if (why !== null) return refused(wish, `Not started: ${why}.`);
     const digest = await versionOf(persona);

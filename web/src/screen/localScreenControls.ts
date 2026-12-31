@@ -329,7 +329,7 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
     if (!first) return 'Click a text field or open a controllable screen';
     if (first.forwarded) {
       return !forwarded.mouseOn && forwarded.hostTakesKeyboard(first.sourceId ?? '')
-        ? 'Turn on Mouse control under Screens'
+        ? 'Turn on Mouse control on your wrist menu'
         : `${first.label || 'That screen'} does not accept keyboard input`;
     }
     const cap = describeCaptureTarget(first.track.label, first.track.getSettings());
