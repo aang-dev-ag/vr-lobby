@@ -37,7 +37,7 @@ export interface BridgeMenu {
 }
 
 export function bridgeMenu(link: { state: string; hasSettings: boolean; bridgeConfig: BridgeConfig | null } | null): BridgeMenu {
-  if (!link || link.state !== 'connected') return { note: 'Turn your agent on to reach your bridge', config: null };
+  if (!link || link.state !== 'connected') return { note: 'Turn Personas on to reach your bridge', config: null };
   if (!link.hasSettings) return { note: 'Update your lobby bridge to see its settings here', config: null };
   return { note: link.bridgeConfig ? '' : 'Asking your bridge…', config: link.bridgeConfig };
 }

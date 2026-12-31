@@ -6,6 +6,7 @@ import { isControlMessage, type QuatTuple, type Vec3Tuple } from '../protocol/pa
 import type { HandPose } from './hands.ts';
 import { fullMenuState, menuState } from './menu/menuState.testhelper.ts';
 import { INITIAL_UI, MENU_H, MENU_W, layoutMenu, viewRect, widgetAt, type MenuUi } from './menu/pages.ts';
+import { bridgeMenu } from '../world/bridgeSettings.ts';
 import { TAB_PAGES, type MenuState, type MenuTarget, type MenuView } from './menu/types.ts';
 import { widgetKey, type Widget } from './menu/widgets.ts';
 import { menuPanel, migratePinnedViews, pressMenu, type MenuActions } from './menu/wiring.ts';
@@ -123,6 +124,25 @@ describe('wrist menu layout', () => {
     expect(targets(layout('play')).filter((t) => t.startsWith('saved_game:'))).toEqual([]);
     expect(layout('play').some((w) => w.kind === 'text' && w.text.includes('ask a persona'))).toBe(true);
     expect(targets(layout('play', fullMenuState())).filter((t) => t.startsWith('saved_game:'))).toHaveLength(6);
+  });
+
+  it('says nothing of agents', () => {
+    // As the app words them (world/bridgeSettings.ts, world/talkControl.ts), over the helper's made-up entries.
+    const full = fullMenuState();
+    const states: MenuState[] = [full, menuState({ bridge: bridgeMenu(null) }), menuState({ bridge: bridgeMenu(null), savedGames: [], pictures: [] })];
+    states[0] = { ...full, clipboard: { ...full.clipboard, items: full.clipboard.items.map((i) => ({ ...i, where: 'Sent' })) } };
+    for (const paired of [false, true]) {
+      for (const link of ['off', 'connected', 'unreachable', 'unauthorized'] as const) states.push(menuState({ bridge: bridgeMenu(null), agent: { on: paired, paired, link, count: 2 } }));
+    }
+    const inside: Array<Partial<MenuUi>> = [{}, { settingsTab: 'sound' }, { clipboardTab: 'pictures' }];
+    for (const ui of inside) {
+      for (const page of [...TAB_PAGES, 'status'] as const) {
+        for (const state of states) {
+          const words = layout('menu', state, { ...ui, page }).flatMap((w) => Object.entries(w).filter(([k]) => ['label', 'status', 'text', 'title', 'hint'].includes(k)).map(([, v]) => String(v)));
+          expect(words.filter((word) => /agent/i.test(word)), `${page} ${JSON.stringify(ui)}`).toEqual([]);
+        }
+      }
+    }
   });
 
   it('pages through the screens of the bridge', () => {

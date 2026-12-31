@@ -187,7 +187,7 @@ export function createTalkControl(opts: TalkControlOptions) {
       // The hosted agent's conversation it was said to, though another may have been talked to since.
       if (convo !== undefined) opts.selectConvo(convo);
       const sent = opts.send(text, context);
-      dictation.record(text, sent === true ? heardName || 'Agent' : 'not sent');
+      dictation.record(text, sent === true ? heardName || 'Sent' : 'not sent');
       return sent;
     },
     // Words for the friend's persona are not sent later either.

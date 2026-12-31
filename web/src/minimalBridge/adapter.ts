@@ -393,6 +393,7 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
   let token = '';
 
   return {
+    personasOnly: !deps.plainConversation,
     get state() {
       return state;
     },
