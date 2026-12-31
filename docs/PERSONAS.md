@@ -120,7 +120,8 @@ the number stays. The owner's page writes down only what is for a persona it has
 **Sending a recording.** It can be 5 MB, and it shares the control channel, and with the poses and voices one path,
 so it goes in paced pieces ([paced.ts](../web/src/persona/paced.ts)): 20 KiB each, at most about 40 KiB queued, at
 most 64 KiB a second (the longest takes 80 s), slower when the queue backs up, and given up with a message to the
-speaker after 150 s, when nothing moves for 15 s, or when the connection goes. The wire format is the same as before,
+speaker after 150 s, when nothing moves for 15 s, or when the connection goes. These are the defaults, which the sender
+can change under Settings, Network. The wire format is the same as before,
 so no number changes: a receiver of any build joins the pieces, and an older sender's burst is still taken. Who gives
 up sends the remaining parts with empty `data`, so that the receiver reads nothing and keeps nothing.
 
@@ -225,6 +226,13 @@ Personas window lists it too); it stands in the room and asks what to change.
     [hosts.ts](../web/src/minimalBridge/hosts.ts)).
   - After a reload, the words wait for those that stood in the room and go to the one that was in front; no second
     Assistant is called while they come back ([comeback.ts](../web/src/minimalBridge/acp/comeback.ts)).
+  - One that stood there and could not come back by itself (an update of the page changed its words, so it waits
+    for its owner's yes, shown as "Needs your OK") is the one that comes when it is then called or allowed: the same
+    conversation, never a second Assistant beside it. For any persona, an instance started in place of ones that
+    could not come back leaves those put away (`keptRecord` and `putAwayInstead` in
+    [slotLifecycle.ts](../web/src/minimalBridge/acp/slotLifecycle.ts)). Two that an earlier page left marked as
+    standing under one number are told apart from ones the owner added, which have a number each: the earlier is
+    put away when the page loads, and nothing is deleted (`leftovers` in comeback.ts).
   - Where it cannot come (the bridge offers no agent, it could not be started), the words are listed as not
     delivered with a "Lobby" line that says why, which is also shown as a caption. With the bridge away or personas
     off, the request is not sent at all and the page says so, as before.

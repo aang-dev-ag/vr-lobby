@@ -354,6 +354,9 @@ describe('agents with a body', () => {
     expect(parseWorldMessage({ type: 'world_speaking', on: true })).toEqual({ type: 'world_speaking', on: true });
     expect(parseWorldMessage({ type: 'world_voice_pause', actor: 'c1', on: true, extra: 1 })).toEqual({ type: 'world_voice_pause', actor: 'c1', on: true });
     expect(parseWorldMessage({ type: 'world_voice_pause', actor: 'c1', on: false, yours: true })).toEqual({ type: 'world_voice_pause', actor: 'c1', on: false, yours: true });
+    expect(parseWorldMessage({ type: 'world_voice_state', actor: 'c1', voice: 'paused', extra: 1 })).toEqual({ type: 'world_voice_state', actor: 'c1', voice: 'paused' });
+    expect(isWorldMessage({ type: 'world_voice_state', actor: 'c1', voice: 'loud' })).toBe(false);
+    expect(isWorldMessage({ type: 'world_voice_state', actor: 'c1' })).toBe(false);
     expect(isWorldMessage({ ...part, data: 'A'.repeat(types.WORLD_VOICE_PART_CHARS) })).toBe(true);
     for (const bad of [
       { ...part, part: 2 },

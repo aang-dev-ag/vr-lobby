@@ -50,6 +50,7 @@ agent or its own rules; everything else arrives as a message.
 | `world_hush` | `actor`, `yours` (only `true`, or absent) | A puppet was slapped: the sender's `actor`, or with `yours` the receiver's (§8). Optional |
 | `world_speaking` | `on` (`true` or `false`) | The sender's player is speaking, or no longer: no agent begins an answer meanwhile (§8). Optional |
 | `world_voice_pause` | `actor`, `on` (`true` or `false`), `yours` (only `true`, or absent) | A player holds what a puppet says, or lets it go on: the sender's `actor`, or with `yours` the receiver's (§8). Optional |
+| `world_voice_state` | `actor`, `voice` (`silent`, `queued`, `speaking` or `paused`) | What the voice of the sender's puppet is doing, for the receiver's scripts and agents (§8). Optional |
 
 `rev` (`1..4294967295`) says when a change was made; §5 says which change stands when two cross. The
 `nid` in `world_update` and `world_own` says which entity is meant when an `id` has been used again.
@@ -88,6 +89,7 @@ One of each, as sent:
   { "type": "world_voice_hears", "on": true },
   { "type": "world_speaking", "on": true },
   { "type": "world_voice_pause", "actor": "c1", "on": true },
+  { "type": "world_voice_state", "actor": "c1", "voice": "speaking" },
   { "type": "world_voice", "actor": "c1", "say": 4, "part": 0, "parts": 1, "data": "UklGRiQAAABXQVZF" }
 ]
 ```
@@ -618,6 +620,14 @@ Both players can hear it, each from where the puppet's head is, and each only if
   stops its own sound where it is, keeps what arrives meanwhile behind it, and goes on from the same place; the two
   need not be at the same word. A slap ends it, and so does the puppet leaving. A side that does not know the
   message drops it: there the voice goes on.
+- A page says **whether each of its puppets is speaking**, so that the other side's rule scripts and agents can wait
+  for it (`world.puppets()`, `puppet_list`, the event `puppet_voice`): `world_voice_state` with `voice` `queued` (it
+  has something to say that has not begun: its voice is being made, or it waits for its turn), `speaking` (from its
+  first sound to its last, the gaps between sentences included), `paused` (a player holds it) or `silent`. It is
+  sent when that changes, and again about every 2 seconds while it is not `silent`; a receiver that hears nothing
+  more of a puppet for 7 seconds takes it to be silent. A receiver also counts a puppet as speaking while it plays
+  a `world_voice` of it. Nothing in the room depends on the message. A side that does not know it drops it; of a
+  side that does not send it, a puppet is speaking only while its sound is heard.
 - A message that is out of range is dropped whole, as every other. The name is text: a receiver must not interpret it.
 
 ## 9. Writing another client

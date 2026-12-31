@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CLIP_RATE } from '../audio/clip.ts';
-import { PACE } from './paced.ts';
+import { currentPace } from './paced.ts';
 import { MAX_VOICE_SEC } from './voiceRelay.ts';
 import { normalizePersonaColor } from './colors.ts';
 import { fingerprintsOf, loadPersonKey, proofText, verifyProof, type KeyStorage, type PersonKey } from './identity.ts';
@@ -189,7 +189,7 @@ describe('persona protocol v2 and v1 compatibility', () => {
 describe('what is large goes in paced pieces', () => {
   /** A recording of the longest there can be, as its message. */
   const longest = (): PeerMessage => ({ t: 'voice', req: 'v1', id: 'a', body: 'b', audio: 'A'.repeat(Math.ceil((MAX_VOICE_SEC * CLIP_RATE * 2) / 3) * 4) });
-  const fast = { ...PACE, bytesPerSec: 1e12 };
+  const fast = { ...currentPace(), bytesPerSec: 1e12 };
 
   /** Two proven pages, the first one with a line that `queued` answers for. */
   async function proven(queued: (sent: number) => number | null) {

@@ -20,6 +20,7 @@ export const SECTIONS = [
   { id: 'graphics', label: 'Graphics', words: 'display picture visual quality look' },
   { id: 'room', label: 'Room', words: 'lobby friend' },
   { id: 'setup', label: 'Setup', words: 'advanced technical computer' },
+  { id: 'network', label: 'Network', words: 'protocol connection bandwidth speed limits low level fine tuning' },
 ] as const;
 
 export type SectionId = (typeof SECTIONS)[number]['id'];
@@ -37,6 +38,7 @@ export const GROUPS: Readonly<Record<SectionId, readonly string[]>> = {
   graphics: ['Overall', 'Sharpness', 'Screens in the room', 'Room detail', 'Slower headsets', 'Start over'],
   room: ['You', 'Look', 'Shared with your friend', 'Ideas', 'Leaving'],
   setup: ['Bridge', 'Helper', 'Advanced'],
+  network: ['Large sends to your friend', 'Other traffic to your friend', 'Start over'],
 };
 
 /** A section's tab and what else it is called, for the search. */

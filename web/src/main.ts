@@ -88,6 +88,7 @@ import { ConnectionLog } from './diag/connectionLog.ts';
 import { createJoinWatch } from './diag/joinWatch.ts';
 import { createSignalingSink } from './net/signalingSink.ts';
 import { readStored, writeStored } from './storedSettings.ts';
+import { keepNetLimits } from './net/limits.ts';
 import { createSettings } from './settings/lazy.ts';
 import { adoptOldSettings, bootKept, browserKeys } from './store/kept.ts';
 import { createKeeping } from './sync/keeping.ts';
@@ -130,6 +131,7 @@ import { chatOf, sessionName, sessionStateWord, panelSessions, withPersonas, typ
 import { ChatShareSender } from './world/chatShare.ts';
 import { FriendChatWindows } from './world/chatWindow.ts';
 import { Actors, type PuppetSpec } from './world/actors.ts';
+import { puppetVoiceEvent } from './world/puppetSpeech.ts';
 import { createRoomVoices, type VoicesHandoff } from './world/roomVoices.ts';
 import { SlapDetector, palmOf } from './world/slap.ts';
 import { VOICE_CHOICES_KEY } from './world/voices/choices.ts';
@@ -1480,6 +1482,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     keyOf: (puppet) => agentBodies.keyOf(puppet), theirPuppets: () => actors.shown().flatMap(({ actor, own }) => (!own && actor.agent ? [actor] : [])),
     stored: { read: () => readStored(AGENT_VOICES_KEY), write: (value) => writeStored(AGENT_VOICES_KEY, value) },
     button: btnAgentVoices, handed: handoff?.state.aiAgent?.voices,
+    voiceChanged: (puppet, own, voice) => world.store.emit(puppetVoiceEvent(puppet, own ? localPeerId : remotePeerId, voice)),
     slapped: (puppet, own) => {
       actorView.hush(puppet, !own);
       const key = own ? agentBodies.keyOf(puppet) : undefined;
@@ -1547,6 +1550,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     players: describePlayers,
     entity: (id) => world.store.get(id),
     senses,
+    voiceOf: (id, own) => roomVoices.voiceOf(id, own),
     things: sensedThings,
     gravity: () => Math.max(0, -world.store.physics.gravity[1]),
   });
@@ -1856,6 +1860,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       onTrace: (convo, pieces, reset) => agentWindows.trace(convo, pieces, reset),
       requireAssets: (change) => world.media.assets.requireKnown(change),
       onSay: personas.hears(agentSays),
+      onSaying: (text, about) => roomVoices.saying(text, about),
       ...questions.link,
       takeScreenshot,
       onVideo: (video) => screenControls.onBridgeVideo(video),
@@ -2105,15 +2110,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       // Whether the friend is in the room, on their way in or not there, and the last few things that happened to the connection.
       connection: joinWatch.summary(),
       // The puppets of both players: where their eyes are and where they look. `agent`: it is an agent's body.
-      puppets: actors.shown().map(({ actor, own }) => ({
-        id: actor.id,
-        name: actor.name,
-        peer_id: own ? localPeerId : remotePeerId,
-        head: agentPose(actor.pos, actor.rot),
-        state: actor.state,
-        ...(actor.agent ? { agent: true } : {}),
-        ...(own && Object.keys(actors.holding(actor.id)).length > 0 ? { holding: actors.holding(actor.id) } : {}),
-      })),
+      puppets: puppets.describeShown({ local: localPeerId, remote: remotePeerId }),
     };
   }
 
@@ -3863,6 +3860,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
 // A build that takes this one's place waits for this too, before it is mounted.
 await bootKept();
+keepNetLimits(readStored, writeStored);
 if (!isHotLoading()) {
   mountApp(takeHandoff<AppHandoff>());
 }

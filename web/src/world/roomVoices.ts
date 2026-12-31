@@ -12,6 +12,7 @@ import { soundLevels } from '../audio/soundLevels.ts';
 import { MAX_VOLUME } from '../ui/soundOptions.ts';
 import { agentGizmoKey } from './agentGizmo.ts';
 import { AgentVoice, VOICE_MAX_BYTES, type Gaze, type HeldVoice } from './agentVoice.ts';
+import { PuppetSpeech, wavSeconds, type PuppetVoice } from './puppetSpeech.ts';
 import { theirPuppetGizmos, theirPuppetKey, type TheirPuppet } from './theirPuppetGizmos.ts';
 import { WorldError, type WorldVoiceMessage } from './types.ts';
 import { LevelGate, PlayerTalking, TalkFade, TalkHold, type TalkSigns } from './voiceFloor.ts';
@@ -57,6 +58,8 @@ export interface RoomVoicesOptions {
   slapped: (puppet: string, own: boolean) => void;
   /** The page's button for the switch. */
   button: HTMLButtonElement;
+  /** The voice of a puppet began, was held or ended: this side's (`own`) or the friend's (world/puppetSpeech.ts). */
+  voiceChanged?: (puppet: string, own: boolean, voice: PuppetVoice) => void;
   /** What the build before this one held, after a live update. */
   handed?: VoicesHandoff | undefined;
   now?: () => number;
@@ -155,6 +158,27 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
     now,
   });
 
+  const NOBODY = { agents: [] as string[], theirs: [] as string[] };
+  /** Whether each puppet is speaking, for scripts and agents. */
+  const speech = new PuppetSpeech({
+    now,
+    soundOf: (who) => agentVoice.soundOf('agent' in who ? who.agent : `${THEIR_VOICE}${who.their}`),
+    sounding: () => {
+      const all = agentVoice.answering;
+      if (all.length === 0) return NOBODY;
+      const found = { agents: [] as string[], theirs: [] as string[] };
+      for (const speaker of all) {
+        if (speaker.startsWith(THEIR_VOICE)) found.theirs.push(speaker.slice(THEIR_VOICE.length));
+        else found.agents.push(speaker);
+      }
+      return found;
+    },
+    bodyOf: (key) => ownBody(key),
+    isHeld: (puppet, own) => pauses.isHeld(puppet, own),
+    send: opts.send,
+    ...(opts.voiceChanged ? { changed: opts.voiceChanged } : {}),
+  });
+
   /** Whether this player hears puppets' voices: their own agents' and the friend's. Muted until they turn it on. */
   let on = opts.stored.read() === '1';
   /** What a puppet of one player says, for the other to hear. */
@@ -179,9 +203,18 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
       pauses.handle(message);
       // At once, also where no frames are drawn.
       agentVoice.update();
+      speech.update();
       lookAtButtons();
     },
-    closed: () => pauses.peerClosed(),
+    voiceState: (message) => {
+      speech.handle(message);
+      speech.update();
+    },
+    joined: () => speech.peerJoined(),
+    closed: () => {
+      pauses.peerClosed();
+      speech.peerClosed();
+    },
   });
   if (opts.handed) {
     pauses.restore(opts.handed.held);
@@ -193,6 +226,7 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
     pauses.set(puppet, own, false);
     if (!own) return agentVoice.stop(`${THEIR_VOICE}${puppet}`);
     if (friendNext?.puppet === puppet) friendNext = null;
+    speech.cut((key) => ownBody(key) === puppet);
     agentVoice.stop((speaker) => {
       const { kind, id } = whoOf(speaker);
       return kind !== 'their' && (kind === 'puppet' ? id : opts.bodyOf({ convo: id, by: id })) === puppet;
@@ -254,7 +288,12 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
     // What a body says, the friend may hear too, from that body: only if they listen, and only a body.
     const body = opts.bodyOf(args);
     const shared = body !== undefined && opts.hasPuppet(body) && share.share(body, bytes, ownVolume(body));
-    if (!on) return { muted: true, shared };
+    if (!on) {
+      // It is not heard here, and lasts as long all the same: the friend may hear it, and a script waits for it.
+      const seconds = wavSeconds(bytes);
+      speech.unheard(convo, seconds);
+      return { muted: true, shared, ...(seconds !== null ? { seconds: Math.round(seconds * 100) / 100 } : {}) };
+    }
     // The player may not have touched the page yet: the sound waits in a context that is not running.
     void opts.audio.ensureContext().catch(() => undefined);
     return { ...(await agentVoice.speak(convo, bytes)), shared };
@@ -318,6 +357,7 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
       pauses.update();
       agentVoice.update();
       share.update();
+      speech.update();
       lookAtButtons();
     },
 
@@ -328,8 +368,25 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
     pressPause(puppet: string, own: boolean): void {
       pauses.press(puppet, own);
       agentVoice.update();
+      speech.update();
       lookAtButtons();
     },
+
+    /**
+     * What an agent said is taken to be spoken: its puppet is speaking from now on. The function it gives back is
+     * called once all of it was given to the page as sound, was dropped or failed (`voiced` false: nothing speaks here).
+     */
+    saying(text: string, about: { agent?: { id: string }; convo?: string }): (voiced: boolean) => void {
+      const done = speech.accept(about.convo ?? about.agent?.id ?? '', text);
+      speech.update();
+      return (voiced) => {
+        done(voiced);
+        speech.update();
+      };
+    },
+
+    /** What that puppet's voice is doing: 'silent', 'queued', 'speaking' or 'paused' (world/puppetSpeech.ts). */
+    voiceOf: (puppet: string, own: boolean): PuppetVoice => speech.voiceOf(puppet, own),
 
     /** What is held, for the build that takes the page over. */
     handOver: (): VoicesHandoff => ({ held: pauses.snapshot(), voices: agentVoice.handOver() }),

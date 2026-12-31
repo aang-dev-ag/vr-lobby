@@ -24,7 +24,10 @@ export class Comeback {
 
   /** From what is kept, once it is read. */
   expect(): void {
-    const stood = this.records.personas().filter((r) => !r.archived && r.key !== undefined && stoodThere(r));
+    const all = this.records.personas().filter((r) => !r.archived && r.key !== undefined && stoodThere(r));
+    const over = leftovers(all);
+    for (const record of over) this.records.put(putAwayRecord(record), true);
+    const stood = all.filter((r) => !over.includes(r));
     this.stood = new Set(stood.map((r) => r.key!));
     // The last changed first: a page from before this wrote the front late, and may have left two.
     this.awaited = stood.find((r) => r.front)?.key ?? null;
@@ -82,6 +85,35 @@ export class Comeback {
   dispose(): void {
     clearTimeout(this.timer);
   }
+}
+
+/** As it is kept once it is put away: it does not stand in the room, and has no process to go on with. */
+export function putAwayRecord(record: AcpRecord): AcpRecord {
+  const { live: _live, front: _front, standing: _standing, ...kept } = record;
+  return kept;
+}
+
+/**
+ * Those that are marked as standing and cannot have stood there. Instances of one persona that stand in the room
+ * together have a number each ("Scout", "Scout 2"), which is written with the mark. Two of one number are what a
+ * page from before left: one could not come back after a reload, another was started in its place, and the first
+ * stayed marked, so both came back the next time. The one made last is the one that was in the room; the others
+ * are put away, where they can be brought back from.
+ */
+export function leftovers(stood: readonly AcpRecord[]): AcpRecord[] {
+  const kept = new Map<string, AcpRecord>();
+  const over: AcpRecord[] = [];
+  for (const record of stood) {
+    const which = `${record.persona?.id ?? ''}\u0000${record.nth ?? 1}`;
+    const other = kept.get(which);
+    if (other === undefined || made(record.key) > made(other.key)) {
+      if (other) over.push(other);
+      kept.set(which, record);
+    } else {
+      over.push(record);
+    }
+  }
+  return over;
 }
 
 /** `live` alone is what a page from before `standing` wrote. */

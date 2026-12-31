@@ -35,4 +35,17 @@ describe('puppetOps', () => {
     expect(puppets.act('puppet_move', { id: 'p1', pos: [1, 1, 1] })).toBe(true);
     expect(moveTo).toHaveBeenCalledWith('p1', [1, 1, 1], undefined);
   });
+
+  it('says of each puppet whether it is speaking, beside its state', () => {
+    const actors = new Actors({ send: () => {} });
+    const base = { actors, bodies: { dismiss: () => {} }, bodyOf: () => undefined, players: () => null, entity: () => null, senses: { ready: async () => {}, things: () => ({ things: [] }) as never }, things: () => [], gravity: () => 9.81 };
+    const actor = actors.spawn({ id: 'scout', pos: [1, 1.4, 1] });
+    expect(createPuppetActions(base).describePuppet(actor)).toMatchObject({ id: 'scout', state: 'idle', speaking: false, voice: 'silent' });
+    const asked: unknown[] = [];
+    const speaking = createPuppetActions({ ...base, voiceOf: (id, own) => (asked.push([id, own]), 'paused') });
+    expect(speaking.describePuppet(actor)).toStrictEqual({ id: 'scout', name: actor.name, pos: [1, 1.4, 1], rot: actor.rot.map((v) => Math.round(v * 1000) / 1000), state: 'idle', speaking: true, voice: 'paused' });
+    expect(asked).toEqual([['scout', true]]);
+    // As world_get and scripts have it under players.puppets, with whose it is.
+    expect(speaking.describeShown({ local: 1, remote: 0 })).toStrictEqual([{ id: 'scout', name: actor.name, peer_id: 1, head: { pos: [1, 1.4, 1], rot: actor.rot.map((v) => Math.round(v * 1000) / 1000) }, state: 'idle', speaking: true, voice: 'paused' }]);
+  });
 });

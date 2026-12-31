@@ -12,7 +12,8 @@
  * drops a message it cannot take; a voice with a piece missing is not played.
  *
  * Each page also says while its own player speaks (`world_speaking`), so that on both no agent begins an
- * answer meanwhile, and passes on which puppets a player holds (`world_voice_pause`, world/voicePause.ts).
+ * answer meanwhile, and passes on which puppets a player holds (`world_voice_pause`, world/voicePause.ts) and
+ * which are speaking (`world_voice_state`, world/puppetSpeech.ts).
  */
 import { parseWorldMessage } from './messages.ts';
 import { WORLD_VOICE_MAX_BYTES, WORLD_VOICE_PART_BYTES, type WorldVoiceMessage } from './types.ts';
@@ -41,6 +42,10 @@ export interface VoiceShareOptions {
   friendSpoke?: () => void;
   /** The friend's `world_voice_pause`: a player holds what a puppet says, or lets it go on (world/voicePause.ts). */
   paused?: (message: Extract<WorldVoiceMessage, { type: 'world_voice_pause' }>) => void;
+  /** The friend's `world_voice_state`: what the voice of a puppet of theirs is doing (world/puppetSpeech.ts). */
+  voiceState?: (message: Extract<WorldVoiceMessage, { type: 'world_voice_state' }>) => void;
+  /** The friend said hello, or this page took the connection over. */
+  joined?: () => void;
   /** The friend is gone. */
   closed?: () => void;
   now?: () => number;
@@ -77,6 +82,7 @@ export class VoiceShare {
     this.open = true;
     this.spokeMs = null;
     this.tell();
+    this.opts.joined?.();
   }
 
   private tell(): void {
@@ -156,7 +162,7 @@ export class VoiceShare {
   /** True when the message was about voices and is dealt with. */
   handleMessage(message: unknown): boolean {
     const type = (message as { type?: unknown } | null)?.type;
-    if (type !== 'world_voice' && type !== 'world_voice_hears' && type !== 'world_hush' && type !== 'world_speaking' && type !== 'world_voice_pause') return false;
+    if (type !== 'world_voice' && type !== 'world_voice_hears' && type !== 'world_hush' && type !== 'world_speaking' && type !== 'world_voice_pause' && type !== 'world_voice_state') return false;
     let m: WorldVoiceMessage;
     try {
       m = parseWorldMessage(message) as WorldVoiceMessage;
@@ -175,6 +181,10 @@ export class VoiceShare {
       this.opts.paused?.(m);
       return true;
     }
+    if (m.type === 'world_voice_state') {
+      this.opts.voiceState?.(m);
+      return true;
+    }
     if (m.type === 'world_speaking') {
       const before = this.friendSpeaks;
       this.friendSpokeMs = m.on ? this.now() : -Infinity;
@@ -186,29 +196,35 @@ export class VoiceShare {
       if (!m.on) this.outgoing.length = 0;
       return true;
     }
+    this.takePart(m);
+    return true;
+  }
+
+  /** A piece of a voice: kept until the last has come, and then played. */
+  private takePart(m: Extract<WorldVoiceMessage, { type: 'world_voice' }>): void {
     // Not listening: nothing is kept. The friend was told, and what was under way when it was is let pass.
-    if (!this.opts.hears()) return true;
+    if (!this.opts.hears()) return;
     if (m.part === 0) this.incoming = { actor: m.actor, say: m.say, parts: m.parts, pieces: [], bytes: 0, atMs: this.now(), volume: m.volume ?? 1 };
     const voice = this.incoming;
     if (!voice || voice.say !== m.say || voice.actor !== m.actor || voice.parts !== m.parts || voice.pieces.length !== m.part) {
       this.incoming = null;
-      return true;
+      return;
     }
     let piece: Uint8Array;
     try {
       piece = Uint8Array.from(atob(m.data), (c) => c.charCodeAt(0));
     } catch {
       this.incoming = null;
-      return true;
+      return;
     }
     voice.bytes += piece.length;
     if (piece.length === 0 || piece.length > WORLD_VOICE_PART_BYTES || voice.bytes > WORLD_VOICE_MAX_BYTES) {
       this.incoming = null;
-      return true;
+      return;
     }
     voice.pieces.push(piece);
     voice.atMs = this.now();
-    if (voice.pieces.length < voice.parts) return true;
+    if (voice.pieces.length < voice.parts) return;
     this.incoming = null;
     const whole = new Uint8Array(voice.bytes);
     let at = 0;
@@ -217,6 +233,5 @@ export class VoiceShare {
       at += p.length;
     }
     this.opts.play(voice.actor, whole, voice.volume);
-    return true;
   }
 }

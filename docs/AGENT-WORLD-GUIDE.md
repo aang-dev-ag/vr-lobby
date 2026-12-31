@@ -499,6 +499,8 @@ picked up, load [rules](#rules-that-run-in-the-room): they react within a frame.
   game, let one of them keep the rules.
 - Events with a name of your own come from rule sets (`emit`). `play` and `stop` are sounds, and `rules` says that a
   rule set started or stopped on the friend's side.
+- `puppet_voice` says that a puppet began to speak, was paused or is done: `data` is `{ puppet, voice, speaking }`
+  ([puppets](#puppets-and-a-body-in-the-room)). Each page says it for the puppets of both players.
 - **With the engine `none` there are no `contact`, `enter` or `leave` events.** `grab` and `release` still come.
 
 ### Looking at the room
@@ -593,6 +595,17 @@ as a character in what you build.
 - Players read from a head what is attended to, and the eyes light up for a moment when a picture is taken from them.
 - Puppets stay until they are removed, also after you leave: `puppet_remove` those you are done with. `world_get`
   lists the puppets of both players under `players.puppets`.
+- **Whether a puppet is speaking** is in `puppet_list` and in `world_get` under `players.puppets`, for the puppets of
+  both players: `speaking` (true or false) and `voice`, which is `silent`, `queued` (it has something to say that has
+  not begun: its voice is being made, or it waits for its turn or for a player who talks), `speaking` or `paused` (a
+  player holds it with the button over its head). `speaking` is true for all but `silent`: from the moment what you
+  said with `lobby_say`, or your answer, is taken to be spoken, through the gaps between its sentences, until
+  0.6 s after its last sound. `state` does not say it: it is `idle` again as soon as your turn ends, while your
+  answer is still being spoken. Where your player has puppets' voices muted it lasts as long as the sound is (the
+  friend may hear it); where no voice is set up at all, as long as it takes to read what you said (1.5 to 8 s). A
+  line that fails or is cut off by a slap ends it. Each change is the event `puppet_voice`, with
+  `data: { puppet, voice, speaking }` and `peer_id` of the player the puppet belongs to. A puppet of a friend whose
+  page is older counts as speaking only while your player hears it.
 - For a puppet that has to react by itself, steer it from a [script](#rules-that-run-in-the-room) with `world.puppet`:
   a call from you takes seconds, a script runs every tick.
 
@@ -914,7 +927,7 @@ wants to hear, and stays alive. Everything goes through one object, `world`:
 | `world.entities(tag?)` | A list of copies: all, or those with the tag |
 | `world.players()` | `{ local, remote }` as in `world_get`, or `null` when it is not known yet; `remote` is `null` without a friend. Kept fresh on every event, and every tick while a "tick" handler is registered |
 | `world.wake(puppet, text)` | Asks the agent whose body that puppet is to take a turn: `text` reaches it as a prompt, marked as from this rule set. For "your turn", with what it needs to know to move. At most 6 a minute for one agent; refused for a puppet that is nobody's body. Both copies of a shared script can call it; it reaches the agents of the page the copy runs on. The agent is told who last acted in the set. [Example 9](#9-noughts-and-crosses-that-a-puppet-can-play) |
-| `world.puppets()` | The [puppets](#puppets-and-a-body-in-the-room) of both players, as `world_get` gives them under `players.puppets`; empty until `world.players()` has an answer, so call that once at the start |
+| `world.puppets()` | The [puppets](#puppets-and-a-body-in-the-room) of both players, as `world_get` gives them under `players.puppets`; empty until `world.players()` has an answer, so call that once at the start. Each has `speaking` and `voice` (`silent`, `queued`, `speaking`, `paused`); `world.on('puppet_voice', …)` hears each change, see [waiting for a puppet to finish speaking](#waiting-for-a-puppet-to-finish-speaking) |
 | `world.puppet.catch(id, { entities, tag, hand, move, speed })` | A standing order, as the tool `puppet_catch`: the page catches for the puppet, every frame. `null` ends it |
 | `world.puppet.sense(id, { radius, tag, max })` | What the puppet perceives, as the tool `puppet_sense`: `{ things, more, players, puppets, pos, facing, holding }`. Each has `dist` and `bearing` (degrees: 0 ahead, 90 to its right, -90 to its left). A thing has `in_reach`, `held_by`, `vel` and `speed` while it moves, and `nearest: { in_s, at, dist, in_reach }` while it flies. Ask every tick to steer by it; the first answer takes two frames |
 | `world.puppet.grab(id, entity, hand)`, `.release(id, { hand, at })`, `.throw(id, at, { hand, speed })`, `.reach(id, at, hand)` | A puppet's hands, as the tools `puppet_grab`, `puppet_release`, `puppet_throw` and `puppet_reach`. `grab`, and `release` with `at`, keep their promise when the hand has got there, which takes time; do not start another every tick meanwhile |
@@ -1093,6 +1106,51 @@ world.on('tick', ({ dt }) => {
 ```
 
 [Example 8](#8-planets-that-move-by-a-script) does the same for planets.
+
+#### Waiting for a puppet to finish speaking
+
+A script cannot hear a voice, but it is told when a puppet speaks: `speaking` in `world.puppets()`, and the event
+`puppet_voice` on every change. `speaking` stays true through the gaps between sentences, while the next sentence is
+being made and while a player holds the puppet with its pause button, so it can be waited for. Always wait with a
+timeout: a player may hold a puppet for as long as they like.
+
+```js
+world.players(); // asks for the players and puppets, so that world.puppets() has them
+
+// Kept with true once the puppet is done speaking, with false when timeoutS seconds have passed first.
+function doneSpeaking(puppet, timeoutS = 120) {
+  return new Promise((resolve) => {
+    const known = world.puppets().find((p) => p.id === puppet && p.peer_id === world.peerId);
+    if (known && !known.speaking) return resolve(true);
+    const end = (done) => { off(); clearTimeout(timer); resolve(done); };
+    const off = world.on('puppet_voice', ({ data, peer_id }) => {
+      if (data.puppet === puppet && peer_id === world.peerId && !data.speaking) end(true);
+    });
+    const timer = setTimeout(() => end(false), timeoutS * 1000);
+  });
+}
+
+// Go to the player while the puppet speaks, and back to its spot when it is done.
+const ME = world.vars.puppet;
+const HOME = [1.2, 1.4, 0.6];
+world.on('puppet_voice', async ({ data, peer_id }) => {
+  if (data.puppet !== ME || peer_id !== world.peerId || data.voice === 'silent' || world.vars.busy) return;
+  world.vars.busy = true;
+  const follow = world.on('tick', () => {
+    const head = world.players()?.local.head.pos;
+    if (!head) return;
+    world.puppet.move(ME, [head[0] + 0.8, head[1], head[2] - 0.6]);
+    world.puppet.look(ME, head);
+  });
+  await doneSpeaking(ME, 180);
+  follow();
+  await world.puppet.move(ME, HOME);
+  world.vars.busy = false;
+});
+```
+
+`peer_id` tells this player's puppets from the friend's, whose ids may be the same. Load it with
+`"vars": { "puppet": "<id from puppet_list>", "busy": false }`.
 
 ### Errors
 

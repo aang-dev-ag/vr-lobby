@@ -3,7 +3,7 @@
  * persona instance lookup/refresh/put-away, recovery candidates, and idle parking.
  */
 import { ASSISTANT_ID, instanceName, type Bring, type PutAway, type StartWish } from '../../persona/instances.ts';
-import { stoodThere } from './comeback.ts';
+import { putAwayRecord, stoodThere } from './comeback.ts';
 import type { AcpRecord, Records } from './records.ts';
 import type { LiveState } from './session.ts';
 import { nameOf, personaOf, viewOf, type PersonaTalk, type Slot } from './slot.ts';
@@ -54,7 +54,10 @@ export function buildRecord(
   return record;
 }
 
-/** The record an instance is taken up from: the one asked for, or the one put away last. */
+/**
+ * The record an instance is taken up from: the one asked for; else the one that stood in the room when the page
+ * was left and has not come back, which is the one meant; else the one put away last.
+ */
 export function keptRecord(
   records: Records,
   slots: readonly Slot[],
@@ -63,17 +66,34 @@ export function keptRecord(
   { instance, fresh }: StartWish,
 ): AcpRecord | undefined {
   if (fresh) return undefined;
-  return records
-    .personas()
-    .find(
-      (r) =>
-        r.persona?.id === talk.id &&
-        // The Assistant is this page's own words: one asked for by name goes on although they have changed since.
-        (r.persona.version === talk.version || (talk.id === ASSISTANT_ID && instance !== undefined)) &&
-        r.source === source &&
-        !r.archived &&
-        (instance === undefined ? !slots.some((s) => s.acpId === r.id) : r.key === instance),
-    );
+  const own = records.personas().filter((r) => r.persona?.id === talk.id && r.source === source && !r.archived);
+  // The Assistant is this page's own words: its conversation goes on although they have changed since.
+  const sameVersion = (r: AcpRecord): boolean => r.persona?.version === talk.version;
+  const goesOn = (r: AcpRecord): boolean => sameVersion(r) || talk.id === ASSISTANT_ID;
+  if (instance !== undefined) return own.find((r) => r.key === instance && goesOn(r));
+  const away = own.filter((r) => !slots.some((s) => s.acpId === r.id));
+  const stood = away.filter((r) => stoodThere(r) && goesOn(r));
+  // Of several, the one the player was with.
+  return stood.find((r) => r.front) ?? stood[0] ?? away.find(sameVersion);
+}
+
+/**
+ * Those of `instead` are put away for good: they stood in the room when the page was left, could not come back, and
+ * another now stands in their place. Left marked as standing, they would come back beside it after the next reload.
+ */
+function putAwayInstead(records: Records, slots: readonly Slot[], instead: readonly string[] | undefined, taken: string | undefined): void {
+  for (const key of instead ?? []) {
+    if (key === taken || slots.some((s) => s.key === key)) continue;
+    const record = records.personas().find((r) => r.key === key);
+    if (record && stoodThere(record)) records.put(putAwayRecord(record), true);
+  }
+}
+
+/** The record an instance is taken up from (`keptRecord`); those it stands in for are put away (`putAwayInstead`). */
+export function takeUpRecord(records: Records, slots: readonly Slot[], source: string, talk: PersonaTalk, wish: StartWish): AcpRecord | undefined {
+  const kept = keptRecord(records, slots, source, talk, wish);
+  putAwayInstead(records, slots, wish.instead, kept?.key);
+  return kept;
 }
 
 /** The instance a successor is to replace, in the room or put away. */

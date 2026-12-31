@@ -37,6 +37,11 @@ export interface StartWish {
   quiet?: true;
   /** The friend asked, and everything of this player's that it uses is shared with them. */
   shared?: true;
+  /**
+   * Instances of its persona that stood in the room when the page was left and could not come back by themselves.
+   * It stands in their place: it is one of them where it can be, and the others stay put away. Set by the host.
+   */
+  instead?: string[];
 }
 
 /**

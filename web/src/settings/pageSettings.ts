@@ -4,6 +4,7 @@ import { bridgeSettings } from './sections/bridge.ts';
 import { gameSettings, type GamesAccess } from './sections/games.ts';
 import { graphicsSettings, type DisplayAccess } from './sections/graphics.ts';
 import { movingSettings, type ComfortAccess } from './sections/moving.ts';
+import { networkSettings } from './sections/network.ts';
 import { personaSettings, type AgentsAccess } from './sections/personas.ts';
 import { roomSettings, type RoomAccess } from './sections/room.ts';
 import { serviceSettings } from './sections/services.ts';
@@ -31,6 +32,7 @@ export function createPageSettings(page: PageAccess, changed?: () => void): Regi
       () => graphicsSettings(page.display),
       () => roomSettings(page),
       () => setupSettings(page),
+      networkSettings,
       () => bridgeSettings(() => page.link()),
       () => serviceSettings(serviceCatalog(page.link().bridgeConfig), () => page.link()),
     ],

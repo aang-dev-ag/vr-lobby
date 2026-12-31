@@ -1,7 +1,7 @@
+import { NET_LIMITS } from '../../net/limits.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WORLD_ASSET_CHUNK_BYTES, type WorldAssetMessage, type WorldAssetMime } from '../types.ts';
 import {
-  ASSETS_HIGH_WATER_BYTES,
   ASSETS_LOW_WATER_BYTES,
   ASSET_MAX_ATTEMPTS,
   ASSET_TIMEOUT_MS,
@@ -101,7 +101,7 @@ describe('asset transfer', () => {
     expect(b.has.get(hashOf(1))).toEqual(bytes);
     expect(b.transfer.stateOf(hashOf(1))).toBeNull();
     expect(a.peakBuffered).toBeGreaterThan(ASSETS_LOW_WATER_BYTES);
-    expect(a.peakBuffered).toBeLessThan(ASSETS_HIGH_WATER_BYTES + WORLD_ASSET_CHUNK_BYTES + 100);
+    expect(a.peakBuffered).toBeLessThan(NET_LIMITS.assetQueue.value * 1024 + WORLD_ASSET_CHUNK_BYTES + 100);
     expect([a.transfer.bytesSent, b.transfer.bytesReceived]).toEqual([bytes.length, bytes.length]);
     expect(a.transfer.active || b.transfer.active).toBe(false);
   });

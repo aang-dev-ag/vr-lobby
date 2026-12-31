@@ -110,6 +110,9 @@ are there only while their thing is: a screen, a bridge, a persona in front.
 | | | `pc.helper_address`, `pc.helper_token`, `bridge.<key>` | yes |
 | | Services ([SERVICES.md](SERVICES.md)), a page each | `services.<side>.<kind>.<id>.share`, `.default`, `.model`, `.voice`, `.runs_mine`, `.runs_friend`, `.name` | yes |
 | | | `speech.stt.language`, `speech.stt.model`, `speech.tts.voice`, `speech.tts.model` | |
+| Network | Large sends to your friend | `network.send_rate`, `.slow_rate`, `.send_queue`, `.send_stall`, `.send_time` | |
+| | Other traffic to your friend | `network.asset_queue`, `.state_queue`, `.screen_rate` | |
+| | Start over | `network.reset` | |
 | for agents only | | `speech.stt`, `speech.tts`, `speech.voice.<name>`, `agents.agent`, `agents.tools.<name>`, `agents.voices` | yes |
 
 \* also on the wrist menu's Home page.
@@ -139,6 +142,9 @@ it: nothing to read again, share again or start again by hand.
   replaces it and asks what it brings along.
 - The bridge's `config.toml` is not a setting of the page. The bridge reads it as it starts, so after editing it by
   hand the bridge is restarted (tray icon), and the page, which connects again by itself, shows what it then has.
+
+The **Network** tab holds the limits on what the page sends ([limits.ts](../web/src/net/limits.ts)). A new cap on
+network traffic goes there, unless both ends rely on it, which makes it part of a protocol.
 
 A new setting keeps to this: read it where it is used, or tell what runs when it changes.
 

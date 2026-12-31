@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
+import { SPEAKING_SETTLE_MS, type PuppetVoice } from './puppetSpeech.ts';
 import { createRoomVoices, type RoomVoicesOptions } from './roomVoices.ts';
 import type { WorldVoiceMessage } from './types.ts';
-import { TALK_HOLD_MAX_MS, TALK_RELEASE_MS, VOICE_FADE } from './voiceFloor.ts';
+import { TALK_HOLD_MAX_MS, TURN_LINGER_MS, TALK_RELEASE_MS, VOICE_FADE } from './voiceFloor.ts';
 import { PAUSE_GONE_MS, PAUSE_REPEAT_MS, PAUSE_TIMEOUT_MS } from './voicePause.ts';
 import { SPEAKING_REPEAT_MS, SPEAKING_TIMEOUT_MS } from './voiceShare.ts';
 
@@ -395,5 +396,222 @@ describe('the voices of the room', () => {
     voices.set(false);
     expect(await voices.speakOp({ audio_b64: btoa('RIFF') })).toMatchObject({ muted: true });
     voices.dispose();
+  });
+});
+
+describe('whether a puppet is speaking, for scripts and agents', () => {
+  const agent = { id: 'a1' };
+  /** A room that writes down each change of a puppet's voice. */
+  const watched = (stored: string | null = '1', more: Partial<RoomVoicesOptions> = {}) => {
+    const changes: Array<[string, boolean, PuppetVoice]> = [];
+    const made = room(stored, { voiceChanged: (puppet, own, voice) => changes.push([puppet, own, voice]), ...more });
+    /** A frame, so long after the last. */
+    const frame = (ms = 0): PuppetVoice => {
+      made.state.time += ms;
+      made.voices.update();
+      return made.voices.voiceOf('p1', true);
+    };
+    /** The n-th sound comes to its end. */
+    const ends = (n: number): void => (made.sources[n] as unknown as { onended: () => void }).onended();
+    return { ...made, changes, frame, ends };
+  };
+  /** Two seconds of sound that says so in its header, as base64. */
+  const WAV = (() => {
+    const bytes = new Uint8Array(44 + 16);
+    const view = new DataView(bytes.buffer);
+    bytes.set([82, 73, 70, 70], 0);
+    bytes.set([87, 65, 86, 69, 102, 109, 116, 32], 8);
+    view.setUint32(16, 16, true);
+    view.setUint32(28, 8, true);
+    bytes.set([100, 97, 116, 97], 36);
+    view.setUint32(40, 16, true);
+    return btoa(String.fromCharCode(...bytes));
+  })();
+
+  it('is on through an answer of several sentences, the gaps between them included', async () => {
+    const { voices, changes, frame, ends } = watched();
+    expect(frame()).toBe('silent');
+    const done = voices.saying('One. Two. Three.', { agent });
+    // Its voice is being made.
+    expect(voices.voiceOf('p1', true)).toBe('queued');
+    await voices.speakOp({ audio_b64: 'UklGRg==' });
+    expect(frame(16)).toBe('speaking');
+    ends(0);
+    // Nothing is heard, and the next sentence is not there yet.
+    expect(frame(2500)).toBe('speaking');
+    await voices.speakOp({ audio_b64: 'UklGRg==' });
+    await voices.speakOp({ audio_b64: 'UklGRg==' });
+    done(true);
+    expect(frame(16)).toBe('speaking');
+    ends(1);
+    expect(frame(16)).toBe('speaking');
+    ends(2);
+    expect(frame(SPEAKING_SETTLE_MS - 1)).toBe('speaking');
+    expect(frame(1)).toBe('silent');
+    expect(changes).toEqual([
+      ['p1', true, 'queued'],
+      ['p1', true, 'speaking'],
+      ['p1', true, 'silent'],
+    ]);
+    voices.dispose();
+  });
+
+  it('is paused while a player holds the puppet, and speaking again when it is let go', async () => {
+    const { voices, changes, frame, ends } = watched();
+    voices.saying('A long story.', { agent })(true);
+    await voices.speakOp({ audio_b64: 'UklGRg==' });
+    await voices.speakOp({ audio_b64: 'UklGRg==' });
+    expect(frame()).toBe('speaking');
+    voices.pressPause('p1', true);
+    expect(voices.voiceOf('p1', true)).toBe('paused');
+    expect(frame(600_000)).toBe('paused');
+    voices.pressPause('p1', true);
+    expect(voices.voiceOf('p1', true)).toBe('speaking');
+    ends(1);
+    ends(2);
+    expect(frame(SPEAKING_SETTLE_MS)).toBe('silent');
+    expect(changes.map(([, , voice]) => voice)).toEqual(['queued', 'speaking', 'paused', 'speaking', 'silent']);
+    voices.dispose();
+  });
+
+  it('is queued behind the turn of an agent that stands beside it', async () => {
+    const who = (args: Record<string, unknown>): string => String(args.by ?? args.convo);
+    const { voices, state, frame, ends } = watched('1', { callerOf: (args) => ({ by: who(args) }), bodyOf: (args) => (who(args) === 'a1' ? 'p1' : 'p2') });
+    state.puppets.push('p2');
+    voices.saying('First.', { agent: { id: 'a2' } })(true);
+    await voices.speakOp({ audio_b64: 'UklGRg==', by: 'a2' });
+    voices.saying('Second.', { agent })(true);
+    await voices.speakOp({ audio_b64: 'UklGRg==', by: 'a1' });
+    expect(frame()).toBe('queued');
+    expect(voices.voiceOf('p2', true)).toBe('speaking');
+    ends(0);
+    expect(frame(TURN_LINGER_MS + 1)).toBe('speaking');
+    expect(voices.voiceOf('p2', true)).toBe('silent');
+    ends(1);
+    expect(frame(SPEAKING_SETTLE_MS)).toBe('silent');
+    voices.dispose();
+  });
+
+  it('lasts as long as the sound is where this player has voices muted', async () => {
+    const { voices, sources, frame } = watched('0');
+    const done = voices.saying('Not heard here.', { agent });
+    expect(await voices.speakOp({ audio_b64: WAV })).toEqual({ muted: true, shared: false, seconds: 2 });
+    done(true);
+    expect(sources).toHaveLength(0);
+    expect(frame()).toBe('speaking');
+    expect(frame(1999)).toBe('speaking');
+    expect(frame(1 + SPEAKING_SETTLE_MS)).toBe('silent');
+    voices.dispose();
+  });
+
+  it('lasts as long as it takes to read where nothing speaks', () => {
+    const { voices, frame } = watched();
+    voices.saying('x'.repeat(45), { agent })(false);
+    expect(frame()).toBe('speaking');
+    expect(frame(2999)).toBe('speaking');
+    expect(frame(1 + SPEAKING_SETTLE_MS)).toBe('silent');
+    voices.dispose();
+  });
+
+  it('ends when a line cannot be played, and at once at a slap', async () => {
+    const { voices, changes, frame } = watched();
+    const failed = voices.saying('Never heard.', { agent });
+    await expect(voices.speakOp({ audio_b64: '***' })).rejects.toThrow('base64');
+    failed(true);
+    expect(frame(SPEAKING_SETTLE_MS)).toBe('silent');
+
+    const more = voices.saying('A long story. And more.', { agent });
+    await voices.speakOp({ audio_b64: 'UklGRg==' });
+    expect(frame()).toBe('speaking');
+    voices.slap('p1', true);
+    expect(frame()).toBe('silent');
+    // What its voice was still making is dropped by the slap, and says so late.
+    more(true);
+    expect(frame(16)).toBe('silent');
+    expect(changes.map(([, , voice]) => voice)).toEqual(['queued', 'silent', 'queued', 'speaking', 'silent']);
+    voices.dispose();
+  });
+
+  it('ends for a puppet that leaves in the middle of its answer', async () => {
+    let body: string | undefined = 'p1';
+    const { voices, changes, frame } = watched('1', { bodyOf: () => body });
+    voices.saying('Goodbye.', { agent });
+    await voices.speakOp({ audio_b64: 'UklGRg==' });
+    expect(frame()).toBe('speaking');
+    body = undefined;
+    expect(frame(16)).toBe('silent');
+    expect(changes.at(-1)).toEqual(['p1', true, 'silent']);
+    voices.dispose();
+  });
+
+  it('is told to the friend’s page, whether or not they hear it', async () => {
+    for (const hears of ['1', '0']) {
+      const mine = watched();
+      const theirs = watched(hears, { hasPuppet: () => false, bodyOf: () => undefined, theirPuppets: () => [{ id: 'p1' }] as never });
+      mine.voices.share.peerJoined();
+      theirs.voices.share.peerJoined();
+      const frame = (ms = 0): PuppetVoice => {
+        mine.frame(ms);
+        for (const message of mine.sent.splice(0)) theirs.voices.share.handleMessage(message);
+        theirs.frame(ms);
+        for (const message of theirs.sent.splice(0)) mine.voices.share.handleMessage(message);
+        return theirs.voices.voiceOf('p1', false);
+      };
+      frame();
+      const done = mine.voices.saying('Hello, both.', { agent });
+      expect(frame()).toBe('queued');
+      await mine.voices.speakOp({ audio_b64: 'UklGRg==' });
+      done(true);
+      expect(frame(16)).toBe('speaking');
+      // The sound itself has arrived, where they listen.
+      if (hears === '1') await vi.waitFor(() => expect(theirs.sources).toHaveLength(1));
+      mine.voices.pressPause('p1', true);
+      expect(frame(16)).toBe('paused');
+      mine.voices.pressPause('p1', true);
+      expect(frame(16)).toBe('speaking');
+      mine.ends(1);
+      frame(SPEAKING_SETTLE_MS);
+      // What they heard of it themselves has ended too.
+      theirs.sources.forEach((_, n) => theirs.ends(n));
+      expect(frame(SPEAKING_SETTLE_MS)).toBe('silent');
+      expect(theirs.changes.map(([puppet, own, voice]) => `${puppet}:${own}:${voice}`)).toEqual(['p1:false:queued', 'p1:false:speaking', 'p1:false:paused', 'p1:false:speaking', 'p1:false:silent']);
+      // This side's puppet of the same id is another one.
+      expect(theirs.voices.voiceOf('p1', true)).toBe('silent');
+      mine.voices.dispose();
+      theirs.voices.dispose();
+    }
+  });
+
+  it('is paused again after a live update for a puppet that was held, and says so anew', async () => {
+    const before = watched();
+    before.voices.saying('A long story.', { agent })(true);
+    await before.voices.speakOp({ audio_b64: 'UklGRg==' });
+    await before.voices.speakOp({ audio_b64: 'UklGRg==' });
+    before.frame();
+    before.voices.pressPause('p1', true);
+    const handed = before.voices.handOver();
+    before.voices.dispose();
+
+    const after = watched('1', { handed });
+    after.voices.share.peerJoined();
+    expect(after.frame()).toBe('paused');
+    expect(after.changes).toEqual([['p1', true, 'paused']]);
+    expect(after.sent).toContainEqual({ type: 'world_voice_state', actor: 'p1', voice: 'paused' });
+    after.voices.pressPause('p1', true);
+    expect(after.voices.voiceOf('p1', true)).toBe('speaking');
+    after.voices.dispose();
+  });
+
+  it('is over after a live update for one that was not held: its sound went with the build before', async () => {
+    const before = watched();
+    before.voices.saying('Cut short.', { agent });
+    await before.voices.speakOp({ audio_b64: 'UklGRg==' });
+    expect(before.frame()).toBe('speaking');
+    const handed = before.voices.handOver();
+    before.voices.dispose();
+    const after = watched('1', { handed });
+    expect(after.frame()).toBe('silent');
+    expect(after.changes).toEqual([]);
+    after.voices.dispose();
   });
 });

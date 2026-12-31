@@ -191,3 +191,12 @@ the code unless it says otherwise.
   A lead's own untaken speech is handed over only if it never called `lobby_next_request`
   (`asked`) and another lead takes requests. Tested in `mcp/leads.test.ts`; not seen in a headset.
 
+
+## Whether a puppet is speaking (2026-12-31)
+
+`state` follows the agent's turn only (`agentBodies.ts`: `working`, `asking`, else `idle`), and an answer is spoken
+after the turn ends, so a body reads `idle` while it speaks (read from the code, not watched in a headset). Scripts
+and agents get `speaking` and `voice` (`silent`, `queued`, `speaking`, `paused`) beside it, and the event
+`puppet_voice`: `web/src/world/puppetSpeech.ts`, fed by `agentVoices.aloud` (words taken), the page's sound
+(`AgentVoice.soundOf`), the muted `speak` op (length from the WAV header) and the friend's `world_voice_state`.
+Unit tests only so far: not heard with a real voice engine, and not tried between two pages.

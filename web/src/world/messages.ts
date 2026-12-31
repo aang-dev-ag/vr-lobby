@@ -5,6 +5,7 @@
  */
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
 import { MAX_VOLUME } from '../ui/soundOptions.ts';
+import { PUPPET_VOICES, type PuppetVoice } from './puppetSpeech.ts';
 import {
   WORLD_ASSET_PATTERN,
   WORLD_ASSET_TYPES,
@@ -520,6 +521,9 @@ function parseVoiceMessage(m: Obj): WorldVoiceMessage {
       if (typeof m.on !== 'boolean') fail('on', `must be true or false, got ${show(m.on)}`);
       if (m.yours !== undefined && m.yours !== true) fail('yours', `must be true or absent, got ${show(m.yours)}`);
       return { type: 'world_voice_pause', actor: parseId(m.actor, 'actor'), on: m.on as boolean, ...(m.yours === true ? { yours: true as const } : {}) };
+    case 'world_voice_state':
+      if (!PUPPET_VOICES.includes(m.voice as PuppetVoice)) fail('voice', `must be one of ${PUPPET_VOICES.join(', ')}, got ${show(m.voice)}`);
+      return { type: 'world_voice_state', actor: parseId(m.actor, 'actor'), voice: m.voice as PuppetVoice };
     case 'world_hush':
       if (m.yours !== undefined && m.yours !== true) fail('yours', `must be true or absent, got ${show(m.yours)}`);
       return { type: 'world_hush', actor: parseId(m.actor, 'actor'), ...(m.yours === true ? { yours: true as const } : {}) };
@@ -631,6 +635,7 @@ function parseMessageBody(m: Obj): WorldMessage {
     case 'world_voice_hears':
     case 'world_speaking':
     case 'world_voice_pause':
+    case 'world_voice_state':
     case 'world_hush':
     case 'world_voice':
       return parseVoiceMessage(m);
@@ -674,6 +679,7 @@ const BESIDE_WORLD: Record<BesideWorld['type'], true> = {
   world_voice_hears: true,
   world_speaking: true,
   world_voice_pause: true,
+  world_voice_state: true,
   world_hush: true,
 };
 

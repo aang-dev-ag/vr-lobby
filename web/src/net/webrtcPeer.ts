@@ -1,3 +1,4 @@
+import { netLimit } from './limits.ts';
 import { stereoScreenSound } from './stereoSdp.ts';
 import { ScreenChannel, type FriendScreen, type ScreenHandoff, type SharedScreen } from './screenChannel.ts';
 import type { ShareBitrateProfile } from '../screen/shareQuality.ts';
@@ -29,7 +30,6 @@ export const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
 ];
 
 /** Body states not yet on the wire beyond this are dropped: by the time they left they would be old. */
-const WORLD_STATE_MAX_BUFFERED_BYTES = 65_536;
 
 export interface PeerTelemetry {
   connectionState: RTCPeerConnectionState;
@@ -830,7 +830,7 @@ export class WebRTCPeer {
   /** Sends one packet made by the world's state codec. */
   sendWorldState(bytes: Uint8Array): void {
     const dc = this.worldStateDc;
-    if (!dc || dc.readyState !== 'open' || dc.bufferedAmount > WORLD_STATE_MAX_BUFFERED_BYTES) return;
+    if (!dc || dc.readyState !== 'open' || dc.bufferedAmount > netLimit('stateQueue') * 1024) return;
     try {
       dc.send(bytes as Uint8Array<ArrayBuffer>);
     } catch {

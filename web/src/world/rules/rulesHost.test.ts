@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { puppetVoiceEvent } from '../puppetSpeech.ts';
 import { WorldError, type EntitySpec, type WorldEvent, type WorldStore } from '../types.ts';
 import { createWorldStore } from '../worldStore.ts';
 import { createFakeSandboxes, createInlineSandbox } from './fakeSandbox.testhelper.ts';
@@ -551,6 +552,50 @@ describe('scripts, with their real program and no sandbox', () => {
     ]);
     expect(info(host).log.join('\n')).toMatch(/refused.*no puppet "ghost"/);
     expect(info(host).log.at(-1)).toMatch(/sees scout/);
+  });
+
+  it('hear when a puppet begins and is done speaking, and can wait for it with a timeout', async () => {
+    let voice: 'silent' | 'speaking' = 'silent';
+    const host = makeHost({
+      players: () => ({ local: { peer_id: 0 }, remote: null, puppets: [{ id: 'scout', peer_id: 0, state: 'idle', speaking: voice !== 'silent', voice }] }),
+    });
+    await load(host, `
+      world.players();
+      function doneSpeaking(puppet, timeoutS = 120) {
+        return new Promise((resolve) => {
+          const known = world.puppets().find((p) => p.id === puppet && p.peer_id === world.peerId);
+          if (known && !known.speaking) return resolve(true);
+          const end = (done) => { off(); clearTimeout(timer); resolve(done); };
+          const off = world.on('puppet_voice', ({ data, peer_id }) => {
+            if (data.puppet === puppet && peer_id === world.peerId && !data.speaking) end(true);
+          });
+          const timer = setTimeout(() => end(false), timeoutS * 1000);
+        });
+      }
+      world.on('puppet_voice', async ({ data, peer_id }) => {
+        const seen = world.puppets()[0];
+        world.log('heard', data.puppet, data.voice, data.speaking, peer_id, 'sees', seen.voice, seen.speaking, seen.state);
+        if (!data.speaking) return;
+        world.log('waited', await doneSpeaking('scout'));
+        world.log('at once', await doneSpeaking('scout'));
+      });
+      world.on('go', async () => world.log('timed out', await doneSpeaking('ghost', 0.02)));`);
+    /** The log without its times. */
+    const logged = (): string[] => info(host).log.map((line) => line.replace(/^\[[^\]]*\] /, ''));
+    await live(host, 0.05);
+    voice = 'speaking';
+    store.emit(puppetVoiceEvent('scout', 0, 'speaking'));
+    await live(host, 0.05);
+    expect(logged()).toEqual(['heard scout speaking true 0 sees speaking true idle']);
+    voice = 'silent';
+    store.emit(puppetVoiceEvent('scout', 0, 'silent'));
+    await live(host, 0.05);
+    expect(logged().slice(1)).toEqual(['heard scout silent false 0 sees silent false idle', 'waited true', 'at once true']);
+    store.emit({ name: 'go' });
+    await live(host, 0.05);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    await live(host, 0.05);
+    expect(logged().at(-1)).toBe('timed out false');
   });
 
   it('wait for a hand that takes its time, and do not take a puppet for an entity', async () => {

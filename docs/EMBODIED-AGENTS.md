@@ -116,6 +116,7 @@ keeps the store's convergence untouched.
 | `pos` | Its eyes, in the room frame. Height is kept between 0.3 and 2.5 m |
 | `rot` | Where it looks: -Z of this rotation |
 | `state` | `idle`; for a body also `working` (its agent is in a turn) and `asking` (it waits for its player's answer); `looking` while a picture is taken from its eyes |
+| `speaking`, `voice` | Told to agents and scripts, not sent as part of the puppet: whether it is speaking, and `silent`, `queued`, `speaking` or `paused` (§5, [`puppetSpeech.ts`](../web/src/world/puppetSpeech.ts)) |
 | `agent` | `true` on a body |
 | `hands` | Where its left and right hand are, while either is away from its side |
 
@@ -484,6 +485,21 @@ keeps its own queue for what its player hears.
   over (`aiAgent.voices`). It is pressed with a ray, with the mouse on the flat page, or by putting a fingertip or a
   controller's tip into it. Only an agent with a puppet has one. A friend on a build from before ignores the
   message: there the voice goes on, and that page still stops voices while either talks.
+- **Scripts and agents are told whether a puppet is speaking** ([`puppetSpeech.ts`](../web/src/world/puppetSpeech.ts)):
+  `speaking` and `voice` in `world.puppets()`, `world_get` and `puppet_list`, and the event `puppet_voice` on each
+  change. `state` cannot say it: it follows the agent's turn, and an answer is spoken after the turn has ended, so a
+  body reads `idle` while it speaks. A puppet is speaking from the moment what its agent said is taken to be spoken
+  (`queued` until its first sound: the voice is being made, or it waits for its turn or for a player who talks),
+  through the gaps between sentences and while the next is made, while a player holds it (`paused`), until 0.6 s
+  (`SPEAKING_SETTLE_MS`) after its last sound with nothing more waiting. With voices muted on the page the sound is
+  still made for the friend, and the puppet speaks for as long as each sound is (read from a WAV's header; 4 s for a
+  sound that does not say); with no voice set up at all, for the time it takes to read what it said (15 characters a
+  second, 1.5 to 8 s). A line that fails or is dropped ends it, a slap ends it at once, and one that has neither
+  begun nor ended anything for two minutes (`SPEAKING_STALL_MS`: a sound in a page that was never touched) is taken
+  to be done; time held by a player does not count. The page a puppet belongs to tells the friend
+  (`world_voice_state`, again every 2 s while it lasts, forgotten after 7 s), and a page also counts a friend's
+  puppet as speaking while it plays its sound, which is all it knows of a friend on a build from before. After a
+  live update the page starts with what it holds (a paused puppet is `paused` again) and what the friend says again.
 - **Agents within 3 m of each other speak one at a time**, the friend's included. One keeps its turn for 1.2 s after its
   last sound, so that the next sentence of its answer is not talked over. Further apart, they speak at once.
 - A sample from the Voices window was asked for, and takes no turn.
