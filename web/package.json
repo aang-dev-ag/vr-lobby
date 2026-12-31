@@ -19,6 +19,7 @@
     "@dimforge/rapier3d-compat": "^0.21.0",
     "@met4citizen/headaudio": "^1.1.0",
     "@openuidev/lang-core": "1.4.0",
+    "box3d.js": "0.1.1",
     "marked": "18.4.4",
     "three": "^0.188.0",
     "zod": "4.6.7"

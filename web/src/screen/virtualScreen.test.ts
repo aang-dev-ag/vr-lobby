@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { VirtualScreen, canvasUv, createCrispScreenMaterial } from './virtualScreen.ts';
+import {
+  VirtualScreen,
+  canvasUv,
+  createCrispScreenMaterial,
+  createRgssScreenMaterial,
+} from './virtualScreen.ts';
 
 beforeEach(() => {
   vi.stubGlobal('document', {
@@ -27,6 +32,61 @@ describe('createCrispScreenMaterial', () => {
     expect(createCrispScreenMaterial(-1).uniforms.uSharpness.value).toBe(0);
     expect(createCrispScreenMaterial(2.5).uniforms.uSharpness.value).toBe(1);
     mat.dispose();
+  });
+});
+
+describe('createRgssScreenMaterial and live screen quality', () => {
+  it('builds the 4-tap linear-light RGSS + CAS shader and swaps filter/anisotropy live', () => {
+    const rgss = createRgssScreenMaterial(0.5);
+    expect(rgss.name).toBe('virtual-screen-rgss');
+    expect(rgss.toneMapped).toBe(false);
+    expect(rgss.uniforms.uSharpness.value).toBeCloseTo(0.5);
+    expect(rgss.fragmentShader).toContain('toLinear');
+    expect(rgss.fragmentShader).toContain('0.375');
+    rgss.dispose();
+
+    const screen = new VirtualScreen({ label: 'Desktop', widthM: 2, heightM: 1.125, maxAnisotropy: 8, sharpness: 0.45, filter: 'fast' });
+    const stream = { getVideoTracks: () => [{} as MediaStreamTrack] } as unknown as MediaStream;
+    screen.setStream(stream);
+    const mesh = screen.group.children[1] as THREE.Mesh;
+    const oldMat = mesh.material as THREE.ShaderMaterial;
+    const tex = oldMat.uniforms.uMap.value as THREE.Texture;
+    expect(oldMat.name).toBe('virtual-screen-crisp');
+    expect(tex.anisotropy).toBe(8);
+    const oldDisposed = vi.fn();
+    oldMat.addEventListener('dispose', oldDisposed);
+
+    screen.setQuality({ maxAnisotropy: 16, sharpness: 0.6, filter: 'rgss' });
+    const nextMat = mesh.material as THREE.ShaderMaterial;
+    expect(nextMat).not.toBe(oldMat);
+    expect(nextMat.name).toBe('virtual-screen-rgss');
+    expect(nextMat.uniforms.uMap.value).toBe(tex);
+    expect(nextMat.uniforms.uSharpness.value).toBeCloseTo(0.6);
+    expect(tex.anisotropy).toBe(16);
+    expect(tex.version).toBe(1);
+    expect(oldDisposed).toHaveBeenCalledOnce();
+    screen.dispose();
+  });
+
+  it('allows XRQuadLayer up to 4K and flags layerSizeDirty when video dimensions change', () => {
+    const { screen, frame } = sharing();
+    const createQuadLayer = vi.fn((init: { viewPixelWidth: number; viewPixelHeight: number }) => ({
+      textureWidth: init.viewPixelWidth,
+      textureHeight: init.viewPixelHeight,
+    }));
+    const binding = { createQuadLayer, getSubImage: () => ({ colorTexture: {} }) };
+    vi.stubGlobal('XRRigidTransform', class {});
+
+    frame(3840, 2160);
+    screen.tryCreateXRLayer(binding as unknown as XRWebGLBinding, {} as XRReferenceSpace);
+    expect(createQuadLayer).toHaveBeenCalledWith(expect.objectContaining({ viewPixelWidth: 3840, viewPixelHeight: 2160 }));
+    expect(screen.layerSizeDirty).toBe(false);
+
+    frame(2560, 1440);
+    expect(screen.layerSizeDirty).toBe(true);
+    screen.clearXRLayer();
+    expect(screen.layerSizeDirty).toBe(false);
+    screen.dispose();
   });
 });
 

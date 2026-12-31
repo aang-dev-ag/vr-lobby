@@ -14,8 +14,10 @@ import type { Manifest, Provides } from './wire.ts';
 
 export const VIDEO_PRESETS: ReadonlyArray<{ id: string; name: string; prefs: Omit<VideoStreamPrefs, 'app'> }> = [
   { id: 'low', name: '720p, 30 fps', prefs: { width: 1280, height: 720, fps: 30, bitrate_kbps: 8000 } },
-  { id: 'medium', name: '1080p, 60 fps', prefs: { width: 1920, height: 1080, fps: 60, bitrate_kbps: 20000 } },
-  { id: 'high', name: '1440p, 60 fps', prefs: { width: 2560, height: 1440, fps: 60, bitrate_kbps: 40000 } },
+  { id: 'medium', name: '1080p, 60 fps', prefs: { width: 1920, height: 1080, fps: 60, bitrate_kbps: 30000 } },
+  { id: 'high', name: '1440p, 60 fps', prefs: { width: 2560, height: 1440, fps: 60, bitrate_kbps: 60000 } },
+  { id: 'ultra', name: '4K, 60 fps', prefs: { width: 3840, height: 2160, fps: 60, bitrate_kbps: 100000 } },
+  { id: 'max', name: '4K, 90 fps', prefs: { width: 3840, height: 2160, fps: 90, bitrate_kbps: 140000 } },
 ];
 
 const OFF = 'off';

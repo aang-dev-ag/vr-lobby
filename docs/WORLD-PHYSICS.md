@@ -96,6 +96,46 @@ Time per frame of 1/72 s, for a number of bodies:
 **These are for comparing the two engines only.** They come from a single run under Node on a build machine. They are
 not headset numbers, and none exist; at 72 Hz, a headset's whole frame is 13.9 ms.
 
+## `box3d` (experimental)
+
+A fourth engine, added as a trial on 2026-12-31: [Box3D](https://github.com/erincatto/box3d) 0.1.0, C compiled to
+WebAssembly by the community binding [`box3d.js`](https://github.com/isaac-mason/box3d.js) 0.1.1. The code is
+`box3dBackend.ts`. Only the page has it: with a peer that does not list it, the page that
+does simulates the room alone. The description of `world_set_physics` names it to agents as a trial, to be
+used only when `world_get` lists it under `engines`.
+
+*Tested under vitest and Node, and the built chunk was loaded and stepped once in headless Chromium. Not run in a room,
+between two machines, or on a headset.*
+
+| | `box3d` |
+|---|---|
+| Loaded | When a room first asks for it: 838 kB of WebAssembly and 38 kB of script, about 340 kB gzipped. It needs no cross-origin isolation |
+| Steps | As `rapier`: the frame's time in equal parts of at most 1/90 s |
+| Shapes | `sphere`, `box`, `capsule` exact. `cylinder` and `cone` are convex hulls with 16 sides. `torus` is a ring of 12 capsules |
+| Bounce | The higher of the two, as in the other engines. Impacts slower than 0.2 m/s do not bounce |
+| Friction | **The geometric mean of the two, not the lower.** The binding does not expose Box3D's way to change that. The floor has friction 1, so a body on it gets the root of its own: 0.77 for the default 0.6 |
+| Fast bodies | Continuous against `fixed` bodies and the floor only, not between two dynamic bodies |
+| `params` | `substeps` (1–16, default 4): solver sub-steps per step. `rolling_resistance` (0–1, default 0) |
+| Numbers | Single precision |
+
+It passes every test in `physics.test.ts` that `simple` and `rapier` have to pass.
+
+Measured against the others in a single run under Node on a build machine, on 2026-12-31. Time per frame of 1/72 s for
+a pile of mixed shapes while it falls and settles (the first 2 s), stepping and reading every body:
+
+| Bodies | `simple` | `rapier` | `box3d` |
+|---|---|---|---|
+| 30 | 0.36 ms | 0.91 ms | 0.45 ms |
+| 100 | 0.99 ms | 1.82 ms | 1.29 ms |
+| 250 | 2.82 ms | 4.29 ms | 2.98 ms |
+
+These are not the numbers of the table under [Cost](#cost), which were measured in another way, and they are not
+headset numbers. A tower of 20 cubes stands in `rapier` and in `box3d` alike: both let it sink by 5 mm per cube, and
+neither lets it lean by more than 4 mm. `simple` drops a tower of 10.
+
+What is open: whether the gain holds in a browser and on a headset, how the page's copy and a native copy would agree,
+and that upstream supports "64-bit desktop platforms" only, which WebAssembly is not.
+
 ## How hot swap works
 
 A room changes its engine when an agent calls `world_set_physics`, or when the friend's side sends `world_physics`. The

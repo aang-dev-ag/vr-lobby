@@ -195,4 +195,35 @@ describe('the screens over a connection', () => {
     expect(friend.at(-1)).toEqual([]);
     expect(channel.handle({ type: 'layout_change', layout: 'co-watch' })).toBe(false);
   });
+
+  it('applies bitrate profile changes and keeps multi-screen high-res floor at 1080p', async () => {
+    const { channel, pc } = setup();
+    const params: RTCRtpSendParameters[] = [];
+    const add = pc.addTransceiver.bind(pc);
+    pc.addTransceiver = ((track: MediaStreamTrack, init: RTCRtpTransceiverInit) => {
+      const tr = add(track, init);
+      tr.sender.setParameters = async (next?: RTCRtpSendParameters) => {
+        if (next) params.push(structuredClone(next));
+      };
+      return tr;
+    }) as typeof pc.addTransceiver;
+    channel.setFriendVersion(2);
+    const large = (id: string): SharedScreen => ({
+      ...screen(id),
+      track: { getSettings: () => ({ width: 2560, height: 1440 }) } as unknown as MediaStreamTrack,
+      width: 2560,
+      height: 1440,
+    });
+    await channel.set([large('a'), large('b'), large('c'), large('d'), large('e')]);
+    // Five 1440p screens under 4K maxPixels still stay at >= 1080p each.
+    const lastScale = params.at(-1)?.encodings[0]?.scaleResolutionDownBy ?? 0;
+    expect(lastScale).toBeCloseTo(Math.sqrt((2560 * 1440) / (1920 * 1080)));
+    const maxRate = params.at(-1)?.encodings[0]?.maxBitrate ?? 0;
+
+    params.length = 0;
+    channel.setBitrateProfile('standard');
+    await vi.waitFor(() => expect(params.length).toBeGreaterThan(0));
+    const standardRate = params.at(-1)?.encodings[0]?.maxBitrate ?? 0;
+    expect(standardRate).toBeLessThan(maxRate);
+  });
 });

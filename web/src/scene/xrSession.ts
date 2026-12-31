@@ -27,7 +27,7 @@ export interface BindXRSessionOptions {
   session: XRSession;
   canvas: Pick<EventTarget, 'addEventListener' | 'removeEventListener'>;
   renderer: XRRendererLike;
-  graphics: Pick<GraphicsProfile, 'id' | 'eyeWidthPx' | 'maxEyeWidthPx'>;
+  graphics: Pick<GraphicsProfile, 'id' | 'eyeWidthPx' | 'maxEyeWidthPx' | 'eyeScale'>;
   clearColorHex: number;
   signal: AbortSignal;
   ensureCompatible: () => Promise<void>;
@@ -280,6 +280,20 @@ export async function ensureXRCompatibleContext(
   }
 }
 
+function nativeMaxFramebufferScale(session: XRSession): number {
+  try {
+    const fn = (
+      globalThis as { XRWebGLLayer?: { getNativeFramebufferScaleFactor?: (s: XRSession) => number } }
+    ).XRWebGLLayer?.getNativeFramebufferScaleFactor;
+    const nativeMax = fn?.(session);
+    return typeof nativeMax === 'number' && Number.isFinite(nativeMax)
+      ? Math.min(2, Math.max(1.5, nativeMax))
+      : 1.5;
+  } catch {
+    return 1.5;
+  }
+}
+
 /**
  * Computes the framebuffer scale factor for the profile using a throwaway layer.
  * Must run before Three.js creates the session's real layer.
@@ -287,10 +301,13 @@ export async function ensureXRCompatibleContext(
 export function probeEyeResolutionScale(
   session: XRSession,
   gl: XRWebGLContextLike,
-  graphics: Pick<GraphicsProfile, 'eyeWidthPx' | 'maxEyeWidthPx'>,
+  graphics: Pick<GraphicsProfile, 'eyeWidthPx' | 'maxEyeWidthPx' | 'eyeScale'>,
 ): { defaultEyePx: number; scale: number } {
+  const eyeScale = graphics.eyeScale ?? 1;
   if (graphics.eyeWidthPx === null && graphics.maxEyeWidthPx === null) {
-    return { defaultEyePx: 0, scale: 1 };
+    if (eyeScale === 1) return { defaultEyePx: 0, scale: 1 };
+    const maxScale = nativeMaxFramebufferScale(session);
+    return { defaultEyePx: 0, scale: Math.min(maxScale, Math.max(0.5, eyeScale)) };
   }
   try {
     const probe = new XRWebGLLayer(session, gl as unknown as WebGL2RenderingContext, {
@@ -302,7 +319,8 @@ export function probeEyeResolutionScale(
     });
     // Both eyes share the framebuffer side by side.
     const defaultEyePx = probe.framebufferWidth / 2;
-    return { defaultEyePx, scale: profileFramebufferScale(graphics, defaultEyePx) };
+    const maxScale = nativeMaxFramebufferScale(session);
+    return { defaultEyePx, scale: profileFramebufferScale(graphics, defaultEyePx, maxScale) };
   } catch (err) {
     console.warn('[vr-lobby][xr] Could not read the default eye resolution; keeping it:', err);
     return { defaultEyePx: 0, scale: 1 };
@@ -437,6 +455,7 @@ export interface XRSessionHostContext {
   camera: THREE.PerspectiveCamera;
   xrRig: THREE.Group;
   graphics: GraphicsProfile;
+  getGraphics?: () => GraphicsProfile;
   clearColorHex: number;
   screens: ScreenRoom;
   callbacks: LobbySceneCallbacks;
@@ -582,6 +601,19 @@ export class XRSessionHost {
     });
   }
 
+  private get currentGraphics(): GraphicsProfile {
+    return this.ctx.getGraphics?.() ?? this.ctx.graphics;
+  }
+
+  applyGraphicsChange(eyeScaleChanged: boolean): void {
+    if (this.session && eyeScaleChanged && !this.starting) {
+      void this.rebindActiveXRSession(
+        !hasXRLayerFeature(this.session as unknown as { enabledFeatures?: Iterable<string> }),
+        'graphics-settings',
+      );
+    }
+  }
+
   private async rebindActiveXRSession(forceBaseLayer: boolean, reason: string): Promise<boolean> {
     const session = this.session;
     const abort = this.sessionAbort;
@@ -596,7 +628,7 @@ export class XRSessionHost {
         session,
         canvas: this.ctx.canvas,
         renderer: this.ctx.renderer,
-        graphics: this.ctx.graphics,
+        graphics: this.currentGraphics,
         clearColorHex: this.ctx.clearColorHex,
         forceBaseLayer,
         signal: abort.signal,
@@ -734,7 +766,7 @@ export class XRSessionHost {
         session,
         canvas: this.ctx.canvas,
         renderer: this.ctx.renderer,
-        graphics: this.ctx.graphics,
+        graphics: this.currentGraphics,
         clearColorHex: this.ctx.clearColorHex,
         signal: abort.signal,
         ensureCompatible: () => this.ensureXRContext(),

@@ -719,7 +719,7 @@ button.danger {
   flex-basis: 100%;
   display: grid;
   gap: 6px;
-  /* Up to 8 sets run at once; past about four the list scrolls. */
+  /* Up to 16 sets run at once; past about four the list scrolls. */
   max-height: 135px;
   overflow-y: auto;
 }

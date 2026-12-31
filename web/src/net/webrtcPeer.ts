@@ -1,5 +1,6 @@
 import { stereoScreenSound } from './stereoSdp.ts';
 import { ScreenChannel, type FriendScreen, type ScreenHandoff, type SharedScreen } from './screenChannel.ts';
+import type { ShareBitrateProfile } from '../screen/shareQuality.ts';
 import {
   CONTROL_LOW_WATER_BYTES,
   PROTOCOL_VERSION,
@@ -111,6 +112,27 @@ export interface WebRTCPeerOptions {
   callbacks: WebRTCPeerCallbacks;
   /** Adopt an already-established connection instead of negotiating a new one. */
   adopt?: PeerHandoff;
+  /** Outgoing shared-screen bitrate profile. */
+  shareBitrate?: ShareBitrateProfile;
+}
+
+function h264ProfileRank(sdpFmtpLine = ''): number {
+  const match = /profile-level-id=([0-9a-f]{2})/i.exec(sdpFmtpLine);
+  const id = match?.[1]?.toLowerCase();
+  if (id === '64') return 0; // High profile
+  if (id === '4d') return 1; // Main profile
+  if (id === '42') return 2; // Baseline / Constrained Baseline
+  return 3;
+}
+
+/** Places H.264 codecs first, ranked High > Main > Baseline, preserving relative order inside each tier. */
+export function sortH264Codecs<T extends { mimeType: string; sdpFmtpLine?: string }>(codecs: readonly T[]): T[] {
+  const h264 = codecs
+    .filter((c) => c.mimeType.toLowerCase() === 'video/h264')
+    .sort((a, b) => h264ProfileRank(a.sdpFmtpLine) - h264ProfileRank(b.sdpFmtpLine));
+  if (h264.length === 0) return [...codecs];
+  const others = codecs.filter((c) => c.mimeType.toLowerCase() !== 'video/h264');
+  return [...h264, ...others];
 }
 
 function preferH264OnTransceiver(transceiver: RTCRtpTransceiver): void {
@@ -119,11 +141,10 @@ function preferH264OnTransceiver(transceiver: RTCRtpTransceiver): void {
   }
   const caps = RTCRtpReceiver.getCapabilities('video');
   if (!caps?.codecs) return;
-  const h264 = caps.codecs.filter((c) => c.mimeType.toLowerCase() === 'video/h264');
-  if (h264.length === 0) return;
-  const others = caps.codecs.filter((c) => c.mimeType.toLowerCase() !== 'video/h264');
+  const sorted = sortH264Codecs(caps.codecs);
+  if (sorted[0]?.mimeType.toLowerCase() !== 'video/h264') return;
   try {
-    transceiver.setCodecPreferences([...h264, ...others]);
+    transceiver.setCodecPreferences(sorted);
   } catch {
     // ignore unsupported codec preference mutation
   }
@@ -211,6 +232,7 @@ export class WebRTCPeer {
       onFriendScreens: (screens) => this.callbacks.onRemoteScreens?.(screens),
       voice: () => this.voiceTransceiver(),
     });
+    if (options.shareBitrate) this.screens.setBitrateProfile(options.shareBitrate);
     if (options.adopt) this.adopt(options.adopt);
   }
 
@@ -377,6 +399,11 @@ export class WebRTCPeer {
   /** Re-fits the encoders when a shared window's size changed; cheap to call often. */
   refreshScreenTuning(): void {
     this.screens.refreshTuning();
+  }
+
+  /** Updates the outgoing shared-screen bitrate profile live. */
+  setShareBitrateProfile(profile: ShareBitrateProfile): void {
+    this.screens.setBitrateProfile(profile);
   }
 
   async onSignalingConnected(): Promise<void> {

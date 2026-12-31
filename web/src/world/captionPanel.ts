@@ -1,9 +1,16 @@
 import * as THREE from 'three';
+import { labelPxFor } from '../scene/displaySettings.ts';
 import type { GraphicsProfile } from '../scene/graphicsProfile.ts';
 import { defaultMeasure } from '../ui/fonts.ts';
 import { HudPanel, type HudObstacle } from '../ui/hud.ts';
 import { wrapText } from '../ui/text.ts';
 import { TYPE } from '../ui/theme.ts';
+
+type CaptionProfile = Pick<GraphicsProfile, 'id'> & Partial<Pick<GraphicsProfile, 'worldDetail'>>;
+
+function captionDensity(profile?: CaptionProfile): number {
+  return labelPxFor(profile?.worldDetail ?? (profile?.id === 'steam-frame' ? 'low' : 'normal')) / TYPE.body.size;
+}
 
 /** How long something the agent said stays readable, on the page and in VR. */
 export const CAPTION_MS = 8000;
@@ -21,9 +28,13 @@ export class CaptionPanel {
   private readonly panel: HudPanel;
   private untilMs = 0;
 
-  constructor(profile?: Pick<GraphicsProfile, 'id'>) {
+  constructor(profile?: CaptionProfile) {
     // Canvas pixels for the height of a letter: fewer on the headset that draws it itself.
-    this.panel = new HudPanel('caption', (profile?.id === 'steam-frame' ? 40 : 56) / TYPE.body.size);
+    this.panel = new HudPanel('caption', captionDensity(profile));
+  }
+
+  setProfile(profile?: CaptionProfile): void {
+    this.panel.setDensity(captionDensity(profile));
   }
 
   get group(): THREE.Group {

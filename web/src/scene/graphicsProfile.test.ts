@@ -86,5 +86,11 @@ describe('graphics profile', () => {
     expect(profileFramebufferScale(capped, 2160)).toBe(1);
     expect(profileFramebufferScale(capped, 6000)).toBe(0.5);
     expect(profileFramebufferScale(capped, 0)).toBe(1);
+
+    expect(profileFramebufferScale({ eyeWidthPx: null, maxEyeWidthPx: null, eyeScale: 1.25 }, 2480)).toBe(1.25);
+    expect(profileFramebufferScale({ eyeWidthPx: null, maxEyeWidthPx: null, eyeScale: 1.8 }, 2480)).toBe(1.5);
+    expect(profileFramebufferScale({ eyeWidthPx: null, maxEyeWidthPx: null, eyeScale: 1.8 }, 2480, 2)).toBe(1.8);
+    expect(profileFramebufferScale({ eyeWidthPx: null, maxEyeWidthPx: 2688, eyeScale: 1.25 }, 3000)).toBeCloseTo(2688 / 3000);
+    expect(framebufferScaleFor(4000, 2000, 2)).toBe(2);
   });
 });

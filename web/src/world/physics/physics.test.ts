@@ -36,7 +36,7 @@ function axisAngle(axis: 0 | 1 | 2, angle: number): QuatTuple {
 
 describe('physics registry', () => {
   it('lists the built-in engines and rejects unknown ones', async () => {
-    expect(listPhysicsEngines()).toEqual(expect.arrayContaining(['none', 'simple', 'rapier']));
+    expect(listPhysicsEngines()).toEqual(expect.arrayContaining(['none', 'simple', 'rapier', 'box3d']));
     await expect(createPhysicsBackend({ engine: 'nope', gravity: [0, 0, 0] })).rejects.toThrow(/nope/);
   });
 
@@ -58,7 +58,7 @@ describe('none backend', () => {
 });
 
 /** What every simulating engine must get right. */
-describe.each(['simple', 'rapier'])('%s backend', (engine) => {
+describe.each(['simple', 'rapier', 'box3d'])('%s backend', (engine) => {
   const make = (config: Partial<PhysicsConfig> = {}): Promise<PhysicsBackend> =>
     createPhysicsBackend({ ...EARTH, engine, ...config });
 
@@ -267,6 +267,78 @@ describe('rapier backend', () => {
     run(b, 1.5);
     expect(read(b, 'small').pos[1]).toBeLessThan(0.3);
     expect(read(b, 'big').pos[1]).toBeGreaterThan(1);
+    b.dispose();
+  });
+});
+
+describe('box3d backend', () => {
+  const make = (): Promise<PhysicsBackend> => createPhysicsBackend({ ...EARTH, engine: 'box3d' });
+
+  it('lets a small ball through a torus and stops a big one', async () => {
+    const b = await make();
+    b.addBody('ring', { type: 'fixed', restitution: 0 }, { kind: 'torus', size: [0.3, 0.05] }, 1, at([0, 1, 0]));
+    b.addBody('small', DYNAMIC, { kind: 'sphere', size: [0.1] }, 1, at([0, 1.5, 0]));
+    run(b, 1.5);
+    b.addBody('big', { type: 'dynamic', restitution: 0 }, { kind: 'sphere', size: [0.4] }, 1, at([0, 1.6, 0]));
+    const contacts = run(b, 1.5);
+    expect(read(b, 'small').pos[1]).toBeLessThan(0.3);
+    expect(read(b, 'big').pos[1]).toBeGreaterThan(1);
+    // The ball lies on several of the ring's capsules, and that is one touch.
+    expect(contacts.filter((c) => [c.a, c.b].sort().join() === 'big,ring')).toHaveLength(1);
+    b.dispose();
+  });
+
+  it('gives a body the mass asked for, whatever its shape', async () => {
+    const b = await make();
+    b.addBody('a', { type: 'dynamic', mass: 2 }, { kind: 'cone', size: [0.1, 0.3] }, 1, at([0, 1, 0]));
+    b.addBody('t', { type: 'dynamic', mass: 4 }, { kind: 'torus', size: [0.3, 0.05] }, 1, at([2, 1, 0]));
+    b.applyImpulse('a', [0, 4, 0]);
+    b.applyImpulse('t', [0, 4, 0]);
+    expect(read(b, 'a').linvel[1]).toBeCloseTo(2, 3);
+    expect(read(b, 't').linvel[1]).toBeCloseTo(1, 3);
+    // A body that was held keeps its mass when it is let go.
+    b.addBody('a', { type: 'kinematic', mass: 2 }, { kind: 'cone', size: [0.1, 0.3] }, 1, at([0, 1, 0]));
+    b.addBody('a', { type: 'dynamic', mass: 2 }, { kind: 'cone', size: [0.1, 0.3] }, 1, at([0, 1, 0]));
+    b.applyImpulse('a', [0, 4, 0]);
+    expect(read(b, 'a').linvel[1]).toBeCloseTo(2, 3);
+    b.dispose();
+  });
+
+  it('does not report a touch again when one of the two is picked up and let go', async () => {
+    const b = await make();
+    b.addBody('low', DYNAMIC, { kind: 'box', size: [0.4, 0.2, 0.4] }, 1, at([0, 0.1, 0]));
+    b.addBody('top', DYNAMIC, { kind: 'box', size: [0.2, 0.2, 0.2] }, 1, at([0, 0.31, 0]));
+    expect(run(b, 1).map((c) => c.kind)).toEqual(['contact']);
+    b.addBody('top', { type: 'kinematic' }, { kind: 'box', size: [0.2, 0.2, 0.2] }, 1, read(b, 'top'));
+    expect(run(b, 0.3)).toEqual([]);
+    b.addBody('top', DYNAMIC, { kind: 'box', size: [0.2, 0.2, 0.2] }, 1, read(b, 'top'));
+    expect(run(b, 0.3)).toEqual([]);
+    b.dispose();
+  });
+
+  it('a kinematic body stops when it is no longer moved, and ends where it was put', async () => {
+    const b = await make();
+    b.addBody('held', { type: 'kinematic' }, { kind: 'box', size: [0.2, 0.2, 0.2] }, 1, at([0, 1, 0]));
+    let x = 0;
+    run(b, 0.5, () => b.setPose('held', [(x += 0.01), 1, 0], axisAngle(1, x)));
+    b.step(DT);
+    const then = read(b, 'held');
+    expect(then.pos[0]).toBeCloseTo(x, 4);
+    expect(then.rot[1]).toBeCloseTo(Math.sin(x / 2), 4);
+    run(b, 0.5);
+    expect(read(b, 'held').pos[0]).toBeCloseTo(x, 4);
+    expect(read(b, 'held').linvel).toEqual([0, 0, 0]);
+    b.dispose();
+  });
+
+  it('a body added asleep stays in the air until something wakes it', async () => {
+    const b = await make();
+    b.addBody('a', DYNAMIC, { kind: 'sphere', size: [0.1] }, 1, { ...at([0, 1, 0]), sleeping: true });
+    run(b, 1);
+    expect(read(b, 'a')).toMatchObject({ pos: [0, 1, 0], sleeping: true });
+    b.setVelocity('a', [0, 0, 0], [0, 0, 0]);
+    run(b, 1);
+    expect(read(b, 'a').pos[1]).toBeLessThan(0.2);
     b.dispose();
   });
 });

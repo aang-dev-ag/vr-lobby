@@ -20,7 +20,7 @@ export type PuppetOp = (typeof PUPPET_OPS)[number];
 export const WINDOW_OPS = ['window_show', 'window_patch', 'window_close'] as const;
 export type WindowOp = (typeof WINDOW_OPS)[number];
 
-export const RULES_MAX_SETS = 8;
+export const RULES_MAX_SETS = 16;
 export const RULES_MAX_RULES = 64;
 export const RULES_MAX_VARS = 64;
 /** Of a text variable. */
