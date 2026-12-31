@@ -4,11 +4,51 @@ Every setting of one player, described once in [web/src/settings/registry.ts](..
 [sections](../web/src/settings/sections/). Three things are made from that list, so a setting added to it is in all
 three:
 
-- **The config menu**: one big window in the room (*All settings* on the wrist menu, *Settings* on the page). It is
-  the player's alone: the friend does not see it, and no agent's window op reaches it.
-- **The Quick tab of the wrist menu**: the settings marked `quick`.
+- **The config menu**: one big window in the room (*All settings* on the wrist menu, *Settings* on the page), with a
+  search field at its top. It is the player's alone: the friend does not see it, and no agent's window op reaches it.
+- **The Home page of the wrist menu**: the settings marked `quick`.
 - **The agents' tools** `settings_get` and `settings_set`, offered to every agent of the player through the Minimal
   Bridge.
+
+## How it is arranged
+
+Arranged anew on 2026-12-31 at the player's request (it had grown into a heap: names and tabs that did not agree),
+from three independent drafts and a findability test of their merger.
+
+- **A tab answers one question**, and has one word for a name. In the order of the tabs: what is reached for most
+  often first, what is set once last.
+- **A setting has one home.** Where two tabs could claim it, it is where a player looks when something is wrong
+  ("no sound from the film" is under Sound).
+- **A label stands alone.** It says what it is also among what a search found, away from its group: *Volume: Desktop
+  1*, never *Name* or *Manage them*. It names the thing it is of (a screen, a game, a service).
+- **One word for one thing**, everywhere a player reads:
+
+| Thing | The word | Not |
+|---|---|---|
+| The AI character, its body and each copy in the room | persona | agent, puppet, instance, hosted agent |
+| The program a persona thinks with (Setup only) | agent | |
+| The built-in persona | the Assistant | |
+| What listens, speaks, thinks or adds tools for personas | service | server, endpoint |
+| The program on the PC that runs personas and sends screens | bridge | lobby bridge, PC |
+| The program that reads the games and moves the mouse | helper | desktop helper, Desktop Control |
+| How much a persona does on the PC unasked | ask before acting; acts unasked | permissions, allowed, auto |
+| Back to the seat | recentre | recalibrate |
+| The other player | your friend | |
+| The window | Settings; *All settings* on the wrist | big menu, config |
+| The first page of the left wrist | Home | Quick (the right wrist has the *Quick keys*) |
+
+## Search
+
+The field at the top of the menu stays there while the rest scrolls. Pressed, it is typed into, or dictated into by
+holding Talk; *Find a setting* on the wrist's Home page opens the menu with the field already listening. What it
+finds shows as it changes: the settings themselves, the best first, each to be changed there and then, with its
+tab and group under its name. Pressing a tab ends the search.
+
+It takes speech as it comes ([search.ts](../web/src/settings/search.ts)): capitals, a full stop and the words around
+what is meant ("please turn the vignette off") are dropped, endings are ("voices" finds "voice"), and a word finds
+what begins with it. A setting is found by its label, its `keywords` (other words a player may say for it: "sick"
+for the vignette), what it can be set to ("teleport"), its group, its tab and its help. Where no setting has every
+word, those with the most are given, since one word is often misheard.
 
 ## Values and asking
 
@@ -22,31 +62,62 @@ agent. No press within 80 seconds is a no. The player's own presses in the menus
 ## The keys
 
 Sections are the tabs of the menu. *Asks* marks a key whose change by an agent can wait for the player. Some keys
-are there only while their thing is: a screen, a bridge, a hosted agent.
+are there only while their thing is: a screen, a bridge, a persona in front.
 
-| Section | Keys | Asks |
-|---|---|---|
-| Together | `profile.name`, `room.background`, `room.game_table`\*, `room.ideas` | |
-| | `games.load`, `games.shelf` | yes |
-| | `games.saved.<game>` (also for a game in the games folder), `games.delete.<game>` | |
-| | `share.room`, `share.placement`, `share.persona` | |
-| Services ([SERVICES.md](SERVICES.md)) | `services.<side>.<kind>.<id>.share`, `.default`, `.model`, `.voice`, `.runs_mine`, `.runs_friend`, `.name` | yes |
-| | `speech.stt`, `speech.tts`, `speech.voice.<name>`, `speech.stt.language`, `speech.stt.model`, `speech.tts.voice`, `speech.tts.model`, `agents.agent`, `agents.tools.<name>` | yes |
-| Screens | `screens.mouse_control`\*, `screens.show.<source>`\*, `screens.shared.<screen>`, `screens.sound` | yes |
-| | `screens.quality`, `screens.receive_quality`, `screens.auto_reduce`, `screens.send_bitrate` | |
-| Sound & voice | `sound.microphone` | yes |
-| | `sound.friend_volume`\*, `sound.persona_voices`\*, `sound.announcements`, `sound.announcement_volume`, `sound.thing.<thing>` | |
-| Comfort | `comfort.turning`, `.snap_angle`, `.turn_speed`, `.walking`, `.walking_speed`, `.forward`, `.walking_stick`, `.wrist_rotation`, `.vignette`, `.blink`, `.personal_space`, `.height_cm`, `.recentre`\*, `.reset` | |
-| Display | `display.preset`, `.eye_resolution`, `.distance_sharpness`, `.anisotropy`, `.anti_aliasing`, `.screen_filter`, `.screen_sharpness`, `.sky_quality`, `.world_detail`, `.foveation`, `.reset` | |
-| Personas | `agents.on`, `agents.manage`, `agents.voices`, `agents.talk_to`, `agents.assistant`, `agents.model`, `agents.effort` | |
-| | `agents.permissions` | yes |
-| PC & connection | `agents.bridge.<name>`, `pc.pairing`, `pc.helper_update`, `pc.helper_address`, `pc.helper_token`, `bridge.<key>` | yes |
-| | `pc.fact.<n>`, `pc.config`, `pc.bridge` | |
+| Tab | Group | Keys | Asks |
+|---|---|---|---|
+| Sound | Your voice | `sound.microphone`, `speech.stt.language` | yes |
+| | What you hear | `sound.friend_volume`\*, `sound.persona_voices`\* | |
+| | | `screens.sound` | yes |
+| | Announcements | `sound.announcements`, `sound.announcement_volume` | |
+| | Volume of each thing | `sound.thing.<thing>` | |
+| | When sound goes wrong | `sound.restart` | |
+| Screens | Show in the room | `screens.show.<source>`\* | yes |
+| | Who sees them | `screens.shared.<screen>` | yes |
+| | Use them | `screens.mouse_control`\* | yes |
+| | Picture | `screens.quality`, `screens.receive_quality`, `screens.auto_reduce`, `screens.send_bitrate` | |
+| Personas | Talking to them | `agents.on`, `agents.talk_to`, `agents.assistant` | |
+| | Your personas | `agents.manage` | |
+| | The persona you face | `agents.model`, `agents.effort` | |
+| | Ask first | `agents.permissions` | yes |
+| Games | Table and shelf | `room.game_table`\* | |
+| | | `games.load`, `games.shelf` | yes |
+| | Games your personas made | `games.saved.<game>`, `games.delete.<game>` | |
+| | Games in your games folder | `games.saved.<game>` | |
+| Moving | Where you are | `comfort.recentre`\*, `comfort.height_cm` | |
+| | Turning | `comfort.turning`, `.snap_angle`, `.turn_speed` | |
+| | Walking | `comfort.walking`, `.walking_speed`, `.forward`, `.walking_stick` | |
+| | Comfort | `comfort.vignette`, `.blink`, `.personal_space` | |
+| | Hands | `comfort.wrist_rotation` | |
+| | Start over | `comfort.reset` | |
+| Graphics | Overall | `display.preset` | |
+| | Sharpness | `display.eye_resolution`, `.distance_sharpness`, `.anisotropy`, `.anti_aliasing` | |
+| | Screens in the room | `display.screen_filter`, `.screen_sharpness` | |
+| | Room detail | `display.sky_quality`, `.world_detail` | |
+| | Slower headsets | `display.foveation` | |
+| | Start over | `display.reset` | |
+| Room | You | `profile.name`, `room.invite` | |
+| | Look | `room.background` | |
+| | Shared with your friend | `share.room`, `share.placement`, `share.persona` | |
+| | Ideas | `room.ideas` | |
+| | Leaving | `room.leave_vr` (in VR) | |
+| Setup | Bridge | `pc.bridge` | |
+| | | `pc.pairing`, `agents.bridge.<name>` | yes |
+| | Helper | `pc.helper_update` | yes |
+| | Advanced | `pc.config`, `pc.fact.<n>` | |
+| | | `pc.helper_address`, `pc.helper_token`, `bridge.<key>` | yes |
+| | Services ([SERVICES.md](SERVICES.md)), a page each | `services.<side>.<kind>.<id>.share`, `.default`, `.model`, `.voice`, `.runs_mine`, `.runs_friend`, `.name` | yes |
+| | | `speech.stt.language`, `speech.stt.model`, `speech.tts.voice`, `speech.tts.model` | |
+| for agents only | | `speech.stt`, `speech.tts`, `speech.voice.<name>`, `agents.agent`, `agents.tools.<name>`, `agents.voices` | yes |
 
-\* also on the Quick tab.
+\* also on the wrist menu's Home page.
 
-Keys stay the same from one build to the next: agents and scripts name a setting by them. A choice the bridge offers
-that this page does not know appears as `bridge.<key>` and asks.
+Keys stay the same from one build to the next: agents and scripts name a setting by them, so a key says nothing
+about the tab its setting is in (`room.game_table` is under Games, `comfort.*` under Moving, `display.*` under
+Graphics). A choice the bridge offers that this page does not know appears as `bridge.<key>` and asks.
+
+*For agents only* (`hidden`): the menu and its search leave these out, because a setting on a service's page does
+the same, or because the window it opens has nothing in it with today's bridge. Agents read and change them.
 
 ## A change holds at once
 
@@ -71,6 +142,8 @@ A new setting keeps to this: read it where it is used, or tell what runs when it
 
 ## Adding a setting
 
-Add one entry to the section it belongs to in `web/src/settings/sections/`, with `confirm` if it opens something up,
-`quick` only if it is changed in the middle of things, and add its key to the table above. A new kind of control goes
+Add one entry to the section it belongs to in `web/src/settings/sections/`, in one of that tab's groups (`GROUPS` in
+`registry.ts`, where a new group gets its place), with a label that stands alone, `keywords` for what else a player
+may call it, `confirm` if it opens something up, and `quick` only if it is changed in the middle of things. Add its
+key to the table above, and what a player may say for it to the list in `search.test.ts`. A new kind of control goes
 into `ui/` first ([UI-COMPONENTS.md](UI-COMPONENTS.md)).

@@ -80,7 +80,7 @@ it says otherwise, a point was read from the code.
   and assets live in `localStorage` (`vr-lobby.saved-games.v1`), about 5 MB per origin in Chromium, hence the 3 million
   character limit. A saved game starts in an empty room: the set must spawn everything itself and tag it.
 - **Games as files (2026-12-31).** `games/<folder>/game.json`, format in the guide ("The games folder"). The player's list of
-  games is in the config window (All settings, Together), not on the wrist itself, though tool texts say "wrist menu".
+  games is in the config window (All settings, Games), not on the wrist itself, though tool texts say "wrist menu".
   Nothing starts by itself after a reload, folder games included; a live update restores a running set from the rules host's
   snapshot, and the list then needs the kept copy to show it. A game started from the folder is remembered (`started` in
   `savedGames.ts`), so that it can be stopped by its old tag after its files changed or went; a live update forgets that.

@@ -1,8 +1,9 @@
 /**
- * The Quick page of the wrist menu: what is changed in the middle of things. Its rows are the settings of
- * the config map marked `quick` (settings/registry.ts); all of them are in the big menu it opens.
+ * The Home page of the wrist menu: what is changed in the middle of things. Its rows are the settings of
+ * the config map marked `quick` (settings/registry.ts); all of them are in the big menu it opens, which
+ * also finds a setting by what the player says.
  */
-import { BODY_BOTTOM, BODY_Y, button, cell, heading, note, row } from './cells.ts';
+import { BODY_BOTTOM, BODY_Y, button, cell, heading, note } from './cells.ts';
 import type { MenuState, QuickSetting } from './types.ts';
 import type { Widget } from './widgets.ts';
 
@@ -14,7 +15,10 @@ const PITCH = SWITCH_H + 8;
 const of = <K extends QuickSetting['kind']>(quick: readonly QuickSetting[], kind: K) => quick.filter((q): q is Extract<QuickSetting, { kind: K }> => q.kind === kind);
 
 export function quickPage(state: MenuState): Widget[] {
-  const out: Widget[] = [button(row(BODY_Y, 96), 'config', 'All settings', { status: 'The big menu, in front of you', tone: 'main', arrow: true })];
+  const out: Widget[] = [
+    button(cell(0, 2, BODY_Y, 96), 'config', 'All settings', { status: 'Opens in front of you', tone: 'main', arrow: true }),
+    button(cell(1, 2, BODY_Y, 96), 'config_search', 'Find a setting', { status: 'Press, then say it', arrow: true }),
+  ];
   let y = BODY_Y + 112;
   for (const choice of of(state.quick, 'choice')) {
     out.push(heading(y, choice.label));

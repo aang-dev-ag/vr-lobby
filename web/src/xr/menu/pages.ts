@@ -77,7 +77,7 @@ function statusPage(state: MenuState, ui: MenuUi, options: LayoutOptions): Widge
 
 /** The hint beside a page's title. */
 function pageHint(page: MenuPage, state: MenuState, ui: MenuUi): string {
-  if (page === 'quick') return 'all the rest is under All settings';
+  if (page === 'quick') return 'the rest: All settings, or say it';
   if (page === 'agent') return 'yours and those shared with you';
   if (page === 'clipboard') return clipboardHint(state, ui);
   const { level, problems } = state.diagnostics;

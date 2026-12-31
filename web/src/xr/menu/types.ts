@@ -1,8 +1,8 @@
 /**
  * The wrist menu's vocabulary: its pages, what can be pressed on it, and what it is told about the lobby.
  *
- * The wrist is for what is changed in the middle of things: the Quick page, whom to talk to (Personas) and
- * what was dictated (Clipboard). Every setting is in the big menu the Quick page opens (settings/). What is
+ * The wrist is for what is changed in the middle of things: the Home page (`quick`), whom to talk to (Personas) and
+ * what was dictated (Clipboard). Every setting is in the big menu the Home page opens, and found there by saying it (settings/). What is
  * needed at any moment (the microphone, talking to the agent) stays at the bottom of every page, and how the
  * connection is doing stays at the top, where it opens the status page.
  */
@@ -19,7 +19,7 @@ export type MenuView = 'menu' | MenuPage;
 
 export const VIEW_TITLES: Readonly<Record<MenuView, string>> = {
   menu: 'Wrist menu',
-  quick: 'Quick',
+  quick: 'Home',
   agent: 'Personas',
   clipboard: 'Clipboard',
   status: 'Connection & performance',
@@ -50,8 +50,9 @@ export type MenuTarget =
   | 'talk_to_agent'
   | 'dictation_undo'
   | 'dictation_clear'
-  // Quick: the big menu, and a change of one of its settings (`<key>=<value>`).
+  // Home: the big menu, the same with its search listening, and a change of one of its settings (`<key>=<value>`).
   | 'config'
+  | 'config_search'
   | `set:${string}`
   // Personas
   | 'agent_picture'
@@ -71,7 +72,7 @@ export type MenuTarget =
   | 'diag_audio'
   | 'diag_reset';
 
-/** A setting as the Quick page shows it. */
+/** A setting as the Home page shows it. */
 export type QuickSetting = { key: string; label: string } & (
   | { kind: 'toggle'; on: boolean }
   | { kind: 'choice'; value: string; options: ReadonlyArray<{ value: string; name: string }> }
@@ -173,7 +174,7 @@ export interface MenuState {
   /** `paused`: a game on this PC has taken the microphone over. */
   mic: { muted: boolean; paused: boolean };
   friend: { connected: boolean; name: string };
-  /** The settings on the Quick page, in order. */
+  /** The settings on the Home page, in order. */
   quick: readonly QuickSetting[];
   talkLabel: string;
   talkStatus: string;

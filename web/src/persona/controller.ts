@@ -484,7 +484,7 @@ export function createPersonas(opts: PersonaOptions) {
       commitField();
       if (store.full()) return note('There are as many personas as there can be. Delete one first.');
       const { agent, voice } = personaDefaults({ me: model.me, mine: model.mine, friend: model.friend?.key ?? null, theirs: model.theirs });
-      if (!agent) return note('Nothing to run it on yet: turn it on under All settings, Personas.');
+      if (!agent) return note('Nothing to run it on yet: turn AI personas on under All settings, Personas.');
       const persona: PersonaV2 = {
         id: newId(),
         rev: 0,
@@ -503,7 +503,7 @@ export function createPersonas(opts: PersonaOptions) {
       if (store.full()) return note('There are as many personas as there can be. Delete one first.');
       const chosen = personaDefaults({ me: model.me, mine: model.mine, friend: model.friend?.key ?? null, theirs: model.theirs });
       const { agent } = chosen;
-      if (!agent) return note('Nothing to run it on yet: turn it on under All settings, Personas.');
+      if (!agent) return note('Nothing to run it on yet: turn AI personas on under All settings, Personas.');
       const { roomTools, voice: guppiVoice } = guppiDefaults();
       const voice = chosen.voice ?? guppiVoice;
       const persona = createGuppiPersona({ id: newId(), agent, roomTools, ...(voice ? { voice } : {}) });

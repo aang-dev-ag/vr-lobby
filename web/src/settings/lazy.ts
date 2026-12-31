@@ -46,10 +46,18 @@ export function createSettings(page: SettingsPage) {
     toggle(): void {
       void ready.then((m) => m.door.toggle());
     },
-    /** The field of the menu that is being typed into, for dictation. */
+    /** The field of the menu that is being typed into, for the friend who is shown it. */
     get field() {
       return made?.door.field ?? null;
     },
+    /** That field's element, for dictation and the quick keys; null while none is typed into. */
+    typing: (): HTMLTextAreaElement | null => made?.door.typing() ?? null,
+    /** Leaves that field, keeping what was typed. */
+    blur(): void {
+      made?.door.blur();
+    },
+    /** Opens the config menu with its search field typed into; done when it is. */
+    search: (): Promise<void> => ready.then((m) => m.door.search()),
     movables: (): Movable[] => made?.door.movables() ?? [],
     groups: (): THREE.Object3D[] => made?.door.groups() ?? [],
     update(head: THREE.Vector3, nowMs: number): void {

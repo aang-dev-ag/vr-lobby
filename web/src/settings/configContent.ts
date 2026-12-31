@@ -1,9 +1,13 @@
-/** The config menu as a window's content: one section of the config map, under the tabs of all of them. */
+/**
+ * The config menu as a window's content: the search field, which stays at the top, and under the tabs
+ * either one section of the config map or what the search found in all of them.
+ */
 import { Button, Card, Column, Label, Slider, Text, Toggle, Window, type UiContent, type UiElement } from '../ui/elements.ts';
 import { servicesBody, type ServicesModel } from '../services/view.ts';
-import { readSetting, SECTIONS, type SectionId, type Setting } from './registry.ts';
+import { grouped, inMenuOrder, readSetting, sectionLabel, sectionWords, SECTIONS, type SectionId, type Setting } from './registry.ts';
+import { SEARCH, searchSettings } from './search.ts';
 
-/** The text setting being typed into. */
+/** The text setting being typed into, or the search field (`SEARCH`). */
 export interface Editing {
   key: string;
   value: string;
@@ -15,6 +19,8 @@ export interface ConfigActions {
   write: (key: string, value: string) => void;
   /** Starts typing into a text setting. */
   edit: (setting: Setting) => void;
+  /** Starts typing into the search field. */
+  search: () => void;
   select: (start: number, end: number) => void;
   clear: () => void;
   done: () => void;
@@ -29,6 +35,8 @@ export interface ConfigModel {
   editing: Editing | null;
   /** Why the last change was not made. */
   problem: string;
+  /** What is searched for; empty shows the section. */
+  query: string;
   /** What is being done by itself, or waited for, so that a changed setting holds. */
   note: string;
 }
@@ -97,38 +105,85 @@ function control(setting: Setting, model: ConfigModel, actions: ConfigActions): 
   }
 }
 
-function line(setting: Setting, beside: readonly Setting[], model: ConfigModel, actions: ConfigActions): UiElement {
-  const words = Column([Text(setting.label), ...(setting.help ? [Label(setting.help)] : [])]);
+/** `where`: where in the menu it is, said under its name among what a search found. */
+function line(setting: Setting, beside: readonly Setting[], model: ConfigModel, actions: ConfigActions, where?: string): UiElement {
+  const words = Column([Text(setting.label), ...(where ? [Label(where, 'accent')] : []), ...(setting.help ? [Label(setting.help)] : [])]);
   return row([
     { ...words, sizing: { width: WORDS_W, grow: 1 } },
     { ...(beside.length ? row([{ ...column([control(setting, model, actions)]), sizing: { grow: 1 } }, ...beside.map((s): UiElement => ({ ...control(s, model, actions), sizing: { width: BESIDE_W } }))]) : column([control(setting, model, actions)])), sizing: { width: CONTROL_W } },
   ]);
 }
 
-export function configContent(model: ConfigModel, actions: ConfigActions): UiContent {
-  const groups = new Map<string, Setting[]>();
-  for (const setting of model.settings) {
-    if (setting.section !== model.section || setting.beside !== undefined) continue;
-    const group = groups.get(setting.group);
-    if (group) group.push(setting);
-    else groups.set(setting.group, [setting]);
+/** The settings a search goes through: all that the menu shows, with the words they are found by. */
+function searched(model: ConfigModel) {
+  const names = new Map(model.services.list.map((service) => [service.ref, service.name]));
+  return inMenuOrder(model.settings)
+    .filter((s) => !s.hidden)
+    .map((setting) => ({
+      setting,
+      key: setting.key,
+      label: setting.label,
+      help: setting.help,
+      group: setting.group,
+      section: sectionWords(setting.section),
+      keywords: setting.keywords,
+      options: setting.kind === 'choice' ? setting.options().map((o) => o.name) : undefined,
+      // Where it is: its tab and group, or the service whose page it is on.
+      where: `${sectionLabel(setting.section)} › ${(setting.service && names.get(setting.service)) || setting.group}`,
+    }));
+}
+
+/** What a search found, the best first: each a row to change it there and then, under where it is in the menu. */
+export function found(model: ConfigModel): Array<{ setting: Setting; where: string }> {
+  return searchSettings(searched(model), model.query);
+}
+
+function results(model: ConfigModel, row: (s: Setting, where: string) => UiElement): UiElement[] {
+  const hits = found(model);
+  if (hits.length === 0) {
+    return [Card(`Nothing found for “${model.query.trim()}”`, [Text('Say it in other words, or look under a tab above.', 'muted')])];
   }
-  const row = (s: Setting): UiElement => line(s, model.settings.filter((other) => other.beside === s.key), model, actions);
-  const body =
-    model.section === 'services'
+  return [Card(hits.length === 1 ? '1 setting found' : `${hits.length} settings found`, hits.map(({ setting, where }) => row(setting, where)))];
+}
+
+/** The search field: pressed, it is typed or dictated into, and what it finds shows as it changes. */
+function searchField(model: ConfigModel, actions: ConfigActions): UiElement {
+  const editing = model.editing?.key === SEARCH ? model.editing : null;
+  return {
+    type: 'Field',
+    label: editing ? 'Search: say or type what you want to change' : 'Search all settings: press here, then hold Talk and say it',
+    value: editing ? editing.value : model.query,
+    active: editing !== null,
+    press: actions.search,
+    key: SEARCH,
+    onClear: actions.clear,
+    ...(editing ? { selection: editing.selection, onSelect: actions.select, onDone: actions.done } : {}),
+  };
+}
+
+export function configContent(model: ConfigModel, actions: ConfigActions): UiContent {
+  const beside = (s: Setting): Setting[] => model.settings.filter((other) => other.beside === s.key);
+  const row = (s: Setting, where?: string): UiElement => line(s, beside(s), model, actions, where);
+  const searching = model.query.trim() !== '';
+  // The services have pages of their own, listed at the end of Setup.
+  const cards = (section: SectionId): UiElement[] => grouped(model.settings.filter((s) => s.service === undefined), section).map(([group, settings]) => Card(group, settings.map((s) => row(s))));
+  const service = model.section === 'setup' && model.services.open !== null;
+  const body = searching
+    ? results(model, row)
+    : service
       ? servicesBody(model.services, model.settings, actions.service, row)
-      : [...groups].map(([group, settings]) => Card(group, settings.map(row)));
+      : [...cards(model.section), ...(model.section === 'setup' ? servicesBody(model.services, model.settings, actions.service, row) : [])];
   return {
     ...Window('Settings', body),
-    chips: SECTIONS.map(({ id, label }) => ({ id, label, on: id === model.section, press: () => actions.section(id) })),
-    ...(model.problem || model.note ? { header: [...(model.problem ? [Text(model.problem, 'warn')] : []), ...(model.note ? [Text(model.note)] : [])] } : {}),
+    chips: SECTIONS.map(({ id, label }) => ({ id, label, on: !searching && id === model.section, press: () => actions.section(id) })),
+    header: [searchField(model, actions), ...(model.problem ? [Text(model.problem, 'warn')] : []), ...(model.note ? [Text(model.note)] : [])],
   };
 }
 
 /** Everything the content shows, to tell whether it has to be drawn again. */
 export function configKey(model: ConfigModel): string {
-  const shown = model.settings
-    .filter((s) => s.section === model.section)
+  const searching = model.query.trim() !== '';
+  const shown = (searching ? found(model).map((hit) => hit.setting) : model.settings.filter((s) => s.section === model.section))
     .map((s) => [s.key, s.group, s.label, s.help, s.kind === 'action' ? s.button() : readSetting(s), s.kind === 'choice' ? s.options().map((o) => [o.value, o.name, o.look?.picture !== undefined]) : null]);
-  return JSON.stringify([model.section, model.editing, model.problem, model.note, shown, model.section === 'services' ? model.services : null]);
+  return JSON.stringify([model.section, model.query, model.editing, model.problem, model.note, shown, model.section === 'setup' ? model.services : null]);
 }
