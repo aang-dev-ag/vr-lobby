@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import { getUiAnisotropy } from './canvasMaterial.ts';
 import type { Ctx2D } from './draw.ts';
 import type { Op } from './ops.ts';
-import { roomPlaysWhile } from './roomPlaying.ts';
 import { head } from './text.ts';
 import { isAddress, MAX_VIDEOS, playableAddress, type VideoButton, type VideoSlots, type VideoSources, type VideoView } from './video.ts';
 
@@ -69,12 +68,6 @@ class VideoPlayer {
   /** A video from an address is heard from its element; a named screen's sound is the room's. */
   get sounds(): boolean {
     return !!this.url;
-  }
-
-  /** It plays with sound now. */
-  get heard(): boolean {
-    const element = this.url ? this.element : null;
-    return !!element && !element.paused && !element.ended && !element.muted && element.volume > 0;
   }
 
   /** Null while nothing is loaded. */
@@ -252,15 +245,12 @@ export class VideoSet implements VideoSlots {
   private readonly asked = new Map<string, number>();
   private readonly used = new Set<string>();
   private readonly level: SoundLevel = { volume: 1, muted: false };
-  private readonly silence: () => void;
 
   constructor(
     private readonly options: VideoOptions,
     private readonly changed: () => void,
   ) {
     this.group.name = 'ui-videos';
-    // Both lobbies play a window's video: it is left out of the friend's PC sound.
-    this.silence = roomPlaysWhile(() => [...this.players.values()].some((p) => p.heard));
   }
 
   /** Before a layout. */
@@ -353,7 +343,6 @@ export class VideoSet implements VideoSlots {
   dispose(): void {
     this.begin();
     this.end();
-    this.silence();
     this.group.removeFromParent();
   }
 }

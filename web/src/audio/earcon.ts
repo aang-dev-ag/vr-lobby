@@ -12,7 +12,7 @@ const GAP_SEC = 0.09;
 export function playEarcon(ctx: AudioContext | null, kind: 'start' | 'stop', out?: AudioNode | null, level = 1): void {
   if (ctx?.state !== 'running') return;
   // Both lobbies play it: it is left out of the friend's PC sound.
-  roomPlays('earcon', (GAP_SEC + NOTE_SEC) * 1000);
+  roomPlays('a chime', (GAP_SEC + NOTE_SEC) * 1000);
   const notes = kind === 'start' ? [659.25, 987.77] : [783.99, 523.25]; // E5 B5, G5 C5
   notes.forEach((hz, i) => {
     const t = ctx.currentTime + i * GAP_SEC;

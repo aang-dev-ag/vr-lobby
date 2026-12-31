@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { playEarcon } from './earcon.ts';
-import { DUCK_DOWN_S, DUCK_UP_S, echoTailMs, LOOK_MS, TAIL_MS, type AtStore } from './pcSound.ts';
+import { CUT_MAX_MS, DUCK_DOWN_S, DUCK_GAIN, DUCK_UP_S, echoTailMs, LOOK_MS, QUIET_MS, TAIL_MS, type AtStore } from './pcSound.ts';
 import { AUDIBLE, ScreenSounds, type ForwardedSound, type FriendSound } from './screenSounds.ts';
-import { MIC_HEARD_MS, roomPlaying, roomPlays, roomPlaysWhile } from '../ui/roomPlaying.ts';
+import { roomPlaying, roomPlaysWhile } from '../ui/roomPlaying.ts';
 import type { PcSoundClaim } from '../protocol/packets.ts';
 
 /** A track by name, and how loud it is taken to be where it is measured. */
@@ -54,7 +54,7 @@ function setup(host = false) {
   };
   const store: AtStore & { at: number } = { at: 0, read: () => store.at, write: (at) => void (store.at = at) };
   const ready = vi.fn();
-  const room = { plays: false, talking: false, path: null as { rttMs: number | null; bufferMs: number | null } | null };
+  const room = { plays: false, talking: false, path: null as { rttMs: number | null; bufferMs: number | null; sentBytes?: number | null; gotBytes?: number | null } | null };
   const sounds = new ScreenSounds({
     context: async () => context as unknown as AudioContext,
     ready,
@@ -62,7 +62,8 @@ function setup(host = false) {
     host: () => host,
     path: async () => room.path,
     store,
-    roomPlaying: () => room.plays || roomPlaying(),
+    build: 'this1',
+    roomPlaying: () => (room.plays ? 'the room' : roomPlaying()),
   });
   const friends = (list: Array<[string, string, boolean?]>): Map<string, FriendSound> =>
     new Map(list.map(([id, name, clean]) => [id, { track: track(name), ...(clean === undefined ? {} : { clean }) }]));
@@ -158,7 +159,7 @@ describe('one PC’s sound in the room at a time', () => {
     expect(t.ready).toHaveBeenCalled();
     t.sounds.take();
     await t.settle();
-    expect(t.sounds.claim).toEqual({ want: true, at: 2 });
+    expect(t.sounds.claim).toMatchObject({ want: true, at: 2 });
     expect(t.store.at).toBe(2);
     expect(t.sounds.toSend('a')).not.toBeNull();
     expect(t.sounds.hears('remote', 'x')).toBe(false);
@@ -174,6 +175,77 @@ describe('one PC’s sound in the room at a time', () => {
   });
 });
 
+describe('what a page knows of the PC sound, for saying why it is not heard', () => {
+  it('says of the one who sends whether the capture sounds and whether the connection carries it', async () => {
+    const t = setup(true);
+    t.room.path = { rttMs: 40, bufferMs: 60, sentBytes: 1000, gotBytes: 0 };
+    t.sounds.set([['a', track('pc-a'), 'pc']], new Map());
+    t.sounds.share(['a']);
+    t.sounds.hear({ want: false, at: 0, build: 'that2', heard: false });
+    await t.settle();
+    // Nothing plays on this PC: after a few seconds the line says so, instead of "your friend hears it".
+    expect(t.sounds.pcSound?.line).toBe('Your PC’s sound is live: your friend hears it.');
+    await vi.advanceTimersByTimeAsync(QUIET_MS + LOOK_MS);
+    expect(t.sounds.pcSound?.line).toBe('Your PC is the one heard, but nothing sounds from it now.');
+    expect(t.sounds.state).toMatchObject({ of: 'mine', ours: 'sent', theirs: 'none', friendHeard: false, build: 'this1', friendBuild: 'that2' });
+    // The bytes did not grow between two looks at the connection: it carries nothing.
+    expect(t.sounds.state.sentFlows).toBe(false);
+    expect(t.sounds.report.join(' ')).toContain('The connection carries none of it.');
+    // Something plays, and the connection carries it; the friend's page still says it hears nothing.
+    t.loud.set('pc-a', 0.4);
+    t.room.path = { rttMs: 40, bufferMs: 60, sentBytes: 9000, gotBytes: 0 };
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(t.sounds.state).toMatchObject({ sentQuietMs: 0, sentFlows: true });
+    expect(t.sounds.pcSound?.line).toBe('Your PC is the one heard, but your friend’s page says nothing of it sounds there.');
+    t.sounds.hear({ want: false, at: 0, build: 'that2', heard: true });
+    expect(t.sounds.pcSound?.line).toBe('Your PC’s sound is live: your friend hears it.');
+    // The friend shares their PC's sound too, having chosen earlier: theirs waits, and is not missed here.
+    t.sounds.take();
+    t.sounds.hear({ want: true, at: 0, build: 'that2', heard: true });
+    expect(t.sounds.report).toContain('Your friend’s PC sound waits, and is not sent here while yours is the one heard.');
+    expect(t.sounds.report).toContain('Your friend’s page says it arrives there and sounds.');
+    expect(t.sounds.report.at(-1)).toBe('This page is build this1; your friend’s is build that2.');
+    t.sounds.set([], new Map());
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('tells the friend’s page whether their PC is heard here, and says when it is not', async () => {
+    const t = setup();
+    t.sounds.set([], t.friends([['x', 'friend-pc', false]]));
+    t.sounds.hear(theirs(true, 1));
+    await t.settle();
+    expect(t.sounds.claim).toEqual({ want: false, at: 0, build: 'this1', heard: false });
+    // It arrives and nothing sounds from it.
+    await vi.advanceTimersByTimeAsync(QUIET_MS + LOOK_MS);
+    expect(t.sounds.pcSound?.line).toBe('Your friend’s PC is the one heard, but nothing sounds from it now.');
+    t.ready.mockClear();
+    t.loud.set('friend-pc', 0.3);
+    await vi.advanceTimersByTimeAsync(LOOK_MS);
+    // Their page is told at once that it is heard, and once.
+    expect(t.sounds.claim.heard).toBe(true);
+    expect(t.ready).toHaveBeenCalledTimes(1);
+    expect(t.sounds.pcSound?.line).toBe('Your friend’s PC sound is live.');
+    expect(t.sounds.report).toContain('It plays as loud as it is.');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(t.ready).toHaveBeenCalledTimes(1);
+    t.room.plays = true;
+    await vi.advanceTimersByTimeAsync(LOOK_MS);
+    expect(t.sounds.report).toContain('It is turned down now, while the room is heard.');
+    t.room.plays = false;
+    // It goes silent: said after a few seconds, not at every gap in what plays.
+    t.loud.set('friend-pc', 0);
+    await vi.advanceTimersByTimeAsync(QUIET_MS - 2 * LOOK_MS);
+    expect(t.sounds.claim.heard).toBe(true);
+    await vi.advanceTimersByTimeAsync(3 * LOOK_MS);
+    expect(t.sounds.claim.heard).toBe(false);
+    expect(t.ready).toHaveBeenCalledTimes(2);
+    // Their page says it shares its PC's sound and none arrives.
+    t.sounds.set([], new Map());
+    expect(t.sounds.pcSound?.line).toBe('Your friend’s PC is the one heard, but no sound of it arrives here.');
+    expect(t.sounds.report).toContain('Your friend’s page says it shares its PC’s sound, but none arrives here.');
+  });
+});
+
 describe('the friend’s PC sound, which holds what their lobby plays', () => {
   /** This page plays the friend's PC sound and has another computer's screen of each side. */
   async function listening() {
@@ -181,22 +253,24 @@ describe('the friend’s PC sound, which holds what their lobby plays', () => {
     t.sounds.set([['laptop', track('laptop'), 'here'], ['private', track('private'), 'here']], t.friends([['x', 'friend-pc', false], ['z', 'friend-laptop', true]]));
     t.sounds.share(['laptop']);
     t.sounds.hear(theirs(true, 1));
+    // Something plays on the friend's PC.
+    t.loud.set('friend-pc', 0.5);
     await t.settle();
     await vi.advanceTimersByTimeAsync(LOOK_MS);
     expect(t.fades).toEqual([]);
     const tail = echoTailMs(t.room.path);
-    /** What `sounding` does to the friend's PC sound: silent while it lasts and for the way back after. */
+    /** What `sounding` does to the friend's PC sound: low while it lasts and for the way back after. */
     const check = async (start: () => void, stop: () => void, lasts = 0): Promise<void> => {
       t.fades.length = 0;
       start();
       await vi.advanceTimersByTimeAsync(LOOK_MS);
-      expect(t.fades).toEqual([[0, DUCK_DOWN_S]]);
+      expect(t.fades).toEqual([[DUCK_GAIN, DUCK_DOWN_S]]);
       await vi.advanceTimersByTimeAsync(400);
       stop();
       await vi.advanceTimersByTimeAsync(lasts + tail - 2 * LOOK_MS);
-      expect(t.fades).toEqual([[0, DUCK_DOWN_S]]);
+      expect(t.fades).toEqual([[DUCK_GAIN, DUCK_DOWN_S]]);
       await vi.advanceTimersByTimeAsync(3 * LOOK_MS);
-      expect(t.fades).toEqual([[0, DUCK_DOWN_S], [1, DUCK_UP_S]]);
+      expect(t.fades).toEqual([[DUCK_GAIN, DUCK_DOWN_S], [1, DUCK_UP_S]]);
     };
     return { ...t, check, tail };
   }
@@ -211,26 +285,35 @@ describe('the friend’s PC sound, which holds what their lobby plays', () => {
     expect(t.sounds.pcSound?.line).toBe('Your friend’s PC sound is live.');
   });
 
-  it('is silent while our microphone is heard there', async () => {
+  it('is low while this player talks, an agent speaks or a single sound of the world plays, and says which', async () => {
     const t = await listening();
-    // main.ts says so every frame while the player speaks.
-    const speaking = setInterval(() => roomPlays('mic', MIC_HEARD_MS), 16);
-    await t.check(() => {}, () => clearInterval(speaking), MIC_HEARD_MS);
-  });
-
-  it('is silent while an agent speaks, a sound of the world plays or a window’s video does', async () => {
-    const t = await listening();
-    // Each of them says so for as long as it lasts (world/agentVoice, world/assets/worldSounds, ui/videoPlayer).
-    for (const _ of ['agent', 'world sound', 'video']) {
+    // Each of them says so for as long as it lasts (world/roomVoices, world/assets/worldSounds).
+    for (const what of ['your voice', 'an agent’s voice', 'a sound of the room']) {
       let on = false;
-      const stop = roomPlaysWhile(() => on);
+      const stop = roomPlaysWhile(what, () => on);
       await t.check(() => (on = true), () => (on = false));
+      on = true;
+      await vi.advanceTimersByTimeAsync(LOOK_MS);
+      expect(t.sounds.pcSound?.line).toBe(`Your friend’s PC sound is live, and quieter while ${what} is heard.`);
       stop();
+      await vi.advanceTimersByTimeAsync(t.tail + 2 * LOOK_MS);
     }
-    expect(t.sounds.pcSound).not.toBeNull();
   });
 
-  it('is silent for a chime', async () => {
+  it('comes back after ten seconds of a sound that does not end, and stays', async () => {
+    const t = await listening();
+    t.fades.length = 0;
+    t.room.plays = true;
+    await vi.advanceTimersByTimeAsync(CUT_MAX_MS - LOOK_MS);
+    expect(t.fades).toEqual([[DUCK_GAIN, DUCK_DOWN_S]]);
+    await vi.advanceTimersByTimeAsync(3 * LOOK_MS);
+    expect(t.fades).toEqual([[DUCK_GAIN, DUCK_DOWN_S], [1, DUCK_UP_S]]);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(t.fades).toHaveLength(2);
+    expect(t.sounds.pcSound?.line).toBe('Your friend’s PC sound is live.');
+  });
+
+  it('is low for a chime', async () => {
     const t = await listening();
     const osc = () => ({ type: '', frequency: { setValueAtTime: () => {} }, connect: () => {}, start: () => {}, stop: () => {} });
     const gain = () => ({ gain: { setValueAtTime: () => {}, linearRampToValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} }, connect: () => {} });
@@ -238,26 +321,19 @@ describe('the friend’s PC sound, which holds what their lobby plays', () => {
     t.fades.length = 0;
     playEarcon(ctx, 'start');
     await vi.advanceTimersByTimeAsync(LOOK_MS);
-    expect(t.fades).toEqual([[0, DUCK_DOWN_S]]);
+    expect(t.fades).toEqual([[DUCK_GAIN, DUCK_DOWN_S]]);
     await vi.advanceTimersByTimeAsync(310 + t.tail + LOOK_MS);
-    expect(t.fades).toEqual([[0, DUCK_DOWN_S], [1, DUCK_UP_S]]);
+    expect(t.fades).toEqual([[DUCK_GAIN, DUCK_DOWN_S], [1, DUCK_UP_S]]);
   });
 
-  it('is silent while another computer’s screen sounds that both lobbies play, ours or theirs', async () => {
+  it('is not turned down by what goes on and on: another computer’s screen that both lobbies play, ours or theirs', async () => {
     const t = await listening();
-    for (const name of ['laptop', 'friend-laptop']) {
-      await t.check(() => t.loud.set(name, AUDIBLE * 2), () => t.loud.set(name, 0));
-    }
+    for (const name of ['laptop', 'friend-laptop']) t.loud.set(name, AUDIBLE * 200);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(t.fades).toEqual([]);
   });
 
-  it('says so in the menu while it is silent', async () => {
-    const t = await listening();
-    t.room.plays = true;
-    await vi.advanceTimersByTimeAsync(LOOK_MS);
-    expect(t.sounds.pcSound?.line).toBe('Your friend’s PC sound is live, and silent while the room sounds.');
-  });
-
-  it('stays silent for as long as the connection says the way back is', async () => {
+  it('stays low for as long as the connection says the way back is', async () => {
     const t = await listening();
     expect(t.tail).toBe(TAIL_MS);
     t.room.path = { rttMs: 300, bufferMs: 200 };
@@ -268,9 +344,9 @@ describe('the friend’s PC sound, which holds what their lobby plays', () => {
     await vi.advanceTimersByTimeAsync(LOOK_MS);
     t.room.plays = false;
     await vi.advanceTimersByTimeAsync(tail - 2 * LOOK_MS);
-    expect(t.fades).toEqual([[0, DUCK_DOWN_S]]);
+    expect(t.fades).toEqual([[DUCK_GAIN, DUCK_DOWN_S]]);
     await vi.advanceTimersByTimeAsync(3 * LOOK_MS);
-    expect(t.fades).toEqual([[0, DUCK_DOWN_S], [1, DUCK_UP_S]]);
+    expect(t.fades).toEqual([[DUCK_GAIN, DUCK_DOWN_S], [1, DUCK_UP_S]]);
   });
 
   it('is cut by the sender only for a friend whose page is older and plays all it is sent', async () => {

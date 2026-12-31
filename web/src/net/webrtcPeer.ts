@@ -404,11 +404,13 @@ export class WebRTCPeer {
 
   /**
    * The way to the friend and back, for what is heard twice (audio/pcSound.ts): the round trip, and how long
-   * sound that arrives waits here before it is played.
+   * sound that arrives waits here before it is played. And how many bytes of screens' sound have gone out and
+   * come in, for saying whether the connection carries any; null where the browser does not tell them from the voice.
    */
-  async echoPath(): Promise<{ rttMs: number | null; bufferMs: number | null } | null> {
+  async echoPath(): Promise<{ rttMs: number | null; bufferMs: number | null; sentBytes: number | null; gotBytes: number | null } | null> {
     if (!this.pc) return null;
-    const path: { rttMs: number | null; bufferMs: number | null } = { rttMs: null, bufferMs: null };
+    const path: { rttMs: number | null; bufferMs: number | null; sentBytes: number | null; gotBytes: number | null } = { rttMs: null, bufferMs: null, sentBytes: null, gotBytes: null };
+    const voice = this.voiceTransceiver()?.mid;
     try {
       (await this.pc.getStats()).forEach((report: Record<string, unknown>) => {
         if (report.type === 'candidate-pair' && report.state === 'succeeded' && report.nominated && typeof report.currentRoundTripTime === 'number') {
@@ -418,6 +420,10 @@ export class WebRTCPeer {
         if (report.type === 'inbound-rtp' && report.kind === 'audio' && typeof delay === 'number' && typeof count === 'number' && count > 0) {
           path.bufferMs = Math.max(path.bufferMs ?? 0, (delay / count) * 1000);
         }
+        if (report.kind !== 'audio' || typeof report.mid !== 'string') return;
+        const { bytesSent: sent, bytesReceived: got } = report;
+        if (report.type === 'outbound-rtp') path.sentBytes = (path.sentBytes ?? 0) + (report.mid !== voice && typeof sent === 'number' ? sent : 0);
+        if (report.type === 'inbound-rtp') path.gotBytes = (path.gotBytes ?? 0) + (report.mid !== voice && typeof got === 'number' ? got : 0);
       });
     } catch {
       return null;

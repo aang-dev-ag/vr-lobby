@@ -103,12 +103,17 @@ the page keeps to three rules (how: [docs/SCREEN-AUDIO-ARCHITECTURE.md §5](../d
   chose last is heard: by showing a screen, by turning Screen sound on, or with **Take** in Settings > Sound,
   where one line says whose PC sound is live. When that player turns it off or leaves, the other's is heard.
 - **One PC, one sound**, however many of its screens are shared.
-- **Nothing is heard twice.** While you talk, an agent speaks, or a room sound, chime or window video plays, your
-  page silences the friend's PC sound for those moments and a little after, because their PC plays those too.
+- **A voice is not heard twice.** While you talk, an agent speaks, or a single room sound or chime plays, your
+  page turns the friend's PC sound down to a tenth for those moments and a little after, because their PC plays
+  those too. For ten seconds at most, and never for a looping sound or a window's video.
 
-The limit: while the friend talks or an agent speaks, the friend does not hear your PC for those moments. A
-looping room sound or a video left playing in a window keeps it silent for as long as it runs. Another computer's
-screen ("On: another PC’s screen") is not a capture of the PC and is always heard.
+The limit: while the friend talks or an agent speaks, the friend hears your PC quieter for those moments. A
+looping room sound and a video in a window are heard a second time, a little late, from the other PC. Another
+computer's screen ("On: another PC’s screen") is not a capture of the PC and is always heard.
+
+**When a PC is not heard:** Settings > Sound > "PC sound in detail" says on each page who is heard, whether the
+PC's sound is sent and sounds, whether it arrives and sounds at the other end, what turns it down, and the build
+of both pages. An agent in the room reads the same with `settings_get`.
 
 ## Tray icon and updates
 
