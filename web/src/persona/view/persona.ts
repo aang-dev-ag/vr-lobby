@@ -1,5 +1,5 @@
 /** One persona in four tabs. Changes to it apply to the instances made from then on. */
-import { Button, Card, Label, Text, Toggle, Window, ownerOnly, type BarButton, type UiContent, type UiElement } from '../../ui/elements.ts';
+import { Button, Item, Card, Label, Text, Toggle, Window, ownerOnly, type BarButton, type UiContent, type UiElement } from '../../ui/elements.ts';
 import { CHARACTER_PRESETS, readInstructions } from '../character.ts';
 import { PERSONA_COLORS } from '../colors.ts';
 import { isGuppiPersona } from '../guppiTemplate.ts';
@@ -133,6 +133,12 @@ function room(m: PanelModel, a: PanelActions, p: PersonaV2, removing?: string): 
   const theirsRuns = m.friend !== null && p.agent.owner === m.friend.key;
   const out: UiElement[] = [];
   if (theirsRuns) {
+    if (m.yours !== null) {
+      for (const one of m.yours.filter((x) => x.id === p.id)) {
+        out.push(Item(one.name, one.away ? 'Yours, put away' : 'Yours, in the room', () => a.open({ at: 'theirs', id: p.id, convo: one.convo })));
+      }
+      out.push(Button(`Add one of yours on ${m.friend!.name}’s computer`, () => a.theirs('add', p)));
+    }
     const granted = m.granted.some((g) => g.id === p.id && g.rev === p.rev);
     if (granted && m.friendRunning.some((r) => r.id === p.id)) {
       out.push(field(m, a, 'say', `Say to ${p.name}`, m.say), Button('Send', () => a.send(p), 'primary'));

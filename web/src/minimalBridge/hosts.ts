@@ -522,6 +522,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
         heard: (convo, text, from) => chat.add({ from: 'player', text: from === undefined ? text : `${from}: ${text}`, agent: hostedRef(convo), convo }),
         lost: (line) => chat.amend(line, (m) => ({ ...m, undelivered: true })),
         autoApproves: (convo) => personas?.autoApproves(convo) ?? false,
+        history: (convo) => chat.history().filter((m) => m.convo === convo && m.event === undefined).map((m) => ({ from: m.from, text: m.text })),
         forget: (convo) =>
           forgetConvos(
             { acp: hosted, mcp, threads, watching: () => (prefs().thread_watches ?? []).map((w) => w.convo), agentUi, wakeHub },

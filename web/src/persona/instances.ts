@@ -19,6 +19,8 @@ export const ASSISTANT_ID = 'player-assistant';
 
 /** Which instance a `persona.start` asks for. Neither: the one put away last, or else a new one. */
 export interface StartWish {
+  /** The other player's person key, where it is started at their asking: the instance is theirs. */
+  for?: string;
   /** A new one, whatever is put away. */
   fresh?: boolean;
   /** This one, which was put away. */
@@ -31,6 +33,8 @@ export interface StartWish {
   bring?: Bring;
   /** The room brings `instance` back by itself, after a reload: nothing is asked or said; what stops it is noted on it. */
   quiet?: true;
+  /** The friend asked, and everything of this player's that it uses is shared with them. */
+  shared?: true;
 }
 
 /**

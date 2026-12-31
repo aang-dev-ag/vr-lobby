@@ -131,7 +131,7 @@ export function createBridgeLink(opts: AgentLinkOptions, load: LoadMinimalBridge
     get canListen() {
       return active?.canListen ?? false;
     },
-    listen: (onText) => active?.listen(onText) ?? null,
+    listen: (onText, stt) => active?.listen(onText, stt) ?? null,
     get canSendPictures() {
       return active?.canSendPictures ?? false;
     },

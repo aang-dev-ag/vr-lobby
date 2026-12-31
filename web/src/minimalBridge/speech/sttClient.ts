@@ -116,19 +116,19 @@ export function createSpeechHost(options: SpeechHostOptions): SpeechHost {
     ...(options.unspoken ? { unspoken: options.unspoken } : {}),
   });
   const recordings = new Set<ListenStream>();
-  const canListen = (): boolean => options.transport.state === 'connected' && sttAvailable(options.transport.manifest, options.prefs().stt);
+  const canListen = (prefs = options.prefs().stt): boolean => options.transport.state === 'connected' && sttAvailable(options.transport.manifest, prefs);
 
   return {
     get canListen() {
       return canListen();
     },
-    listen(onText) {
-      if (!canListen()) return null;
+    listen(onText, prefs) {
+      if (!canListen(prefs ?? options.prefs().stt)) return null;
       const stream = new ListenStream({
         url: 'minimal:stt',
         token: '',
         ...(onText ? { onText } : {}),
-        connect: () => listenSocket({ transport: options.transport, dsp, prefs: options.prefs().stt, timing }),
+        connect: () => listenSocket({ transport: options.transport, dsp, prefs: prefs ?? options.prefs().stt, timing }),
       });
       recordings.add(stream);
       const cancel = stream.cancel.bind(stream);

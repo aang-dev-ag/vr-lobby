@@ -9,6 +9,7 @@
 /** The sections of the config menu, in the order of its tabs: what two friends reach for first comes first. */
 export const SECTIONS = [
   { id: 'together', label: 'Together' },
+  { id: 'services', label: 'Services' },
   { id: 'screens', label: 'Screens' },
   { id: 'sound', label: 'Sound & voice' },
   { id: 'comfort', label: 'Comfort' },
@@ -42,6 +43,8 @@ export type Setting = Control & {
   group: string;
   label: string;
   help?: string;
+  /** The service it is of (services/catalog.ts `ref`): shown on that service's page. */
+  service?: string;
   /** The key of a setting of the same group that this action stands next to, in one row of the config menu. */
   beside?: string;
   /** Also on the quick page of the wrist menu. */

@@ -372,7 +372,8 @@ export interface AgentLink {
    * A new recording for the bridge to write down while it is spoken (audio/listenStream.ts), or null
    * when it cannot. It keeps what it was given until the text is there, also across a lost connection.
    */
-  listen(onText?: (text: string) => void): ListenStream | null;
+  /** `stt`: that speech to text (its `offerId`) instead of the player's own choice; null when there is none. */
+  listen(onText?: (text: string) => void, stt?: string): ListenStream | null;
   readonly video: BridgeVideoState;
   /** Shows one more screen the bridge forwards. */
   startVideo(sourceId: string): boolean;
@@ -1006,7 +1007,9 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     get canListen() {
       return state === 'connected' && capabilities.includes('streaming_stt');
     },
-    listen(onText) {
+    listen(onText, stt) {
+      // A legacy bridge writes down with what it is set up with, and lends none.
+      if (stt !== undefined) return null;
       if (state !== 'connected' || !capabilities.includes('streaming_stt')) return null;
       const url = new URL(target);
       url.pathname = BRIDGE_LISTEN_PATH;

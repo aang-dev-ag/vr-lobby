@@ -4,6 +4,7 @@
  * the pointer asks before anything else, and one question is up at a time: a script's waits while a
  * persona's is asked.
  */
+import type { BridgeConfig } from '../world/bridgeSettings.ts';
 import type * as THREE from 'three';
 import { createPersonaDoor, type PersonaPage } from '../persona/door.ts';
 import { PanelStack } from '../scene/panelStack.ts';
@@ -16,7 +17,7 @@ import type { SettingQuestion } from './settingQuestion.ts';
 
 export interface OwnerQuestionsPage extends Omit<PersonaPage, 'link' | 'onQuestion'> {
   /** The link to the own bridge, looked up each time: it is made anew. */
-  link: () => { sendPersona(frame: PageMessage): boolean; answerScript(answer: ScriptAnswer): boolean; listen(): TalkStream | null };
+  link: () => { sendPersona(frame: PageMessage): boolean; answerScript(answer: ScriptAnswer): boolean; listen(onText?: (text: string) => void, stt?: string): TalkStream | null; readonly bridgeConfig?: BridgeConfig | null };
 }
 
 /**

@@ -19,7 +19,7 @@ import type { WorldChange } from '../world/types.ts';
 import { actingPlayer, changeSide, peerOfSide } from '../ui/guest.ts';
 import type { PlayerMessage } from './mcp/sessions.ts';
 import { roomSoundTrial } from '../audio/lobbyOutput.ts';
-import { buildBridgeConfig, prefsChange } from './bridgeConfigView.ts';
+import { buildBridgeConfig, prefsChange, sttPrefsOf } from './bridgeConfigView.ts';
 import type { FederationManager, MinimalBridgePrefs, MinimalStorage, MinimalTransport } from './contracts.ts';
 import { createFederationManager } from './federation.ts';
 import { createHosts, type Hosts } from './hosts.ts';
@@ -465,7 +465,13 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     get canListen() {
       return live()?.speech.canListen ?? false;
     },
-    listen: (onText) => live()?.speech.listen(onText) ?? null,
+    listen(onText, stt) {
+      const current = live();
+      if (stt === undefined) return current?.speech.listen(onText) ?? null;
+      const manifest = current?.federated.manifest;
+      const chosen = manifest ? sttPrefsOf(manifest, prefs, stt) : null;
+      return chosen ? (current!.speech.listen(onText, chosen) ?? null) : null;
+    },
     get canSendPictures() {
       return connected();
     },

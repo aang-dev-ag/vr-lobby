@@ -6,6 +6,7 @@
 import type { BridgeConfig } from '../world/bridgeSettings.ts';
 import type { BridgeFact, BridgeSetting, SettingOption } from '../world/bridgeV2.ts';
 import type { AgentLinkState } from '../world/agentLink.ts';
+import { offerId } from '../services/store.ts';
 import type { MinimalBridgePrefs, RemoteBridge, SpeechToTextPrefs, TextToSpeechPrefs, VideoStreamPrefs } from './contracts.ts';
 import { DEFAULT_STREAM_PREFS } from './videoAdapter.ts';
 import type { Manifest, Provides } from './wire.ts';
@@ -95,6 +96,12 @@ function speechSources<T extends SpeechChoice>(choices: readonly T[], kind: 'tts
   });
 }
 
+/** The speech to text known by `id` (services/store.ts `offerId`); the player's own words for it where it is theirs. */
+export function sttPrefsOf(manifest: Manifest, prefs: MinimalBridgePrefs, id: string): SpeechToTextPrefs | null {
+  if (prefs.stt && offerId(prefs.stt.source) === id) return prefs.stt;
+  return sttChoices(manifest, prefs.remotes).find((c) => offerId(c.source) === id) ?? null;
+}
+
 const speechOptions = (choices: readonly SpeechChoice[]): SettingOption[] => [
   { value: OFF, name: 'Off' },
   ...choices.map((c) => ({ value: choiceValue(c), name: `${c.source} (${c.protocol})` })),
@@ -182,7 +189,6 @@ export function buildBridgeConfig({ manifest, primary, remotes, prefs, agents, a
     if (protocol !== 'ws') continue;
     settings.push({ key: `${REMOTE_KEY}${id}`, label: `Bridge: ${id}`, value: bridges.has(id) ? ON : OFF, options: SWITCH });
   }
-  settings.push({ key: 'lend', label: 'Lend to their personas', value: prefs.lend ? ON : OFF, options: SWITCH });
   settings.push({ key: 'auto_approve', label: 'Auto-approve', value: autoApprove ? ON : OFF, options: SWITCH });
   return { facts: facts(manifest, remotes), settings, problem };
 }
@@ -216,7 +222,6 @@ export function prefsChange(key: string, value: string, manifest: Manifest): ((p
       return { ...prefs, voice_offers: value === ON ? [...others, found] : others };
     };
   }
-  if (key === 'lend') return (prefs) => ({ ...prefs, lend: value === ON });
   if (key === 'video.sound') {
     return (prefs) => ({ ...prefs, screen_sound: value !== OFF, screen_sound_here: value === HERE, screen_sound_room: value === ROOM });
   }

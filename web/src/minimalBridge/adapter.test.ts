@@ -161,7 +161,6 @@ describe('the Minimal Bridge link', () => {
       'stt',
       'tts',
       'mcp.whisper',
-      'lend',
       'auto_approve',
     ]);
     expect(link.video.sources.map((s) => s.id)).toEqual(['mac']);
@@ -172,15 +171,15 @@ describe('the Minimal Bridge link', () => {
   it('keeps a setting in the browser and tells the bridge nothing', async () => {
     const { bridge, link, prefs } = await setup();
     const before = bridge.sent.length;
-    expect(link.setBridgeSetting('lend', 'on')).toBe(true);
+    expect(link.setBridgeSetting('video.sound', 'on')).toBe(true);
     expect(link.setBridgeSetting('video.quality', 'low')).toBe(true);
     expect(link.setBridgeSetting('stt', 'openai-batch:whisper')).toBe(true);
     expect(link.setBridgeSetting('tts', 'oneshot-file:say')).toBe(true);
-    expect(link.setBridgeSetting('lend', 'maybe')).toBe(false);
+    expect(link.setBridgeSetting('video.sound', 'maybe')).toBe(false);
     expect(link.setBridgeSetting('nothing', 'on')).toBe(false);
     await vi.waitFor(async () => expect((await prefs())?.tts).toEqual({ protocol: 'oneshot-file', source: 'say' }));
-    expect(await prefs()).toMatchObject({ lend: true, video: { mac: { width: 1280, fps: 30 } }, stt: { source: 'whisper' } });
-    expect(link.bridgeConfig?.settings.find((s) => s.key === 'lend')?.value).toBe('on');
+    expect(await prefs()).toMatchObject({ screen_sound: true, video: { mac: { width: 1280, fps: 30 } }, stt: { source: 'whisper' } });
+    expect(link.bridgeConfig?.settings.find((s) => s.key === 'video.sound')?.value).toBe('on');
     expect(link.canListen).toBe(true);
     expect(bridge.sent.slice(before).filter((f) => f.type !== 'exec.write')).toEqual([]);
   });
@@ -209,18 +208,18 @@ describe('the Minimal Bridge link', () => {
 
   it('says in the menu why a setting was not taken', async () => {
     const { link } = await setup();
-    expect(link.setBridgeSetting('lend', 'maybe')).toBe(false);
+    expect(link.setBridgeSetting('video.sound', 'maybe')).toBe(false);
     expect(link.bridgeConfig?.problem).toContain('could not be set');
-    expect(link.setBridgeSetting('lend', 'on')).toBe(true);
+    expect(link.setBridgeSetting('video.sound', 'on')).toBe(true);
     expect(link.bridgeConfig?.problem).toBe('');
   });
 
   it('does not lose its own settings when the agent host stores its choice', async () => {
     const { link, prefs, agent } = await setup();
     await agent();
-    link.setBridgeSetting('lend', 'on');
+    link.setBridgeSetting('video.sound', 'on');
     expect(link.setBridgeSetting('agent', 'codex')).toBe(true);
-    await vi.waitFor(async () => expect(await prefs()).toMatchObject({ agent: 'codex', lend: true }));
+    await vi.waitFor(async () => expect(await prefs()).toMatchObject({ agent: 'codex', screen_sound: true }));
   });
 
   it('passes the bridge’s MCP frames on to the room server, without ui_* for outside agents', async () => {

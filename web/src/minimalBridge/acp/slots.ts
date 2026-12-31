@@ -5,7 +5,7 @@
  */
 import type { HostedAgent, ProvidersState } from '../../agentUi/types.ts';
 import type { Bring, PutAway, StartWish } from '../../persona/instances.ts';
-import type { AgentRef } from '../../world/agentChat.ts';
+import type { AgentRef, SessionState } from '../../world/agentChat.ts';
 import { MAX_SESSIONS, type AgentSessions, type SessionInfo } from '../../world/agentChat.ts';
 import type { AutoApproveWish } from '../../agentUi/hostedView.ts';
 import type { Mover } from '../moveGate.ts';
@@ -87,6 +87,8 @@ export interface MinimalAcpHost extends AcpHost {
   readonly returning: Promise<void> | null;
   /** Who a conversation is heard as; null when it is not open. */
   agentOf(convo: string): AgentRef | null;
+  /** What it is doing; nothing where the conversation is not open. */
+  stateOfConvo(convo: string): SessionState | undefined;
   /** Whether the owner's switch lets what is asked through (Bridge, Configure). */
   readonly autoApprove: boolean;
   /** Which instance a conversation is, as the gate for moving others' bodies asks about it (moveGate.ts). */
@@ -854,6 +856,11 @@ class Host implements MinimalAcpHost {
   busy(convo: string): boolean {
     const slot = this.slot(convo);
     return slot !== undefined && (isBusy(viewOf(slot).status) || slot.waiting.length > 0);
+  }
+
+  stateOfConvo(convo: string): SessionState | undefined {
+    const slot = this.slot(convo);
+    return slot ? stateOf(slot) : undefined;
   }
 
   cancelConvo(convo: string): void {

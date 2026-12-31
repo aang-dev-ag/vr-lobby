@@ -18,6 +18,8 @@ export interface PersonaStageOptions {
   acp: MinimalAcpHost;
   /** Words from the friend's page were given to a persona: they are a line of its conversation. */
   heard: (convo: string, text: string, from?: string) => number;
+  /** The lines of this conversation. */
+  history?: PersonaStage['history'];
   /** The turn about to begin in this conversation is its greeting. */
   greeting?: (convo: string) => void;
   /** That line was not delivered. */
@@ -28,7 +30,7 @@ export interface PersonaStageOptions {
   forget?: (convo?: string) => void;
 }
 
-export function createPersonaStage({ acp, heard, lost, autoApproves, forget, greeting }: PersonaStageOptions): PersonaStage {
+export function createPersonaStage({ acp, heard, lost, autoApproves, forget, greeting, history }: PersonaStageOptions): PersonaStage {
   return {
     async start({ persona, digest }, front, wish) {
       const { offer } = persona.agent;
@@ -65,6 +67,11 @@ export function createPersonaStage({ acp, heard, lost, autoApproves, forget, gre
     },
     nameOf: (convo) => acp.agentOf(convo)?.name,
     putAway: () => acp.putAway(),
+    ...(history ? { history } : {}),
+    state(convo) {
+      const state = acp.stateOfConvo(convo);
+      return state === 'desktop' ? undefined : state;
+    },
     rename: (convo, name) => acp.rename(convo, name),
     plain: () => acp.plain().map(offerId),
     adopt: (offer, persona, digest) => {

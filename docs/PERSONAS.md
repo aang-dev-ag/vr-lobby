@@ -1,7 +1,8 @@
 # Personas
 
 > **Which bridge (2026-12-29).** What follows describes the legacy `bridge/` (v2), which owns personas and approvals.
-> Under [Minimal Bridge](MINIMAL-BRIDGE-PLAN.md) the page owns them (`web/src/minimalBridge/`).
+> Under [Minimal Bridge](MINIMAL-BRIDGE-PLAN.md) the page owns them (`web/src/minimalBridge/`), and what the friend
+> may use is what its owner shares under **Services** ([SERVICES.md](SERVICES.md)), in place of `lend` and offers.
 
 Custom agents the players put together in VR. A new persona needs no code change and no rebuild: an owner declares once
 what their bridge may lend, and the rest is picked in the room.
@@ -123,14 +124,17 @@ version number.
 | | | Everything below is ignored until the proof holds |
 | `offers` | `offers` | What the sender's bridge offers (null: none) |
 | `def` | `persona` | A persona, or its tombstone (`deleted`); the higher `rev` wins |
-| `state` | `running`, `granted` | What the sender's bridge runs and which `(persona, digest)` the receiver may use |
+| `state` | `running`, `granted`, `yours?` | What the sender's bridge runs, which `(persona, digest)` the receiver may use, and which instances there are the receiver's own |
 | `ask` | `persona` | "May I talk to this?" The receiver's bridge prompts its player |
-| `say` | `id`, `text`, `own?` | Words for a persona that runs on the receiver's bridge. They are the sender's, unless `own`: the receiver pressed **Send** themselves, on their picture of the sender's window. A build without it takes them for the sender's |
+| `say` | `id`, `text`, `own?`, `instance?` | Words for a persona that runs on the receiver's bridge. They are the sender's, unless `own`: the receiver pressed **Send** themselves, on their picture of the sender's window. A build without it takes them for the sender's |
 | `voice` | `req`, `id`, `body`, `audio` | The same, spoken: 16 kHz mono 16-bit sound, base64, at most 2 minutes, said to the puppet `body` |
 | `heard` | `req`, `text` or `error` | What the receiver's bridge wrote it down as and gave to the persona, or why not |
 | `line` | `id`, `name`, `text` | An answer of the persona, for the other player |
 | `borrow` | `req`, `persona`, `call` | Use the receiver's voice or tool for one sentence or call |
-| `lent` | `req`, `ok`, `audio`, `mime`, `text`, `error` | The answer to `borrow` |
+| `lent` | `req`, `ok`, `audio`, `mime`, `text`, `error` | The answer to `borrow`, sent in paced pieces |
+| `services` | `stt` | The speech to text the sender shares ([SERVICES.md](SERVICES.md)) |
+| `instance` | `op` (`add`, `back`, `away`, `delete`, `read`), `persona?`, `convo?` | What the sender wants done with their own instances on the receiver's computer. Only where `state` carried `yours` |
+| `chat` | `convo`, `lines`, `state?` | The answer to `instance` `read` |
 
 **Speaking to a body.** A player allowed to talk to the other's persona may face its puppet and hold the talk control,
 as with their own; they need no agent and no bridge for it. Each entry of `state.running` carries `bodies`, the puppet
