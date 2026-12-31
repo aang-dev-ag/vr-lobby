@@ -13,9 +13,12 @@ the plan's audit of `bridge/` and its research, not measured on this code.
   `adapter.ts`, `hosts.ts`, `pageOps.ts`, `bridgeConfigView.ts`, `personaStage.ts`, `lobbyCommands.ts`).
   `web/src/world/bridgeRouter.ts` loads them only for a URL with `/minimal/v1` or `?bridge=minimal`.
 - Run end to end with `web/scripts/check-minimal-bridge-e2e.mjs` (2026-12-30, Windows 11, headless Chromium: passed;
-  set `CHROME`, and `MINIMAL_BRIDGE_BIN` or `CARGO_TARGET_DIR`). Seen there: what is typed into an empty room is
-  listed and nobody takes it; the "Nobody is in the room to hear you" notice in `hosts.ts` is not reached, as
-  `control()` is null without a hosted agent. No headset.
+  set `CHROME`, and `MINIMAL_BRIDGE_BIN` or `CARGO_TARGET_DIR`). Seen there before the Assistant came by itself: what was typed or said into an empty
+  room was listed and nobody took it (the hub queues it for whichever guest asks first; the "Nobody is in the room to
+  hear you" notice in `hosts.ts` is not reached, as `control()` is null without a hosted agent). That still holds
+  for everything that is not the owner's own words (the friend, a window's text, a wake): only those call the
+  Assistant (`assistant/summon.ts`). Words the router queues while the adapter chunk still loads are sent later
+  without the own-words mark, so they call nobody. No headset.
 - Not carried over from the legacy bridge: answers are spoken when the turn ends, not sentence by sentence as they are
   written; there is no `puppet_voice`, on purpose ([AGENT-LAYERS.md](../../docs/AGENT-LAYERS.md): a voice is a persona's or
   the player's; `lobby_voice` is the one exception, an agent's own choice for as long as the page lasts); personas are offered no MCP tools (the manifest does not say which endpoint

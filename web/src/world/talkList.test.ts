@@ -42,7 +42,7 @@ describe('the "To" list where there are only personas', () => {
   });
 
   it('says who hears while no persona stands', () => {
-    expect(talkOptions(link([], null, []), null)).toEqual({ options: [['Nobody is in the room', '']], value: '' });
+    expect(talkOptions(link([], null, []), null)).toEqual({ options: [['Nobody yet: your Assistant comes when you speak', '']], value: '' });
     expect(talkOptions(link([], null, [guest]), null).options[0]).toEqual(['Any guest (whichever asks first)', '']);
   });
 

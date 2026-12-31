@@ -120,6 +120,7 @@ import { createBridgeLink } from ${src('world/bridgeRouter.ts')};
 import { createWorldStore } from ${src('world/worldStore.ts')};
 import { createPersonas } from ${src('persona/controller.ts')};
 import { indexedKeyStorage, loadPersonKey } from ${src('persona/identity.ts')};
+import { asGuest, asOwnWords } from ${src('ui/guest.ts')};
 import * as THREE from ${JSON.stringify(join(WEB, 'node_modules', 'three', 'build', 'three.module.js'))};
 
 const store = createWorldStore({ localPeerId: 0, engines: () => ['simple'], send: () => {} });
@@ -127,12 +128,14 @@ const statuses = [];
 let state = null;
 /** What the owner was asked to allow. */
 const questions = [];
+/** What the player was told. */
+const told = [];
 let personas = null;
 const link = createBridgeLink({
   store,
   getPlayers: () => ({ marker: 'e2e-player' }),
   listEngines: () => ['simple'],
-  onSay: () => {},
+  onSay: (text) => told.push(text),
   // Every caller has its puppet, as the page sees to it (world/agentBodies.ts).
   asyncOps: { agent_body: async () => ({ puppet: 'p1' }) },
   onStatus: (next) => statuses.push(next),
@@ -168,6 +171,11 @@ window.e2e = {
   personas,
   state: () => state,
   questions,
+  told,
+  // As the page's request box and its talk control send what its own player typed or said (world/requestPicture.ts).
+  own: (text, context) => asOwnWords(() => link.sendRequest(text, context)),
+  // The same from a panel the friend is shown.
+  friend: (text) => asGuest(() => asOwnWords(() => link.sendRequest(text))),
   storage: () => import(${src('minimalBridge/storage.ts')}),
   transport: () => import(${src('minimalBridge/transport.ts')}),
 };
@@ -392,7 +400,7 @@ roots = [${JSON.stringify(root)}]
     assert.equal(await browser.run(() => window.e2e.link.answerScript({ id: 'x', allow: true })), false);
     passed('desktopConvo() and answerScript() are false');
 
-    // 2. An empty room: no agent runs by itself, also not for what is said there.
+    // 2. An empty room: no agent runs by itself, and none for words that are not the owner's own.
     const inRoom = () => browser.run(() => (window.e2e.link.sessions?.open ?? []).map((o) => ({ key: o.key, name: o.name })));
     const roomNames = async () => (await inRoom()).map((o) => o.name);
     const front = () => browser.run(() => window.e2e.link.sessions?.front);
@@ -401,20 +409,38 @@ roots = [${JSON.stringify(root)}]
     await sleep(500);
     assert.ok(!existsSync(mcpFile), 'an agent was started with nobody in the room');
     assert.deepEqual(await inRoom(), []);
-    await browser.run(() => window.e2e.link.sendRequest('words into an empty room'));
-    await sleep(500);
-    assert.ok(!existsSync(mcpFile), 'words into an empty room started an agent');
+    // A window's or a script's text, the friend's words, a rule set's wake, and words for one guest by name.
+    await browser.run(() => {
+      window.e2e.link.sendRequest('words into an empty room');
+      window.e2e.friend('the friend into an empty room');
+      window.e2e.link.sendWake('a wake into an empty room', { rules: 'door', player: 'mine' });
+      window.e2e.own('for a guest that is not there', { to: 'a1' });
+    });
+    await sleep(1500);
+    assert.ok(!existsSync(mcpFile), 'words that were not the owner’s own started an agent in an empty room');
     assert.deepEqual(await inRoom(), []);
-    const unanswered = await browser.run(() => window.e2e.link.chat.map((m) => ({ text: m.text, taken: m.taken_by !== undefined || m.agent !== undefined })));
-    assert.deepEqual(unanswered, [{ text: 'words into an empty room', taken: false }]);
-    passed('nothing runs in an empty room; what is said there is listed, and taken by nobody');
-    await browser.run(() => window.e2e.personas.callAssistant(() => {}));
-    await until(async () => (await inRoom()).length === 1, 'the Assistant to stand');
-    await until(() => browser.run(() => window.e2e.link.hostedAgent?.status === 'idle'), 'the Assistant to be ready');
+    assert.deepEqual(await browser.run(() => window.e2e.told.filter((t) => t.includes('Assistant'))), []);
+    const unanswered = await browser.run(() => window.e2e.link.chat.filter((m) => m.from === 'player' && (m.taken_by !== undefined || m.convo !== undefined)).map((m) => m.text));
+    assert.deepEqual(unanswered, []);
+    passed('nothing runs in an empty room for a window’s text, the friend’s words, a wake or words for a guest by name');
+
+    // The owner's own words to the empty room: the Assistant comes by itself, unasked about, and they are its first.
+    await browser.run(() => {
+      window.e2e.own('first words');
+      window.e2e.own('second words', { source: 'voice' });
+    });
+    await until(async () => (await inRoom()).length === 1, 'the Assistant to come');
+    await until(() => heard().includes('second words'), 'the Assistant to hear what called it');
     assert.deepEqual(await roomNames(), ['Assistant']);
-    await browser.run(() => window.e2e.link.sendRequest('first words'));
-    await until(() => heard().includes('first words'), 'the Assistant to hear the first words');
-    passed('the Assistant, once called, stands and hears what is said');
+    assert.ok(heard().indexOf('first words') >= 0 && heard().indexOf('first words') < heard().indexOf('second words'), 'the words did not arrive in the order they were said');
+    assert.ok(!heard().includes('put you in the room'), 'the Assistant that was called by speaking was also told to greet');
+    assert.deepEqual(await browser.run(() => window.e2e.questions), [], 'the owner was asked whether to start the Assistant');
+    assert.deepEqual(await browser.run(() => window.e2e.told.filter((t) => t.includes('calling your Assistant'))), ['Nobody is in the room: calling your Assistant.']);
+    const called = await browser.run(() => window.e2e.link.chat.filter((m) => m.text.endsWith(' words')).map((m) => ({ text: m.text, lost: m.undelivered === true, to: m.convo === window.e2e.link.sessions.front })));
+    assert.deepEqual(called, [{ text: 'first words', lost: false, to: true }, { text: 'second words', lost: false, to: true }]);
+    assert.deepEqual(await browser.run(() => window.e2e.state().approvals.map((a) => [a.persona_id, a.peer, a.auto_approve === true])), [['player-assistant', 'self', false]]);
+    await until(() => browser.run(() => window.e2e.link.hostedAgent?.status === 'idle'), 'the Assistant to be ready');
+    passed('the owner’s own words to an empty room call the Assistant without a question; it hears them first, in order, and may not act unasked');
 
     // The Assistant's own page: what it runs on is kept in this browser, and the one in the room takes it at once.
     const configured = () => (existsSync(`${mcpFile}.config`) ? readFileSync(`${mcpFile}.config`, 'utf8').trim().split('\n') : []);
@@ -427,7 +453,7 @@ roots = [${JSON.stringify(root)}]
       });
     const runsOn = () => browser.run(() => window.e2e.state()?.assistant?.agent);
     assert.deepEqual(await runsOn(), { owner: 'self', offer: 'agent' });
-    assert.deepEqual(await browser.run(() => window.e2e.questions), ['Allow the persona "Assistant"?']);
+    assert.deepEqual(await browser.run(() => window.e2e.questions), []);
     assert.ok(!(await chunks()).some((n) => n.startsWith('assistant-')), 'the Assistant’s page was loaded before it was opened');
     await browser.run(() => window.e2e.personas.actions.open({ at: 'edit', id: 'player-assistant' }));
     await until(async () => (await chunks()).some((n) => /^assistant-.*\.js$/.test(n)), 'the Assistant’s page to be fetched');
@@ -509,7 +535,7 @@ roots = [${JSON.stringify(root)}]
     assert.deepEqual(stood.map((o) => o.name), ['Assistant', 'Assistant 2']);
     // The next one starts on what was chosen, and the owner is not asked again for another model.
     await until(() => new Set(configured().filter((line) => /=(large|high)$/.test(line)).map((line) => line.split(' ')[0])).size === 2, 'the second Assistant to start on the chosen model');
-    assert.deepEqual(await browser.run(() => window.e2e.questions), ['Allow the persona "Assistant"?']);
+    assert.deepEqual(await browser.run(() => window.e2e.questions), []);
     passed('the next Assistant starts on the chosen model and effort, without a second question');
     assert.equal(await browser.run((key) => window.e2e.link.frontConvo(key), stood[0].key), true);
     await until(async () => (await front()) === stood[0].key, 'the first to be in front');
@@ -539,13 +565,15 @@ roots = [${JSON.stringify(root)}]
     await open();
     await browser.run(async ({ url, token: t }) => {
       window.e2e.link.connect(url, t);
-      while (!window.e2e.link.sendRequest('said right after the reload')) await new Promise((r) => setTimeout(r, 5));
+      // The owner's own words, while nobody stands yet: they wait for the one in front, and call no Assistant.
+      while (!window.e2e.own('said right after the reload')) await new Promise((r) => setTimeout(r, 5));
     }, pairing);
     await until(() => heard().includes('said right after the reload'), 'the words said at once to be heard');
     await back();
     const chat = await browser.run(() => window.e2e.link.chat.filter((m) => m.text === 'said right after the reload').map((m) => ({ convo: m.convo, lost: m.undelivered === true })));
     assert.deepEqual(chat, [{ convo: stood[0].key, lost: false }]);
-    passed('what is said right after a reload reaches the one that was in front');
+    assert.deepEqual(await browser.run(() => window.e2e.told.filter((t) => t.includes('calling your Assistant'))), []);
+    passed('what the owner says right after a reload reaches the one that was in front, and calls no second Assistant');
     await browser.run(() => window.e2e.link.disconnect());
 
     // 3. exec over the real transport: a process outlives the connection.

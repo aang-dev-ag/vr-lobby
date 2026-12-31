@@ -27,6 +27,25 @@ export function asGuest<T>(run: () => T): T {
   }
 }
 
+let own = false;
+
+/**
+ * True while this page's own player says something to their agents themself: typed into the page's request box
+ * or spoken into their microphone (world/requestPicture.ts `send`). Not for a press, a window's or a script's
+ * text, or anything of the friend's.
+ */
+export const ownWords = (): boolean => own && !acting;
+
+export function asOwnWords<T>(run: () => T): T {
+  const before = own;
+  own = true;
+  try {
+    return run();
+  } finally {
+    own = before;
+  }
+}
+
 /** Which of the two: this page's own player, who its agents belong to, or their friend. */
 export type PlayerSide = 'mine' | 'friend';
 

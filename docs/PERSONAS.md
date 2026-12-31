@@ -214,7 +214,8 @@ loaded.
 those put away (**Bring back**), and those the other player shares (talk only). **Personas** are the templates: **+ Add**
 puts a new instance in the room, **Edit** and **Delete** change the template, **+ New persona** starts an empty one or a
 GUPPI. **Select…** in either list puts away, brings back or deletes several at once; deleting asks first. There is no
-talking to anything that is no persona's instance: with nobody in the room, the page says to add one.
+talking to anything that is no persona's instance: with nobody in the room, the owner's own words call their
+Assistant ([below](#the-default-assistant)).
 
 ## The default assistant
 
@@ -225,6 +226,27 @@ Personas window lists it too); it stands in the room and asks what to change.
 
 - It runs on the agent in use, speaks in the usual voice and never approves by itself. The owner allows it once, as any
   persona, and again when the agent in use or its instructions change.
+- **It comes when its owner speaks to an empty room.** With no instance and no guest in the room, what the owner
+  says into their microphone or types into the page's request box, to nobody by name, stands the Assistant up, and
+  those words are the first it is asked; it is not told to greet. What they say while it starts waits and follows in
+  order. There is no "start this persona?" question for it: speaking to it is the owner's yes, which is kept and
+  listed under **Allowed** like one they pressed, and is theirs to take back. That yes is to the Assistant only: what
+  it does with commands and files is asked about as ever, unless **Commands and files without asking** or the
+  global auto-approve is on. Where it was allowed before as something else (its instructions or its agent changed
+  since), or its instructions are not the page's own, the usual question is shown and the words are listed as not
+  heard.
+  - Only the owner's own words call it. The page marks a request as such in one place, where its request box and its
+    talk control send (`asOwnWords` in [guest.ts](../web/src/ui/guest.ts), from
+    [requestPicture.ts](../web/src/world/requestPicture.ts)); the mark is not sent to anyone. The friend's words, a
+    window's or a script's text, a press, a rule set's wake, a timer, a watched thread, another agent and whatever
+    arrives over a connection do not carry it, and do not pass where it is looked at
+    ([summon.ts](../web/src/minimalBridge/assistant/summon.ts), asked from `takeRequest` in
+    [hosts.ts](../web/src/minimalBridge/hosts.ts)).
+  - After a reload, the words wait for those that stood in the room and go to the one that was in front; no second
+    Assistant is called while they come back ([comeback.ts](../web/src/minimalBridge/acp/comeback.ts)).
+  - Where it cannot come (the bridge offers no agent, it could not be started), the words are listed as not
+    delivered with a "Lobby" line that says why, which is also shown as a caption. With the bridge away or personas
+    off, the request is not sent at all and the page says so, as before.
 - **What it runs on** is chosen on a page of its own: press it in the Personas window, or **Runs on** beside it on the
   wrist menu's Personas tab. There are its agent (the same choice as **Bridge ▸ Configure ▸ Agent**), a model and an
   effort of that agent, and **Commands and files without asking**, which is asked about in the owner's window as for

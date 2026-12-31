@@ -35,6 +35,7 @@ import { normalizePersonaColor } from '../persona/colors.ts';
 import { isEffort, line, MAX_INSTRUCTIONS, MAX_NAME } from '../persona/types.ts';
 import type { BridgeMessage, Grant, LendCall, Lent, PageMessage, Persona, Person, Prompt, ToolGroup, ToolOffer } from '../world/bridgeV2.ts';
 import type { McpToolDefinition, McpToolResult, MinimalStorage, PersonaCallbacks, PersonaHost, StoredApproval } from './contracts.ts';
+import { COMEBACK_WAIT_MS } from './acp/comeback.ts';
 import type { MemoryStore } from './mcp/memory.ts';
 import { createMoveGate, type MoveGate } from './moveGate.ts';
 import { PREFS_KEY } from './videoAdapter.ts';
@@ -196,6 +197,11 @@ export interface PersonaHostOptions {
   offers?: () => Pick<OffersV2, 'agents' | 'voices' | 'mcp'>;
   /** The default assistant on the agent in use; null while there is none. */
   assistant?: (roomTools: Persona['room_tools']) => Persona | null;
+  /**
+   * Whether the Assistant, as it would be started, says only what this page itself wrote. Only such a one comes
+   * without its owner's yes when they speak to an empty room; one with other words is asked about as ever.
+   */
+  builtIn?: (assistant: Persona) => boolean;
   /** Keeps what the owner chose for the Assistant to run on. What is not on offer is left out. */
   setAssistant?: (pick: AssistantFrame['agent']) => Promise<void>;
   stage?: PersonaStage;
@@ -205,9 +211,21 @@ export interface PersonaHostOptions {
   now?: () => number;
 }
 
+/**
+ * What became of calling the Assistant: `wait` while those that stood in the room are still coming back, `why`
+ * it cannot come, or `up`, which settles once somebody stands (null) or with why nobody does.
+ */
+export type Summoned = { wait: true } | { why: string } | { up: Promise<string | null> };
+
 export interface MinimalPersonaHost extends PersonaHost {
   /** Tells the page again, after what is offered changed. */
   refresh(): void;
+  /**
+   * Stands the Assistant in the room because its owner spoke to an empty one. It is the caller's to make sure of
+   * that (assistant/summon.ts): nothing but the owner's own words on their own page may call this. `waitedMs`:
+   * how long the words have waited for those that are coming back.
+   */
+  summon(waitedMs: number): Promise<Summoned>;
   /** Whether one may move another agent's body: the owner is asked (moveGate.ts). */
   moves: MoveGate;
   /** The persona of a conversation, or null when it is not one's. */
@@ -246,6 +264,8 @@ const movesDigest = (version: string): string => `moves:${version}`;
 /** One instance on the stage. */
 interface Running extends RunningRecipe {
   convo?: string;
+  /** Settles when it stands, or was taken off again. */
+  up?: Promise<void>;
 }
 
 const approvalKey = (peer: string, id: string, digest: string): string => JSON.stringify([peer, id, digest]);
@@ -446,8 +466,12 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     tellState();
   };
 
+  /** Why the Assistant that was called by speaking did not come: whoever called says it, with the words that were lost. */
+  let notCome: string | null = null;
+
   /** Says why nothing was started; one the room tried by itself keeps it instead, on its row. */
   const refused = (wish: StartWish, text: string): void => {
+    if (wish.summoned) return void (notCome = text);
     if (!wish.quiet || wish.instance === undefined) return notice(text);
     held.set(wish.instance, text);
     tellState();
@@ -479,8 +503,48 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     const entry: Running = { persona, digest };
     if (replaced) running.splice(running.indexOf(replaced), 1);
     running.push(entry);
-    void place(entry, front, wish, opts.stage, replaced);
+    entry.up = place(entry, front, wish, opts.stage, replaced);
     tellState();
+  };
+
+  // --- The Assistant comes when its owner speaks to an empty room.
+
+  /**
+   * Whether somebody who stood in the room is still on the way back into it (acp/comeback.ts): one that is being
+   * started, or, for a while after the page was loaded, one that was there and has not been asked for yet.
+   */
+  const comingBack = (waitedMs: number): boolean =>
+    running.some((r) => r.convo === undefined) ||
+    (waitedMs < COMEBACK_WAIT_MS && (opts.stage?.putAway?.() ?? []).some((p) => p.live === true && !held.has(p.instance)));
+
+  /** What `summon` of the host does, in turn with the frames. */
+  const summon = async (waitedMs: number): Promise<Summoned> => {
+    if (comingBack(waitedMs)) return { wait: true };
+    // Somebody stands after all: what was said is theirs.
+    if (running.length > 0) return { up: Promise.resolve(null) };
+    const helper = assistant();
+    if (!helper) return { why: 'Nobody is in the room to hear you, and your Assistant has nothing to run on: your bridge offers no agent.' };
+    const why = checkPersona(helper);
+    if (why !== null) return { why: `Your Assistant cannot come: ${why}.` };
+    const digest = await versionOf(helper);
+    if (!allows(helper.id, digest, SELF)) {
+      // One whose words are not the page's own, or that was allowed as something else before (its instructions or
+      // its agent changed since), is asked about like any persona, and has not heard yet.
+      const before = [...grants.values()].some((g) => g.persona_id === ASSISTANT_ID && g.peer_key === SELF);
+      if (before || opts.builtIn?.(helper) !== true) {
+        await ask(helper, false);
+        return { why: 'Your Assistant changed since you allowed it, so it needs your OK before it comes. Allow it, then say it again.' };
+      }
+      // The lobby's own Assistant, called by its owner's own words: that is their yes to it, kept and shown like one
+      // they pressed, without leave to act unasked.
+      await grant(helper, digest, { key: SELF, name: 'you' }, false);
+    }
+    notCome = null;
+    await start(helper, true, { summoned: true });
+    const entry = running.find((r) => r.persona.id === ASSISTANT_ID && r.digest === digest);
+    const failed = (): string => notCome ?? 'Your Assistant could not be started.';
+    if (!entry) return { why: failed() };
+    return { up: (entry.up ?? Promise.resolve()).then(() => (running.includes(entry) && entry.convo !== undefined ? null : failed())) };
   };
 
   // --- Asking the owner.
@@ -902,6 +966,13 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     },
 
     moves,
+
+    summon(waitedMs) {
+      if (disposed) return Promise.resolve({ why: 'The bridge is gone.' });
+      const asked = queue.then(() => summon(waitedMs));
+      queue = asked.then(() => undefined).catch((err: unknown) => console.warn('[vr-lobby] the Assistant could not be called:', err));
+      return asked;
+    },
 
     refresh() {
       tellOffers();

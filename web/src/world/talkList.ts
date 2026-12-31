@@ -22,7 +22,7 @@ export function talkRows(link: TalkLink): readonly AgentInfo[] {
 
 /** The first choice, which is nobody by name: what is said then goes to whoever this says. */
 function unnamed(link: TalkLink, rows: readonly AgentInfo[]): string {
-  if (link.personasOnly) return rows.length > 0 ? 'Any guest (whichever asks first)' : 'Nobody is in the room';
+  if (link.personasOnly) return rows.length > 0 ? 'Any guest (whichever asks first)' : 'Nobody yet: your Assistant comes when you speak';
   // The hosted agent takes whatever is not for another one, so the first choice is that agent, by name.
   const hosted = rows.find((a) => a.id === HOSTED_AGENT_ID)?.name;
   return hosted ? `${hosted} (unless you choose another)` : rows.length > 1 ? 'Any agent (whichever asks first)' : 'Any agent';

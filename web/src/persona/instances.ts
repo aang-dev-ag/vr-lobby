@@ -29,6 +29,8 @@ export interface StartWish {
    */
   refresh?: string;
   bring?: Bring;
+  /** Its owner spoke to an empty room and it comes by itself: what they said is its first request, not a greeting. */
+  summoned?: true;
   /** The room brings `instance` back by itself, after a reload: nothing is asked or said; what stops it is noted on it. */
   quiet?: true;
 }
