@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AWAIT_REPLY_MS, createThreadLink, RUN_START_MS, type GuestOptions, type StoredGuest, type ThreadLink } from './guests.ts';
+import { AWAIT_REPLY_MS, createThreadLink, guestName, RUN_START_MS, type GuestOptions, type StoredGuest, type ThreadLink } from './guests.ts';
 import { setup } from './mcp.testhelper.ts';
 
 function guests(stored: StoredGuest[] = []) {
   const link = {
     send: vi.fn<ThreadLink['send']>(async () => undefined),
     settle: vi.fn<ThreadLink['settle']>(async () => undefined),
-    look: vi.fn<ThreadLink['look']>(async () => 'idle'),
+    look: vi.fn<ThreadLink['look']>(async () => ({ state: 'idle' as const })),
   };
   const options: GuestOptions = { stored, save: vi.fn(), link };
   return { options, link };
@@ -35,6 +35,50 @@ describe('the puppet of a T3 Code thread', () => {
     r.dispose();
   });
 
+  it('is called by its thread title, and follows a retitle', async () => {
+    const r = await room();
+    r.link.look.mockResolvedValue({ state: 'working', title: 'Fix the door' });
+    const first = await r.call('lobby_set_name', { thread_id: 't-1' });
+    expect(first.content[0]).toMatchObject({ text: expect.stringContaining('"Fix the door"') });
+    r.link.look.mockResolvedValue({ state: 'working', title: 'Paint the door' });
+    await r.hub.checkGuests();
+    expect(r.hub.agents()).toMatchObject([{ id: 'a1', name: 'Paint the door' }]);
+    expect(r.options.save).toHaveBeenLastCalledWith([{ thread_id: 't-1', name: 'Paint the door', session: '\u0000s1' }]);
+    // A name of its own does not take the title's place, also from another session while T3 Code is away.
+    r.link.look.mockRejectedValue(new Error('away'));
+    await r.call(join.name, join.args, 's2');
+    expect(r.hub.agents()).toMatchObject([{ id: 'a1', name: 'Paint the door' }]);
+    r.dispose();
+  });
+
+  it('turns a numbered puppet into the thread, and asks a numbered one for its name once', async () => {
+    const r = await room();
+    r.link.look.mockResolvedValue({ state: 'idle', title: 'Fix the door' });
+    const texts = async () => (await r.call('world_events')).content.map((c) => ('text' in c ? c.text : ''));
+    expect((await texts()).at(-1)).toContain('lobby_set_name');
+    expect(r.hub.agents()).toMatchObject([{ name: 'Agent 1' }]);
+    expect((await texts()).join()).not.toContain('lobby_set_name');
+    await r.call('lobby_set_name', { thread_id: 't-1' });
+    expect(r.hub.agents()).toMatchObject([{ id: 'a1', name: 'Fix the door' }]);
+    r.dispose();
+  });
+
+  it('has a name to go by while the title cannot be read, and needs one without a thread', async () => {
+    const r = await room();
+    r.link.look.mockRejectedValue(new Error('away'));
+    await r.call('lobby_set_name', { thread_id: 't-1' });
+    expect(r.hub.agents()).toMatchObject([{ name: 'T3 thread' }]);
+    expect((await r.call('lobby_set_name', {}, 's2')).isError).toBe(true);
+    r.dispose();
+  });
+
+  it('cuts a long title at a word', () => {
+    expect(guestName('Fix the door')).toBe('Fix the door');
+    expect(guestName('Right-side guest agent spawns')).toBe('Right-side guest agent…');
+    expect(guestName('x'.repeat(40))).toBe(`${'x'.repeat(23)}…`);
+    expect(guestName('🚪'.repeat(20)).length).toBeLessThanOrEqual(24);
+  });
+
   it('sends the thread what is said to it, and waits visibly for the answer', async () => {
     const r = await room();
     await r.call(join.name, join.args);
@@ -53,11 +97,11 @@ describe('the puppet of a T3 Code thread', () => {
   it('is marked as working for as long as its thread is', async () => {
     const r = await room();
     await r.call(join.name, join.args);
-    r.link.look.mockResolvedValue('working');
+    r.link.look.mockResolvedValue({ state: 'working' });
     await r.hub.checkGuests();
     r.pass(10 * 60_000);
     expect(r.hub.agents()[0]).toMatchObject({ working: true });
-    r.link.look.mockResolvedValue('idle');
+    r.link.look.mockResolvedValue({ state: 'idle' });
     await r.hub.checkGuests();
     expect(r.hub.agents()[0]).toMatchObject({ silent: true });
     expect(r.hub.agents()[0]).not.toHaveProperty('working');
@@ -92,7 +136,7 @@ describe('the puppet of a T3 Code thread', () => {
     r.link.look.mockRejectedValueOnce(new Error('away'));
     await r.hub.checkGuests();
     expect(r.hub.agents()).toHaveLength(1);
-    r.link.look.mockResolvedValue('over');
+    r.link.look.mockResolvedValue({ state: 'over' });
     await r.hub.checkGuests();
     expect(r.hub.agents()).toEqual([]);
     expect(r.options.save).toHaveBeenLastCalledWith([]);
@@ -120,9 +164,9 @@ describe('the puppet of a T3 Code thread', () => {
 describe('what T3 Code is asked', () => {
   it('tells a run under way from a thread at rest', async () => {
     const reply = (thread: object) => createThreadLink({ endpoint: () => 't3', open: async () => async () => JSON.stringify({ thread }) }).look({ thread_id: 't' });
-    expect(await reply({ status: 'running', activeRunId: 'r1' })).toBe('working');
-    expect(await reply({ status: 'completed' })).toBe('idle');
-    expect(await reply({ status: 'running', activeRunId: 'r1', pendingRequestCount: 1 })).toBe('idle');
+    expect(await reply({ status: 'running', activeRunId: 'r1' })).toEqual({ state: 'working' });
+    expect(await reply({ status: 'completed', title: 'Fix the door' })).toEqual({ state: 'idle', title: 'Fix the door' });
+    expect(await reply({ status: 'running', activeRunId: 'r1', pendingRequestCount: 1 })).toEqual({ state: 'idle' });
   });
 
   it('sends, settles and sees what is settled', async () => {
@@ -130,7 +174,7 @@ describe('what T3 Code is asked', () => {
     const link = createThreadLink({ endpoint: () => 't3', open: async () => call });
     await link.send({ thread_id: 't-1', environment_id: 'e' }, 'hi');
     await link.settle({ thread_id: 't-1' });
-    expect(await link.look({ thread_id: 't-1' })).toBe('over');
+    expect(await link.look({ thread_id: 't-1' })).toEqual({ state: 'over' });
     expect(call.mock.calls.slice(0, 2)).toEqual([
       ['t3_thread_send', { threadId: 't-1', environmentId: 'e', message: 'hi', mode: 'auto' }],
       ['t3_thread_organize', { threadId: 't-1', action: 'settle' }],

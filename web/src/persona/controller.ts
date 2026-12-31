@@ -368,7 +368,8 @@ export function createPersonas(opts: PersonaOptions) {
    * What the page's own host told of: conversations of no persona, which become instances of "Helper", and
    * instances that were in the room when the page was left, which come back.
    */
-  const restored = new Set<string>();
+  /** The instances asked to come back, each with whether what it runs on was on offer then. */
+  const restored = new Map<string, boolean>();
   const adopted = new Set<string>();
   let plain: readonly string[] = [];
   const takeUp = (): void => {
@@ -392,8 +393,13 @@ export function createPersonas(opts: PersonaOptions) {
     // In the order they were made, not the last changed first: what stands longest stays so (keys end in a number).
     const made = (instance: string): number => Number(instance.replace(/\D/g, '')) || 0;
     for (const x of [...(model.putAway ?? [])].sort((a, b) => made(a.instance) - made(b.instance))) {
-      if (!x.live || restored.has(x.instance)) continue;
-      restored.add(x.instance);
+      // A further bridge's agents are on offer only once it is reached, which may be after the first ask. That
+      // one was refused then, so it is asked once more when the offer is there.
+      const { offer, model: wanted } = x.persona.agent;
+      const offered = model.mine?.agents.some((o) => o.id === offer && (wanted === undefined || o.models.includes(wanted))) ?? false;
+      const askedWith = restored.get(x.instance);
+      if (!x.live || askedWith === true || askedWith === offered) continue;
+      restored.set(x.instance, offered);
       // Quietly: a reload is no time for a question or a notice.
       actions.start(x.persona, { instance: x.instance, quiet: true });
     }
@@ -939,6 +945,7 @@ export function createPersonas(opts: PersonaOptions) {
         case 'persona.offers':
           model.mine = readOffers(message.offers);
           peer?.send({ t: 'offers', offers: forPeerOffers() });
+          takeUp();
           break;
         case 'persona.state':
           model.running = message.running;

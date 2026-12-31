@@ -426,7 +426,7 @@ export const WORLD_TOOLS: readonly RoomTool[] = [
   {
     name: 'lobby_set_name',
     title: 'Name this session',
-    description: 'Sets the name the player sees for you: in the list they choose from when they talk to one agent, and in front of what you say. You are "Agent 1", "Agent 2", … until you choose one. Pick something that says what you are doing, such as "Builder" or "Chess referee". It also gives you a puppet in the room, so call it only when what you are there for is something to see or to try: building, something interactive, or acting in the world. A T3 Code thread gives its own thread_id (currentThreadId of t3_thread_list; environment_id too if it runs on a linked environment): its puppet then stays until the thread is settled, what a player says to it arrives in the thread as a message, and you do not wait for it with lobby_next_request or a script of your own. Returns {"id", "name"}.',
+    description: 'Sets the name the player sees for you: in the list they choose from when they talk to one agent, and in front of what you say. You are "Agent 1", "Agent 2", … until you choose one. Pick something that says what you are doing, such as "Builder" or "Chess referee". It also gives you a puppet in the room, so call it only when what you are there for is something to see or to try: building, something interactive, or acting in the world. A T3 Code thread gives its own thread_id (currentThreadId of t3_thread_list; environment_id too if it runs on a linked environment) and no name: its puppet is then called by the thread title, also after a retitle, stays until the thread is settled, what a player says to it arrives in the thread as a message, and you do not wait for it with lobby_next_request or a script of your own. Returns {"id", "name"}.',
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: 'object',
@@ -435,7 +435,6 @@ export const WORLD_TOOLS: readonly RoomTool[] = [
         thread_id: { type: 'string', minLength: 1, maxLength: 128 },
         environment_id: { type: 'string', minLength: 1, maxLength: 128 },
       },
-      required: ['name'],
       additionalProperties: false,
     },
     run: { builtin: 'lobby_set_name' },
