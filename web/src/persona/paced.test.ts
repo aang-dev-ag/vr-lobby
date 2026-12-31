@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PACE, sendPaced, type Line } from './paced.ts';
+import { currentPace, sendPaced, type Line } from './paced.ts';
 
 /** A channel whose queue empties at `bytesPerSec`; null once it is closed. */
 function channel(bytesPerSec: number) {
@@ -45,8 +45,8 @@ describe('sending in paced pieces', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(await run).toBe('sent');
     expect(fast.sent).toEqual(Array.from({ length: 64 }, (_, i) => i));
-    expect(took).toBeGreaterThan(((63 * PIECE) / PACE.bytesPerSec) * 1000 - 600);
-    expect(fast.most).toBeLessThanOrEqual(PACE.highWaterBytes + PIECE);
+    expect(took).toBeGreaterThan(((63 * PIECE) / currentPace().bytesPerSec) * 1000 - 600);
+    expect(fast.most).toBeLessThanOrEqual(currentPace().highWaterBytes + PIECE);
   });
 
   it('backs off on a link slower than its rate, so that the link is not kept full', async () => {
@@ -60,7 +60,7 @@ describe('sending in paced pieces', () => {
     expect(slow.sent.length - early).toBeLessThanOrEqual(11);
     await vi.advanceTimersByTimeAsync(40_000);
     expect(await run).toBe('sent');
-    expect(slow.most).toBeLessThanOrEqual(PACE.highWaterBytes + PIECE);
+    expect(slow.most).toBeLessThanOrEqual(currentPace().highWaterBytes + PIECE);
   });
 
   it('goes on as soon as the channel says that it drained', async () => {
@@ -68,7 +68,7 @@ describe('sending in paced pieces', () => {
     let drained: () => void = () => undefined;
     let sent = 0;
     const line: Line = { queued: () => queued, drained: () => new Promise<void>((resolve) => (drained = resolve)) };
-    void sendPaced(3, () => (sent++, (queued = PACE.highWaterBytes + 1)), line, undefined, { ...PACE, bytesPerSec: 1e12 });
+    void sendPaced(3, () => (sent++, (queued = currentPace().highWaterBytes + 1)), line, undefined, { ...currentPace(), bytesPerSec: 1e12 });
     await vi.advanceTimersByTimeAsync(10);
     expect(sent).toBe(1);
     queued = 0;
@@ -80,13 +80,13 @@ describe('sending in paced pieces', () => {
   it('gives up when nothing moves, when the whole takes too long, when the channel closes and when told to', async () => {
     const stuck = channel(0);
     const still = outcome(sendPaced(64, stuck.send(PIECE), stuck.line));
-    await vi.advanceTimersByTimeAsync(PACE.stallMs + 1000);
+    await vi.advanceTimersByTimeAsync(currentPace().stallMs + 1000);
     expect(await still).toBe('slow');
     expect(stuck.sent.length).toBeLessThanOrEqual(2);
 
     const crawl = channel(5000);
     const long = outcome(sendPaced(64, crawl.send(PIECE), crawl.line));
-    await vi.advanceTimersByTimeAsync(PACE.maxMs + 1000);
+    await vi.advanceTimersByTimeAsync(currentPace().maxMs + 1000);
     expect(await long).toBe('slow');
 
     const lost = channel(80_000);

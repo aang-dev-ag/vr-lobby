@@ -6,6 +6,7 @@
  * two against each other, so a chunk may come before the `world_asset_meta` that announces it; each
  * chunk therefore carries the size.
  */
+import { netLimit } from '../../net/limits.ts';
 import type { WorldAssetMessage, WorldAssetMime } from '../types.ts';
 import { ASSET_CHUNK_HEADER_BYTES, decodeAssetChunk, encodeAssetChunk } from './chunkCodec.ts';
 
@@ -16,10 +17,10 @@ const MAX_SERVING = 16;
 /** Hashes the friend was told are not here, to tell it if they turn up. */
 const MAX_DENIED = 256;
 /**
- * The channel is filled up to here and refilled when it has drained to ASSETS_LOW_WATER_BYTES. All
- * channels share one connection: what is queued here is what poses and voice may have to wait behind.
+ * The channel is filled up to the player's limit (net/limits.ts `assetQueue`) and refilled when it has drained
+ * to ASSETS_LOW_WATER_BYTES. All channels share one connection: what is queued here is what poses and voice may
+ * have to wait behind.
  */
-export const ASSETS_HIGH_WATER_BYTES = 131_072;
 export const ASSETS_LOW_WATER_BYTES = 32_768;
 /** Without a byte arriving for this long, what was asked for is asked for again. */
 export const ASSET_TIMEOUT_MS = 15_000;
@@ -211,7 +212,7 @@ export function createAssetTransfer(opts: AssetTransferOptions): AssetTransfer {
 
   const pump = (): void => {
     while (current) {
-      if (opts.bufferedAmount() >= ASSETS_HIGH_WATER_BYTES) return;
+      if (opts.bufferedAmount() >= netLimit('assetQueue') * 1024) return;
       const chunk = encodeAssetChunk(current.hash, current.bytes, current.offset);
       if (!opts.sendChunk(chunk)) return; // `drained` or `poll` carries on
       const sent = chunk.length - ASSET_CHUNK_HEADER_BYTES;

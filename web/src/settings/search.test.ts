@@ -83,7 +83,7 @@ describe('the config map as the menu shows it', () => {
   });
 
   it('has a tab for every section, each a single word', () => {
-    expect(SECTIONS.map((s) => s.label)).toEqual(['Sound', 'Screens', 'Personas', 'Games', 'Moving', 'Graphics', 'Room', 'Setup']);
+    expect(SECTIONS.map((s) => s.label)).toEqual(['Sound', 'Screens', 'Personas', 'Games', 'Moving', 'Graphics', 'Room', 'Setup', 'Network']);
     for (const { id } of SECTIONS) expect(list.some((s) => s.section === id && !s.hidden), id).toBe(true);
   });
 });
@@ -156,6 +156,8 @@ describe('searching for a setting', () => {
     ['it keeps getting my words wrong', 'speech.stt.language'],
     ['what language do I speak', 'speech.stt.language'],
     ['no sound', 'sound.restart'],
+    ['send speed to my friend', 'network.send_rate'],
+    ['upload cap', 'network.send_rate'],
   ])('“%s” finds %s', (query, key) => {
     expect(first(query)).toBe(key);
   });

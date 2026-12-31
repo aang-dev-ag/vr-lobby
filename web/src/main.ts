@@ -88,6 +88,7 @@ import { ConnectionLog } from './diag/connectionLog.ts';
 import { createJoinWatch } from './diag/joinWatch.ts';
 import { createSignalingSink } from './net/signalingSink.ts';
 import { readStored, writeStored } from './storedSettings.ts';
+import { keepNetLimits } from './net/limits.ts';
 import { createSettings } from './settings/lazy.ts';
 import { adoptOldSettings, bootKept, browserKeys } from './store/kept.ts';
 import { createKeeping } from './sync/keeping.ts';
@@ -3859,6 +3860,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
 // A build that takes this one's place waits for this too, before it is mounted.
 await bootKept();
+keepNetLimits(readStored, writeStored);
 if (!isHotLoading()) {
   mountApp(takeHandoff<AppHandoff>());
 }

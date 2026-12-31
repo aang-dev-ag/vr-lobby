@@ -3,6 +3,7 @@
  * transceiver for each of ours, the `screens` message that says which is which, and the friend's list put
  * together with their tracks. A friend on version 1 gets our first screen only, as `screen_state`.
  */
+import { netLimit } from './limits.ts';
 import { MAX_SHARED_SCREENS, PROTOCOL_VERSION, type ControlMessage, type Placement, type WireScreen } from '../protocol/packets.ts';
 import {
   DEFAULT_SCREEN_LIMITS,
@@ -227,12 +228,14 @@ export class ScreenChannel {
     const minFloor = this.limits.maxPixels >= 2560 * 1440 ? 1920 * 1080 : MIN_SHARE_PIXELS;
     const maxPixels = Math.min(this.limits.maxPixels, Math.max(minFloor, this.limits.maxPixels / count));
     const { capture, forwarded, ceiling } = SHARE_BITRATE_PROFILES[this.bitrateProfile];
+    const most = netLimit('screenRate') * 1_000_000;
     return encodingFor(
       width,
       height,
       { ...this.limits, maxPixels },
       screen.forwarded ? forwarded : capture,
-      ceiling,
+      // The highest quality has the player's own cap; the lower ones keep theirs under it.
+      this.bitrateProfile === 'max' ? most : Math.min(ceiling, most),
     );
   }
 
