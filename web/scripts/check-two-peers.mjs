@@ -7,10 +7,11 @@
  * players who are in the room. A third page that dials in while two are together has to wait, and is let in when
  * the friend leaves. A host with puppets in the room is joined too: they must not cost the guest
  * their place. Over a slow line (slow-link.mjs), the longest recording there can be is sent to the
- * friend's persona, and their poses have to keep arriving while it goes.
+ * friend's persona, and their poses have to keep arriving while it goes. Joining with screens already shared
+ * is tried with the guest unable to reach the host by itself, as between two home networks.
  *
  *   pnpm build
- *   node scripts/check-two-peers.mjs --old <dir of an older build> [--new dist]
+ *   node scripts/check-two-peers.mjs --old <dir of an older build> [--new dist] [--only <part of a scenario's name>]
  *
  * An older build: check that commit out in another worktree and run `pnpm exec vite build --outDir <dir>`
  * there. Without --old only this build is paired with itself.
@@ -97,9 +98,91 @@ async function together(pages, seconds = 30) {
   return missing;
 }
 
+/**
+ * In the page, before its own scripts, for the joins with screens: holds the microphone, which the page asks for
+ * before it makes its connection, until the scenario has shared what it wants; stands in for the window picker;
+ * and notes every ICE candidate the connection gathers and is given. On one machine two pages connect even when
+ * the host never gets the guest's candidates (the guest's checks reach it anyway), which two home networks do
+ * not do. So the guest here is deaf to the host's candidates: the only way through is the host reaching out to
+ * the guest's, which it must therefore have been given, and kept.
+ */
+function joinProbe() {
+  const deaf = new URLSearchParams(location.search).get('role') === 'guest';
+  const connections = [];
+  let release;
+  const held = new Promise((done) => (release = done));
+  const probe = (window.__join = {
+    release,
+    shareOnOffer: false,
+    async state() {
+      const pc = connections.at(-1);
+      let videos = 0;
+      (await pc?.getStats())?.forEach((r) => (videos += r.type === 'inbound-rtp' && r.kind === 'video' && r.framesDecoded > 0 ? 1 : 0));
+      return { gathered: pc?.gathered ?? [], added: pc?.added ?? [], videos };
+    },
+  });
+  const microphone = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  navigator.mediaDevices.getUserMedia = async (constraints) => (await held, microphone(constraints));
+  navigator.mediaDevices.getDisplayMedia = async () => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 640, height: 360 });
+    const context = canvas.getContext('2d');
+    let frame = 0;
+    setInterval(() => {
+      context.fillStyle = `hsl(${frame++ % 360} 60% 50%)`;
+      context.fillRect(0, 0, 640, 360);
+    }, 100);
+    return canvas.captureStream(10);
+  };
+  /** Candidates written into a description would get round what is noted and withheld here. */
+  const bare = (d) => ({ type: d.type, sdp: d.sdp.replace(/^a=candidate:.*\r?\n/gm, '') });
+  window.RTCPeerConnection = class extends window.RTCPeerConnection {
+    gathered = [];
+    added = [];
+    constructor(config) {
+      super(config);
+      connections.push(this);
+      this.addEventListener('icecandidate', (e) => e.candidate?.candidate && this.gathered.push(e.candidate.candidate));
+    }
+    async addIceCandidate(candidate) {
+      if (!deaf) await super.addIceCandidate(candidate);
+      this.added.push(candidate.candidate);
+    }
+    setRemoteDescription(description) {
+      if (probe.shareOnOffer && description.type === 'offer') {
+        probe.shareOnOffer = false;
+        document.getElementById('btn-share').click();
+      }
+      return super.setRemoteDescription(bare(description));
+    }
+  };
+}
+
+/** Null once each page was given every candidate the other gathered and receives `videos` of its screens. */
+async function exchanged(host, guest, videos) {
+  let missing = '';
+  for (let i = 0; i < 15; i++) {
+    const [h, g] = await Promise.all([host, guest].map((page) => page.evaluate(() => window.__join.state())));
+    const lost = (from, to) => from.gathered.filter((c) => !to.added.includes(c)).length;
+    missing = [
+      (h.gathered.length === 0 || g.gathered.length === 0) && 'no candidates gathered',
+      lost(g, h) > 0 && `the host never added ${lost(g, h)} of the guest's ${g.gathered.length} candidates`,
+      lost(h, g) > 0 && `the guest never added ${lost(h, g)} of the host's ${h.gathered.length} candidates`,
+      h.videos !== videos.host && `the host receives ${h.videos} screens, not ${videos.host}`,
+      g.videos !== videos.guest && `the guest receives ${g.videos} screens, not ${videos.guest}`,
+    ]
+      .filter(Boolean)
+      .join('; ');
+    if (missing === '') return null;
+    await host.waitForTimeout(1000);
+  }
+  return missing;
+}
+
 let failed = false;
 let serial = 0;
+const only = arg('--only');
 async function scenario(name, run, link) {
+  if (only && !name.includes(only)) return;
   const context = await browser.newContext({ permissions: ['microphone'] });
   const line = link ? await slowLink(context, link) : null;
   const room = `check${Date.now().toString(36)}${serial++}`;
@@ -111,7 +194,7 @@ async function scenario(name, run, link) {
   };
   let problem;
   try {
-    problem = await run(open);
+    problem = await run(open, context);
   } catch (err) {
     problem = String(err);
   }
@@ -265,6 +348,47 @@ for (const [speaker, owner] of dirs.old ? [['new', 'new'], ['new', 'old'], ['old
     },
     SLOW,
   );
+}
+
+// Joining with things already shared (joinProbe). Nothing shared may keep the link from coming up. The host is this
+// build: one from before 2026-12-30's fix loses the guest's candidates whatever the guest does at its end.
+const SHARING = [
+  { name: 'both sharing', host: true, guest: true },
+  { name: 'only the host sharing', host: true },
+  { name: 'only the guest sharing', guest: true },
+  { name: 'the guest starting to share during the join', host: true, guest: 'during' },
+  { name: 'both sharing, again after the guest reloads', host: true, guest: true, reload: true },
+];
+for (const other of builds) {
+  for (const s of SHARING) {
+    await scenario(`joining with screens, guest ${other}, ${s.name}`, async (open, context) => {
+      await context.addInitScript(joinProbe);
+      const share = async (page) => {
+        await page.evaluate(() => document.getElementById('btn-share').click());
+        await page.waitForFunction(() => window.__vrLobbyDiag().screens.length === 1);
+      };
+      /** Shares what is to be shared, and lets the page go on to make its connection. */
+      const join = async (page, sharing) => {
+        if (sharing === true) await share(page);
+        await page.evaluate((later) => {
+          window.__join.shareOnOffer = later;
+          window.__join.release();
+        }, sharing === 'during');
+      };
+      const host = await open('new', 'host');
+      await join(host, s.host);
+      const guest = await open(other, 'guest');
+      await join(guest, s.guest);
+      const videos = { host: s.guest ? 1 : 0, guest: s.host ? 1 : 0 };
+      const check = async () => (await together([host, guest])) ?? (await exchanged(host, guest, videos));
+      const problem = await check();
+      if (problem !== null || !s.reload) return problem;
+      await guest.reload();
+      await guest.waitForFunction(() => typeof window.__vrLobbyDiag === 'function');
+      await join(guest, s.guest);
+      return check();
+    });
+  }
 }
 
 for (const host of builds) {
