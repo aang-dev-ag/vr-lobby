@@ -810,7 +810,7 @@ menu, kept in the browser; a behavior is for agents, and nothing runs until one 
 agent's own program: a behavior is a script that runs in the room.
 
 **Limits per set:** 200 calls a second; more are dropped and logged. Rules that trigger each other through `emit` stop after
-8 rounds in a frame. There can be 8 sets; one that is no longer running makes room for a new one.
+8 rounds in a frame. There can be 16 sets; one that is no longer running makes room for a new one.
 
 #### Events a rule set hears
 
@@ -1102,7 +1102,7 @@ change.
 | Code | Meaning | What to do |
 |---|---|---|
 | `invalid` | A field is missing, unknown or out of range, the engine is not there, a script does not start, or a file is not what it should be | Correct what the message names |
-| `limit` | A limit is reached: 256 entities, 16 KiB per message, 4 MiB per file, 64 files or 48 MiB, 8 rule sets, 3 pictures a second | The message says which |
+| `limit` | A limit is reached: 256 entities, 16 KiB per message, 4 MiB per file, 64 files or 48 MiB, 16 rule sets, 3 pictures a second | The message says which |
 | `exists` | The id is taken | Update that entity, or choose another id |
 | `not_found` | No entity, asset, rule set or file of that name | `world_get`, `world_assets` or `rules_list`. A player may have removed the entity |
 | `no_page` | No lobby page is connected | Ask the player to turn the agent on, then try again |

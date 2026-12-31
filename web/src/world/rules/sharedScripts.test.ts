@@ -343,12 +343,12 @@ describe('shared scripts', () => {
     expect(friend.host.copies()).toEqual([]);
     expect(warn).toHaveBeenCalled();
 
-    // More than a page holds of the friend's: the ninth is not started.
-    for (let i = 0; i < 9; i++) part({ name: `s${i}` });
+    // More than a page holds of the friend's: the seventeenth is not started.
+    for (let i = 0; i < 17; i++) part({ name: `s${i}` });
     await live(0.05);
-    expect(friend.host.copies().map((s) => s.name)).toEqual(['s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7']);
+    expect(friend.host.copies().map((s) => s.name)).toEqual(Array.from({ length: 16 }, (_, i) => `s${i}`));
     // A good one over a running one of the same name takes its place.
-    part({ name: 's0', load: 9, text: text('world.log("new")') });
+    part({ name: 's0', load: 99, text: text('world.log("new")') });
     await live(0.05);
     expect(lines(copy(friend, 's0'))).toEqual(['new']);
   });

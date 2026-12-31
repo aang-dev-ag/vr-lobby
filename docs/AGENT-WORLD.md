@@ -274,7 +274,7 @@ talk through events. The copies share nothing but the world.
 - *The copy is a set of its own kind.* It is kept apart from the sets of the agent on its page: that agent's `rules_list`
   names it under `friend` like any other set of the friend's and shows nothing else, and a `rules_load` or `rules_unload`
   of the same name there means that agent's own set, which can exist next to the copy. So neither agent can replace or
-  end the other's code by choosing a name. A page runs at most 8 copies.
+  end the other's code by choosing a name. A page runs at most 16 copies.
 - *The player decides.* The drawer lists the copy with a **Stop** button. Stopping ends that copy only. The page says so
   to the home side in an event, `rules-copy` (`data: { name, load, on, reason? }`, also sent with `on: true` when the copy
   runs), which the home page shows as `friend_copy` in `rules_list` and in the set's log, and which scripts hear. A
@@ -300,7 +300,7 @@ the bridge may read is listed with the saved games; format and rules: [the guide
 The page reads it with the bridge's `fs.list` and `fs.read`, checks it with the limits of `rules_load` and
 `behavior_save`, and keeps the texts in IndexedDB (`mb.games`), so that a game is there without the bridge too.
 
-**Limits.** 8 sets, 64 rules or 64 KiB of script each, 64 variables, 200 calls a second per set, and 8 rounds of rules
+**Limits.** 16 sets, 64 rules or 64 KiB of script each, 64 variables, 200 calls a second per set, and 8 rounds of rules
 triggering rules within a frame. What is over is dropped and logged. The set goes on.
 
 ### The sandbox
