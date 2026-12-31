@@ -357,7 +357,8 @@ export interface EntityPatch {
 
 /**
  * Which physics the room runs. Changing it at any time swaps the engine under the live world.
- * `engine` names a registered `PhysicsBackend`: built in are `none`, `simple` and `rapier`.
+ * `engine` names a registered `PhysicsBackend`: built in are `none`, `simple` and `rapier`,
+ * and `box3d` as a trial.
  */
 export interface PhysicsConfig {
   engine: string;

@@ -339,12 +339,12 @@ export const WORLD_TOOLS: readonly RoomTool[] = [
   {
     name: 'world_set_physics',
     title: 'Choose the physics',
-    description: 'Sets how the whole room behaves. The engine is swapped live: entities stay, and moving bodies keep their speed. "none": nothing moves by itself, for board games and scenery. "simple": light, with gravity, a floor, bounce and sphere and box contacts, for a ball and a few blocks. "rapier": a full rigid-body engine, for stacks and anything with many contacts; loaded the first time it is used. Replaces all physics settings, so repeat the ones you want to keep.',
+    description: 'Sets how the whole room behaves. The engine is swapped live: entities stay, and moving bodies keep their speed. "none": nothing moves by itself, for board games and scenery. "simple": light, with gravity, a floor, bounce and sphere and box contacts, for a ball and a few blocks. "rapier": a full rigid-body engine, for stacks and anything with many contacts; loaded the first time it is used. "box3d": a second full rigid-body engine, on trial: lighter and quicker to load than rapier, with slightly more friction; use it only if world_get lists it under engines. Replaces all physics settings, so repeat the ones you want to keep.',
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: {
       type: 'object',
       properties: {
-        engine: { type: 'string', pattern: ENGINE_PATTERN, description: '"none", "simple", "rapier", or another name that world_get lists under engines.' },
+        engine: { type: 'string', pattern: ENGINE_PATTERN, description: '"none", "simple", "rapier", "box3d", or another name that world_get lists under engines.' },
         gravity: {
           minItems: 3,
           maxItems: 3,
