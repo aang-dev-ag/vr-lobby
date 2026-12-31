@@ -203,7 +203,7 @@ body. The code is `drive` in [`worldRuntime.ts`](../web/src/world/worldRuntime.t
 |---|---|
 | What can be moved | Bodies of type `kinematic`, and entities without a `body` |
 | What is refused | `dynamic` and `fixed` bodies (use `update` with `linvel` or `pos`), a thing in either player's hand, an unknown id, numbers that are not finite. Nothing happens and nothing is logged. The script is told the real pose, so that its next `world.get` is right |
-| How it moves | It glides to the new pose over 1/30 s, so that ticks do not show as steps. A jump of more than 1 m is made at once. A position beyond ±30 m is moved to the edge |
+| How it moves | It is shown 45 ms behind the poses, on the line between the two around that time: ticks do not show as steps, and its speed is even at any frame rate (`web/src/world/drivePath.ts`). A jump of more than 1 m is made at once. A position beyond ±30 m is moved to the edge |
 | What the script reads back | The pose it set last, not the point on the way there |
 | Pushing | With `simple` or `rapier`, a driven body pushes dynamic ones, and sensors notice it. It is not pushed back. It passes through `fixed` and other `kinematic` bodies |
 | When the calls stop | After 0.15 s without one, it rests where it is, and its last poses are sent |
