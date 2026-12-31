@@ -486,7 +486,10 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       const found = offers.mcp.find((m) => m.id === pick.offer);
       if (!found) throw new Error('this bridge does not offer those tools');
       const missing = pick.tools.find((t) => !found.tools.some((o) => o.name === t));
-      if (missing !== undefined) throw new Error(`${missing} is not on offer from ${found.name}`);
+      // A source that does not answer (its program is closed) lists nothing: what is allowed is the names picked, so
+      // it can be asked for all the same. A call still goes only to a tool the source lists then.
+      if (missing !== undefined && !found.error) throw new Error(`${missing} is not on offer from ${found.name}`);
+      if (missing !== undefined) warnings.push(`${found.name} does not answer now (${line(found.error!, 120)}). Its tools work once it runs.`);
       lines.push(`Tools of ${line(found.name, 80)}: ${pick.tools.join(', ')}.`);
     }
     return {

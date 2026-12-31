@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { createOfferCatalog } from './offerCatalog.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { createOfferCatalog, MCP_RETRY_MS } from './offerCatalog.ts';
 import { offerId } from './personaStage.ts';
 import { toBase64 } from './speech/bytes.ts';
 import { encodeWyoming } from './speech/wyoming.ts';
@@ -70,5 +70,34 @@ describe('createOfferCatalog', () => {
     expect(catalog.voicePrefs(offerId('piper'))?.protocol).toBe('wyoming');
     expect(await catalog.callMcpTool('home', 'light_on', {})).toBe('ran:light_on');
     expect(changes).toBeGreaterThanOrEqual(4);
+  });
+
+  it('asks a tool source that did not answer again, until it is disposed of', async () => {
+    vi.useFakeTimers();
+    try {
+      let asked = 0;
+      const catalog = createOfferCatalog({
+        storage: createMemoryMinimalStorage(),
+        prefs: () => ({ ...defaultPrefs(), mcp_offers: ['game'] }),
+        onChange: () => {},
+        mcp: {
+          listTools: async () => {
+            if (++asked < 2) throw new Error('not running');
+            return [{ name: 'a', description: '', input_schema: {} }];
+          },
+          callTool: async () => '',
+        },
+        transport: {} as never,
+      });
+      await catalog.refresh({ voices: false, mcp: true });
+      expect(catalog.offers([]).mcp[0]?.error).toBe('not running');
+      await vi.advanceTimersByTimeAsync(MCP_RETRY_MS);
+      expect(catalog.offers([]).mcp[0]?.tools).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(MCP_RETRY_MS * 3);
+      expect(asked).toBe(2);
+      catalog.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
