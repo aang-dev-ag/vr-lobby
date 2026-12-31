@@ -11,6 +11,7 @@ import {
   type AvatarPacket,
   type ControlMessage,
   type SignalingMessage,
+  type PcSoundClaim,
 } from '../protocol/packets.ts';
 import { utf8Length } from '../world/messages.ts';
 import { decodeBodyStates } from '../world/stateCodec.ts';
@@ -392,8 +393,36 @@ export class WebRTCPeer {
   }
 
   /** Every screen we share now, in order; the first is the one a friend on version 1 gets. */
-  setScreens(screens: readonly SharedScreen[]): Promise<void> {
-    return this.screens.set(screens);
+  setScreens(screens: readonly SharedScreen[], pcSound?: PcSoundClaim): Promise<void> {
+    return this.screens.set(screens, pcSound);
+  }
+
+  /** What the friend's page last said of its PC's sound; null from one that says nothing. */
+  get friendPcSound(): PcSoundClaim | null {
+    return this.screens.friendPcSound;
+  }
+
+  /**
+   * The way to the friend and back, for what is heard twice (audio/pcSound.ts): the round trip, and how long
+   * sound that arrives waits here before it is played.
+   */
+  async echoPath(): Promise<{ rttMs: number | null; bufferMs: number | null } | null> {
+    if (!this.pc) return null;
+    const path: { rttMs: number | null; bufferMs: number | null } = { rttMs: null, bufferMs: null };
+    try {
+      (await this.pc.getStats()).forEach((report: Record<string, unknown>) => {
+        if (report.type === 'candidate-pair' && report.state === 'succeeded' && report.nominated && typeof report.currentRoundTripTime === 'number') {
+          path.rttMs = report.currentRoundTripTime * 1000;
+        }
+        const { jitterBufferDelay: delay, jitterBufferEmittedCount: count } = report;
+        if (report.type === 'inbound-rtp' && report.kind === 'audio' && typeof delay === 'number' && typeof count === 'number' && count > 0) {
+          path.bufferMs = Math.max(path.bufferMs ?? 0, (delay / count) * 1000);
+        }
+      });
+    } catch {
+      return null;
+    }
+    return path;
   }
 
   /** Re-fits the encoders when a shared window's size changed; cheap to call often. */

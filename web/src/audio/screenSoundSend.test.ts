@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FRIEND_HOLD_MS, HOLD_MS, LOOK_MS, ScreenSoundSend, soundGate, splitScreenSound, type Hearing } from './screenSoundSend.ts';
+import { HOLD_MS, LOOK_MS, ScreenSoundSend, soundGate, splitScreenSound } from './screenSoundSend.ts';
 
 function setup() {
   const levels: number[] = [];
@@ -13,8 +13,7 @@ function setup() {
   } as unknown as AudioContext;
   const ready = vi.fn();
   const heard = { talking: false };
-  const hearing = () => ({ talking: heard.talking, friendPeak: 0, friendClean: undefined, host: false });
-  return { levels, out, ready, heard, send: new ScreenSoundSend(async () => context, ready, hearing) };
+  return { levels, out, ready, heard, send: new ScreenSoundSend(async () => context, ready, () => heard.talking) };
 }
 
 beforeEach(() => {
@@ -29,47 +28,27 @@ afterEach(() => {
 describe('the sound of this PC, as the friend is sent it', () => {
   it('is not played here, unlike another computer’s', () => {
     const [mine, theirs] = [{} as MediaStreamTrack, {} as MediaStreamTrack];
-    const split = splitScreenSound([['pc', mine, 'pc'], ['laptop', theirs, 'here']], true);
+    const split = splitScreenSound([['pc', mine, 'pc'], ['laptop', theirs, 'here']], ['pc', 'laptop']);
     expect([...split.elsewhere]).toEqual([['laptop', theirs]]);
-    expect([...split.ofThisPc]).toEqual([['pc', mine]]);
+    expect(split.ofThisPc).toEqual(['pc', mine]);
   });
 
-  it('is heard from the screen only once the lobby is out of its capture', () => {
-    const track = {} as MediaStreamTrack;
-    expect([...splitScreenSound([['pc', track, 'room']], false).ofThisPc]).toEqual([['pc', track]]);
-    expect([...splitScreenSound([['pc', track, 'room']], true).elsewhere]).toEqual([['pc', track]]);
+  it('is one sound, whatever the number of its screens: it goes with the first the friend sees', () => {
+    const [one, two, three] = [{} as MediaStreamTrack, {} as MediaStreamTrack, {} as MediaStreamTrack];
+    const sounds = [['a', one, 'pc'], ['b', two, 'pc'], ['c', three, 'pc']] as const;
+    expect(splitScreenSound(sounds, ['b', 'c', 'a']).ofThisPc).toEqual(['b', two]);
+    // The first closes, or is no longer shared: the sound moves to the next.
+    expect(splitScreenSound(sounds.slice(1), ['c', 'a']).ofThisPc).toEqual(['c', three]);
+    expect(splitScreenSound(sounds, ['x']).ofThisPc).toBeNull();
+    expect(splitScreenSound(sounds, []).ofThisPc).toBeNull();
   });
 
-  const quiet: Hearing = { talking: false, ownPeak: 0, friendPeak: 0, friendClean: undefined, host: false };
-
-  it('is cut while the lobby says somebody’s words, and for a little after', () => {
+  it('for an older friend, is cut while the lobby says somebody’s words, and for a little after', () => {
     const gate = soundGate();
-    expect(gate.cut(quiet, 0)).toBe(false);
-    expect(gate.cut({ ...quiet, talking: true }, 10)).toBe(true);
-    expect(gate.cut(quiet, 10 + HOLD_MS - 1)).toBe(true);
-    expect(gate.cut(quiet, 10 + HOLD_MS)).toBe(false);
-  });
-
-  it('is cut while the friend’s screen is heard here, whatever their page says of it', () => {
-    for (const friendClean of [undefined, true, false]) {
-      const gate = soundGate();
-      expect(gate.cut({ ...quiet, friendClean, friendPeak: 0.2 }, 0)).toBe(true);
-      expect(gate.cut(quiet, FRIEND_HOLD_MS - 1)).toBe(true);
-      expect(gate.cut(quiet, FRIEND_HOLD_MS)).toBe(false);
-    }
-  });
-
-  it('is kept by the host who sounded first, against a friend who gives way', () => {
-    const cuts = (host: boolean, friendClean: boolean | undefined, ownPeak: number): boolean => {
-      const gate = soundGate();
-      gate.cut({ ...quiet, host, friendClean, ownPeak }, 0);
-      return gate.cut({ ...quiet, host, friendClean, ownPeak, friendPeak: 0.2 }, LOOK_MS);
-    };
-    expect(cuts(true, false, 0.2)).toBe(false);
-    expect(cuts(false, false, 0.2)).toBe(true);
-    expect(cuts(true, false, 0)).toBe(true);
-    expect(cuts(true, true, 0.2)).toBe(true);
-    expect(cuts(true, undefined, 0.2)).toBe(true);
+    expect(gate.cut(false, 0)).toBe(false);
+    expect(gate.cut(true, 10)).toBe(true);
+    expect(gate.cut(false, 10 + HOLD_MS - 1)).toBe(true);
+    expect(gate.cut(false, 10 + HOLD_MS)).toBe(false);
   });
 
   it('is a track of its own that shuts and opens, and ends with the screen’s', async () => {

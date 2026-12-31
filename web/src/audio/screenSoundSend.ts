@@ -1,97 +1,52 @@
 /**
- * The sound of this PC's forwarded screen, as the friend is sent it, where its computer captures everything
- * that PC plays: the lobby's own playing of the friend, of the agents and of the friend's screen included. A
- * page cannot ask it to leave those out. So the sound is cut while the lobby plays somebody's words or the
- * friend's screen, and the friend does not get themselves back, nor does a loop build between the two PCs.
- * Where the lobby is kept out of the capture (lobbyOutput.ts) none of this is used.
+ * The sound of this PC's forwarded screen on its way to the friend. Its computer captures everything that PC
+ * plays, the lobby included, and a page cannot ask it to leave that out. It is sent only while this PC is the
+ * one heard in the room (audio/pcSound.ts), and then as it is: the friend's page leaves out what it would hear
+ * twice. Only for a friend whose page is older and does not, it is cut while the lobby plays somebody's words.
  */
 
 /**
- * How long the cut outlasts the last word heard here. The captured copy is behind the voice by this PC's audio
- * output, the capture, the stream to the page and its jitter buffer.
+ * How long the cut for an older friend outlasts the last word heard here. The captured copy is behind the voice
+ * by this PC's audio output, the capture, the stream to the page and its jitter buffer.
  */
 export const HOLD_MS = 600;
 /** How often it is asked whether somebody is heard. By a timer: a covered window draws no frames. */
 export const LOOK_MS = 50;
-/**
- * How long the friend's screen keeps the floor after it last sounded here. Longer than their sound needs to go
- * from their PC to here and ours back, so a pause in their music does not let an echo through.
- */
-export const FRIEND_HOLD_MS = 1200;
-/** A peak above this is sound: a PC that plays nothing is captured as silence. */
-export const AUDIBLE = 0.003;
-/** How long ago ours must have sounded for this side to have been first. */
-const FIRST_MS = 500;
+
+/** Whose a forwarded screen's sound is: this PC's, which plays it itself, or another computer's. */
+export type SoundOf = 'pc' | 'here';
 
 /**
- * Whose a forwarded screen's sound is: this PC's, which plays it itself; another computer's; or this PC's,
- * which is asked not to play it so that it is heard from the screen.
- */
-export type SoundOf = 'pc' | 'here' | 'room';
-
-/**
- * Forwarded screens' sounds, by screen. One played by nobody else is played here at its screen and sent as it
- * is. This PC's, where it plays it itself, is only sent: played again it would be heard twice, the friend with
- * it. One in the room is that until the lobby is seen to be out of its capture (`separated`).
+ * Forwarded screens' sounds, by screen. Another computer's is played here at its screen and sent as it is. This
+ * PC's is never played again here, and one of them at most is sent: the PC has one sound, whatever the number of
+ * its screens. It is the first of `shared`, the screens the friend sees, that has one.
  */
 export function splitScreenSound(
   sounds: Iterable<readonly [string, MediaStreamTrack, SoundOf]>,
-  separated: boolean,
+  shared: readonly string[],
 ): {
   elsewhere: Map<string, MediaStreamTrack>;
-  ofThisPc: Map<string, MediaStreamTrack>;
+  ofThisPc: readonly [string, MediaStreamTrack] | null;
 } {
   const elsewhere = new Map<string, MediaStreamTrack>();
-  const ofThisPc = new Map<string, MediaStreamTrack>();
-  for (const [id, track, of] of sounds) (of === 'here' || (of === 'room' && separated) ? elsewhere : ofThisPc).set(id, track);
-  return { elsewhere, ofThisPc };
-}
-
-/** What the gate is told, every time it is asked. */
-export interface Hearing {
-  /** The lobby is playing somebody's words on this PC. */
-  talking: boolean;
-  /** The loudest of what this PC's screens play, before the cut. */
-  ownPeak: number;
-  /** The loudest of the friend's screens' sounds, as they arrive. */
-  friendPeak: number;
-  /**
-   * Whether the friend's screen sound is free of ours (`screens[].sound_clean`): false when their page gives
-   * way as this one does, undefined from a page that does not say.
-   */
-  friendClean: boolean | undefined;
-  /** This page is the lobby's host: what settles it when both sound at once. */
-  host: boolean;
+  const pc = new Map<string, MediaStreamTrack>();
+  for (const [id, track, of] of sounds) (of === 'here' ? elsewhere : pc).set(id, track);
+  const first = shared.find((id) => pc.has(id));
+  return { elsewhere, ofThisPc: first === undefined ? null : [first, pc.get(first)!] };
 }
 
 export interface SoundGate {
   /** Whether the sound is to be cut now. */
-  cut(now: Hearing, nowMs: number): boolean;
+  cut(talking: boolean, nowMs: number): boolean;
 }
 
-/**
- * One rule keeps two sharing PCs from looping: while this one plays the friend's screen, it does not send its
- * own. Where the friend's page does the same, that would silence both when both sound, so the one that sounded
- * first is heard: the guest always gives way, and the host does unless its own was already sounding.
- */
+/** For a friend whose page plays all it is sent: they are not sent their own words back. */
 export function soundGate(): SoundGate {
-  let voiceUntil = -Infinity;
-  let friendUntil = -Infinity;
-  let ownAt = -Infinity;
-  let first = false;
+  let until = -Infinity;
   return {
-    cut({ talking, ownPeak, friendPeak, friendClean, host }, nowMs) {
-      if (talking) voiceUntil = nowMs + HOLD_MS;
-      const voice = nowMs < voiceUntil;
-      if (friendPeak > AUDIBLE) {
-        if (nowMs >= friendUntil) first = host && nowMs - ownAt < FIRST_MS;
-        friendUntil = nowMs + FRIEND_HOLD_MS;
-      }
-      const friend = nowMs < friendUntil;
-      // Not what the capture has of the voices or of the friend's screen: that is not this PC's own.
-      if (ownPeak > AUDIBLE && !voice && !friend) ownAt = nowMs;
-      // A friend whose page does not give way is never kept sending to: their PC would send it all back.
-      return voice || (friend && !(first && friendClean === false));
+    cut(talking, nowMs) {
+      if (talking) until = nowMs + HOLD_MS;
+      return nowMs < until;
     },
   };
 }
@@ -108,7 +63,6 @@ interface Sent {
   from: MediaStreamTrack;
   out: MediaStreamTrack;
   gain: GainNode;
-  meter: AnalyserNode;
   nodes: AudioNode[];
   sink: HTMLAudioElement;
 }
@@ -118,7 +72,6 @@ export class ScreenSoundSend {
   /** The track last asked for, by id: one that waits for the context gives up when it changes. */
   private readonly wanted = new Map<string, MediaStreamTrack>();
   private readonly gate = soundGate();
-  private readonly samples = new Float32Array(2048);
   private cut = false;
   private timer: ReturnType<typeof setInterval> | undefined;
 
@@ -126,8 +79,8 @@ export class ScreenSoundSend {
     private readonly context: () => Promise<AudioContext>,
     /** A track to send is there. */
     private readonly ready: () => void,
-    /** What is heard here besides this PC's own. */
-    private readonly hearing: () => Omit<Hearing, 'ownPeak'>,
+    /** The lobby plays somebody's words on this PC, and the friend's page would play them again. */
+    private readonly talking: () => boolean,
   ) {}
 
   /** Exactly these are sent. */
@@ -150,9 +103,7 @@ export class ScreenSoundSend {
     // A bridge link that was closed, as by a live update, ends its tracks and tells nobody.
     for (const [id, { from }] of this.sent) if (from.readyState === 'ended') this.remove(id);
     if (this.sent.size === 0) return;
-    let ownPeak = 0;
-    for (const { meter } of this.sent.values()) ownPeak = Math.max(ownPeak, peakOf(meter, this.samples));
-    const cut = this.gate.cut({ ...this.hearing(), ownPeak }, performance.now());
+    const cut = this.gate.cut(this.talking(), performance.now());
     if (cut === this.cut) return;
     this.cut = cut;
     for (const { gain } of this.sent.values()) this.level(gain);
@@ -177,13 +128,10 @@ export class ScreenSoundSend {
     const gain = ctx.createGain();
     gain.gain.value = this.cut ? 0 : 1;
     const to = ctx.createMediaStreamDestination();
-    const meter = ctx.createAnalyser();
-    meter.fftSize = this.samples.length;
-    source.connect(meter);
     source.connect(gain);
     gain.connect(to);
     const out = to.stream.getAudioTracks()[0]!;
-    this.sent.set(id, { from, out, gain, meter, nodes: [source, meter, gain, to], sink });
+    this.sent.set(id, { from, out, gain, nodes: [source, gain, to], sink });
     this.timer ??= setInterval(() => this.look(), LOOK_MS);
     this.ready();
   }

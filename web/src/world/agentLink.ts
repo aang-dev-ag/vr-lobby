@@ -266,8 +266,6 @@ export interface AgentLinkOptions {
   onUi?: (frame: UiFrame) => void;
   /** Takes a picture of the panel; null when that cannot be done here. Without it the page does not know the op. */
   takeUiScreenshot?: (width: number) => UiScreenshot | null;
-  /** The lobby's own sound, which a screen that is heard from where it stands needs kept on the headset. */
-  lobbyAudio?: () => Promise<AudioContext>;
   /** For tests. */
   WebSocket?: new (url: string, protocols?: string[]) => AgentSocket;
   createPeer?: () => RTCPeerConnection;

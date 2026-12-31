@@ -47,6 +47,8 @@ export interface LocalScreenControlsOptions {
   audio: () => Promise<AudioContext>;
   /** The lobby is playing somebody's words on this PC: the friend's voice, or an agent's. */
   talking: () => boolean;
+  /** What the pages show of whose PC is heard changed. */
+  soundChanged?: () => void;
   /** The bridge, as far as screens go. */
   bridge: Omit<ForwardedScreensOptions, 'onChoose' | 'onMouseChange'>;
   /** What else the friend is to see: elements of the room their player shares (ui/share.ts). */
@@ -79,6 +81,10 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
   let soundsLoading = false;
   let ourSounds: ForwardedSound[] = [];
   let friendSounds = new Map<string, FriendSound>();
+  /** The player chose something that makes this PC the one heard, before its sound was there to say so. */
+  let takeSound = false;
+  /** The friend left: what their page said of its PC's sound no longer holds. */
+  let friendGone = false;
   const friendScreenOf = (id: string) => opts.scene.screens.get('remote', id);
   const screenOf = (id: string) => opts.scene.screens.get('local', id);
 
@@ -86,6 +92,8 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
     ...opts.bridge,
     onChoose: (id) => {
       resume = resume.filter((other) => other !== id);
+      // The player shows a screen: with sound, their PC is then the one heard (audio/pcSound.ts).
+      if (!opts.bridge.video().wanted.includes(id)) takeSound = true;
     },
     onMouseChange: () => {
       refreshControl();
@@ -109,12 +117,29 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
   const focused = (): LocalScreen | undefined => windows().find((s) => s.id === focusedScreen) ?? windows()[0];
 
   function applySounds(): void {
-    if (sounds) return sounds.set(ourSounds, friendSounds);
+    if (sounds) {
+      sounds.set(ourSounds, friendSounds);
+      sounds.hear(friendGone ? null : (opts.peer()?.friendPcSound ?? null));
+      if (takeSound && ourSounds.some(([, , of]) => of === 'pc')) {
+        takeSound = false;
+        sounds.take();
+      }
+      return;
+    }
     if (soundsLoading || (ourSounds.length === 0 && friendSounds.size === 0)) return;
     soundsLoading = true;
     void import('../audio/screenSounds.ts')
       .then((module) => {
-        sounds = new module.ScreenSounds(opts.audio, () => share(), opts.talking, () => opts.peer()?.role === 'host');
+        sounds = new module.ScreenSounds({
+          context: opts.audio,
+          ready: () => {
+            share();
+            opts.soundChanged?.();
+          },
+          talking: opts.talking,
+          host: () => opts.peer()?.role === 'host',
+          path: async () => (await opts.peer()?.echoPath()) ?? null,
+        });
         applySounds();
         share();
       })
@@ -140,6 +165,7 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
 
   /** What the friend is to see: our shared screens, where they stand. */
   function share(): void {
+    sounds?.share(screens.shared.map((s) => s.id));
     const own = screens.shared.flatMap((s) => {
       const placement = opts.scene.screens.placementOf('local', s.id);
       const { width = s.width, height = s.height } = s.track.getSettings();
@@ -147,7 +173,7 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
       const heard = sounds?.toSend(s.id);
       return placement ? [{ id: s.id, track: s.track, forwarded: s.forwarded === true, label: s.label, width, height, placement, ...kind, ...heard }] : [];
     });
-    void opts.peer()?.setScreens([...own, ...opts.elements()].slice(0, MAX_SCREENS));
+    void opts.peer()?.setScreens([...own, ...opts.elements()].slice(0, MAX_SCREENS), sounds?.claim);
   }
 
   /** Each player can click only the screens they share themselves; says on each whether that works. */
@@ -442,15 +468,32 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
       sounds?.follow(screenOf, friendScreenOf);
     },
 
-    /** The friend's screens changed: what they play is heard at them. */
-    hearFriend(list: readonly FriendScreen[]): void {
+    /** Whose PC is heard, in a line for the menu, and whether "Take" does anything; null where no PC's sound is about. */
+    get pcSound(): { line: string; take: boolean } | null {
+      return sounds?.pcSound ?? null;
+    },
+
+    /** A newer build takes over: nothing is played, sent or watched by this one any more. */
+    dispose(): void {
+      sounds?.set([], new Map());
+    },
+
+    /** The player chose that their PC is the one heard. */
+    takePcSound(): void {
+      takeSound = true;
+      applySounds();
+    },
+
+    /** The friend's screens changed, or what their page says of its PC's sound: what they play is heard at them. */
+    hearFriend(list: readonly FriendScreen[], gone = false): void {
+      friendGone = gone;
       friendSounds = new Map(list.flatMap((s) => (s.sound ? [[s.id, { track: s.sound, clean: s.soundClean }] as const] : [])));
       applySounds();
     },
 
     /** The bridge's list or one of its pictures changed. */
     onBridgeVideo(video: BridgeVideoState): void {
-      ourSounds = video.pictures.flatMap((p) => (p.audio ? [[bridgeScreenId(p.source.id), p.audio, p.audioRoom ? 'room' : p.audioHere ? 'here' : 'pc'] as const] : []));
+      ourSounds = video.pictures.flatMap((p) => (p.audio ? [[bridgeScreenId(p.source.id), p.audio, p.audioHere ? 'here' : 'pc'] as const] : []));
       applySounds();
       let changed = false;
       for (const { stream, track, source } of video.pictures) {

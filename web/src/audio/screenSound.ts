@@ -4,6 +4,7 @@
  * listener the voices already move; it is another computer's sound, so a game here does not silence it.
  */
 import * as THREE from 'three';
+import { fade } from './pcSound.ts';
 import { peakOf } from './screenSoundSend.ts';
 
 /** Where a screen stands, as far as its sound goes: a `VirtualScreen` is one. */
@@ -24,6 +25,9 @@ interface Sounding {
   sink: HTMLAudioElement;
   nodes: AudioNode[];
   meter: AnalyserNode;
+  /** Shut while what it carries would be heard twice (audio/pcSound.ts). */
+  duck: GainNode;
+  cut: boolean;
   speakers: [PannerNode, PannerNode];
   gains: GainNode[];
   /** The player's own loudness the gains were last sent towards. */
@@ -38,6 +42,7 @@ export class ScreenSound {
   private readonly wanted = new Map<string, MediaStreamTrack>();
   private readonly tmp = new THREE.Vector3();
   private readonly samples = new Float32Array(2048);
+  private ducked: string | null = null;
 
   constructor(
     private readonly context: () => Promise<AudioContext>,
@@ -61,11 +66,22 @@ export class ScreenSound {
     }
   }
 
-  /** The loudest of what arrives now. */
-  peak(): number {
+  /** The loudest of what arrives now, of those asked for. */
+  peak(of: (id: string) => boolean = () => true): number {
     let peak = 0;
-    for (const { meter } of this.playing.values()) peak = Math.max(peak, peakOf(meter, this.samples));
+    for (const [id, { meter }] of this.playing) if (of(id)) peak = Math.max(peak, peakOf(meter, this.samples));
     return peak;
+  }
+
+  /** Exactly that one is silent, gently; none with null. */
+  duck(silent: string | null): void {
+    this.ducked = silent;
+    for (const [id, sounding] of this.playing) {
+      const cut = id === silent;
+      if (cut === sounding.cut) continue;
+      sounding.cut = cut;
+      fade(sounding.duck.gain, cut, sounding.duck.context.currentTime);
+    }
   }
 
   /** Every frame: the speakers follow their screens. */
@@ -110,12 +126,16 @@ export class ScreenSound {
     both.channelCount = 2;
     both.channelCountMode = 'explicit';
     const split = ctx.createChannelSplitter(2);
-    source.connect(both);
+    const cut = id === this.ducked;
+    const duck = ctx.createGain();
+    duck.gain.value = cut ? 0 : 1;
+    source.connect(duck);
+    duck.connect(both);
     both.connect(split);
     const meter = ctx.createAnalyser();
     meter.fftSize = this.samples.length;
     source.connect(meter);
-    const nodes: AudioNode[] = [source, both, split, meter];
+    const nodes: AudioNode[] = [source, duck, both, split, meter];
     const level = this.levelOf(id);
     const gains: GainNode[] = [];
     const speaker = (side: number): PannerNode => {
@@ -132,7 +152,7 @@ export class ScreenSound {
       nodes.push(gain, panner);
       return panner;
     };
-    this.playing.set(id, { track, sink, nodes, meter, speakers: [speaker(0), speaker(1)], gains, level, at: new Float64Array(8).fill(Number.NaN) });
+    this.playing.set(id, { track, sink, nodes, meter, duck, cut, speakers: [speaker(0), speaker(1)], gains, level, at: new Float64Array(8).fill(Number.NaN) });
   }
 
   private remove(id: string): void {

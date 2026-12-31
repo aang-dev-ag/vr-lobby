@@ -2,9 +2,12 @@
 /**
  * Checks, in a real Chromium, that the sound of a shared screen reaches the friend beside the voice: two of
  * the lobby's own peer connections (src/net/webrtcPeer.ts) in one page, joined directly. The screen's sound
- * is a tone on the left only; the voice is the browser's stand-in microphone. Then both share the sound of
- * their own PC at once, each PC played here by a graph that captures the desktop's tone and, unless the lobby is
- * kept apart, whatever the lobby plays; no tone may come back to where it was made.
+ * is a tone on the left only; the voice is the browser's stand-in microphone. Then each player gets a PC: a
+ * graph whose capture holds a marker tone for what its programs play and everything its lobby plays, which is
+ * the friend's screen sound, a marker for the friend's voice and one for a sound of the room. One shares, then
+ * both, for 30 s each: no marker may come back to the page that made it, the sharer's sound has no break while
+ * nothing else sounds, and taking over or turning sound off and on leaves the picture running. All sound stays
+ * inside the browser, which is started muted.
  *
  *   node scripts/check-screen-sound.mjs [--old <src of the build before, inside web/>]
  *
@@ -114,7 +117,10 @@ try {
           iceServers: [],
           callbacks: {
             onRemoteVoiceTrack: (track) => heard[role].voice.push(track),
-            onRemoteScreens: (list) => (heard[role].screens = list),
+            onRemoteScreens: (list) => {
+              heard[role].screens = list;
+              heard[role].onScreens?.(list);
+            },
           },
         });
         peers[role].attachLocalVoiceTrack(mic.clone());
@@ -148,11 +154,10 @@ try {
       link.close();
     }
 
-    // What is sent for this PC's screen goes quiet while the lobby is talking.
+    // For a friend whose page is older, what is sent for this PC's screen goes quiet while the lobby is talking.
     {
       let talking = false;
-      const hearing = () => ({ talking, friendPeak: 0, friendClean: undefined, host: false });
-      const send = new ScreenSoundSend(async () => audio, () => {}, hearing);
+      const send = new ScreenSoundSend(async () => audio, () => {}, () => talking);
       send.set(new Map([['w', leftTone()]]));
       await until('the gated track is made', () => send.track('w'));
       const read = meter(send.track('w'));
@@ -162,19 +167,17 @@ try {
       await until('it is cut while somebody is heard', () => read()[0] < level / 50);
       talking = false;
       await until('and comes back after', () => read()[0] > level / 2);
-      check(true, 'the sound of this PC is cut while the lobby talks, and comes back');
+      check(true, 'for an older friend, the sound of this PC is cut while the lobby talks, and comes back');
       send.set(new Map());
     }
 
-    // Both share the sound of their own PC at once.
+    // Two PCs, each with a lobby that plays on the device its capture holds.
     {
-      /** How much of a tone of `hz` a track carries. */
-      const toneMeter = (track) => {
-        const stream = new MediaStream([track]);
-        void Object.assign(new Audio(), { muted: true, srcObject: stream }).play();
+      /** How much of a tone of `hz` a node carries now. */
+      const toneMeter = (node) => {
         const analyser = audio.createAnalyser();
         analyser.fftSize = 4096;
-        audio.createMediaStreamSource(stream).connect(analyser);
+        node.connect(analyser);
         const samples = new Float32Array(analyser.fftSize);
         return (hz) => {
           analyser.getFloatTimeDomainData(samples);
@@ -187,20 +190,34 @@ try {
           return (2 * Math.hypot(re, im)) / samples.length;
         };
       };
-      const HZ = { host: 440, guest: 1320 };
-      /** One player's PC and lobby. `apart`: the lobby is on a device the PC's capture does not hold. */
-      const pc = (role, apart) => {
-        const desktop = audio.createOscillator();
-        desktop.frequency.value = HZ[role];
+      /** A marker tone that is silent until it is turned on. */
+      const marker = (hz, to) => {
+        const tone = audio.createOscillator();
+        tone.frequency.value = hz;
         const volume = audio.createGain();
         volume.gain.value = 0;
+        tone.connect(volume).connect(to);
+        tone.start();
+        return (on) => (volume.gain.value = on ? 0.3 : 0);
+      };
+      // What each PC's own programs play, what each player says, and a sound of the room that both lobbies play.
+      const HZ = { host: 440, guest: 1320 };
+      const VOICE = { host: 700, guest: 2100 };
+      const ROOM = 3000;
+      const OTHER = { host: 'guest', guest: 'host' };
+      /**
+       * One player's PC. Its capture holds, 150 ms late, what its programs play and everything its lobby plays:
+       * the friend's screen sound (`speaker`), the friend's voice and the room's sounds (`lobby`).
+       */
+      const pc = (role) => {
         const delay = audio.createDelay(1);
         delay.delayTime.value = 0.15;
         const capture = audio.createMediaStreamDestination();
+        delay.connect(capture);
         const speaker = audio.createGain();
-        desktop.connect(volume).connect(delay).connect(capture);
-        if (!apart) speaker.connect(delay);
-        desktop.start();
+        const lobby = audio.createGain();
+        speaker.connect(delay);
+        lobby.connect(delay);
         // The lobby's audio, playing into this PC's device instead of the page's.
         const context = new Proxy(audio, {
           get: (target, key) => {
@@ -209,97 +226,246 @@ try {
             return typeof value === 'function' ? value.bind(target) : value;
           },
         });
-        return { capture: capture.stream.getAudioTracks()[0], context, plays: (on) => (volume.gain.value = on ? 0.3 : 0) };
+        return {
+          capture: capture.stream.getAudioTracks()[0],
+          context,
+          speaker,
+          /** What this player hears of screens' sound. */
+          hears: toneMeter(speaker),
+          plays: marker(HZ[role], delay),
+          friendTalks: marker(VOICE[OTHER[role]], lobby),
+          roomSounds: marker(ROOM, lobby),
+          /** This page knows that the room sounds, or that its own microphone is heard. */
+          room: false,
+        };
       };
-      /** Both sides wired as localScreenControls does; `gate: false` sends the capture as it is. */
-      const both = async ({ hostApart = false, guestApart = false, gate = true } = {}) => {
+      const memory = () => {
+        const store = { at: 0, read: () => store.at, write: (at) => void (store.at = at) };
+        return store;
+      };
+      /** Both sides wired as localScreenControls does; `raw` sends the capture as it is and plays all that comes. */
+      const both = async ({ raw = false, sharers = ['host', 'guest'] } = {}) => {
         const link = await pair(current, current);
+        // The picture moves, so that frames go on arriving.
+        const moving = setInterval(() => picture.getContext('2d').fillRect(Math.random() * 200, Math.random() * 100, 10, 10), 50);
         const sides = {};
-        for (const [role, apart] of [['host', hostApart], ['guest', guestApart]]) {
-          const own = pc(role, apart);
-          let friends = new Map();
-          const set = () => sounds.set([['w', own.capture, apart ? 'here' : 'pc']], friends);
-          const share = () => void link[role].setScreens([{ ...screen(), ...(gate ? sounds.toSend('w') : { sound: own.capture }) }]);
-          const sounds = new ScreenSounds(async () => own.context, share, () => false, () => role === 'host');
-          sides[role] = { ...own, set, share, sounds, read: null, hear: (list) => {
-            friends = new Map(list.flatMap((s) => (s.sound ? [[s.id, { track: s.sound, clean: s.soundClean }]] : [])));
-            set();
-          } };
-          sides[role].set();
-          sides[role].share();
-        }
-        await until('both get the other’s screen sound', () => soundOf(link.heard.host) && soundOf(link.heard.guest));
         for (const role of ['host', 'guest']) {
-          sides[role].hear(link.heard[role].screens);
-          sides[role].read = toneMeter(soundOf(link.heard[role]));
+          const own = pc(role);
+          const ours = sharers.includes(role) ? [['w', own.capture, 'pc']] : [];
+          let on = true;
+          let friends = new Map();
+          const side = (sides[role] = { ...own, role, negotiated: 0 });
+          link[role].pc.addEventListener('signalingstatechange', () => side.negotiated++);
+          if (raw) {
+            side.share = () => void link[role].setScreens([{ ...screen(), sound: own.capture }]);
+            const played = new Map();
+            side.hear = (list) => {
+              for (const s of list) {
+                if (!s.sound || played.has(s.sound)) continue;
+                const stream = new MediaStream([s.sound]);
+                void Object.assign(new Audio(), { muted: true, srcObject: stream }).play();
+                played.set(s.sound, audio.createMediaStreamSource(stream).connect(own.speaker));
+              }
+            };
+          } else {
+            const set = () => sounds.set(on ? ours : [], friends);
+            const sounds = new ScreenSounds({
+              context: async () => own.context,
+              ready: () => side.share(),
+              talking: () => false,
+              host: () => role === 'host',
+              path: () => link[role].echoPath(),
+              store: memory(),
+              roomPlaying: () => side.room,
+            });
+            Object.assign(side, {
+              sounds,
+              share() {
+                sounds.share(['w']);
+                void link[role].setScreens([{ ...screen(), ...sounds.toSend('w') }], sounds.claim);
+              },
+              hear(list) {
+                friends = new Map(list.flatMap((s) => (s.sound ? [[s.id, { track: s.sound, clean: s.soundClean }]] : [])));
+                set();
+                sounds.hear(link[role].friendPcSound);
+              },
+              /** The player turns their screen's sound on or off. */
+              turn(to) {
+                on = to;
+                set();
+                if (to) sounds.take();
+                side.share();
+              },
+              take: () => sounds.take(),
+            });
+            set();
+          }
+          link.heard[role].onScreens = (list) => side.hear(list);
+          side.share();
         }
-        await wait(500);
+        await until('each gets the other’s screen', () => link.heard.host.screens[0]?.stream && link.heard.guest.screens[0]?.stream);
+        for (const role of ['host', 'guest']) sides[role].hear(link.heard[role].screens);
+        await wait(1000);
+        /** Video frames each side has received. */
+        const frames = async () => {
+          const count = {};
+          for (const role of ['host', 'guest']) {
+            count[role] = 0;
+            (await link[role].pc.getStats()).forEach((r) => {
+              if (r.type === 'inbound-rtp' && r.kind === 'video') count[role] += r.framesReceived ?? 0;
+            });
+          }
+          return count;
+        };
         return {
           ...sides,
-          /** The loudest each tone gets in what each receives, over a while. */
-          async listen(ms = 2000) {
-            const most = { host: { own: 0, friend: 0 }, guest: { own: 0, friend: 0 } };
-            for (const end = Date.now() + ms; Date.now() < end; await wait(50)) {
-              for (const [role, other] of [['host', 'guest'], ['guest', 'host']]) {
-                most[role].own = Math.max(most[role].own, sides[role].read(HZ[role]));
-                most[role].friend = Math.max(most[role].friend, sides[role].read(HZ[other]));
+          link,
+          frames,
+          /**
+           * What each hears over a while: the loudest and the quietest of each marker. `during` runs beside it.
+           */
+          async listen(ms, during = async () => {}) {
+            const tones = { own: (role) => HZ[role], friend: (role) => HZ[OTHER[role]], voice: (role) => VOICE[role], room: () => ROOM };
+            const seen = {};
+            for (const role of ['host', 'guest']) seen[role] = Object.fromEntries(Object.keys(tones).map((k) => [k, { most: 0, least: Infinity }]));
+            let done = false;
+            const acting = during().finally(() => (done = true));
+            for (const end = Date.now() + ms; Date.now() < end || !done; await wait(40)) {
+              for (const role of ['host', 'guest']) {
+                for (const [name, hz] of Object.entries(tones)) {
+                  const level = sides[role].hears(hz(role));
+                  const of = seen[role][name];
+                  of.most = Math.max(of.most, level);
+                  of.least = Math.min(of.least, level);
+                }
               }
             }
-            return most;
+            await acting;
+            return seen;
           },
           close() {
-            for (const side of Object.values(sides)) side.sounds.set([], new Map());
+            clearInterval(moving);
+            for (const side of Object.values(sides)) side.sounds?.set([], new Map());
             link.close();
           },
         };
       };
       const HEARD = 0.05;
       const NONE = 0.01;
-      const shown = (most) => `host gets ${most.host.friend.toFixed(3)} of the guest’s and ${most.host.own.toFixed(3)} of its own, guest ${most.guest.friend.toFixed(3)} and ${most.guest.own.toFixed(3)}`;
+      const shown = (seen) =>
+        ['host', 'guest'].map((role) => `${role} hears ${Object.entries(seen[role]).map(([k, v]) => `${k} ${v.most.toFixed(3)}`).join(', ')}`).join('; ');
+      /** The players talk in turn and a sound of the room plays, each page knowing of its own voice and of the room. */
+      const roomLife = (run, ms) => async () => {
+        const acts = [
+          async () => {
+            // The guest speaks: the host's lobby plays it, and the guest's page knows its microphone is heard.
+            run.guest.room = true;
+            run.host.friendTalks(true);
+            await wait(900);
+            run.host.friendTalks(false);
+            run.guest.room = false;
+          },
+          async () => {
+            run.host.room = true;
+            run.guest.friendTalks(true);
+            await wait(900);
+            run.guest.friendTalks(false);
+            run.host.room = false;
+          },
+          async () => {
+            // Both lobbies play it at about the same time.
+            run.host.room = run.guest.room = true;
+            run.host.roomSounds(true);
+            run.guest.roomSounds(true);
+            await wait(700);
+            run.host.roomSounds(false);
+            run.guest.roomSounds(false);
+            run.host.room = run.guest.room = false;
+          },
+        ];
+        for (const end = Date.now() + ms; Date.now() < end; ) {
+          for (const act of acts) {
+            await act();
+            await wait(1600);
+          }
+        }
+      };
+      /** Nothing a page made comes back to it: not its PC's sound, not its player's voice, not the room's sounds. */
+      const nothingBack = (seen, what) => {
+        const back = ['host', 'guest'].flatMap((role) => ['own', 'voice', 'room'].map((k) => seen[role][k].most));
+        check(Math.max(...back) < NONE, `${what}: nothing comes back to the page that made it (${shown(seen)})`);
+      };
 
-      let run = await both({ gate: false });
+      let run = await both({ raw: true });
       run.host.plays(true);
       run.guest.plays(true);
       await wait(2500);
-      let most = await run.listen();
-      check(most.host.own > HEARD && most.guest.own > HEARD, `with nothing done about it, each gets their own sound back (${shown(most)})`);
+      let seen = await run.listen(2000);
+      check(seen.host.own.most > HEARD && seen.guest.own.most > HEARD, `with nothing done about it, each gets their own sound back (${shown(seen)})`);
       run.close();
 
+      // One shares their PC's sound, for 30 s, with voices and room sounds in between.
+      run = await both({ sharers: ['host'] });
+      run.host.plays(true);
+      await wait(1500);
+      seen = await run.listen(8000);
+      check(seen.guest.friend.least > HEARD, `one shares: the friend hears their PC without a break while nothing else sounds (never below ${seen.guest.friend.least.toFixed(3)})`);
+      seen = await run.listen(30_000, roomLife(run, 30_000));
+      nothingBack(seen, 'one shares, 30 s of talk and room sounds');
+      check(seen.guest.friend.most > HEARD && seen.guest.friend.least < NONE, 'and the PC is heard between them, silent while the room sounds');
+      check(seen.host.friend.most < NONE, 'the sharer plays nothing of screens');
+
+      // The other turns theirs on too, and off, and on: the picture goes on and nothing is negotiated.
+      run.close();
       run = await both();
       run.host.plays(true);
       run.guest.plays(true);
-      await wait(2500);
-      most = await run.listen(3000);
-      check(most.host.own < NONE && most.guest.own < NONE, `both sharing on one device: neither gets their own back (${shown(most)})`);
-      check(most.guest.friend > HEARD && most.host.friend < NONE, 'and one side is heard at a time: both sounded at once, so the host’s');
-      run.host.plays(false);
-      await wait(3000);
-      most = await run.listen();
-      check(most.host.friend > HEARD && most.host.own < NONE && most.guest.own < NONE, `the guest’s is heard once the host’s is quiet (${shown(most)})`);
-      run.host.plays(true);
-      await wait(1000);
-      most = await run.listen();
-      check(most.host.friend > HEARD && most.guest.friend < NONE && most.guest.own < NONE, `and keeps the floor when the host’s starts again (${shown(most)})`);
-      run.close();
-
-      run = await both({ hostApart: true, guestApart: true });
-      run.host.plays(true);
-      run.guest.plays(true);
       await wait(1500);
-      most = await run.listen();
-      check(most.host.friend > HEARD && most.guest.friend > HEARD && most.host.own < NONE && most.guest.own < NONE, `both lobbies apart from the capture: both heard, nothing comes back (${shown(most)})`);
-      run.close();
+      seen = await run.listen(3000);
+      check(seen.guest.friend.most > HEARD && seen.host.friend.most < NONE, `both have sound on from the start: the host’s PC is the one heard (${shown(seen)})`);
+      check(run.host.sounds.pcSound.line.startsWith('Your PC’s sound is live') && run.guest.sounds.pcSound.take, 'and each menu says so, the guest’s with how to take it');
+      const before = await run.frames();
+      const negotiated = { host: run.host.negotiated, guest: run.guest.negotiated };
+      let worstGap = 0;
+      const watching = (async () => {
+        let last = await run.frames();
+        let at = { host: Date.now(), guest: Date.now() };
+        for (const end = Date.now() + 14_000; Date.now() < end; await wait(100)) {
+          const now = await run.frames();
+          for (const role of ['host', 'guest']) {
+            if (now[role] > last[role]) at[role] = Date.now();
+            worstGap = Math.max(worstGap, Date.now() - at[role]);
+          }
+          last = now;
+        }
+      })();
+      run.guest.take();
+      await wait(1500);
+      seen = await run.listen(2000);
+      check(seen.host.friend.most > HEARD && seen.guest.friend.most < NONE, `the guest takes it: now the guest’s PC is heard, and only that (${shown(seen)})`);
+      nothingBack(seen, 'after the take-over');
+      run.host.take();
+      await wait(1500);
+      seen = await run.listen(2000);
+      check(seen.guest.friend.most > HEARD && seen.host.friend.most < NONE, 'the host takes it back');
+      run.host.turn(false);
+      await wait(1500);
+      seen = await run.listen(2000);
+      check(seen.host.friend.most > HEARD && seen.guest.friend.most < NONE, 'the host turns sound off: the guest’s, which waited, is heard without a press');
+      run.host.turn(true);
+      await wait(1500);
+      seen = await run.listen(2000);
+      check(seen.guest.friend.most > HEARD && seen.host.friend.most < NONE, 'and on again: the host’s is heard, having chosen last');
+      await watching;
+      const after = await run.frames();
+      check(after.host > before.host + 50 && after.guest > before.guest + 50 && worstGap < 1000, `through two take-overs and off and on, the picture went on (longest wait for a frame ${worstGap} ms)`);
+      check(run.host.negotiated === negotiated.host && run.guest.negotiated === negotiated.guest, 'and nothing was negotiated');
+      check(audioSections(run.link.host) === 3 && audioSections(run.link.guest) === 3, 'the connection has the voice and one sound section each way, no more');
 
-      run = await both({ hostApart: true });
-      run.host.plays(true);
-      run.guest.plays(true);
-      await wait(2500);
-      most = await run.listen();
-      check(most.guest.friend > HEARD && most.host.own < NONE && most.guest.own < NONE, `one apart, one not: the one apart is heard, nothing comes back (${shown(most)})`);
-      run.host.plays(false);
-      await wait(3000);
-      most = await run.listen();
-      check(most.host.friend > HEARD && most.host.own < NONE, `and the other once it is quiet (${shown(most)})`);
+      // Both on, 30 s, with voices and room sounds.
+      seen = await run.listen(30_000, roomLife(run, 30_000));
+      nothingBack(seen, 'both have sound on, 30 s of talk and room sounds');
+      check(seen.guest.friend.most > HEARD && seen.host.friend.most < NONE, 'and one PC was heard throughout');
       run.close();
     }
 
@@ -312,10 +478,10 @@ try {
         await wait(1000);
         check(link.heard[other].voice.length === 1, `this build shares as ${role}: an older friend gets the picture and the voice`);
         if (soundOf(link.heard[other])) {
-          // A build that takes screen sound: it ignores `sound_clean` and says none.
+          // A build that takes screen sound, and says nothing of whose PC is heard.
           await link[other].setScreens([screen(leftTone())]);
           await until('the older build’s sound arrives', () => soundOf(link.heard[role]));
-          check(link.heard[role].screens[0].soundClean === undefined && link.heard[role].voice.length === 1, 'both carry screen sound, the older one saying nothing of what it holds');
+          check(link[role].friendPcSound === null && link.heard[role].voice.length === 1, 'both carry screen sound, the older one saying nothing of whose PC is heard');
         } else {
           check(audioSections(link[role]) === 1, 'and no second audio');
           await link[other].setScreens([screen()]);

@@ -28,10 +28,8 @@ const SWITCH: SettingOption[] = [
 ];
 /** `on`: the screens are this PC's, which is heard anyway. `here`: another computer's, played here as well. */
 const HERE = 'here';
-const ROOM = 'room';
 const SOUND: SettingOption[] = [
   { value: ON, name: 'On: this PC’s screen' },
-  { value: ROOM, name: 'On: this PC, from the screen' },
   { value: HERE, name: 'On: another PC’s screen' },
   { value: OFF, name: 'Off' },
 ];
@@ -152,11 +150,9 @@ export interface ConfigViewInput {
   /** The permission modes of the agent in use, and the one chosen; null while there is no agent. */
   permissions: AgentConfigSelector | null;
   problem: string;
-  /** Whether "from the screen" is offered for a screen's sound (audio/lobbyOutput.ts `roomSoundTrial`). */
-  roomSound?: boolean;
 }
 
-export function buildBridgeConfig({ manifest, primary, remotes, prefs, agents, agent, permissions, problem, roomSound }: ConfigViewInput): BridgeConfig {
+export function buildBridgeConfig({ manifest, primary, remotes, prefs, agents, agent, permissions, problem }: ConfigViewInput): BridgeConfig {
   const settings: BridgeSetting[] = [];
   if (agents.length > 0) {
     settings.push({ key: 'agent', label: 'Agent', value: agent ?? '', options: agents.map((id) => ({ value: id, name: id })) });
@@ -170,9 +166,8 @@ export function buildBridgeConfig({ manifest, primary, remotes, prefs, agents, a
       options: VIDEO_PRESETS.map((p) => ({ value: p.id, name: p.name })),
     });
     // Both hold at once for the screens that play (videoAdapter.ts `prefsChanged`).
-    // "From the screen" is a trial (audio/lobbyOutput.ts): where it is off, it is not offered, and one stored is plain "On".
-    const sound = prefs.screen_sound !== true ? OFF : prefs.screen_sound_here === true ? HERE : prefs.screen_sound_room === true && roomSound ? ROOM : ON;
-    settings.push({ key: 'video.sound', label: 'Screen sound', value: sound, options: roomSound ? SOUND : SOUND.filter((o) => o.value !== ROOM) });
+    const sound = prefs.screen_sound !== true ? OFF : prefs.screen_sound_here === true ? HERE : ON;
+    settings.push({ key: 'video.sound', label: 'Screen sound', value: sound, options: SOUND });
   }
   const stt = speechSources(sttChoices(manifest, prefs.remotes), 'stt', manifest, prefs);
   if (stt.length > 0) settings.push({ key: 'stt', label: 'Speech to text', value: choiceValue(prefs.stt), options: speechOptions(stt) });
@@ -235,7 +230,7 @@ export function prefsChange(key: string, value: string, manifest: Manifest): ((p
     };
   }
   if (key === 'video.sound') {
-    return (prefs) => ({ ...prefs, screen_sound: value !== OFF, screen_sound_here: value === HERE, screen_sound_room: value === ROOM });
+    return (prefs) => ({ ...prefs, screen_sound: value !== OFF, screen_sound_here: value === HERE });
   }
   if (key === 'video.quality') {
     const preset = VIDEO_PRESETS.find((p) => p.id === value);

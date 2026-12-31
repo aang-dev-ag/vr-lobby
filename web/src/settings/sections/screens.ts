@@ -6,7 +6,7 @@ import type { DisplayAccess } from './graphics.ts';
 export interface ScreensAccess {
   forwarded: { menu: () => ScreenMenu; toggleMouse: () => void; toggleSource: (id: string) => void };
   screens: { readonly all: ReadonlyArray<{ id: string; label?: string | undefined }>; prefs: (id: string) => { shared: boolean } };
-  screenControls: { control: (id: string, what: 'share') => void };
+  screenControls: { control: (id: string, what: 'share') => void; readonly pcSound: { line: string; take: boolean } | null; takePcSound: () => void };
   display: DisplayAccess;
 }
 
@@ -30,6 +30,15 @@ const SHARP = 'resolution 4k 1440p 1080p 720p blurry fuzzy pixelated text read s
 export function screenSettings(page: ScreensAccess): Setting[] {
   const menu = page.forwarded.menu();
   const at = (key: string, group: string, label: string, keywords: string, help?: string) => ({ key: `screens.${key}`, section: 'screens' as const, group, label, keywords, ...(help ? { help } : {}) });
+  /** Beside "Screen sound", which it is about. */
+  const pcSoundAt = (key: string, label: string, help: string) => ({
+    key: `screens.${key}`,
+    section: 'sound' as const,
+    group: 'What you hear',
+    label,
+    help,
+    keywords: 'audio pc computer screen sound music hear silent echo feedback loop friend take live',
+  });
   return [
     {
       ...at('mouse_control', 'Use them', 'PC mouse control', 'pointer click cursor remote desktop computer use keyboard type drive operate', 'Your pointer works as the mouse on a screen shown from your PC'),
@@ -49,6 +58,21 @@ export function screenSettings(page: ScreensAccess): Setting[] {
         confirm: (to) => (to === 'on' ? `It puts “${source.label}” in the room, where your friend sees it` : null),
       }),
     ),
+    ...(page.screenControls.pcSound
+      ? [
+          {
+            ...pcSoundAt('pc_sound', 'Whose PC is heard', 'One PC’s sound is in the room at a time'),
+            kind: 'info' as const,
+            get: () => page.screenControls.pcSound?.line ?? 'No PC sound is live.',
+          },
+          {
+            ...pcSoundAt('pc_sound_take', 'Make your PC the one heard', 'Your friend then hears your PC, and you no longer hear theirs'),
+            kind: 'action' as const,
+            button: () => (page.screenControls.pcSound?.take ? 'Take' : 'Yours'),
+            run: () => page.screenControls.takePcSound(),
+          },
+        ]
+      : []),
     ...page.screens.all.map(({ id, label }): Setting => {
       const name = label || 'Your screen';
       return {

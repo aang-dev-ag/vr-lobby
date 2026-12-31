@@ -10,6 +10,7 @@
 import type { Vec3Tuple } from '../protocol/packets.ts';
 import { soundLevels } from '../audio/soundLevels.ts';
 import { MAX_VOLUME } from '../ui/soundOptions.ts';
+import { roomPlaysWhile } from '../ui/roomPlaying.ts';
 import { agentGizmoKey } from './agentGizmo.ts';
 import { AgentVoice, VOICE_MAX_BYTES, type Gaze, type HeldVoice } from './agentVoice.ts';
 import { PuppetSpeech, wavSeconds, type PuppetVoice } from './puppetSpeech.ts';
@@ -157,6 +158,8 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
     isSample: (speaker) => speaker.startsWith(PUPPET_VOICE),
     now,
   });
+  // Both lobbies play an agent's voice: it is left out of the friend's PC sound (audio/pcSound.ts).
+  const notHeardTwice = roomPlaysWhile(() => agentVoice.speaking.length > 0);
 
   const NOBODY = { agents: [] as string[], theirs: [] as string[] };
   /** Whether each puppet is speaking, for scripts and agents. */
@@ -393,6 +396,7 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
 
     dispose(): void {
       clearTimeout(friendTimer);
+      notHeardTwice();
       agentVoice.stop();
     },
   };

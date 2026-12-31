@@ -47,60 +47,129 @@ Only a screen that the bridge forwards has sound. A window or screen shared thro
 
 ## 3. Whose sound it is
 
-**Screen sound** in the room's Bridge settings decides it (`screen_sound`, `screen_sound_here`,
-`screen_sound_room` in the page's stored preferences). The page sorts every forwarded screen into one of three
+**Screen sound** in the room's Bridge settings decides it (`screen_sound`, `screen_sound_here` in the page's stored
+preferences). The page sorts every forwarded screen into one of two
 (`SoundOf`, [`screenSoundSend.ts`](../web/src/audio/screenSoundSend.ts)):
 
 | Kind | Setting | The sharer hears it | Sent to the friend |
 |---|---|---|---|
-| `pc` | On: this PC's screen | from the PC itself; the page does not play it again | through the gate of §5 |
-| `here` | On: another PC's screen | from the screen in the room | as it is |
-| `room` | On: this PC, from the screen (a trial) | from the screen in the room, once the lobby is seen to be out of the capture; until then as `pc` | as it is, once separated |
+| `pc` | On: this PC's screen | from the PC itself; the page does not play it again | once for the PC, and only while this PC is the one heard (§5) |
+| `here` | On: another PC's screen | from the screen in the room | as it is, always |
 
-With **Off** the bridge is not asked for sound at all.
+With **Off** the sound still arrives from the bridge and is passed on to nobody, so that turning it on needs no new
+stream. A change of the setting holds at once and leaves the picture alone. The page never asks a computer not to
+play its own sound and never changes an audio device: the earlier "from the screen" mode, which did, is removed
+(§6).
 
 ## 4. To the friend
 
 Defined in [protocol/README.md](../protocol/README.md); it adds no protocol version.
 
-- A page that can play a screen's sound says `screen_sound: true` in `peer_info`. Only then does the sender add one
-  send-only stereo Opus audio section for each shared screen that has sound, and name it in that screen's
-  `sound_mid` (`screens` message). The first audio section stays the voice.
+- A page that can play a screen's sound says `screen_sound: true` in `peer_info`. Only then does the sender add a
+  send-only stereo Opus audio section for a shared screen that has sound, and name it in that screen's `sound_mid`
+  (`screens` message). The first audio section stays the voice.
 - A page from before says nothing and is sent no second audio section, which it would have played as the voice.
-- `sound_clean` says whether the sound holds nothing that the sender's lobby plays: `true` for `here` and for a
-  separated `room`, `false` for `pc`.
+- `sound_clean` says whose the sound is: `true` for `here`, `false` for `pc`. A page that does not say is taken to
+  send its PC's.
+- **A sound section, once there, is never closed or reopened.** When its sound goes (turned off, or the other PC
+  takes over) its track is taken out, and put back in when it returns
+  ([`screenChannel.ts`](../web/src/net/screenChannel.ts) `syncSound`). Only the first sound of a connection adds a
+  section and so negotiates; after that, turning sound on or off and taking over negotiate nothing and leave the
+  picture alone.
+- Every `screens` message carries `pc_sound: { want, at }`, the sender's claim of §5, with `ask: true` while it
+  has not heard the receiver's (after a live update, say), which the receiver answers with its own list.
 
-## 5. Two sharing PCs must not loop
+## 5. One PC's sound in the room at a time
 
-A PC that plays its own sound (`pc`) captures everything it plays: the friend's voice, the agents, and the friend's
-screen. A page cannot ask the capture to leave the lobby out. So what is sent is cut
-(`soundGate`, [`screenSoundSend.ts`](../web/src/audio/screenSoundSend.ts)):
+A PC that plays its own sound (`pc`) captures everything it plays, the lobby included: the friend's voice, the
+agents, the room's sounds, and the friend's screen. A page cannot ask the capture to leave the lobby out. Two PCs
+that each send their capture and play the other's feed each other for ever. Three rules end that, none of them a
+loudness threshold ([`pcSound.ts`](../web/src/audio/pcSound.ts), [`screenSounds.ts`](../web/src/audio/screenSounds.ts)).
 
-- **While the lobby plays somebody's words**, and for 600 ms after (`HOLD_MS`): the friend does not get
-  themselves back.
-- **While the friend's screen sounds here**, and for 1200 ms after (`FRIEND_HOLD_MS`): no loop builds between the
-  two PCs. A peak above `0.003` counts as sound.
-- **When both sound at once** and the friend's page gives way too (`sound_clean: false`), the one that sounded
-  first is heard: the guest always gives way, the host does unless its own was sounding within the last 500 ms.
-  Against a friend that says `true` or nothing, both always give way.
-- The cut shuts at once and opens gently. It is looked at every 50 ms by a timer, because a covered window draws
-  no frames.
+**1. A page either sends its PC's sound or plays the friend's PC sound, never both.** A loop needs one page to do
+both, so there is none, whatever the other page does or believes, also an older one. Who sends is agreed:
 
-A `here` or a separated `room` sound has none of the lobby in it and is never cut.
+- Each page's claim is `want` (it shares a screen of its PC with sound) and `at` (a count, raised past every count
+  either page has used each time its player chooses to be the one heard). The holder is the one that wants it
+  with the higher `at`; with equal counts, the lobby's host. Both pages work it out from the same two claims
+  (`holdsPcSound`).
+- The player chooses by showing a screen from the bridge, by setting Screen sound to "On: this PC's screen", or by
+  **Take** in Settings > Sound. The count is kept in the tab (`sessionStorage`), and the friend's last claim goes
+  with the connection across a live update, so a reload, a live update or a reconnect does not change who is
+  heard. A screen that merely comes back after one of those takes nothing.
+- When the holder turns its sound off, closes the screen or leaves, the other's is heard, if it waits.
+- Until a page has heard the friend's claim (just connected, or the friend's page is older), it takes itself for
+  the holder if it wants to be: it sends and plays none of theirs. Both may send for that moment; neither plays.
+- Settings > Sound shows one line: "Your PC's sound is live: your friend hears it.", or "Your friend's PC sound
+  is live. Yours waits: press Take."
 
-## 6. Heard from the screen on the sharing PC (trial)
+**2. One PC, one sound.** A player with several screens of their PC sends its sound once, with the first screen
+the friend sees; it moves to the next when that one closes or is no longer shared (`splitScreenSound`). A page
+that receives a PC's sound with several screens (an older page) plays the first only.
 
-For `room`, the page asks the host not to play its sound (`mute_host_audio`). Sunshine or Apollo then makes a
-virtual device the Windows default, so the PC's programs play there and are captured, and the page keeps the lobby
-on the headset by name ([`lobbyOutput.ts`](../web/src/audio/lobbyOutput.ts)).
+**3. What both lobbies play is not played a second time.** The holder's capture holds what their lobby plays, and
+the other page plays most of that itself. So the page that is not the holder silences the PC sound that arrives,
+for exactly as long as it knows the room sounds ([`roomPlaying.ts`](../web/src/ui/roomPlaying.ts)):
 
-- The lobby is put on the headset and seen to be there first; only then is the host asked to be silent.
-- The page looks again when the devices change and twice a second. When the lobby is no longer on the headset, the
-  screen is shown again at once with the PC playing its own sound, the Bridge settings say so, and it is not tried
-  again until the page is loaded anew.
-- The page sees which device the browser says the lobby is on, not whether sound comes out of it.
-- Off by default, after it left a player hearing nothing on 2026-12-30. It is offered only where it was turned on
-  (`?screen-sound=room`, or `localStorage['vr-lobby.screen-sound-from-screen'] = '1'`).
+| What sounds | How the page knows |
+|---|---|
+| its own player's voice, in the holder's lobby | the microphone is on and the local voice level is above a low mark (lower than the one that moves the avatar's mouth), not the level of anything from the network |
+| an agent's voice | `agentVoice.speaking` |
+| a sound of the world | `WorldSounds` has one playing (a loop counts for as long as it runs) |
+| a chime, the announcer | they say for how long when they start |
+| a window's video | its element plays, unmuted |
+| another computer's screen (`here`) that both lobbies play | its level where it is played here |
+
+- **The tail** after the last of these is the way there and back: the round trip and twice the audio jitter buffer
+  from the connection's statistics, plus 450 ms for the holder's output device, capture and stream to its page,
+  which cannot be seen from here; never under 500 ms or over 2 s (`echoTailMs`). Asked every 2 s.
+- **Fades**: shut within about 30 ms, opened within about 250 ms (`DUCK_DOWN_S`, `DUCK_UP_S`). Looked at every
+  50 ms by a timer, because a covered window draws no frames.
+- **The sender does not cut.** The holder's sound is continuous. One exception: for a friend whose page is older
+  and plays all it is sent (it says no `pc_sound`), the holder still cuts its sound while its lobby plays
+  somebody's words, and 600 ms after (`soundGate`), as before.
+
+The honest limits:
+
+- While the friend talks, an agent speaks or a room sound plays, the friend does not hear the holder's PC for
+  those moments (and the tail after): the capture cannot tell the lobby's sound from the PC's. A looping sound of
+  the world, or a video left playing in a window, silences it for as long as it runs; the menu line then says
+  "silent while the room sounds".
+- What only the holder's lobby plays (a private window's video, an announcement only their page makes) is in the
+  capture and is heard by the friend once, as part of the PC's sound.
+- Very quiet sounds at the microphone, under the low mark, can come back as a faint echo.
+- A sound that starts at the holder's side can reach the friend through the capture a moment before the friend's
+  page knows of it; the capture path is usually the slower one. Not measured on real hardware.
+- Sound already on its way when the holder changes plays out for a fraction of a second on the page that stops
+  playing it (the fade), not longer: that page stops playing by itself.
+
+A `here` sound is not a capture of this PC: it is sent and played as it is, and does not count as PC sound.
+
+## 6. Removed: heard from the screen on the sharing PC
+
+Until 2026-12-31 a trial ("On: this PC, from the screen", `?screen-sound=room`) asked the host not to play its
+sound (`mute_host_audio`), which makes Sunshine or Apollo change the Windows default device, and kept the lobby on
+the headset by name. It left a player hearing nothing on 2026-12-30. It is removed from the page with its switch;
+a browser that still has it stored gets plain "On: this PC's screen". The bridge and the sidecar still know the
+flag; the page never sends it.
+
+## 6a. Checking it in the headset
+
+Two players, each on a PC with a headset, Screen sound "On: this PC's screen" on both.
+
+1. A shows their screen and plays music: B hears it from A's screen; A hears it only from their own PC, once.
+2. Nobody speaks for a minute: B hears A's music without a break.
+3. B speaks: A hears B once; B does not hear their own voice come back; A's music drops out for B while B speaks.
+4. A's agent speaks, and a room sound or chime plays: B hears each once.
+5. B shows a screen with sound too: A's stays the one heard; B's Settings > Sound says "Your friend's PC sound is
+   live. Yours waits: press Take."
+6. B presses Take: A now hears B's PC and no longer sends theirs; neither hears their own sound back; no howl.
+7. Through steps 5 and 6 both pictures keep moving and nobody is disconnected.
+8. B closes their screen: A's music is heard by B again without a press.
+9. A shows a second screen of the same PC: B hears A's PC once, not twice.
+10. B reloads the page, then A does: after each, the same PC is heard as before, once.
+11. A sets Screen sound to Off: B hears nothing of A's PC; A's own sound on the PC is unchanged.
+12. In Windows on both PCs, the default output device is the same as before the session.
 
 ## 7. How loud
 
@@ -115,7 +184,9 @@ Ideas from the first design (2026-12-27) that were not carried out. None is plan
 
 - **Sound of a screen shared through the browser.** Chrome can capture a tab's or the system's sound with
   `getDisplayMedia`; system sound would include the lobby, as in §5.
-- **Lowering the screen while the friend speaks** (ducking), and one mixer for voice, screens and room sounds.
+- **A capture that leaves the browser out**, so that the PC's sound has nothing of the lobby in it and both PCs
+  could be heard at once. Considered on 2026-12-31 and not wanted for now.
+- **One mixer** for voice, screens and room sounds.
 - **Speakers that face forward** (a sound cone, quieter from behind the screen), and a speech-clarity dip in the
   screen's sound.
 - **A policy for each game** that says what a screen's sound does while a game's voice chat has the microphone.

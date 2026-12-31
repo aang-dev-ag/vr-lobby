@@ -93,10 +93,94 @@ describe('the screens over a connection', () => {
     expect(channel.carriesSound(transceivers[1].sender as unknown as RTCRtpSender)).toBe(true);
 
     await channel.set([screen('a')]);
-    expect(transceivers[1]).toMatchObject({ direction: 'inactive', sender: { track: null } });
+    expect(transceivers[1]).toMatchObject({ direction: 'sendonly', sender: { track: null } });
     expect((sent.at(-1) as typeof msg).screens[0]).not.toHaveProperty('sound_mid');
     await channel.set([{ ...screen('a'), sound }]);
     expect(transceivers).toHaveLength(2);
+  });
+
+  it('turns a screen’s sound off and on, and moves it to another screen, without negotiating anything', async () => {
+    const { channel, sent, transceivers, renegotiate } = setup();
+    channel.setFriendVersion(2);
+    channel.setFriendHears(true);
+    const sound = {} as MediaStreamTrack;
+    const [a, b] = [screen('a'), screen('b')];
+    await channel.set([{ ...a, sound }, b]);
+    const sections = transceivers.length;
+    const calls = renegotiate.mock.calls.length;
+    const list = () => (sent.at(-1) as Extract<ControlMessage, { type: 'screens' }>).screens;
+    const soundSection = transceivers.find((t) => t.sender.track === sound)!;
+
+    // Off, as when the friend's PC takes over: the section stays, its track is taken out.
+    await channel.set([a, b]);
+    expect(soundSection).toMatchObject({ direction: 'sendonly', sender: { track: null } });
+    expect(list().every((s) => s.sound_mid === undefined)).toBe(true);
+    // On again, now with the other screen: the same section carries it.
+    await channel.set([a, { ...b, sound }]);
+    expect(soundSection).toMatchObject({ direction: 'sendonly', sender: { track: sound } });
+    expect(list().map((s) => s.sound_mid)).toEqual([undefined, soundSection.mid]);
+    expect(transceivers).toHaveLength(sections);
+    expect(renegotiate.mock.calls.length).toBe(calls);
+    // The pictures were never touched.
+    expect(transceivers.filter((t) => t !== soundSection).map((t) => [t.direction, t.sender.track])).toEqual([
+      ['sendonly', a.track],
+      ['sendonly', b.track],
+    ]);
+  });
+
+  it('opens again a sound section that an earlier build had closed', async () => {
+    const { channel, transceivers, renegotiate, pc } = setup();
+    channel.setFriendVersion(2);
+    const spare = pc.addTransceiver({} as MediaStreamTrack, { direction: 'inactive' });
+    channel.adopt({ senders: [], spare: [], friendVersion: 2, friendList: null, friendState: null, limits: { maxPixels: 1e7, maxFps: 60 }, spareSound: [spare.sender], friendHears: true });
+    const sound = {} as MediaStreamTrack;
+    await channel.set([{ ...screen('a'), sound }]);
+    expect(transceivers[0]).toMatchObject({ direction: 'sendonly', sender: { track: sound } });
+    expect(transceivers).toHaveLength(2);
+    expect(renegotiate).toHaveBeenCalledTimes(1);
+  });
+
+  it('says whose PC sound it is with every list, asks a friend it has not heard, and answers one who asks', async () => {
+    const { channel, sent } = setup();
+    channel.setFriendVersion(2);
+    const last = () => sent.at(-1) as Extract<ControlMessage, { type: 'screens' }>;
+    await channel.set([screen('a')]);
+    // Before the page says: nothing is wanted. The friend's word is not known, so it is asked for.
+    expect(last().pc_sound).toEqual({ want: false, at: 0, ask: true });
+    expect(isControlMessage(last())).toBe(true);
+    await channel.set([screen('a')], { want: true, at: 3 });
+    expect(last().pc_sound).toEqual({ want: true, at: 3, ask: true });
+    expect(channel.friendPcSound).toBeNull();
+
+    // The friend asks, as a page does after a live update: it is told again, and is no longer asked.
+    const before = sent.length;
+    channel.handle({ type: 'screens', peer_id: 1, screens: [], pc_sound: { want: true, at: 4, ask: true } });
+    expect(channel.friendPcSound).toEqual({ want: true, at: 4 });
+    expect(sent).toHaveLength(before + 1);
+    expect(last().pc_sound).toEqual({ want: true, at: 3 });
+    // One that does not ask is not answered: the two never go on answering each other.
+    channel.handle({ type: 'screens', peer_id: 1, screens: [], pc_sound: { want: false, at: 4 } });
+    expect(sent).toHaveLength(before + 1);
+    expect(channel.friendPcSound).toEqual({ want: false, at: 4 });
+
+    // An older page says nothing of it: it is known as one that does not.
+    channel.handle({ type: 'screens', peer_id: 1, screens: [] });
+    expect(channel.friendPcSound).toBeNull();
+    // What the friend said outlives a live update, and goes with the connection.
+    channel.handle({ type: 'screens', peer_id: 1, screens: [], pc_sound: { want: true, at: 9 } });
+    const next = setup().channel;
+    next.adopt(channel.detach());
+    expect(next.friendPcSound).toEqual({ want: true, at: 9 });
+    channel.close();
+    expect(channel.friendPcSound).toBeNull();
+  });
+
+  it('takes no claim that is not one', () => {
+    const ok = { type: 'screens', peer_id: 1, screens: [] };
+    expect(isControlMessage({ ...ok, pc_sound: { want: true, at: 2 } })).toBe(true);
+    for (const bad of [{ want: 'yes', at: 1 }, { want: true, at: -1 }, { want: true, at: 1.5 }, { want: true, at: 1e13 }, { want: true }, null, { want: true, at: 1, ask: 1 }]) {
+      expect(isControlMessage({ ...ok, pc_sound: bad })).toBe(false);
+    }
   });
 
   it('turns a shared screen’s sound off and on, and takes a new picture for it, without touching the picture’s section', async () => {
@@ -110,16 +194,16 @@ describe('the screens over a connection', () => {
     expect(renegotiate).toHaveBeenCalledTimes(1);
     const listed = () => (sent.at(-1) as Extract<ControlMessage, { type: 'screens' }>).screens[0];
 
-    // Off: one change of the sound's own section, and the picture goes on as it was.
+    // Off: the sound's track is taken out of its section, nothing is negotiated, and the picture goes on as it was.
     await channel.set([shared]);
-    expect(renegotiate).toHaveBeenCalledTimes(2);
+    expect(renegotiate).toHaveBeenCalledTimes(1);
     expect(picture).toMatchObject({ direction: 'sendonly', sender: { track: shared.track } });
     expect(listed()).toMatchObject({ id: 'a', mid: '0' });
     expect(listed()).not.toHaveProperty('sound_mid');
 
     // On again: the section that is there is used, none is added.
     await channel.set([{ ...shared, sound }]);
-    expect(renegotiate).toHaveBeenCalledTimes(3);
+    expect(renegotiate).toHaveBeenCalledTimes(1);
     expect(transceivers).toHaveLength(2);
     expect(picture).toMatchObject({ direction: 'sendonly', sender: { track: shared.track } });
     expect(listed()).toMatchObject({ mid: '0', sound_mid: '1' });
@@ -128,7 +212,7 @@ describe('the screens over a connection', () => {
     await channel.set([{ ...shared, sound }]);
     const next = { ...shared, track: { getSettings: () => ({ width: 1280, height: 720 }) } as unknown as MediaStreamTrack };
     await channel.set([{ ...next, sound }]);
-    expect(renegotiate).toHaveBeenCalledTimes(3);
+    expect(renegotiate).toHaveBeenCalledTimes(1);
     expect(transceivers).toHaveLength(2);
     expect(picture).toMatchObject({ direction: 'sendonly', sender: { track: next.track } });
     expect(listed()).toMatchObject({ id: 'a', mid: '0', sound_mid: '1' });

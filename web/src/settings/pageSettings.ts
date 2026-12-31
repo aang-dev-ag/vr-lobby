@@ -33,7 +33,14 @@ export function createPageSettings(page: PageAccess, changed?: () => void): Regi
       () => roomSettings(page),
       () => setupSettings(page),
       networkSettings,
-      () => bridgeSettings(() => page.link()),
+      () =>
+        bridgeSettings(
+          () => page.link(),
+          // Turning this PC's screen sound on makes this PC the one heard (audio/pcSound.ts).
+          (key, value) => {
+            if (key === 'video.sound' && value === 'on') page.screenControls.takePcSound();
+          },
+        ),
       () => serviceSettings(serviceCatalog(page.link().bridgeConfig), () => page.link()),
     ],
     changed,

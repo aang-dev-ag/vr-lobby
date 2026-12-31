@@ -7,6 +7,7 @@
  */
 import clipUrl from './announcement.mp3';
 import type { Change } from './log.ts';
+import { roomPlays } from '../ui/roomPlaying.ts';
 
 export const ANNOUNCED_KEY = 'vr-lobby.changeAnnounced';
 
@@ -19,6 +20,8 @@ const NOTE_GAP_S = 0.28;
 const NOTE_S = 0.9;
 const CHIME_GAIN = 0.16;
 const VOICE_AT_S = CHIME_HZ.length * NOTE_GAP_S + 0.5;
+/** How long the chime sounds. */
+const CHIME_MS = (CHIME_HZ.length * NOTE_GAP_S + NOTE_S) * 1000;
 
 /** What this player chose, in the Sound tab of the wrist menu's settings. */
 export interface AnnounceSettings {
@@ -71,11 +74,14 @@ export function playChime(ctx: AudioContext, out: AudioNode): void {
 export async function playAnnouncement(ctx: AudioContext, out: AudioNode): Promise<void> {
   const start = ctx.currentTime + 0.05;
   playChime(ctx, out);
+  roomPlays('announcer', CHIME_MS);
   const res = await fetch(clipUrl);
   const voice = ctx.createBufferSource();
   voice.buffer = await ctx.decodeAudioData(await res.arrayBuffer());
   voice.connect(loudspeaker(ctx, out));
   voice.start(Math.max(ctx.currentTime, start + VOICE_AT_S));
+  // The friend's page announces the same update about now: it is left out of their PC's sound.
+  roomPlays('announcer', (VOICE_AT_S + (voice.buffer?.duration ?? 0) + 1) * 1000);
 }
 
 export class Announcer {
