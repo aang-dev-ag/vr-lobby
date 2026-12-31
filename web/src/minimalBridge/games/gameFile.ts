@@ -4,6 +4,7 @@
  */
 import type { FolderBehavior, FolderGame } from '../../world/gamesFolderTypes.ts';
 import { utf8Length } from '../../world/messages.ts';
+import { ASSET_FOLDER_CHARS, folderName } from '../../world/rules/assetFolders.ts';
 import { SAVED_GAME_TITLE_CHARS } from '../../world/rules/savedGames.ts';
 import { parseVars } from '../../world/rules/tableRules.ts';
 import { RULES_MAX_SOURCE_BYTES } from '../../world/rules/types.ts';
@@ -55,11 +56,14 @@ async function gameOf(json: Record<string, unknown>, folder: string, read: (path
     throw invalid(`title must be text of 1 to ${SAVED_GAME_TITLE_CHARS} characters`);
   }
   if (shared !== undefined && typeof shared !== 'boolean') throw invalid('shared must be true or false');
+  const filed = json.in === undefined ? undefined : folderName(json.in);
+  if (filed === null) throw invalid(`in must name a folder of the Assets tab, such as "art": at most ${ASSET_FOLDER_CHARS} letters, digits, spaces, - and _`);
   const game = {
     name: gameName(json, folder),
     title: title.trim(),
     ...(tag !== undefined ? { tag: checkId(tag, 'tag') } : {}),
     ...(shared === true ? { shared } : {}),
+    ...(filed !== undefined ? { in: filed } : {}),
     ...(vars !== undefined ? { vars: Object.fromEntries(parseVars(vars)) } : {}),
   };
   const path = checkPath(json.script, 'script');

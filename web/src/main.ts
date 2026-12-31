@@ -164,7 +164,7 @@ import { checkEmit } from './world/rules/tableRules.ts';
 import { renderRulesPanel } from './world/rules/rulesPanel.ts';
 import { createFriendBehaviors } from './world/friendBehaviors.ts';
 import { createGamesFolder } from './world/gamesFolder.ts';
-import { createSavedGames, type SavedGameInfo } from './world/rules/savedGames.ts';
+import { createSavedGames } from './world/rules/savedGames.ts';
 import { agentPose, createPuppetActions, type AgentPose } from './world/puppetOps.ts';
 import type { RulesHost, RulesSnapshot } from './world/rules/types.ts';
 import { WorldInteract, combineInteractables } from './world/worldInteract.ts';
@@ -1053,7 +1053,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     shelf: () => gamesWanted,
     shelfText: () => gamesMenuText(),
     loadGames: () => void loadGames(),
-    savedGames: () => savedGamesMenu(),
+    savedGames: () => savedGames.shown(),
+    assetFolders: () => savedGames.folders(),
+    fileSavedGame: (name, folder) => savedGames.file(name, folder),
+    addAssetFolder: (folder) => savedGames.addFolder(folder),
     lookForGames: () => void gamesFolder.refresh(),
     toggleSavedGame: (name) => void savedGames.toggle(name),
     deleteSavedGame: (name) => savedGames.delete(name),
@@ -1809,9 +1812,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   // Games that are files in a folder on this player's computer; the wrist menu has them with the saved ones.
-  const gamesFolder = createGamesFolder(() => {
-    savedGamesShown = null;
-  });
+  const gamesFolder = createGamesFolder(() => savedGames.stale());
 
   // Saved games: rule sets the agent asked this browser to keep (world/rules/savedGames.ts). The
   // wrist menu has a button for each, which starts or stops it without the agent.
@@ -1827,23 +1828,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     },
     folder: gamesFolder,
     say: showCaption,
-    onChange: () => {
-      savedGamesShown = null;
-    },
   });
-  /** What the wrist menu shows of them on its page; null when it has to be worked out again. */
-  let savedGamesShown: SavedGameInfo[] | null = null;
-  let savedGamesShownAtMs = 0;
-
-  /** Asked every frame, so the list is read at most a few times a second. */
-  function savedGamesMenu(): SavedGameInfo[] {
-    const now = performance.now();
-    if (!savedGamesShown || now - savedGamesShownAtMs > 300) {
-      savedGamesShown = savedGames.list();
-      savedGamesShownAtMs = now;
-    }
-    return savedGamesShown;
-  }
 
   const friendBehaviors = createFriendBehaviors({ connected: () => peerEngines(world.store) !== null, send: (msg) => peer?.sendWorld(msg), games: gamesFolder });
 

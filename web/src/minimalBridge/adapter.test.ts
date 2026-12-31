@@ -316,7 +316,7 @@ describe('the Minimal Bridge link', () => {
       list: () => [],
       friendSets: () => [],
       forget: () => false,
-      saved: async () => [{ name: 'toss', title: 'Ring toss', running: true, folder: true as const }, { name: 'gone', title: 'Gone', running: false, folder: true as const }],
+      saved: async () => [{ name: 'toss', title: 'Ring toss', running: true, in: 'games', folder: true as const }, { name: 'gone', title: 'Gone', running: false, in: 'games', folder: true as const }],
       problems: () => ['games/broken/game.json: it is not JSON'],
     };
     const { mcp } = await setup({ rules });
@@ -324,7 +324,7 @@ describe('the Minimal Bridge link', () => {
     expect(JSON.parse(await answer('rules_list'))).toEqual({
       sets: [],
       friend: [],
-      saved: [{ name: 'toss', title: 'Ring toss', running: true, folder: true }, { name: 'gone', title: 'Gone', running: false, folder: true }],
+      saved: [{ name: 'toss', title: 'Ring toss', running: true, in: 'games', folder: true }, { name: 'gone', title: 'Gone', running: false, in: 'games', folder: true }],
       games_folder_problems: ['games/broken/game.json: it is not JSON'],
     });
     expect(JSON.parse(await answer('rules_unload', { name: 'toss', forget: true }))).toEqual({ unloaded: 'toss', note: expect.stringContaining('games folder') });

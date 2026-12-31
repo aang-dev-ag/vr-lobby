@@ -9,6 +9,8 @@ export interface FolderGameInfo {
   title: string;
   /** Entities with this tag are the game's: they are removed when the player stops it. */
   tag?: string;
+  /** The folder of the Assets tab it names for itself (rules/assetFolders.ts). */
+  in?: string;
 }
 
 export interface FolderGame extends FolderGameInfo {
