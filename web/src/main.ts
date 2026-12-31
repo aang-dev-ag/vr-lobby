@@ -155,7 +155,9 @@ import { listPhysicsEngines } from './world/physics/registry.ts';
 import { encodeBodyStatePackets } from './world/stateCodec.ts';
 import { WorldError, type EntitySpec, type WorldActor, type WorldActorMessage, type WorldChange, type WorldStore } from './world/types.ts';
 import { createFrameSandbox } from './world/rules/frameSandbox.ts';
+import { keepRules, readKeptRules } from './world/rules/keptRules.ts';
 import { createRulesHost } from './world/rules/rulesHost.ts';
+import { createReloadKept } from './live/reloadKept.ts';
 import { checkEmit } from './world/rules/tableRules.ts';
 import { renderRulesPanel } from './world/rules/rulesPanel.ts';
 import { createFriendBehaviors } from './world/friendBehaviors.ts';
@@ -440,7 +442,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   knowPlayers(() => ({ mine: localDisplayName, friend: remoteDisplayName }));
   let remoteMuted = handoff?.state.remoteMuted ?? false;
   let remoteSharing = handoff?.state.remoteSharing ?? false;
-  let micMuted = handoff?.state.micMuted ?? false;
+  // What a reload would otherwise lose of what a live update hands over (live/reloadKept.ts).
+  const reloadKept = createReloadKept(browserKeys, () => window.sessionStorage);
+  let micMuted = handoff ? handoff.state.micMuted : reloadKept.micMuted();
   /** The friend's voice is paused for a game of theirs, as last reported. */
   let remotePausedForGame = false;
   /** Whether a game on this PC has taken over from the lobby's voice chat. */
@@ -1508,7 +1512,16 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   });
   $<HTMLButtonElement>('btn-agent-voice').onclick = () => voicePicker.toggle();
   cleanups.push(() => { voicePicker.dispose(); roomVoices.dispose(); keeping.dispose(); settings.dispose(); });
-  listen('pagehide', () => keeping.save());
+  /** The page is being left. Once, by whichever comes first: `beforeunload` takes apart what `pagehide` would look at. */
+  let left = false;
+  function keepForReload(): void {
+    if (left) return;
+    left = true;
+    keeping.save();
+    keepRules(browserKeys, rulesHost);
+    reloadKept.keepShown({ panel: aiPanel.place, videos: [...new Set([...aiLink.video.wanted, ...screenControls.resume])] });
+  }
+  listen('pagehide', keepForReload);
   // Fetched apart: it is the flat page's Storage drawer only, and the entry chunk has no room.
   void import('./store/controls.ts').then((m) => m.wireStorageControls(showCaption));
 
@@ -1601,8 +1614,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   let aiHostedStatus: string | null = null;
   /** What the player answered already: the question is on the panel and on the page. */
   let aiAnswered: string | null = null;
-  /** The panel was open before a live update: it comes back where it was as soon as the bridge sends it. */
-  let aiPanelBefore: PanelPlace | null = handoff?.state.aiAgent?.panel ?? null;
+  /** The panel was open before a live update or a reload: it comes back where it was as soon as the bridge sends it. */
+  let aiPanelBefore: PanelPlace | null = handoff ? (handoff.state.aiAgent?.panel ?? null) : reloadKept.shown().panel;
   /** The player asked for the hosted agent to be started again; until the bridge says how it is. */
   let aiRestarting = false;
   /** A question to bring in front of the player as soon as they are in VR. */
@@ -1760,9 +1773,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   // --- Rule sets: what the player's agent loaded to run in this page (world/rules/) ---
 
-  let rulesHost = createRules(handoff?.state.rules);
+  // A live update hands them over; a page that starts anew has what this browser kept (world/rules/keptRules.ts).
+  let rulesHost = createRules(handoff ? handoff.state.rules : readKeptRules(browserKeys), !handoff);
 
-  function createRules(saved?: RulesSnapshot): RulesHost {
+  function createRules(saved?: RulesSnapshot, reloaded = false): RulesHost {
     const { store, runtime, media } = world;
     const host = createRulesHost({
       store,
@@ -1776,9 +1790,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       requireAssets: (change) => media.assets.requireKnown(change),
       peerReady: () => peerEngines(store) !== null,
       send: (msg) => peer?.sendWorld(msg),
-      onChange: () => renderAiRules(host),
+      onChange: () => { renderAiRules(host); keepRules(browserKeys, host); },
     });
-    if (saved) host.restore(saved);
+    if (saved) host.restore(saved, { reloaded });
     renderAiRules(host);
     return host;
   }
@@ -3186,7 +3200,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   btnMute.onclick = () => {
     if (gameVoice.paused) gameVoice.keepLobbyVoice();
-    else micMuted = !micMuted;
+    else reloadKept.setMicMuted((micMuted = !micMuted));
     applyVoice();
   };
 
@@ -3743,6 +3757,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   } else {
     setGamesLabel();
     renderGamesDrawer();
+    // As they were before the page was reloaded: the microphone, and the screens of the bridge once it is there.
+    setMuteLabel();
+    screenControls.setResume(reloadKept.shown().videos);
     // The game shelf was on last time: reconnect to the helper if it is still running. If it is
     // not, joining the lobby (a click or key press) starts it.
     if (gamesWanted) syncAgentConnection();
@@ -3817,6 +3834,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   cleanups.push(() => window.clearInterval(telemetryTimer));
 
   listen('beforeunload', () => {
+    keepForReload();
     talk.stop();
     teardownSession();
     agent.disconnect();

@@ -7,9 +7,16 @@ import type { UiContent } from '../ui/elements.ts';
 import { UiWindows } from '../ui/windows.ts';
 
 const WINDOW = 'config';
-/** The largest window there is, this wide in the room. */
+/** As it opens: this wide on its canvas and in the room. */
 const WIDTH_PX = 1600;
 const WIDTH_M = 1.3;
+/**
+ * Pulled by its corner it gets more or less room, with its letters the size they are, as a window on a desktop
+ * does: its rows and cards find their places anew (configContent.ts). The smallest still has a row's control
+ * whole. The largest keeps its canvas, which is painted anew when a setting changes, to about twice the one it
+ * opens with; that this is quick enough on a headset is not measured yet.
+ */
+const LIMITS = { width: [960, 2400], view: [400, 1600] } as const;
 
 export interface ConfigWindow {
   readonly panel: UiWindows;
@@ -20,7 +27,7 @@ export interface ConfigWindow {
 
 export function createConfigWindow(scene: THREE.Scene, onClose: () => void): ConfigWindow {
   // A set of its own, the player's alone: no agent's window op reaches it, and the friend is not shown it.
-  const windows = new UiWindows(undefined, undefined, { widthPx: WIDTH_PX, viewPx: 1100, fixedHeight: true, metresPerPx: WIDTH_M / WIDTH_PX });
+  const windows = new UiWindows(undefined, undefined, { widthPx: WIDTH_PX, viewPx: 1100, fixedHeight: true, metresPerPx: WIDTH_M / WIDTH_PX, resizable: 'reflow', limits: LIMITS });
   scene.add(windows.group);
   return {
     panel: windows,

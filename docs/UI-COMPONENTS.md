@@ -20,7 +20,7 @@ same ones in OpenUI Lang (`window_show`; [windowLibrary.ts](../web/src/ui/openui
 | `Tile` | One choice of several that is known by how it looks: colours, a picture once there is one, and its name ([elements.ts](../web/src/ui/elements.ts)). The game's own code only |
 | `Field` | Text the player types or dictates, with drag-to-select and inline `Clear`/`Done` controls ([field.ts](../web/src/ui/field.ts)); the page puts a real text field behind it ([persona/field.ts](../web/src/persona/field.ts)). The game's own code only |
 | `Status` | What somebody or something is doing |
-| `Flex` | A row or column that says where things stand: gaps, padding, alignment, spare room by `sizing.grow`, sizes of its own ([flex.ts](../web/src/ui/flex.ts)). The lobby's own code only |
+| `Flex` | A row or column that says where things stand: gaps, padding, alignment, spare room by `sizing.grow`, sizes of its own ([flex.ts](../web/src/ui/flex.ts)). A row with `wrap` goes on in further lines with what does not fit, as words do: give its children the `sizing.width` they need at the least, and `grow` to fill their line. The lobby's own code only |
 | `Markdown` | A formatted document with clickable links ([markdown.ts](../web/src/ui/markdown.ts)) |
 | `Html` | HTML and CSS as a still picture; no script, nothing loaded ([html.ts](../web/src/ui/html.ts)) |
 | `Video` | A screen by name (`my-screen`, `friend-screen`, `bridge:<id>`), or an `https` video the player presses to load ([video.ts](../web/src/ui/video.ts)) |
@@ -146,7 +146,7 @@ Options of a `UiWindow` ([window.ts](../web/src/ui/window.ts)):
 |---|---|
 | `onClose` | Has a close button; without it there is none |
 | `sharing` | The caller says whether it is shared (the window then has no picture to mirror); without it `share(on)` does |
-| `resizable` | `'scale'` (all gets larger), `'reflow'` (more room for the content), or `false` |
+| `resizable` | `'scale'` (all gets larger), `'reflow'` (more room for the content, its letters the size they are; chips that no longer fit side by side take a further row), or `false`. Content for a window that reflows is built of rows that `wrap`, so that it finds its places at every width by itself |
 | `widthPx`, `viewPx`, `fixedHeight`, `limits`, `metresPerPx` | Its size |
 | `canvas`, `pressable` | The canvas to paint on, for a page that shows it flat; asked as a press begins, false for a question that has only just come up |
 | `stickToEnd`, `dragScroll` | A transcript; content that is also scrolled by pulling it |

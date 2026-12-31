@@ -41,15 +41,22 @@ export interface ConfigModel {
   note: string;
 }
 
-/** How wide a row's words are at the least, and its controls at their right, in canvas pixels. */
+/** How wide a row's words are at the least, and its controls at their right, in canvas pixels. The narrowest window (configWindow.ts) still has room for the controls. */
 const WORDS_W = 560;
 const CONTROL_W = 820;
+/**
+ * A card is this wide at the least before another stands beside it: a window pulled wide shows its groups side
+ * by side, each with its rows' controls under their words.
+ */
+const CARD_W = 900;
 /** A button that stands next to a row's control. */
 const BESIDE_W = 240;
 /** A name longer than this gets fewer beside it in a row. */
 const LONG_NAME = 16;
 
-const row = (children: readonly UiElement[], align: 'center' | 'stretch' = 'center'): UiElement => ({ type: 'Flex', direction: 'row', children, gap: 16, padding: 0, justify: 'start', align });
+const row = (children: readonly UiElement[], align: 'center' | 'stretch' = 'center', wrap = false): UiElement => ({ type: 'Flex', direction: 'row', children, gap: 16, padding: 0, justify: 'start', align, ...(wrap ? { wrap } : {}) });
+/** The cards of the menu: one under the other, and side by side where the window is wide enough for it. */
+const cardsOf = (cards: readonly UiElement[]): UiElement => row(cards.map((card): UiElement => ({ ...card, sizing: { width: CARD_W, grow: 1 } })), 'stretch', true);
 const column = (children: readonly UiElement[]): UiElement => ({ type: 'Flex', direction: 'column', children, gap: 12, padding: 0, justify: 'start', align: 'stretch' });
 
 function choices(setting: Extract<Setting, { kind: 'choice' }>, actions: ConfigActions): UiElement {
@@ -108,10 +115,15 @@ function control(setting: Setting, model: ConfigModel, actions: ConfigActions): 
 /** `where`: where in the menu it is, said under its name among what a search found. */
 function line(setting: Setting, beside: readonly Setting[], model: ConfigModel, actions: ConfigActions, where?: string): UiElement {
   const words = Column([Text(setting.label), ...(where ? [Label(where, 'accent')] : []), ...(setting.help ? [Label(setting.help)] : [])]);
-  return row([
-    { ...words, sizing: { width: WORDS_W, grow: 1 } },
-    { ...(beside.length ? row([{ ...column([control(setting, model, actions)]), sizing: { grow: 1 } }, ...beside.map((s): UiElement => ({ ...control(s, model, actions), sizing: { width: BESIDE_W } }))]) : column([control(setting, model, actions)])), sizing: { width: CONTROL_W } },
-  ]);
+  // Where the two do not fit side by side, the control goes under its words, as wide as the card.
+  return row(
+    [
+      { ...words, sizing: { width: WORDS_W, grow: 1 } },
+      { ...(beside.length ? row([{ ...column([control(setting, model, actions)]), sizing: { grow: 1 } }, ...beside.map((s): UiElement => ({ ...control(s, model, actions), sizing: { width: BESIDE_W } }))]) : column([control(setting, model, actions)])), sizing: { width: CONTROL_W, grow: 1 } },
+    ],
+    'center',
+    true,
+  );
 }
 
 /** The settings a search goes through: all that the menu shows, with the words they are found by. */
@@ -174,7 +186,7 @@ export function configContent(model: ConfigModel, actions: ConfigActions): UiCon
       ? servicesBody(model.services, model.settings, actions.service, row)
       : [...cards(model.section), ...(model.section === 'setup' ? servicesBody(model.services, model.settings, actions.service, row) : [])];
   return {
-    ...Window('Settings', body),
+    ...Window('Settings', [cardsOf(body)]),
     chips: SECTIONS.map(({ id, label }) => ({ id, label, on: !searching && id === model.section, press: () => actions.section(id) })),
     header: [searchField(model, actions), ...(model.problem ? [Text(model.problem, 'warn')] : []), ...(model.note ? [Text(model.note)] : [])],
   };

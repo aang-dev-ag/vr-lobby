@@ -26,6 +26,7 @@ export const LIST_KEYS: ReadonlyMap<string, ListKey> = new Map([
   ['vr-lobby.personas', { kind: 'persona', idOf: (p) => p.id }],
   ['vr-lobby.placements', { kind: 'placement', idOf: (p) => p.key }],
   ['vr-lobby.saved-games.v1', { kind: 'savedGame', idOf: (g) => g.name }],
+  ['vr-lobby.rule-sets.v1', { kind: 'ruleSet', idOf: (s) => s.name }],
 ]);
 
 /** Of `sessionStorage`, and not something to keep. */
