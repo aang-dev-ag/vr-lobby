@@ -3442,6 +3442,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       gameDesk.focus?.held === true ||
       isHoldingWorldObject() ||
       !talk.idle ||
+      personas.hearing ||
       consoleFlow.armed ||
       sessionStarting ||
       screenControls.picking ||

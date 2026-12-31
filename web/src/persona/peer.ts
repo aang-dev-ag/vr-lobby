@@ -13,6 +13,8 @@ export const CHUNK_CHARS = PERSONA_CHUNK_CHARS;
 const MAX_MESSAGE_CHARS = 8 * 1024 * 1024;
 const MAX_PARTS = Math.ceil(MAX_MESSAGE_CHARS / CHUNK_CHARS);
 const MAX_PENDING = 4;
+/** A message whose pieces stopped coming for this long is taken to have been given up (paced.ts: stallMs). */
+const RECEIVING_MS = 20_000;
 /**
  * The size of the pieces of what is paced: small, so that little is queued, yet large enough that the
  * longest recording stays within MAX_PARTS of a receiver of any build.
@@ -55,6 +57,8 @@ export function createPersonaPeer(opts: PersonaPeerOptions) {
   let proven = false;
   let greeted = false;
   const pending = new Map<number, { parts: string[]; got: number; size: number }>();
+  /** When a piece of a message that is not whole yet last came. */
+  let pieceAt = -Infinity;
   /** One at a time, in the order they came: checking a proof takes a while. */
   let queue: Promise<void> = Promise.resolve();
 
@@ -147,6 +151,10 @@ export function createPersonaPeer(opts: PersonaPeerOptions) {
     get version(): number {
       return version;
     },
+    /** Something large of theirs is arriving in pieces; one that stopped coming does not count for long. */
+    get receiving(): boolean {
+      return pending.size > 0 && Date.now() - pieceAt < RECEIVING_MS;
+    },
     /** Starts, or starts again after this page was renewed. */
     hello,
     send: (message: PeerMessage): void => {
@@ -169,6 +177,7 @@ export function createPersonaPeer(opts: PersonaPeerOptions) {
       if (message.parts.length !== parts || message.parts[part] !== undefined) return queue;
       message.parts[part] = data;
       message.got++;
+      if (parts > 1) pieceAt = Date.now();
       if (message.got < parts) return queue;
       pending.delete(id);
       let parsed: unknown;

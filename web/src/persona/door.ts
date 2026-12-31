@@ -117,6 +117,10 @@ export function createPersonaDoor(page: PersonaPage) {
       compared = on;
       impl?.compare(on);
     },
+    /** What the friend said to a persona here is on its way in (controller.ts): a live update waits for it. */
+    get hearing(): boolean {
+      return impl?.hearing === true;
+    },
     /** Speaking to the friend's puppet `puppet` (controller.ts). */
     friendsListener: (puppet: string): FriendListener | null => impl?.friendsListener(puppet) ?? null,
     /** Its windows, for showing those the player shares to the friend (ui/share.ts). */
