@@ -1,7 +1,6 @@
 import type { PhysicsBackend, PhysicsBackendFactory, PhysicsConfig } from '../types.ts';
 import { createNoneBackend } from './noneBackend.ts';
 import { createRapierBackend } from './rapierBackend.ts';
-import { createSimpleBackend } from './simpleBackend.ts';
 
 const factories = new Map<string, PhysicsBackendFactory>();
 
@@ -23,5 +22,12 @@ export async function createPhysicsBackend(config: PhysicsConfig): Promise<Physi
 }
 
 registerPhysicsBackend('none', async () => createNoneBackend());
-registerPhysicsBackend('simple', async (config) => createSimpleBackend(config));
+// Fetched when a room first uses it, like Rapier: the main bundle has no room for it. Only the world waits.
+registerPhysicsBackend('simple', async (config) => {
+  const { createSimpleBackend } = await import('./simpleBackend.ts').catch((err: unknown) => {
+    console.warn('[vr-lobby] the simple physics engine could not be loaded:', err);
+    throw err;
+  });
+  return createSimpleBackend(config);
+});
 registerPhysicsBackend('rapier', createRapierBackend);

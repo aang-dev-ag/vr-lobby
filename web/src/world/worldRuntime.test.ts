@@ -28,6 +28,7 @@ function makeSide(peer: number, physics = EARTH, wire?: { send: (m: unknown) => 
   const statuses: WorldRuntimeStatus[] = [];
   const bodies = new Map<string, WorldBody>();
   let last: PhysicsBackend | null = null;
+  let asked = 0;
   const runtime = createWorldRuntime({
     store,
     localPeerId: peer,
@@ -37,13 +38,15 @@ function makeSide(peer: number, physics = EARTH, wire?: { send: (m: unknown) => 
     peerEngines: () => wire?.peerEngines ?? null,
     createBackend: async (config) => {
       if (wire?.engines && !wire.engines.includes(config.engine)) throw new Error(`unknown physics engine "${config.engine}"`);
+      const request = ++asked;
       const backend = await createPhysicsBackend(config);
       const add = backend.addBody.bind(backend);
       backend.addBody = (id, body, ...rest) => {
         bodies.set(id, body);
         add(id, body, ...rest);
       };
-      last = backend;
+      // An engine asked for earlier may load after a later one; the runtime throws that one away.
+      if (request === asked) last = backend;
       return backend;
     },
   });
