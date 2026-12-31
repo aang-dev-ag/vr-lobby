@@ -368,6 +368,8 @@ export interface SpeechHost extends Pick<AgentLink, 'canListen'> {
 export interface SpeechCallbacks {
   /** The page's `speak` op. */
   play: (args: PageOps['speak']['args']) => Promise<PageOps['speak']['result']>;
+  /** Something an agent said was not turned into sound, and why, in words for the player. */
+  unspoken?: (why: string, about: { agent?: AgentRef; convo?: string }) => void;
 }
 
 export interface LinkReaderHost extends Pick<AgentLink, 'canFetchLinks' | 'fetchLink' | 'openLinkExternal'> {

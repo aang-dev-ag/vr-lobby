@@ -173,8 +173,6 @@ export interface SpeakerOptions extends SpeechCallbacks {
   transport: MinimalTransport;
   dsp: SpeechDsp;
   prefs: () => MinimalBridgePrefs;
-  /** Something could not be turned into sound, and so was not heard. */
-  onFailed?: (error: unknown, about: About) => void;
 }
 
 export interface Speaker {
@@ -186,9 +184,13 @@ export interface Speaker {
 
 const speakerOf = ({ convo, agent }: About): string => convo ?? agent?.id ?? '';
 
+export const NO_VOICE = 'Not spoken: no voice is chosen. Pick one under Bridge, Configure, Agent voice.';
+
 export function createSpeaker(options: SpeakerOptions): Speaker {
   let waiting: Said[] = [];
   let busy = false;
+  /** That no voice is chosen was said: not again for every line, until one is. */
+  let toldNone = false;
   /** Grow with a `stop` of all, or of one speaker: what was being made then is not played. */
   let generation = 0;
   const stops = new Map<string, number>();
@@ -201,10 +203,13 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
   const say = async (said: Said, mine: string): Promise<number | null> => {
     const prefs = options.prefs().tts;
     if (!prefs || options.transport.state !== 'connected') return null;
-    const sound = await synthesize({ transport: options.transport, dsp: options.dsp, prefs, text: said.words, voice: said.voice ?? prefs.voice });
+    const sound = await synthesize({ transport: options.transport, dsp: options.dsp, prefs, text: said.words, voice: said.voice ?? prefs.voice }).catch((err: unknown) => {
+      options.unspoken?.(`Not spoken: the voice “${prefs.source}” failed (${err instanceof Error ? err.message : String(err)}).`.slice(0, 300), said.about);
+      throw err;
+    });
     if (mine !== stampOf(said.about)) return null;
     const played = await options.play({ ...sound, ...said.about });
-    const seconds = played?.seconds;
+    const seconds = played && 'seconds' in played ? played.seconds : undefined;
     return typeof seconds === 'number' && seconds >= 0 && seconds < 600 ? seconds : said.words.length / CHARS_PER_SECOND;
   };
 
@@ -241,7 +246,6 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
         }
       } catch (err) {
         console.warn('[vr-lobby] it could not be spoken', err);
-        options.onFailed?.(err, said.about);
       }
       said.done();
     }
@@ -256,7 +260,13 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
   return {
     speak(text, about = {}, voice) {
       const { id, parts } = Sentences.split(text);
-      if (!parts.length || !options.prefs().tts) return Promise.resolve();
+      if (!parts.length) return Promise.resolve();
+      if (!options.prefs().tts) {
+        if (!toldNone) options.unspoken?.(NO_VOICE, about);
+        toldNone = true;
+        return Promise.resolve();
+      }
+      toldNone = false;
       const all = parts.map(
         (words) => new Promise<void>((done) => waiting.push({ answer: id, words, about, voice, done })),
       );

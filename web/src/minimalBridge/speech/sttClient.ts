@@ -2,7 +2,6 @@
  * The speech of the Minimal Bridge: the page's own `ListenStream`, whose socket is here and not at
  * a bridge, and the voices (ttsClient.ts).
  */
-import type { AgentRef } from '../../world/agentChat.ts';
 import { ListenStream, type ListenSocket } from '../../audio/listenStream.ts';
 import type { ListenEvent } from '../../world/bridgeV2.ts';
 import type { Manifest } from '../wire.ts';
@@ -18,8 +17,6 @@ export interface SpeechHostOptions extends SpeechCallbacks {
   prefs: () => MinimalBridgePrefs;
   dsp?: SpeechDsp;
   timing?: Partial<SttTiming>;
-  /** Something an agent said could not be turned into sound. */
-  onVoiceFailed?: (error: unknown, about: { agent?: AgentRef; convo?: string }) => void;
 }
 
 /** Whether the manifest has what the preference names. */
@@ -116,7 +113,7 @@ export function createSpeechHost(options: SpeechHostOptions): SpeechHost {
     dsp,
     prefs: options.prefs,
     play: options.play,
-    ...(options.onVoiceFailed ? { onFailed: options.onVoiceFailed } : {}),
+    ...(options.unspoken ? { unspoken: options.unspoken } : {}),
   });
   const recordings = new Set<ListenStream>();
   const canListen = (): boolean => options.transport.state === 'connected' && sttAvailable(options.transport.manifest, options.prefs().stt);

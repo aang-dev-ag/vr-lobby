@@ -13,6 +13,26 @@ export const TALK_ONSET_MS = 350;
 /** And they are done once it has been quiet this long: a breath between two sentences is not the end. */
 export const TALK_RELEASE_MS = 1200;
 
+/**
+ * Agents wait this long at most for what a microphone hears without a break. More is not somebody talking to be
+ * waited for: music, a game's sound or a noisy room, which would keep every agent silent with nothing to show why.
+ */
+export const TALK_HOLD_MAX_MS = 8_000;
+
+/** Whether talk still holds the agents back: not once it has gone on for too long, until it has been quiet. */
+export class TalkHold {
+  private since: number | null = null;
+
+  holds(talking: boolean, nowMs: number): boolean {
+    if (!talking) {
+      this.since = null;
+      return false;
+    }
+    this.since ??= nowMs;
+    return nowMs - this.since < TALK_HOLD_MAX_MS;
+  }
+}
+
 /** Whether the player talks: the talk control is held, or the microphone hears them. */
 export interface TalkSigns {
   held: boolean;
@@ -22,12 +42,24 @@ export interface TalkSigns {
 export class PlayerTalking {
   private heardSince: number | null = null;
   private lastMs = -Infinity;
+  private heldMs = -Infinity;
+  private readonly hold = new TalkHold();
 
   /** What shows of it now. A page that stops saying so is taken to be quiet after a while. */
   hear({ held, heard }: TalkSigns, nowMs: number): void {
     this.heardSince = heard ? (this.heardSince ?? nowMs) : null;
     const goesOn = this.heardSince !== null && (this.now(nowMs) || nowMs - this.heardSince >= TALK_ONSET_MS);
     if (held || goesOn) this.lastMs = nowMs;
+    if (held) this.heldMs = nowMs;
+  }
+
+  /**
+   * Whether agents wait for this player now: while the talk control is held, however long, and for what the
+   * microphone hears only as long as `TALK_HOLD_MAX_MS`.
+   */
+  holds(nowMs: number): boolean {
+    const heard = this.hold.holds(this.now(nowMs), nowMs);
+    return nowMs - this.heldMs < TALK_RELEASE_MS || heard;
   }
 
   now(nowMs: number): boolean {

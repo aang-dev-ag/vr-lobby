@@ -16,8 +16,8 @@ export interface AgentVoicesOptions {
   play: SpeechCallbacks['play'];
   /** Null for a page without personas. */
   personas: () => Pick<MinimalPersonaHost, 'speak' | 'voiceOffer'> | null;
-  /** Shows the player a line of the agent's that is not spoken: why its voice is not heard. */
-  tell?: (text: string, agent: AgentRef, convo?: string) => void;
+  /** Leaves the player a line saying why a voice is not the one they expect (hosts.ts, `voiceNote`). */
+  unspoken?: SpeechCallbacks['unspoken'];
 }
 
 export interface AgentVoices {
@@ -28,8 +28,6 @@ export interface AgentVoices {
    */
   hush(key: string, untilTurn: boolean): void;
   unhush(key: string): void;
-  /** The usual voice could not say something of this agent's: the player is shown why. */
-  failed(error: unknown, about: { agent?: AgentRef; convo?: string }): void;
   /** Chooses `voice` for the caller ("": its usual one again; none: nothing changes) and says how it stands. */
   choose(caller: { id: string; convo?: string }, voice?: string): Promise<{ voice: string | null; voices: string[] }>;
 }
@@ -39,22 +37,11 @@ const warn = (what: string) => (error: unknown): void => console.warn(`[vr-lobby
 /** A conversation keeps its choice whatever its agent is called; a program of its own has its id. */
 const keyOf = (id: string, convo?: string): string => convo ?? id;
 
-/** The same reason is not shown again so soon: a long answer fails once for each of its sentences. */
-const SAME_REASON_MS = 60_000;
+const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error)).replace(/\p{Cc}+/gu, ' ');
 
-const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error)).replace(/\p{Cc}+/gu, ' ').slice(0, 300);
-
-export function createAgentVoices({ speech, catalog, prefs, play, personas, tell }: AgentVoicesOptions): AgentVoices {
-  const told = new Map<string, { text: string; at: number }>();
-  const show = (text: string, agent: AgentRef | undefined, convo?: string): void => {
-    if (!agent || !tell) return;
-    const key = keyOf(agent.id, convo);
-    const last = told.get(key);
-    if (last?.text === text && Date.now() - last.at < SAME_REASON_MS) return;
-    told.set(key, { text, at: Date.now() });
-    tell(text, agent, convo);
-  };
-
+export function createAgentVoices({ speech, catalog, prefs, play, personas, unspoken }: AgentVoicesOptions): AgentVoices {
+  /** Why each one's own voice last failed: said once, and again after it worked or the reason changed. */
+  const ownFailed = new Map<string, string>();
   const chosen = new Map<string, string>();
   const hushed = new Set<string>();
   /** How often each was cut off: a sound asked for before the last time is not played. */
@@ -79,7 +66,6 @@ export function createAgentVoices({ speech, catalog, prefs, play, personas, tell
       speech.stopSpeaking(key);
     },
     unhush: (key) => void hushed.delete(key),
-    failed: (error, about) => show(`(You cannot hear me: ${reasonOf(error)})`, about.agent, about.convo),
 
     aloud: (text, agent, convo) => {
       const key = keyOf(agent.id, convo);
@@ -96,13 +82,16 @@ export function createAgentVoices({ speech, catalog, prefs, play, personas, tell
       if (!own) return usually();
       void own.then(
         async (sound) => {
+          ownFailed.delete(key);
           if (cuts.get(key) !== cut) return;
           if (sound.audio_b64 && sound.mime) await play({ audio_b64: sound.audio_b64, mime: sound.mime, agent, convo }).catch(warn('a persona could not be heard'));
         },
         // Its voice's source is gone or does not speak: heard in the usual voice rather than not at all.
         (error: unknown) => {
           warn('a persona’s own voice failed')(error);
-          show(`(My own voice is not working, so you hear the usual one: ${reasonOf(error)})`, agent, convo);
+          const why = `Its own voice failed, so you hear the usual one (${reasonOf(error)}).`.slice(0, 300);
+          if (ownFailed.get(key) !== why) unspoken?.(why, about);
+          ownFailed.set(key, why);
           if (cuts.get(key) !== cut) return;
           void speech.speak(text, about).catch(warn('it could not be spoken'));
         },

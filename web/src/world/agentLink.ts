@@ -94,7 +94,7 @@ export interface PageOps {
   asset_list: { args: Record<string, never>; result: AssetListing };
   play_sound: { args: { id: string; stop?: boolean }; result: Record<string, never> };
   /** The sound of what an agent just said, made by the bridge: played from its body's head (world/agentVoice.ts). */
-  speak: { args: { audio_b64: string; mime: string; agent?: AgentRef; convo?: string }; result: { seconds: number; from: 'body' | 'nowhere'; waiting: number } };
+  speak: { args: { audio_b64: string; mime: string; agent?: AgentRef; convo?: string }; result: { seconds: number; from: 'body' | 'nowhere'; waiting: number } | { muted: true } };
   /** `view` defaults to `player`, `width` (256 to 1024, 4:3) to 768. */
   screenshot: { args: { view?: CaptureView; width?: number }; result: Screenshot };
   // Puppets (main.ts `puppetOps`, passed via `asyncOps`; docs/EMBODIED-AGENTS.md).
@@ -288,6 +288,8 @@ export interface AgentLinkOptions {
   onUi?: (frame: UiFrame) => void;
   /** Takes a picture of the panel; null when that cannot be done here. Without it the page does not know the op. */
   takeUiScreenshot?: (width: number) => UiScreenshot | null;
+  /** The lobby's own sound, which a screen that is heard from where it stands needs kept on the headset. */
+  lobbyAudio?: () => Promise<AudioContext>;
   /** For tests. */
   WebSocket?: new (url: string, protocols?: string[]) => AgentSocket;
   listenSocket?: ListenOptions['connect'];

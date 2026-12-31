@@ -5,7 +5,7 @@
  */
 import type { AgentInfo, AgentRef, ChatMessage } from '../world/agentChat.ts';
 import { HOSTED_AGENT_ID } from '../world/agentChat.ts';
-import type { AgentLinkOptions, PlayerRequest, IdeasSource } from '../world/agentLink.ts';
+import type { AgentLinkOptions, PageOps, PlayerRequest, IdeasSource } from '../world/agentLink.ts';
 import type { OpCaller } from '../world/agentBodies.ts';
 import { createSettingsTools, isSettingsTool, type SettingsAccess } from './assistant/settingsTools.ts';
 import { assistantPersona } from './assistant/template.ts';
@@ -112,6 +112,8 @@ const wordsOf = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{
 
 const warn = (what: string) => (error: unknown): void => console.warn(`[vr-lobby] ${what}`, error);
 
+const VOICES_MUTED = 'Not heard: persona voices are muted. Turn them on under Room, Persona voices.';
+
 export async function createHosts(options: HostsOptions): Promise<Hosts> {
   const { page, ops, primary, storage, prefs } = options;
   const dsp = options.onLinkDsp ?? createSpeechDsp();
@@ -149,11 +151,32 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
   /** A tag is made by the page for one process, whichever bridge runs it. */
   const convoOf = (session: McpSession): string | null => (session.tag !== undefined ? (acp?.convoOfMcpTag(session.tag) ?? null) : null);
 
+  /** What each speaker was last told of its voice: said once, and again only after it was heard or the reason changed. */
+  const voiceTold = new Map<string, string>();
+  /**
+   * A line that the player did not hear leaves a line in its conversation saying why (null: it was heard), so
+   * that a voice which is muted, not chosen or broken does not look like an agent that says nothing.
+   */
+  const voiceNote = (why: string | null, about: { agent?: AgentRef; convo?: string }): void => {
+    const key = about.convo ?? about.agent?.id ?? '';
+    if (why === null) return void voiceTold.delete(key);
+    if (voiceTold.get(key) === why) return;
+    voiceTold.set(key, why);
+    mcp.hub.chat.add({ from: 'player', event: 'Lobby', text: why, ...(about.agent ? { agent: about.agent } : {}), ...(about.convo !== undefined ? { convo: about.convo } : {}) });
+  };
+
   const play = async (args: Parameters<Parameters<typeof createSpeechHost>[0]['play']>[0]) => {
     const speak = page.asyncOps?.['speak'];
     if (!speak) return { seconds: 0, from: 'nowhere' as const, waiting: 0 };
     const agent = args.agent;
-    return (await speak({ ...args, ...(agent ? { by: agent.id } : {}) })) as { seconds: number; from: 'body' | 'nowhere'; waiting: number };
+    try {
+      const played = (await speak({ ...args, ...(agent ? { by: agent.id } : {}) })) as PageOps['speak']['result'];
+      voiceNote('muted' in played ? VOICES_MUTED : null, args);
+      return played;
+    } catch (error) {
+      voiceNote(`Not heard: ${error instanceof Error ? error.message : String(error)}.`.slice(0, 300), args);
+      throw error;
+    }
   };
 
   // Voice engines and other servers that run only while they are used; the catalog's looking starts none.
@@ -163,7 +186,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       void catalog.refresh({ voices: true, mcp: false });
     },
   });
-  const speech = createSpeechHost({ transport: servers.transport, prefs, play, dsp, onVoiceFailed: (error, about) => voices.failed(error, about) });
+  const speech = createSpeechHost({ transport: servers.transport, prefs, play, dsp, unspoken: voiceNote });
   const catalog = createOfferCatalog({
     transport: federated,
     storage,
@@ -171,9 +194,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     onChange: () => personas?.refresh(),
   });
 
-  const voices = createAgentVoices({ speech, catalog, prefs, play, personas: () => personas,
-    tell: (text, agent, convo) => void mcp.hub.chat.add({ from: 'agent', text, agent, ...(convo !== undefined ? { convo } : {}) }),
-  });
+  const voices = createAgentVoices({ speech, catalog, prefs, play, personas: () => personas, unspoken: voiceNote });
   const aloud = voices.aloud;
 
   const isAssistant = (convo: string | null | undefined): boolean => convo != null && personas?.of(convo)?.persona.id === ASSISTANT_ID;
@@ -520,6 +541,8 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     transport: primary,
     storage,
     onChange: (state) => page.onVideo?.(state),
+    onSoundProblem: options.onHostedChange,
+    ...(page.lobbyAudio ? { audio: page.lobbyAudio } : {}),
     ...(page.createPeer ? { createPeer: page.createPeer } : {}),
   });
 

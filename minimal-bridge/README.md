@@ -85,11 +85,23 @@ A change takes effect when the screen is shown next: close it and show it again.
 | Choice | The sharer hears their screen | Use it when |
 |---|---|---|
 | On: this PC’s screen | from the PC itself, as usual | the default: nothing on the PC changes |
-| On: this PC, from the screen | from the screen in the room | a headset on this PC, with Sunshine or Apollo on it |
+| On: this PC, from the screen | from the screen in the room | a trial, offered only where it was turned on (below): a headset on this PC, with Sunshine or Apollo on it |
 | On: another PC’s screen | from the screen in the room | the screen is another computer’s |
 | Off | from the PC itself; the friend hears nothing | |
 
 ### Heard from the screen
+
+**A trial, off by default.** On 2026-12-30 it left a player hearing nothing at all, the friend's voice included: the
+host had made the virtual device the default and the lobby was not on the headset. The choice is therefore offered
+only in a browser where it was turned on, with `?screen-sound=room` in the lobby's address or
+`localStorage['vr-lobby.screen-sound-from-screen'] = '1'`; anywhere else a stored "from the screen" is plain "On:
+this PC’s screen". Try it with someone at the PC who can pick the headset again in Windows.
+
+The page asks the host to be silent only after it has put the lobby on the headset and seen it there
+(`holdHeadset`, `web/src/audio/lobbyOutput.ts`), looks again whenever the devices change and twice a second, and
+when the lobby is no longer there it shows the screen again at once with the PC playing its own sound, says so with
+the bridge's settings, and does not try again until the page is loaded anew. What it can see is which device the
+browser says the lobby is on, not whether sound comes out of it.
 
 The page asks the host not to play its sound (Moonlight's "mute host audio"). Sunshine or Apollo then makes a virtual
 device the Windows default for as long as the stream runs, captures that one, and puts the old default back. The page
@@ -107,7 +119,7 @@ Set up, on the PC that shares:
 4. **Screen sound: On: this PC, from the screen**, then show the screen.
 
 Check it: with the screen up, **Settings > System > Sound** shows the virtual device as the output, and music on the PC
-comes from the screen. If the page cannot keep the lobby on the headset, it says so and leaves the PC playing as before.
+comes from the screen. If the page cannot put or keep the lobby on the headset, it says so and has the PC play as before.
 If the default does not change, the page carries on as "On: this PC’s screen".
 
 - A program set to a particular output (in itself, or in Windows' volume mixer) does not follow the default: it stays
@@ -178,8 +190,9 @@ has `stdio-bytes` (0.1.4 does) is enough, and the page decides when ([endpointSe
   after the program's `grace_ttl_s` (60 s unless set); and with the bridge, at once, with everything it started
   (a job object on Windows, a process group elsewhere). A reloaded page takes the running engine up again.
 - **Started again** on the next use, also when it died by itself.
-- **When it cannot be started** (the program is not found, it ends at once, it does not answer within 30 s), the
-  agent's chat says why, with the end of what the program wrote, and a persona is heard in the usual voice meanwhile.
+- **When it cannot be started** (the program is not found, it ends at once, it does not answer within 30 s), a
+  "Lobby" line in the agent's conversation says why, with the end of what the program wrote, once until the voice works
+  again. A persona is heard in the usual voice meanwhile.
 - The program has no window, and its command comes from `config.toml` alone: the page can only ask for an `id`.
 - Looking up which voices a source has (the Bridge menu) starts nothing: a stopped engine shows the voices it had
   when it last ran.

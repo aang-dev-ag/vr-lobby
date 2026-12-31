@@ -1931,6 +1931,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       ...questions.link,
       takeScreenshot,
       onVideo: (video) => screenControls.onBridgeVideo(video),
+      lobbyAudio: () => voiceEngine.ensureContext(),
       rules: {
         load: (args) => savedGames.load(args),
         unload: (name) => rulesHost.unload(name),
