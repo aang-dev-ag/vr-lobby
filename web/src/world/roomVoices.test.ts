@@ -37,7 +37,7 @@ function room(stored: string | null = '1') {
     callerOf: () => ({ by: 'a1' }),
     bodyOf: () => 'p1',
     hasPuppet: (puppet) => puppet === 'p1',
-    slapped: (puppet, own, player) => state.slaps.push([puppet, own, player]),
+    slapped: (puppet, own) => state.slaps.push([puppet, own]),
     stored: { read: () => state.stored, write: (value) => (state.stored = value) },
     button: { classList: { toggle: () => {} }, textContent: '', onclick: null } as unknown as HTMLButtonElement,
     now: () => state.time,
@@ -59,7 +59,7 @@ describe('the voices of the room', () => {
     await coming;
     expect(sources.map((s) => s.stopped)).toEqual([true]);
     expect(voices.agentVoice.speaking).toEqual([]);
-    expect(state.slaps).toEqual([['p1', true, 'mine']]);
+    expect(state.slaps).toEqual([['p1', true]]);
   });
 
   it('takes the friend’s slap on one of this side’s as one of its own, and says so back', async () => {
@@ -68,7 +68,7 @@ describe('the voices of the room', () => {
     await voices.speakOp({ audio_b64: 'UklGRg==' });
     voices.share.handleMessage({ type: 'world_hush', actor: 'p1', yours: true });
     expect(sources[0].stopped).toBe(true);
-    expect(state.slaps).toEqual([['p1', true, 'friend']]);
+    expect(state.slaps).toEqual([['p1', true]]);
     expect(sent).toContainEqual({ type: 'world_hush', actor: 'p1' });
   });
 

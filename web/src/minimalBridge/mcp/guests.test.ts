@@ -7,7 +7,6 @@ function guests(stored: StoredGuest[] = []) {
     send: vi.fn<ThreadLink['send']>(async () => undefined),
     settle: vi.fn<ThreadLink['settle']>(async () => undefined),
     look: vi.fn<ThreadLink['look']>(async () => 'idle'),
-    interrupt: vi.fn<ThreadLink['interrupt']>(async () => undefined),
   };
   const options: GuestOptions = { stored, save: vi.fn(), link };
   return { options, link };
@@ -137,17 +136,5 @@ describe('what T3 Code is asked', () => {
       ['t3_thread_organize', { threadId: 't-1', action: 'settle' }],
     ]);
     await expect(createThreadLink({ endpoint: () => null, open: async () => call }).send({ thread_id: 't' }, 'x')).rejects.toThrow('no endpoint');
-  });
-});
-
-describe('a slap on the puppet of a thread', () => {
-  it('stops the thread’s run, and says who did it', async () => {
-    const r = await room();
-    await r.call(join.name, join.args);
-    const id = r.hub.agents()[0].id;
-    r.hub.interrupt(id, 'mine');
-    expect(r.link.interrupt).toHaveBeenCalledWith({ thread_id: 't-1' }, expect.stringContaining('slapped your puppet'));
-    r.hub.interrupt('a99', 'mine');
-    expect(r.link.interrupt).toHaveBeenCalledTimes(1);
   });
 });

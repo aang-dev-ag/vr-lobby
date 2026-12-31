@@ -132,9 +132,6 @@ export interface LobbyHub extends McpLifecycle {
   agents(): AgentInfo[];
   /** What the player typed or said: into the conversation, and on to the agent it is for. */
   playerRequest(request: PlayerMessage): void;
-  /** A player slapped its puppet: a T3 Code thread's run is stopped. Another program's cannot be. */
-  interrupt(agent: string, player: PlayerSide): void;
-  /** A rule set asks an agent to take a turn. */
   wake(wake: { text: string; rules: string; peer_id: number; player?: PlayerSide; at_ms: number; to?: string; convo?: string }): void;
   /** The next request for `agent`, or null after `timeoutMs` or once `signal` aborts. */
   nextRequest(agent: string, timeoutMs: number, signal: AbortSignal): Promise<Delivery | null>;
@@ -615,16 +612,6 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
     },
     agents: list,
     playerRequest: (request) => deliver(request),
-
-    interrupt(id, player) {
-      const agent = [...agents.values()].find((a) => a.id === id);
-      if (!agent?.thread || !options.guests) return;
-      delete agent.awaiting;
-      announce();
-      options.guests.link.interrupt(agent.thread, `${playerName(player)} slapped your puppet in the VR lobby, to stop you.`).catch((error: unknown) => {
-        chat.add({ from: 'agent', text: `The thread was not stopped. ${sendFailure(error)}`, agent: { id, name: 'T3 Code' } });
-      });
-    },
     wake(wake) {
       if (!RULES_NAME.test(wake.rules)) return;
       const convo = wake.convo !== undefined && CONVO_KEY.test(wake.convo) ? wake.convo : undefined;

@@ -1494,10 +1494,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     hasPuppet: (puppet) => actors.has(puppet),
     stored: { read: () => readStored(AGENT_VOICES_KEY), write: (value) => writeStored(AGENT_VOICES_KEY, value) },
     button: btnAgentVoices,
-    slapped: (puppet, own, player) => {
+    slapped: (puppet, own) => {
       actorView.hush(puppet, !own);
       const key = own ? agentBodies.keyOf(puppet) : undefined;
-      if (key !== undefined) aiLink.interrupt(key, player);
+      if (key !== undefined) aiLink.interrupt(key);
       playEarcon(voiceEngine.audioContext, 'stop');
     },
   });

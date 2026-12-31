@@ -9,7 +9,6 @@ import type { Vec3Tuple } from '../protocol/packets.ts';
 import { AgentVoice, VOICE_MAX_BYTES, type Gaze } from './agentVoice.ts';
 import { WorldError, type WorldVoiceMessage } from './types.ts';
 import { VoiceShare } from './voiceShare.ts';
-import type { PlayerSide } from '../ui/guest.ts';
 
 /** Who speaks: one of this side's agents (its conversation's key or its id), a puppet of this side by its id, or a puppet of the friend's. */
 export type VoiceOf = { kind: 'agent' | 'puppet' | 'their'; id: string };
@@ -34,11 +33,8 @@ export interface RoomVoicesOptions {
   hasPuppet: (puppet: string) => boolean;
   /** '1': the player hears puppets' voices. Anything else, and at first: muted. */
   stored: { read: () => string | null; write: (value: string) => void };
-  /**
-   * A puppet was slapped, this side's (`own`) or the friend's, by `player`: take its words away, and stop its
-   * agent where it is this side's.
-   */
-  slapped: (puppet: string, own: boolean, player: PlayerSide) => void;
+  /** A puppet was slapped, this side's (`own`) or the friend's: take its words away, and quiet its agent where it is this side's. */
+  slapped: (puppet: string, own: boolean) => void;
   /** The page's button for the switch. */
   button: HTMLButtonElement;
   now?: () => number;
@@ -76,7 +72,7 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
       void agentVoice.speak(`${THEIR_VOICE}${actor}`, bytes).catch(() => undefined);
     },
     hushed: (actor, own) => {
-      hush(actor, own, 'friend');
+      hush(actor, own);
       // The friend slapped one of this side's: they are told it is silent, and what was still on its way stops.
       if (own) share.hush(actor, true);
     },
@@ -92,10 +88,10 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
     });
   };
 
-  /** A slap on a puppet, by `player`: silent for both, and the side it belongs to stops its agent. */
-  function hush(puppet: string, own: boolean, player: PlayerSide): void {
+  /** A slap on a puppet: silent for both, and the side it belongs to tells its agent's link. */
+  function hush(puppet: string, own: boolean): void {
     silence(puppet, own);
-    opts.slapped(puppet, own, player);
+    opts.slapped(puppet, own);
   }
 
   function set(next: boolean): void {
@@ -178,7 +174,7 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
 
     /** This player slapped that puppet. */
     slap(puppet: string, own: boolean): void {
-      hush(puppet, own, 'mine');
+      hush(puppet, own);
       share.hush(puppet, own);
     },
 

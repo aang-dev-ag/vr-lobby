@@ -394,8 +394,11 @@ export interface AgentLink {
   readonly canControlConvo: boolean;
   /** Stops the hosted agent's turn. */
   cancelAgent(): boolean;
-  /** A player slapped a puppet (`key`: its conversation or its agent): stops what that one is generating. */
-  interrupt(key: string, player: PlayerSide): void;
+  /**
+   * A player slapped a puppet (`key`: its conversation or its agent): stops what a hosted one is generating.
+   * A T3 Code thread is left at work.
+   */
+  interrupt(key: string): void;
   /** Starts the hosted agent again after it has ended. */
   restartAgent(): boolean;
   /** Stops a conversation (cancels its active turn and pauses queued prompts/wakes). Falls back on older bridges. */
