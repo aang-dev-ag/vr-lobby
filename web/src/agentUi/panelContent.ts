@@ -433,9 +433,6 @@ function footer(input: ContentInput, acts: PanelActs): UiElement[] {
   return out;
 }
 
-/** Whether the line over the content shows all of `text`, not cut to fit. */
-export const statusWhole = (text: string, measure: Measure): boolean => fitText(text, TYPE.body, INNER_PX, measure) === text;
-
 function statusWordOf(agent: HostedAgent | null): { text: string; tone: Tone } {
   if (!agent) return { text: 'not connected', tone: 'muted' };
   if (agent.paused) {

@@ -20,6 +20,7 @@ function page() {
     friendName: () => 'Ann',
     bodyOf: () => undefined,
     say: (text) => said.push(text),
+    friendAgentSays: () => {},
   });
   vi.unstubAllGlobals();
   return { ...made, sent, said, scene };

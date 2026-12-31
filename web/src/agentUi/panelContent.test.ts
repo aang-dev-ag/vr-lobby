@@ -3,7 +3,7 @@ import { MIN_CONTROL } from '../ui/flex.ts';
 import { layoutElements, slideTo, type Hit, type Layout, type Op } from '../ui/layout.ts';
 import type { Measure } from '../ui/text.ts';
 import { PALETTE, SPACE, TYPE } from '../ui/theme.ts';
-import { PANEL_PX, SCALE, panelContent, statusWhole } from './panelContent.ts';
+import { PANEL_PX, SCALE, panelContent } from './panelContent.ts';
 import { COUNTER_PANEL, COUNTER_STATE, LONG_PANEL, LONG_STATE, PERMISSION_AGENT, TIMER_PANEL, TIMER_STATE } from './samples.ts';
 import { NO_ACTS, contentOf, lay, measure, panelOf } from './testHelpers.testhelper.ts';
 import { readAgent, readPanel } from './types.ts';
@@ -338,7 +338,5 @@ describe('the frame', () => {
     const tail = line({ text: `${long}END`, dim: true, tail: true });
     expect(tail.text.startsWith('…') && tail.text.endsWith('END')).toBe(true);
     expect(tail.color).toBe(PALETTE.muted);
-    expect(statusWhole('Done.', measure)).toBe(true);
-    expect(statusWhole('word '.repeat(40), measure)).toBe(false);
   });
 });

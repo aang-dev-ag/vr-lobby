@@ -4,6 +4,7 @@ import { fieldTarget, type FieldElement } from '../audio/dictation.ts';
 import { asGuest, guestActing } from '../ui/guest.ts';
 import type { UiContent, UiElement } from '../ui/elements.ts';
 import type { PageMessage, Prompt } from '../world/bridgeV2.ts';
+import { createPersonaPeer } from './peer.ts';
 import { loadPersonKey } from './identity.ts';
 import type { StateMessage } from './instances.ts';
 import { CHARACTER_OPENING } from './character.ts';
@@ -126,6 +127,7 @@ async function page(options: Partial<Parameters<typeof createPersonas>[0]> = {})
     friendName: () => 'Ann',
     sendBridge: (frame) => sent.push(frame) > 0,
     say: () => {},
+    friendAgentSays: () => {},
     now: () => time,
     ...options,
   });
@@ -335,6 +337,47 @@ describe('what is typed to the friend’s persona', () => {
       { type: 'persona.say', persona_id: 'abcd1234', text: 'from the host' },
       { type: 'persona.say', persona_id: 'abcd1234', text: 'from the friend', own: true },
     ]);
+  });
+  it('is handed on as what it says, not as a line of this page', async () => {
+    const wire: Array<() => Promise<void> | void> = [];
+    const prints = ['sha-256 aa:bb', 'sha-256 cc:dd'];
+    const said: unknown[][] = [];
+    const lines: string[] = [];
+    let kept: CryptoKeyPair | undefined;
+    const key = () => loadPersonKey({ load: async () => kept, save: async (pair) => void (kept = pair) });
+    const theirs = createPersonaPeer({
+      key: await key(),
+      send: (chunk) => wire.push(() => t.personas.receive(chunk)),
+      fingerprints: () => prints,
+      onProven: () => {},
+      onMessage: () => {},
+    });
+    kept = undefined;
+    const t = await page({
+      key: key(),
+      sendPeer: (chunk) => wire.push(() => theirs.receive(chunk)),
+      fingerprints: () => [...prints].reverse(),
+      say: (text) => lines.push(text),
+      friendAgentSays: (...what) => said.push(what),
+    });
+    const settle = async (): Promise<void> => {
+      for (let quiet = 0; quiet < 5; quiet++) {
+        while (wire.length > 0) {
+          await wire.shift()!();
+          quiet = 0;
+        }
+        await new Promise((done) => setTimeout(done, 5));
+      }
+    };
+    theirs.hello();
+    t.personas.peerArrived();
+    await settle();
+
+    theirs.send({ t: 'state', running: [{ id: 'abcd1234', name: 'Billy', rev: 1, bodies: ['b7'] }], granted: [] } as never);
+    theirs.send({ t: 'line', id: 'abcd1234', name: 'Billy', text: 'Done.' });
+    await settle();
+
+    expect([said, lines]).toEqual([[['b7', 'Done.', 'Billy: Done.']], []]);
   });
 });
 

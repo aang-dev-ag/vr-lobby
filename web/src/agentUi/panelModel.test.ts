@@ -530,21 +530,6 @@ describe('pressing the agent panel', () => {
 });
 
 describe('PanelModel', () => {
-  it('knows which answer can be read on it in full', () => {
-    const model = new PanelModel(measure);
-    model.applyUi({ panel: COUNTER_PANEL, state: COUNTER_STATE });
-    const reply = (text: string, done = true, turn = 1) => model.agentReply({ turn, text, done });
-    expect(model.showsReply('')).toBe(false);
-    reply('Done, the timer', false);
-    expect(model.showsReply('Done, the timer')).toBe(false);
-    reply('Done,\nthe timer runs. ');
-    expect(model.showsReply('Done,\nthe timer runs.')).toBe(true);
-    expect(model.showsReply('Something said before')).toBe(false);
-    const long = 'It has a button for each of the three rounds. '.repeat(4);
-    reply(long);
-    expect(model.showsReply(long)).toBe(false);
-  });
-
   it('shows the newest of what the agent says under its name', () => {
     const model = new PanelModel(measure);
     model.applyUi({ panel: COUNTER_PANEL, state: COUNTER_STATE });
