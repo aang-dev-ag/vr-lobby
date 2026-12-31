@@ -57,7 +57,7 @@ export function quickWidgets(view: QuickView, selecting: boolean, problem: strin
   return out;
 }
 
-const painters: Painters = { thumbnail: () => undefined, diag: null };
+const painters: Painters = { diag: null };
 
 const actionOf = (target: MenuTarget): QuickAction | 'select' => target.slice('quick:'.length) as QuickAction | 'select';
 

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BridgeMessage, LendCall, PageMessage, Persona } from '../world/linkFrames.ts';
 import type { StartFrame, StartWish, StopFrame } from '../persona/instances.ts';
 import type { MinimalBridgePrefs, MinimalStorage } from './contracts.ts';
+import { createServiceStore } from '../services/store.ts';
 import { checkPersona, createPersonaHost, hasRoomTool, personaDigest, type PersonaHostOptions } from './personas.ts';
 
 const ME = 'me-key';
@@ -30,9 +31,9 @@ const offers = () => ({
   ],
 });
 
-function memory(lend: boolean) {
+function memory() {
   const data = new Map<string, unknown>();
-  data.set('prefs/prefs', { version: 1, video: {}, auto_approve: false, lend, remotes: [] } satisfies MinimalBridgePrefs);
+  data.set('prefs/prefs', { version: 1, video: {}, auto_approve: false, lend: false, remotes: [] } satisfies MinimalBridgePrefs);
   const storage: MinimalStorage = {
     get: async (store, key) => data.get(`${store}/${key}`) as never,
     put: async (store, key, value) => void data.set(`${store}/${key}`, value),
@@ -45,7 +46,8 @@ function memory(lend: boolean) {
 
 type Of<T extends BridgeMessage['type']> = Extract<BridgeMessage, { type: T }>;
 
-function setup({ lend = true, mem = memory(lend), over = {} as Partial<PersonaHostOptions> } = {}) {
+function setup({ mem = memory(), over = {} as Partial<PersonaHostOptions> } = {}) {
+  const shares = createServiceStore(null);
   const frames: BridgeMessage[] = [];
   const bridge = vi.fn();
   const opened = new Map<string, number>();
@@ -59,6 +61,9 @@ function setup({ lend = true, mem = memory(lend), over = {} as Partial<PersonaHo
     }),
     stop: vi.fn(),
     say: vi.fn(),
+    forget: vi.fn(),
+    history: vi.fn(() => [{ from: 'agent' as const, text: 'Ready.' }]),
+    state: vi.fn(() => 'working' as const),
   };
   const lender = {
     speak: vi.fn(async () => ({ audio_b64: 'AAAA', mime: 'audio/wav' })),
@@ -70,6 +75,7 @@ function setup({ lend = true, mem = memory(lend), over = {} as Partial<PersonaHo
     offers,
     stage,
     lender,
+    shares,
     ...over,
   });
   const last = <T extends BridgeMessage['type']>(type: T): Of<T> | undefined => frames.filter((f): f is Of<T> => f.type === type).at(-1);
@@ -87,7 +93,7 @@ function setup({ lend = true, mem = memory(lend), over = {} as Partial<PersonaHo
     await send({ type: 'persona.answer', id: prompt!.id, allow: true, session });
   };
   const join = () => send({ type: 'persona.people', self: ME, peer: ANN });
-  return { host, frames, bridge, stage, lender, mem, last, send, allow, join, settle };
+  return { host, shares, frames, bridge, stage, lender, mem, last, send, allow, join, settle };
 }
 
 afterEach(() => vi.useRealTimers());
@@ -250,41 +256,79 @@ describe('a tool source whose program is closed', () => {
   });
 });
 
-describe('lending to the friend’s persona', () => {
-  it('lends a voice only with approval', async () => {
+describe('what is shared with the friend’s persona', () => {
+  const tool: LendCall = { kind: 'tool', offer: 'home', tool: 'a', args: { on: true } };
+
+  it('lends a voice only while it is shared', async () => {
     const t = setup();
     await t.join();
     await t.send({ type: 'persona.lend', req: 'r1', persona: theirs, call: speak });
-    expect(t.last('persona.lent')!.lent).toMatchObject({ req: 'r1', ok: false });
-    await t.send({ type: 'persona.ask', persona: theirs, for_friend: true });
-    await t.allow();
-    expect(t.stage.start).not.toHaveBeenCalled();
+    expect(t.last('persona.lent')!.lent).toMatchObject({ req: 'r1', ok: false, error: 'its owner does not share that' });
+    t.shares.share('tts', 'kokoro', true);
     await t.send({ type: 'persona.lend', req: 'r2', persona: theirs, call: speak });
     expect(t.last('persona.lent')!.lent).toEqual({ req: 'r2', ok: true, audio_b64: 'AAAA', mime: 'audio/wav' });
+    t.shares.share('tts', 'kokoro', false);
+    await t.send({ type: 'persona.lend', req: 'r3', persona: theirs, call: speak });
+    expect(t.last('persona.lent')!.lent).toMatchObject({ req: 'r3', ok: false });
   });
 
-  it('asks about each tool call', async () => {
+  it('asks about each tool call unless the friend’s run unasked', async () => {
     const t = setup();
+    t.shares.share('tool', 'home', true);
     await t.join();
-    await t.send({ type: 'persona.ask', persona: theirs, for_friend: true });
-    await t.allow();
-    await t.send({ type: 'persona.lend', req: 'r1', persona: theirs, call: { kind: 'tool', offer: 'home', tool: 'a', args: { on: true } } });
+    await t.send({ type: 'persona.lend', req: 'r1', persona: theirs, call: tool });
     expect(t.last('persona.prompt')!.prompt).toMatchObject({ kind: 'call' });
     expect(t.lender.tool).not.toHaveBeenCalled();
-    await t.allow();
+    await t.send({ type: 'persona.answer', id: t.last('persona.prompt')!.prompt!.id, allow: false, session: false });
+    expect(t.last('persona.lent')!.lent).toMatchObject({ req: 'r1', ok: false, error: 'the owner of the tool did not allow it' });
+    t.shares.setUnasked('friend', 'tool', 'home', true);
+    await t.send({ type: 'persona.lend', req: 'r2', persona: theirs, call: tool });
     expect(t.lender.tool).toHaveBeenCalledWith('home', 'a', { on: true });
-    expect(t.last('persona.lent')!.lent).toEqual({ req: 'r1', ok: true, text: 'done' });
   });
 
-  it('does not run a tool call its owner said no to', async () => {
+  it('runs a shared agent for the friend without a question, and stops it when unshared', async () => {
     const t = setup();
+    t.shares.share('agent', 'oc', true);
+    t.shares.share('tool', 'home', true);
     await t.join();
-    await t.send({ type: 'persona.ask', persona: theirs, for_friend: true });
+    await t.send({ type: 'persona.ask', persona: persona(), for_friend: true });
+    expect(t.last('persona.prompt')?.prompt ?? null).toBeNull();
+    expect(t.stage.start).toHaveBeenCalledTimes(1);
+    expect(t.host.autoApproves('convo-abcd1234')).toBe(false);
+    t.shares.setUnasked('friend', 'agent', 'oc', true);
+    t.host.setTurnBy('convo-abcd1234', 'friend');
+    expect(t.host.autoApproves('convo-abcd1234')).toBe(true);
+    t.host.setTurnBy('convo-abcd1234');
+    expect(t.host.autoApproves('convo-abcd1234')).toBe(false);
+    t.shares.share('agent', 'oc', false);
+    await t.settle();
+    expect(t.stage.stop).toHaveBeenCalledWith('convo-abcd1234');
+  });
+
+  it('lets the friend run, read and delete their own instances, and nobody else’s', async () => {
+    const t = setup();
+    t.shares.share('agent', 'oc', true);
+    t.shares.share('tts', 'kokoro', true);
+    t.shares.share('tool', 'home', true);
+    await t.join();
+    const guest = (frame: object) => t.send({ type: 'persona.guest', ...frame } as unknown as PageMessage);
+    await t.send({ type: 'persona.ask', persona: persona(), for_friend: false });
     await t.allow();
-    await t.send({ type: 'persona.lend', req: 'r1', persona: theirs, call: { kind: 'tool', offer: 'home', tool: 'a', args: {} } });
-    await t.send({ type: 'persona.answer', id: t.last('persona.prompt')!.prompt!.id, allow: false, session: false });
-    expect(t.lender.tool).not.toHaveBeenCalled();
-    expect(t.last('persona.lent')!.lent).toMatchObject({ req: 'r1', ok: false, error: 'the owner of the tool did not allow it' });
+    await guest({ op: 'add', persona: persona() });
+    expect(t.last('persona.state')!.running).toMatchObject([{ convo: 'convo-abcd1234' }, { convo: 'convo-abcd1234-2', for: ANN.key }]);
+    // The owner's own one is not theirs to read or stop.
+    await guest({ op: 'read', instance: 'convo-abcd1234' });
+    await guest({ op: 'delete', instance: 'convo-abcd1234' });
+    expect(t.frames.some((f) => (f.type as string) === 'persona.history')).toBe(false);
+    expect(t.stage.forget).not.toHaveBeenCalled();
+    await guest({ op: 'read', instance: 'convo-abcd1234-2' });
+    expect(t.frames.at(-1)).toEqual({ type: 'persona.history', convo: 'convo-abcd1234-2', lines: [{ from: 'agent', text: 'Ready.' }], state: 'working' });
+    await t.send({ type: 'persona.say', persona_id: persona().id, text: 'Hi' });
+    expect(t.stage.say).toHaveBeenLastCalledWith('convo-abcd1234-2', 'Hi', expect.any(String));
+    await guest({ op: 'delete', instance: 'convo-abcd1234-2' });
+    expect(t.stage.forget).toHaveBeenCalledWith('convo-abcd1234-2');
+    expect(t.stage.stop).toHaveBeenCalledWith('convo-abcd1234-2');
+    expect(t.shares.servedFor('convo-abcd1234-2')).toBeUndefined();
   });
 
   it('asks before one moves the body of another, and keeps an "always"', async () => {
@@ -315,24 +359,6 @@ describe('lending to the friend’s persona', () => {
     expect(t.host.moves.now(guest, { id: 'b3', name: 'Another' })).toBe(true);
   });
 
-  it('lends nothing with `lend` off', async () => {
-    const on = setup();
-    await on.join();
-    await on.send({ type: 'persona.ask', persona: theirs, for_friend: true });
-    await on.allow();
-    // Approved while lending was on, then switched off.
-    const prefs = on.mem.data.get('prefs/prefs') as MinimalBridgePrefs;
-    on.mem.data.set('prefs/prefs', { ...prefs, lend: false });
-    await on.send({ type: 'persona.lend', req: 'r1', persona: theirs, call: speak });
-    expect(on.last('persona.lent')!.lent.ok).toBe(false);
-    expect(on.lender.speak).not.toHaveBeenCalled();
-
-    const off = setup({ lend: false });
-    await off.join();
-    await off.send({ type: 'persona.ask', persona: theirs, for_friend: true });
-    expect(off.last('persona.prompt')!.prompt).toBeNull();
-    expect(off.last('persona.notice')!.text).toContain('do not lend');
-  });
 });
 
 describe('what a running persona borrows', () => {

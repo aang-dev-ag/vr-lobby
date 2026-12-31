@@ -177,15 +177,7 @@ fn facing_extras(c: &mut Canvas, config: &Config, x: f64, w: f64) {
             c.stepper(r, &degrees, [Action::Curve(-1), Action::Curve(1)]);
         }
         Attachment::LeftWrist | Attachment::RightWrist => {
-            label(c, x, 3, t.row_wrist_fade, w - 260.0 - 12.0);
-            label(c, x, 4, t.row_fade_angle, w - control_w - 12.0);
-            let parts = [(Action::Fade(true), t.on), (Action::Fade(false), t.off)];
-            let selected = Some(usize::from(!config.wrist_fade));
-            c.segmented(rect(right - 260.0, row_y(3), 260.0, BUTTON_H), &parts, selected, true, 24.0);
-            // From where it starts to fade to where it is gone.
-            let range = format!("{:.0}–{:.0}°", config.wrist_fade_end_deg - 30.0, config.wrist_fade_end_deg);
-            let r = rect(right - control_w, row_y(4), control_w, BUTTON_H);
-            c.stepper(r, &range, [Action::FadeAngle(-1), Action::FadeAngle(1)]);
+            c.paragraph((x, row_y(3) + 40.0), t.show_elsewhere, 20.0, w, theme::TEXT_MUTED, false);
         }
         Attachment::Head => {
             let half = (w - BUTTON_GAP) / 2.0;

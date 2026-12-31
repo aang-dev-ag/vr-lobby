@@ -14,6 +14,7 @@ import type { AgentLink } from './agentLink.ts';
 import { blobToBase64 } from './base64.ts';
 import type { Picture } from './linkFrames.ts';
 import { PictureHistory } from './pictureHistory.ts';
+import { asOwnWords } from '../ui/guest.ts';
 import type { WorldView } from './worldView.ts';
 
 export const COUNTDOWN_S = 3;
@@ -92,7 +93,8 @@ export class RequestPicture {
   send(request: (pictures: Picture[] | undefined) => boolean): boolean {
     const ids = this.opts.unavailable() ? [] : this.attached.slice(0, this.opts.several() ? MAX_ATTACHED : 1);
     const pictures = ids.flatMap((id) => this.opts.history.get(id)?.picture ?? []);
-    const sent = request(pictures.length ? pictures : undefined);
+    // What goes out here is what the player typed or said themself, which the link is told (ui/guest.ts).
+    const sent = asOwnWords(() => request(pictures.length ? pictures : undefined));
     if (sent) this.hold(this.attached.filter((id) => !ids.includes(id)));
     return sent;
   }
@@ -189,7 +191,7 @@ export function createRequestPicture(lobby: {
     history: new PictureHistory(),
     several: () => lobby.link().canSendSeveralPictures,
     unavailable: () => {
-      if (!lobby.on()) return 'Personas are off. Turn them on under Bridge on the wrist menu.';
+      if (!lobby.on()) return 'Personas are off. Turn them on under All settings, Personas.';
       if (lobby.link().state !== 'connected') return 'No picture: the lobby bridge is not connected.';
       if (!lobby.link().canSendPictures) return 'No picture: your lobby bridge is too old to send one. Update it.';
       return null;

@@ -10,7 +10,7 @@ use std::time::Duration;
 use comm_core::metric::SourceId;
 use comm_core::scheduler::Demand;
 use comm_dashboard::thumbnail;
-use comm_dashboard::{Action, HEIGHT};
+use comm_dashboard::{Action, Page, HEIGHT};
 use comm_openvr::{ActivityLevel, DEVICE_INVALID};
 use comm_panel::config::Attachment;
 use comm_panel::detached::LaserPass;
@@ -218,7 +218,8 @@ impl Loop {
         if polled.keyboard_closed {
             app.keyboard = None;
         }
-        let changed = self.pointer(app, &polled.pointer, now);
+        let mut changed = self.pointer(app, &polled.pointer, now);
+        changed |= app.menu_pointer(&polled.panel, now);
         if app.quit {
             return;
         }
@@ -227,6 +228,15 @@ impl Loop {
             self.look(app, now);
         }
         self.lobby(app, now);
+        if app.screen.as_ref().is_some_and(|s| !s.panel_interactive()) {
+            app.menu_hover = None;
+        }
+        app.refresh_menu(now);
+        app.step_recording(now);
+        let adjusting = self.tab_visible && matches!(app.dashboard.page(), Page::Placement | Page::Layout);
+        if let Some(screen) = &mut app.screen {
+            screen.set_preview(adjusting || app.recording.is_some(), now);
+        }
         if self.tab_visible && (app.tab_dirty || !self.tab_was_visible) {
             app.tab_dirty = false;
             app.draw_tab(now);
@@ -296,6 +306,11 @@ impl Loop {
     fn look(&mut self, app: &mut App, now: f64) {
         app.tab_dirty |= app.dashboard.tick(now);
         app.tab_dirty |= app.autostart.poll();
+        let away = app.screen.as_ref().is_some_and(|s| s.vr().hmd_activity() == ActivityLevel::Standby);
+        if away != app.away {
+            app.away = away;
+            app.apply_lobby();
+        }
         let Some((open, visible, activity)) = app.screen.as_ref().map(|screen| {
             let (open, visible) = screen.tab_visibility();
             (open, visible, screen.vr().hmd_activity())
@@ -383,6 +398,10 @@ impl Loop {
             }
         }
         self.panel_was_shown = shown;
+        if app.recording.is_some() {
+            app.next_panel = app.next_panel.min(self.drawn_panel + SOON_S);
+            shown = true;
+        }
         if now < app.next_panel {
             return;
         }
@@ -409,6 +428,10 @@ impl Loop {
             if screen.panel_interactive() {
                 until = until.min(now + if app.grab.active() { GRAB_S } else { POINTER_S });
             }
+        }
+        // The countdown is redrawn and ends on time.
+        if app.recording.is_some() {
+            until = until.min(now + SOON_S).min(app.next_panel.max(now + POINTER_S));
         }
         if app.link.connected() {
             until = until.min(self.next_pose);

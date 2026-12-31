@@ -4,6 +4,7 @@
 mod actions;
 mod app;
 mod autostart;
+mod chat;
 mod cli;
 mod clock;
 mod dump;
@@ -13,7 +14,10 @@ mod game;
 mod gpu;
 mod instance;
 mod link;
+mod menu;
 mod profiles;
+mod quiet;
+mod recording;
 mod run;
 mod screen;
 mod sources;

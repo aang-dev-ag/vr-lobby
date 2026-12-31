@@ -99,6 +99,18 @@ describe('saved games', () => {
     expect(games.list()).toHaveLength(SAVED_GAMES_MAX - 1);
   });
 
+  it('deletes a game for the player: stopped, taken out of the room and forgotten', async () => {
+    const { games, sets, entities, said } = setup();
+    await games.load({ name: 'toss', script: 'x', save: { title: 'Toss', tag: 'toss' } });
+    entities.set('ring', { id: 'ring', tags: ['toss'] });
+    entities.set('lamp', { id: 'lamp' });
+    games.delete('toss');
+    expect(games.list()).toEqual([]);
+    expect(sets.size).toBe(0);
+    expect([...entities.keys()]).toEqual(['lamp']);
+    expect(said).toContain('Toss is deleted.');
+  });
+
   it('tells the player when a saved game cannot start, and ignores what is not a saved game', async () => {
     const stored = JSON.stringify([{ name: 'bad', title: 'Bad', script: 'broken', assets: [] }, { name: 'UPPER', title: 'x', script: 'x', assets: [] }, 7]);
     const { games, said } = setup(stored);

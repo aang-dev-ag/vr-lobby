@@ -91,7 +91,8 @@ its answer. A request that is refused is answered with `error { req_id?, code, m
 
 ### 4.1 The manifest
 
-`manifest` says what is enabled, by id: `executables` (`id`, `kind`, `cwd?`, `page_env?`), `endpoints` (`id`, `protocol`), `video`
+`manifest` says what is enabled, by id: `executables` (`id`, `kind`, `cwd?`, `page_env?`, `provides?`), `endpoints` (`id`, `protocol`,
+`provides?`: a list of `stt`, `tts`, `mcp`; added without a new version, as a page ignores a field it does not know), `video`
 (`id`, `control`), `mcp_ingress?` (`url`, the loopback address of `/mcp`; `mcp_stdio`, the path of the bridge's
 program) and `features` (`web_fetch`, `open_url`, `file_read`). It holds no URL of an endpoint, no command, host or
 secret. There is no frame that changes the configuration.

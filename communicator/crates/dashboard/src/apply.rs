@@ -5,6 +5,7 @@ use comm_panel::config::{to_json, Attachment, Config, DetachedPose, WristPose};
 use comm_panel::detached::{clamp_curve_deg, nudge, rotate, Turn, CURVE_STEP_DEG, DEPTH_STEP_M, NUDGE_M};
 use comm_panel::placement::wrist_transform;
 use comm_panel::rotation::face_head;
+use comm_panel::WristShow;
 
 use crate::action::{Action, Facing, Nudge, Spot};
 
@@ -16,7 +17,13 @@ const SPOT_DISTANCE_M: f64 = 0.5;
 const WRIST_NUDGE_M: f64 = 0.01;
 /// How far from the controller a wrist panel may go, each way.
 const WRIST_LIMIT_M: f64 = 0.5;
-const FADE_ANGLE_STEP_DEG: f64 = 5.0;
+const LIMIT_STEP_DEG: f64 = 5.0;
+const DISTANCE_STEP_M: f64 = 0.05;
+const DELAY_STEP_S: f64 = 0.1;
+
+fn step_limit(value: &mut f64, by: i8, step: f64, (min, max): (f64, f64)) {
+    *value = (((*value + f64::from(by) * step) * 100.0).round() / 100.0).clamp(min, max);
+}
 
 fn round_mm(metres: f64) -> f64 {
     (metres * 1000.0).round() / 1000.0 + 0.0
@@ -177,10 +184,14 @@ pub fn apply(config: &mut Config, action: Action, angle_step: f64) -> bool {
         Action::Move(to) => move_panel(config, to),
         Action::Turn(facing) => turn(config, facing, angle_step),
         Action::Fade(on) => config.wrist_fade = on,
-        Action::FadeAngle(by) => {
-            let degrees = config.wrist_fade_end_deg + f64::from(by) * FADE_ANGLE_STEP_DEG;
-            config.wrist_fade_end_deg = degrees.clamp(35.0, 90.0);
-        }
+        Action::FaceLimit(by) => step_limit(&mut config.wrist_show.face_deg, by, LIMIT_STEP_DEG, (10.0, 90.0)),
+        Action::LookLimit(by) => step_limit(&mut config.wrist_show.look_deg, by, LIMIT_STEP_DEG, (10.0, 90.0)),
+        Action::DistanceLimit(by) => step_limit(&mut config.wrist_show.distance_m, by, DISTANCE_STEP_M, (0.2, 2.0)),
+        Action::Delay(by) => step_limit(&mut config.wrist_show.delay_s, by, DELAY_STEP_S, (0.0, 2.0)),
+        Action::ForgetPose => config.wrist_show.face_dir = WristShow::default().face_dir,
+        Action::MuteWhenAway(on) => config.mute_when_away = on,
+        Action::Warnings(on) => config.warning_colors = on,
+        Action::Transparent(on) => config.transparent = on,
         Action::Size(by) => config.width_m = round_mm(config.width_m + f64::from(by) * 0.02).clamp(0.06, 1.0),
         Action::Opacity(by) => {
             config.alpha = (((config.alpha + f64::from(by) * 0.1) * 20.0).round() / 20.0).clamp(0.2, 1.0);
@@ -204,7 +215,7 @@ mod tests {
 
     #[test]
     fn head_moves_keep_the_direction_and_spots_follow_the_distance() {
-        let mut config = Config::default();
+        let mut config = Config { attachment: Attachment::Head, ..Config::default() };
         assert!(apply(&mut config, Action::Spot(Spot::RightTop), 5.0));
         assert!(matches_spot(Spot::RightTop, &config));
         let ratio = config.pos_x / config.pos_z;

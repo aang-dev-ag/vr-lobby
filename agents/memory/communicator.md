@@ -13,3 +13,8 @@ friend has no Frame. The native VR client `frame/` was removed on 2026-12-30; th
   opens the mic with echo cancelling, hosts a lobby that a peer on another computer joined, avatar arriving there.
 - Not yet seen: the overlays looked at in VR, speech heard in either direction on the headset, joining the friend's own
   lobby from it, hand poses as the friend sees them (raw OpenVR controller pose, not WebXR's grip space).
+- Wrist menu (owner, 2026-12-30): shown only on a glance, set up like fpsVR; the owner tried it worn and it works.
+- Talking to the friend's agents from that menu uses the persona protocol, so a change there has to keep it working.
+  A proof is bound to the fingerprints as the friend's browser lists them (once per media section); a wrong list is
+  rejected without a word. Checked with `comm-probe` against the real page; with no agent running there, so a reply
+  and the menu's agent buttons have not been seen.

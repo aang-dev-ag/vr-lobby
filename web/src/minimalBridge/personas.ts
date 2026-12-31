@@ -12,6 +12,7 @@ import { ASSISTANT_ID } from '../persona/instances.ts';
 import type {
   AnswerFrame,
   ApprovalPromptExt,
+  AssistantFrame,
   AutoApproveGrant,
   DeleteFrame,
   ForgetFrame,
@@ -30,13 +31,17 @@ import type {
   StateMessage,
   StopFrame,
 } from '../persona/instances.ts';
+import type { GuestFrame, GuestLine, GuestState } from '../persona/guestInstances.ts';
+import { createGuestInstances } from './guestInstances.ts';
+import { services, type ServiceStore } from '../services/store.ts';
 import { normalizePersonaColor } from '../persona/colors.ts';
 import { isEffort, line, MAX_INSTRUCTIONS, MAX_NAME } from '../persona/types.ts';
 import type { BridgeMessage, Grant, LendCall, Lent, PageMessage, Persona, Person, Prompt, ToolGroup, ToolOffer } from '../world/linkFrames.ts';
 import type { McpToolDefinition, McpToolResult, MinimalStorage, PersonaCallbacks, PersonaHost, StoredApproval } from './contracts.ts';
+import { COMEBACK_WAIT_MS } from './acp/comeback.ts';
 import type { MemoryStore } from './mcp/memory.ts';
 import { createMoveGate, type MoveGate } from './moveGate.ts';
-import { PREFS_KEY } from './videoAdapter.ts';
+import { MAX_SPOKEN_CHARS, utf16Prefix } from './speech/spokenText.ts';
 import type { PlayerSide } from '../ui/guest.ts';
 
 /** The person key of the owner themself, in an approval. */
@@ -46,7 +51,6 @@ export const PROMPT_TIMEOUT_MS = 80_000;
 const MAX_PROMPTS = 4;
 const MAX_GRANTS = 200;
 const MAX_SAY_TEXT = 4000;
-const MAX_SPEAK_TEXT = 600;
 const MAX_LENT_TEXT = 64 * 1024;
 const MAX_PICKS = 16;
 const MAX_TOOLS = 64;
@@ -137,6 +141,13 @@ export async function personaDigest(p: PersonaV2): Promise<string> {
   return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/**
+ * The version an approval and an instance are for. The Assistant's leaves out its model and effort: they are
+ * its owner's setting on its page, as its voice is theirs, and changing them does not ask again.
+ */
+export const versionOf = (p: PersonaV2): Promise<string> =>
+  personaDigest(p.id === ASSISTANT_ID ? { ...p, agent: { owner: p.agent.owner, offer: p.agent.offer } } : p);
+
 // --- What the personas need from the rest of the page.
 
 export interface RunningRecipe {
@@ -159,12 +170,20 @@ export interface PersonaStage {
   forget?(convo?: string): void;
   /** What the one in the room is called. */
   nameOf?(convo: string): string | undefined;
+  /** What was said to and by it, the oldest first, and what it is doing. */
+  history?(convo: string): GuestLine[];
+  state?(convo: string): GuestState | undefined;
   /** The instances that can be brought back; without it, the page hears nothing of instances. */
   putAway?(): PutAway[];
   rename?(convo: string, name: string): void;
   /** The offers whose conversations are of no persona yet, and giving them one. */
   plain?(): string[];
   adopt?(offer: string, persona: PersonaV2, digest: string): void;
+  /**
+   * One that stands takes another model and effort. True where its agent took them as it runs; false where it
+   * takes them when it next starts.
+   */
+  retune?(convo: string, pick: { model?: string | undefined; effort?: string | undefined }): Promise<boolean>;
 }
 
 /** What this player's computer makes and calls, for its own personas and the friend's (W2, W5). */
@@ -183,16 +202,37 @@ export interface PersonaHostOptions {
   offers?: () => Pick<OffersV2, 'agents' | 'voices' | 'mcp'>;
   /** The default assistant on the agent in use; null while there is none. */
   assistant?: (roomTools: Persona['room_tools']) => Persona | null;
+  /**
+   * Whether the Assistant, as it would be started, says only what this page itself wrote. Only such a one comes
+   * without its owner's yes when they speak to an empty room; one with other words is asked about as ever.
+   */
+  builtIn?: (assistant: Persona) => boolean;
+  /** Keeps what the owner chose for the Assistant to run on. What is not on offer is left out. */
+  setAssistant?: (pick: AssistantFrame['agent']) => Promise<void>;
   stage?: PersonaStage;
   lender?: PersonaLender;
   /** The notes of the instances, for their owner to read and delete. */
   memory?: Pick<MemoryStore, 'all' | 'remove' | 'onChange'>;
+  /** What the player shares (services/store.ts). */
+  shares?: ServiceStore;
   now?: () => number;
 }
+
+/**
+ * What became of calling the Assistant: `wait` while those that stood in the room are still coming back, `why`
+ * it cannot come, or `up`, which settles once somebody stands (null) or with why nobody does.
+ */
+export type Summoned = { wait: true } | { why: string } | { up: Promise<string | null> };
 
 export interface MinimalPersonaHost extends PersonaHost {
   /** Tells the page again, after what is offered changed. */
   refresh(): void;
+  /**
+   * Stands the Assistant in the room because its owner spoke to an empty one. It is the caller's to make sure of
+   * that (assistant/summon.ts): nothing but the owner's own words on their own page may call this. `waitedMs`:
+   * how long the words have waited for those that are coming back.
+   */
+  summon(waitedMs: number): Promise<Summoned>;
   /** Whether one may move another agent's body: the owner is asked (moveGate.ts). */
   moves: MoveGate;
   /** The persona of a conversation, or null when it is not one's. */
@@ -231,6 +271,8 @@ const movesDigest = (version: string): string => `moves:${version}`;
 /** One instance on the stage. */
 interface Running extends RunningRecipe {
   convo?: string;
+  /** Settles when it stands, or was taken off again. */
+  up?: Promise<void>;
 }
 
 const approvalKey = (peer: string, id: string, digest: string): string => JSON.stringify([peer, id, digest]);
@@ -244,6 +286,7 @@ function toolName(borrowed: boolean, offer: string, tool: string): string | null
 
 export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost {
   const now = opts.now ?? (() => Date.now());
+  const shares = opts.shares ?? services;
   let own = '';
   let friend: Person | null = null;
   let serial = 0;
@@ -265,17 +308,22 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
   });
 
   const assistant = (): Persona | null => opts.assistant?.(roomToolGroups().map((g) => g.id)) ?? null;
-  /** Whatever a frame says the assistant is, it is this page's own: nobody else words what it does. */
-  const ownRecipe = (persona: PersonaV2): PersonaV2 | null => (persona.id === ASSISTANT_ID ? assistant() : persona);
-
-  const lending = async (): Promise<boolean> => {
-    try {
-      return (await opts.storage.get('prefs', PREFS_KEY))?.lend === true;
-    } catch (err) {
-      console.warn('[vr-lobby] the preferences cannot be read, so nothing is lent:', err);
-      return false;
-    }
+  /**
+   * Whatever a frame says the assistant is, it is this page's own: nobody else words what it does. One that is
+   * brought back (`instance`) stays on the agent it was on, which has its conversation.
+   */
+  const ownRecipe = (persona: PersonaV2, instance?: string): PersonaV2 | null => {
+    if (persona.id !== ASSISTANT_ID) return persona;
+    const own = assistant();
+    // On the same agent it takes the model and effort chosen since, as any that is started now.
+    return own && instance !== undefined && persona.agent.offer !== own.agent.offer ? { ...own, agent: persona.agent } : own;
   };
+
+  /** Whether everything of this player's that the persona uses is shared with the friend. */
+  const covered = (p: Persona): boolean =>
+    (!ours(p.agent.owner) || shares.isShared('agent', p.agent.offer)) &&
+    (p.voice === undefined || !ours(p.voice.owner) || shares.isShared('tts', p.voice.offer)) &&
+    p.mcp.every((m) => !ours(m.owner) || shares.isShared('tool', m.offer));
 
   // --- Approvals.
 
@@ -344,21 +392,39 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
   /** And which assistant: there is none until an agent is within reach. */
   let toldAssistant = 'null';
 
+  /** Said of an instance that is the friend's: their page lists it. */
+  const forWhom = (convo: string | undefined): { for?: string } => {
+    const key = guests.of(convo);
+    return key === undefined ? {} : { for: key };
+  };
+
+  /** The version of the Assistant as it would be started now, which is worked out a moment after it changes. */
+  let helperVersion: { of: string; digest: string } | null = null;
+
   const tellState = (): void => {
     const putAway = opts.stage?.putAway?.();
     toldPutAway = JSON.stringify(putAway ?? []);
     const helper = assistant();
     toldAssistant = JSON.stringify(helper);
+    if (helper && helperVersion?.of !== toldAssistant) {
+      const of = toldAssistant;
+      void versionOf(helper).then((digest) => {
+        helperVersion = { of, digest };
+        if (toldAssistant === of && !disposed) tellState();
+      });
+    }
+    const unasked = helperVersion?.of === toldAssistant && grants.get(approvalKey(SELF, ASSISTANT_ID, helperVersion.digest))?.auto_approve === true;
     const state: StateMessage = {
       type: 'persona.state',
-      ...(helper ? { assistant: helper } : {}),
+      ...(helper ? { assistant: helper, ...(unasked ? { assistant_unasked: true } : {}) } : {}),
       running: running.map((r) => ({
         id: r.persona.id,
         name: (r.convo === undefined ? undefined : opts.stage?.nameOf?.(r.convo)) ?? r.persona.name,
         rev: r.persona.rev,
         ...(r.convo !== undefined ? { convo: r.convo } : {}),
+        ...forWhom(r.convo),
       })),
-      ...(putAway ? { put_away: putAway.map((p) => (held.has(p.instance) ? { ...p, why: held.get(p.instance)! } : p)) } : {}),
+      ...(putAway ? { put_away: putAway.map((p) => ({ ...p, ...forWhom(p.instance), ...(held.has(p.instance) ? { why: held.get(p.instance)! } : {}) })) } : {}),
       ...(opts.stage?.plain?.().length ? { plain: opts.stage.plain() } : {}),
       ...(opts.memory ? { memories: opts.memory.all().map((m) => ({ instance: m.convo, name: m.name, notes: m.notes })) } : {}),
       approvals: [...grants.values()].map(
@@ -391,7 +457,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
   };
 
   const stopUnallowed = (): void => {
-    for (const r of [...running]) if (!allowedHere(r.persona.id, r.digest)) takeOff(r);
+    for (const r of [...running]) if (!allowedHere(r.persona.id, r.digest) && !(friend !== null && covered(r.persona))) takeOff(r);
   };
 
   /** `replaced`: the one in the room that `entry` is the successor of. */
@@ -402,6 +468,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       // Brought back twice over: it stands once.
       else if (running.some((r) => r.convo === convo)) running.splice(running.indexOf(entry), 1);
       else entry.convo = convo;
+      if (wish.for !== undefined) shares.serve(convo, wish.for);
     } catch (err) {
       if (!running.includes(entry)) return;
       takeOff(entry);
@@ -412,8 +479,12 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     tellState();
   };
 
+  /** Why the Assistant that was called by speaking did not come: whoever called says it, with the words that were lost. */
+  let notCome: string | null = null;
+
   /** Says why nothing was started; one the room tried by itself keeps it instead, on its row. */
   const refused = (wish: StartWish, text: string): void => {
+    if (wish.summoned) return void (notCome = text);
     if (!wish.quiet || wish.instance === undefined) return notice(text);
     held.set(wish.instance, text);
     tellState();
@@ -421,17 +492,19 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
 
   const start = async (wanted: PersonaV2, front: boolean, wish: StartWish = {}): Promise<void> => {
     if (wish.instance !== undefined) held.delete(wish.instance);
-    const persona = ownRecipe(wanted);
-    if (!persona) return refused(wish, 'Not started: turn Personas on first, under Bridge on the wrist menu.');
+    const persona = ownRecipe(wanted, wish.instance);
+    if (!persona) return refused(wish, 'Not started: turn Personas on first, under All settings, Personas.');
     const why = checkPersona(persona);
     if (why !== null) return refused(wish, `Not started: ${why}.`);
-    const digest = await personaDigest(persona);
+    const digest = await versionOf(persona);
     if (!ours(persona.agent.owner)) return refused(wish, "Its agent is the other player's: their lobby starts it.");
     // Asked for no instance in particular, one of this version that stands already will do.
     const there =
       wish.instance !== undefined ? running.some((r) => r.convo === wish.instance) : !wish.fresh && wish.refresh === undefined && running.some((r) => r.persona.id === persona.id && r.digest === digest);
     if (there) return;
-    if (!allowedHere(persona.id, digest)) return wish.quiet ? refused(wish, 'Needs your OK') : ask(persona, false, wish);
+    // Shared with the friend: they ask for it, or it comes back, without a question.
+    const bySharing = friend !== null && covered(persona) && (wish.shared === true || wish.instance !== undefined);
+    if (!allowedHere(persona.id, digest) && !bySharing) return wish.quiet ? refused(wish, 'Needs your OK') : ask(persona, false, wish);
     const offer = offered().agents.find((a) => a.id === persona.agent.offer);
     const { model, effort } = persona.agent;
     if (!offer || (model !== undefined && !offer.models.includes(model))) return refused(wish, 'Not started: what it runs on, or its model, is not offered.');
@@ -445,8 +518,48 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     const entry: Running = { persona, digest };
     if (replaced) running.splice(running.indexOf(replaced), 1);
     running.push(entry);
-    void place(entry, front, wish, opts.stage, replaced);
+    entry.up = place(entry, front, wish, opts.stage, replaced);
     tellState();
+  };
+
+  // --- The Assistant comes when its owner speaks to an empty room.
+
+  /**
+   * Whether somebody who stood in the room is still on the way back into it (acp/comeback.ts): one that is being
+   * started, or, for a while after the page was loaded, one that was there and has not been asked for yet.
+   */
+  const comingBack = (waitedMs: number): boolean =>
+    running.some((r) => r.convo === undefined) ||
+    (waitedMs < COMEBACK_WAIT_MS && (opts.stage?.putAway?.() ?? []).some((p) => p.live === true && !held.has(p.instance)));
+
+  /** What `summon` of the host does, in turn with the frames. */
+  const summon = async (waitedMs: number): Promise<Summoned> => {
+    if (comingBack(waitedMs)) return { wait: true };
+    // Somebody stands after all: what was said is theirs.
+    if (running.length > 0) return { up: Promise.resolve(null) };
+    const helper = assistant();
+    if (!helper) return { why: 'Nobody is in the room to hear you, and your Assistant has nothing to run on: your bridge offers no agent.' };
+    const why = checkPersona(helper);
+    if (why !== null) return { why: `Your Assistant cannot come: ${why}.` };
+    const digest = await versionOf(helper);
+    if (!allows(helper.id, digest, SELF)) {
+      // One whose words are not the page's own, or that was allowed as something else before (its instructions or
+      // its agent changed since), is asked about like any persona, and has not heard yet.
+      const before = [...grants.values()].some((g) => g.persona_id === ASSISTANT_ID && g.peer_key === SELF);
+      if (before || opts.builtIn?.(helper) !== true) {
+        await ask(helper, false);
+        return { why: 'Your Assistant changed since you allowed it, so it needs your OK before it comes. Allow it, then say it again.' };
+      }
+      // The lobby's own Assistant, called by its owner's own words: that is their yes to it, kept and shown like one
+      // they pressed, without leave to act unasked.
+      await grant(helper, digest, { key: SELF, name: 'you' }, false);
+    }
+    notCome = null;
+    await start(helper, true, { summoned: true });
+    const entry = running.find((r) => r.persona.id === ASSISTANT_ID && r.digest === digest);
+    const failed = (): string => notCome ?? 'Your Assistant could not be started.';
+    if (!entry) return { why: failed() };
+    return { up: (entry.up ?? Promise.resolve()).then(() => (running.includes(entry) && entry.convo !== undefined ? null : failed())) };
   };
 
   // --- Asking the owner.
@@ -474,6 +587,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       const groups = GROUPS.filter((g) => persona.room_tools.includes(g.id)).map((g) => g.label.toLowerCase());
       lines.push(groups.length === 0 ? 'Room tools: none but talking.' : `Room tools: ${groups.join(', ')}.`);
       warnings.push('Its own shell and file tools are held back only as far as it asks permission, unless you enable auto-approve below.');
+      if (persona.id === ASSISTANT_ID) warnings.push('Its model and effort are yours to change on its page, without being asked again.');
     }
     const voice = persona.voice;
     if (voice && ours(voice.owner)) {
@@ -518,22 +632,25 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     }
   };
 
-  async function ask(wanted: Persona, forFriend: boolean, wish: StartWish = {}): Promise<void> {
+  async function ask(wanted: Persona, forFriend: boolean, asked: StartWish = {}): Promise<void> {
+    // Whose instance it becomes is noted when it stands.
+    const wish: StartWish = forFriend && friend ? { ...asked, for: friend.key } : asked;
     try {
       // The other player talks to it all the same; it asks its owner before each command.
       if (forFriend && wanted.id === ASSISTANT_ID) throw new Error('your assistant asks you itself');
-      const persona = ownRecipe(wanted);
+      const persona = ownRecipe(wanted, wish.instance);
       if (!persona) throw new Error('turn Personas on first');
       const why = checkPersona(persona);
       if (why !== null) throw new Error(why);
-      const digest = await personaDigest(persona);
+      const digest = await versionOf(persona);
       // Without a friend there is nobody to lend to.
       const peer: Person | null = forFriend ? friend : { key: SELF, name: 'you' };
       if (!peer) throw new Error('the other player is not here');
       if (!usesOurs(persona)) throw new Error('it uses nothing of yours');
-      if (forFriend && !ours(persona.agent.owner) && !(await lending())) throw new Error('you do not lend to their personas');
-      if (allows(persona.id, digest, peer.key)) {
-        if (ours(persona.agent.owner)) await start(persona, !forFriend, wish);
+      if (forFriend && !ours(persona.agent.owner) && !covered(persona)) throw new Error('you do not share that with them');
+      const bySharing = forFriend && covered(persona);
+      if (bySharing || allows(persona.id, digest, peer.key)) {
+        if (ours(persona.agent.owner)) await start(persona, !forFriend, bySharing ? { ...wish, shared: true } : wish);
       } else if (!prompts.some(({ waits }) => waits.kind === 'persona' && waits.peer.key === peer.key && waits.digest === digest)) {
         // Asked once, however often the button is pressed.
         pushPrompt(describe(persona, peer), { kind: 'persona', persona, digest, peer, wish });
@@ -561,7 +678,31 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     tellPrompt();
   };
 
+  const autoApproveQuestion = (name: string, whom: string): Prompt => ({
+    id: 0,
+    kind: 'call',
+    title: `Allow auto-approve for "${name}"?`,
+    lines: [`For: ${whom}.`],
+    detail: 'Commands and file changes this persona asks for will run without asking you.',
+    warnings: ['Turn it off any time under Personas, on its Allowed tab.'],
+  });
+
+  /**
+   * The switch on the Assistant's own page is for what it is now. Where that was not allowed yet, the owner's
+   * yes to the question allows it as well: it is asked in the window only they can press.
+   */
+  const setAssistantAutoApprove = async (on: boolean): Promise<void> => {
+    const helper = assistant();
+    if (!helper || checkPersona(helper) !== null) return;
+    const digest = await versionOf(helper);
+    if (grants.has(approvalKey(SELF, ASSISTANT_ID, digest))) return setGrantAutoApprove({ type: 'persona.auto_approve', persona_id: ASSISTANT_ID, digest, peer: SELF, on });
+    if (!on || !(await askCall(autoApproveQuestion(helper.name, 'you'))).allow) return;
+    await grant(helper, digest, { key: SELF, name: 'you' }, false, true);
+    tellState();
+  };
+
   const setGrantAutoApprove = async (frame: SetAutoApproveFrame): Promise<void> => {
+    if (frame.persona_id === ASSISTANT_ID && frame.digest === '') return setAssistantAutoApprove(frame.on);
     const key = approvalKey(frame.peer, frame.persona_id, frame.digest);
     const existing = grants.get(key);
     if (!existing || existing.digest.startsWith(movesDigest(''))) return;
@@ -578,15 +719,41 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       tellState();
     };
     if (!frame.on) return apply(false);
-    const { allow } = await askCall({
-      id: 0,
-      kind: 'call',
-      title: `Allow auto-approve for "${existing.persona_name ?? existing.persona_id}"?`,
-      lines: [existing.peer_key === SELF ? 'For: you.' : `For: ${existing.peer_name ?? existing.peer_key.slice(0, 6)}.`],
-      detail: 'Commands and file changes this persona asks for will run without asking you.',
-      warnings: ['Turn it off any time under Personas, on its Allowed tab.'],
-    });
-    if (allow) await apply(true);
+    const whom = existing.peer_key === SELF ? 'you' : (existing.peer_name ?? existing.peer_key.slice(0, 6));
+    if ((await askCall(autoApproveQuestion(existing.persona_name ?? existing.persona_id, whom))).allow) await apply(true);
+  };
+
+  // --- What the Assistant runs on.
+
+  const pickOf = (raw: AssistantFrame['agent']): AssistantFrame['agent'] | null => {
+    const { offer, model, effort } = (raw ?? {}) as Partial<AssistantFrame['agent']>;
+    if (typeof offer !== 'string' || !plain(offer, 24)) return null;
+    if (model !== undefined && (typeof model !== 'string' || model === '' || model.length > 160 || /\p{Cc}/u.test(model))) return null;
+    if (effort !== undefined && !isEffort(effort)) return null;
+    return { offer, ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}) };
+  };
+
+  /**
+   * The owner chose what their Assistant runs on. It is kept for the next one that is started; one that stands
+   * on the same agent takes the model and effort now, where its agent can change them as it runs.
+   */
+  const retune = async (raw: AssistantFrame['agent']): Promise<void> => {
+    const pick = pickOf(raw);
+    if (!pick || !opts.setAssistant) return;
+    await opts.setAssistant(pick);
+    const to: PersonaV2['agent'] | undefined = assistant()?.agent;
+    let later = false;
+    for (const r of running) {
+      const { offer, model, effort } = r.persona.agent;
+      if (!to || r.persona.id !== ASSISTANT_ID || r.convo === undefined || offer !== to.offer) continue;
+      if (model === to.model && effort === to.effort) continue;
+      const now = (await opts.stage?.retune?.(r.convo, { model: to.model, effort: to.effort })) ?? false;
+      r.persona = { ...r.persona, agent: to };
+      later ||= !now;
+    }
+    if (later) notice('The Assistant in the room takes that when it next starts: it is busy, or cannot change it while it runs.');
+    tellOffers();
+    tellState();
   };
 
   const people = (self: string, peer: Person | undefined): void => {
@@ -608,9 +775,9 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     const text = raw.trim().slice(0, MAX_SAY_TEXT);
     if (text === '') return;
     // Whatever stands in the room hears both players. The other one names the persona, and the instance they spoke to if
-    // they did; else the one that has stood longest.
+    // they did; else one of their own, else the one that has stood longest.
     const those = running.filter((r) => r.persona.id === id);
-    const found = those.find((r) => r.convo === instance) ?? those[0];
+    const found = those.find((r) => r.convo === instance) ?? (own ? undefined : those.find((r) => guests.of(r.convo) !== undefined)) ?? those[0];
     if (!found || !friend) return notice(`What ${own ? 'you' : 'the other player'} said to a persona was not passed on: it is not in the room any more.`);
     // Whose turn it is, is noted when the turn begins (`setTurnBy`): this may wait behind the owner's.
     if (found.convo !== undefined) opts.stage?.say(found.convo, text, own ? undefined : line(friend.name, 40));
@@ -636,29 +803,28 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
   const lendChecked = async (persona: Persona, call: LendCall): Promise<Omit<Lent, 'req' | 'ok'>> => {
     const why = checkPersona(persona);
     if (why !== null) throw new Error(why);
-    const digest = await personaDigest(persona);
     const to = friend;
     if (!to) throw new Error('they do not know you there');
-    /** Asked again after every wait: it may be revoked, switched off or the friend gone meanwhile. */
-    const stillAllowed = async (): Promise<void> => {
-      if (!(await lending())) throw new Error('its owner does not lend to personas');
-      if (friend?.key !== to.key || !allows(persona.id, digest, to.key)) throw new Error('its owner has not allowed this persona to use that');
+    /** Asked again after every wait: it may be taken back or the friend gone meanwhile. */
+    const kind = call.kind === 'speak' ? 'tts' : 'tool';
+    const stillAllowed = (): void => {
+      if (friend?.key !== to.key || !shares.isShared(kind, call.offer)) throw new Error('its owner does not share that');
     };
-    await stillAllowed();
+    stillAllowed();
     const lender = opts.lender;
     if (!lender) throw new Error('nothing is offered there');
     if (call.kind === 'speak') {
       const pick = persona.voice;
       if (!pick || !ours(pick.owner) || pick.offer !== call.offer || pick.voice !== call.voice) throw new Error('the persona does not speak with that');
       if (!offered().voices.some((v) => v.id === call.offer)) throw new Error('that voice is not offered');
-      return lender.speak(call.offer, call.voice, call.text.slice(0, MAX_SPEAK_TEXT));
+      return lender.speak(call.offer, call.voice, utf16Prefix(call.text, MAX_SPOKEN_CHARS));
     }
     const { offer, tool, args } = call;
     if (!persona.mcp.some((m) => ours(m.owner) && m.offer === offer && m.tools.includes(tool))) throw new Error('the persona does not have that tool');
     if (typeof args !== 'object' || args === null || Array.isArray(args)) throw new Error('the arguments are not an object');
     const source = offered().mcp.find((m) => m.id === offer && m.tools.some((t) => t.name === tool));
     if (!source) throw new Error('that tool is not on offer');
-    if (lender.unasked?.(offer, tool) !== true) {
+    if (!shares.runsUnasked('friend', 'tool', offer) && lender.unasked?.(offer, tool) !== true) {
       const { allow } = await askCall({
         id: 0,
         kind: 'call',
@@ -668,7 +834,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
         warnings: [],
       });
       if (!allow) throw new Error('the owner of the tool did not allow it');
-      await stillAllowed();
+      stillAllowed();
     }
     return { text: (await lender.tool(offer, tool, args as Record<string, unknown>)).slice(0, MAX_LENT_TEXT) };
   };
@@ -720,7 +886,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     if (frame.type === 'persona.rename') opts.stage?.rename?.(frame.instance, line(frame.name, MAX_NAME));
     else {
       const persona = ownRecipe(frame.persona);
-      if (persona && checkPersona(persona) === null) opts.stage?.adopt?.(persona.agent.offer, persona, await personaDigest(persona));
+      if (persona && checkPersona(persona) === null) opts.stage?.adopt?.(persona.agent.offer, persona, await versionOf(persona));
     }
     tellState();
   };
@@ -742,8 +908,12 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       for (const r of [...running]) if (only === undefined || r.convo === only) takeOff(r);
       return tellState();
     }
+    const guest = frame as unknown as GuestFrame;
+    if (guest.type === 'persona.guest') return guests.handle(guest);
     const own = frame as unknown as RenameFrame | AdoptFrame;
     if (own.type === 'persona.rename' || own.type === 'persona.adopt') return relabel(own);
+    const runsOn = frame as unknown as AssistantFrame;
+    if (runsOn.type === 'persona.assistant') return retune(runsOn.agent);
     if (raw.type === 'persona.auto_approve') {
       // Not awaited: turning it on waits for a press that arrives as a later frame on this queue.
       void setGrantAutoApprove(raw);
@@ -788,6 +958,18 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     }
   };
 
+  const guests = createGuestInstances({
+    shares,
+    stage: opts.stage,
+    friend: () => friend,
+    ask: (persona, wish) => ask(persona, true, wish),
+    takeOff: (convo) => {
+      for (const r of running.filter((r) => r.convo === convo)) takeOff(r);
+    },
+    tellState,
+    emit: (message) => emit(message as unknown as BridgeMessage),
+  });
+
   const load = async (): Promise<void> => {
     try {
       for (const a of (await opts.storage.list('approvals')) as Approval[]) {
@@ -804,6 +986,12 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
 
   const unwatch = opts.memory?.onChange(() => tellState());
 
+  // A service that is no longer shared stops what only that share allowed.
+  const unshare = shares.subscribe(() => {
+    stopUnallowed();
+    tellState();
+  });
+
   /** Frames are taken one after another, after the approvals are read. */
   let queue = load();
 
@@ -815,6 +1003,13 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     },
 
     moves,
+
+    summon(waitedMs) {
+      if (disposed) return Promise.resolve({ why: 'The bridge is gone.' });
+      const asked = queue.then(() => summon(waitedMs));
+      queue = asked.then(() => undefined).catch((err: unknown) => console.warn('[vr-lobby] the Assistant could not be called:', err));
+      return asked;
+    },
 
     refresh() {
       tellOffers();
@@ -880,9 +1075,10 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     autoApproves(convo) {
       const entry = of(convo);
       if (!entry) return false;
+      const speaker = turnBy.get(convo) ?? SELF;
+      if (shares.runsUnasked(speaker === SELF ? 'mine' : 'friend', 'agent', entry.persona.agent.offer)) return true;
       const selfGrant = grants.get(approvalKey(SELF, entry.persona.id, entry.digest));
       if (selfGrant?.auto_approve !== true) return false;
-      const speaker = turnBy.get(convo) ?? SELF;
       if (speaker === SELF) return true;
       return grants.get(approvalKey(speaker, entry.persona.id, entry.digest))?.auto_approve === true;
     },
@@ -896,6 +1092,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     dispose() {
       if (disposed) return;
       unwatch?.();
+      unshare();
       dropPrompts();
       for (const [req, done] of borrows) done({ req, ok: false, error: 'the bridge is gone' });
       // Left in the room, not put away: they stand again for the next page.

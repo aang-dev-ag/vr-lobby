@@ -890,6 +890,16 @@
         },
         "protocol": {
           "$ref": "#/$defs/EndpointProtocol"
+        },
+        "provides": {
+          "description": "What it is for, if the configuration says. An added field: an older page ignores it.",
+          "items": {
+            "$ref": "#/$defs/Provides"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
         }
       },
       "required": [
@@ -965,6 +975,16 @@
         "page_env": {
           "description": "`exec.spawn` may set its variables and folders (protocol 2).",
           "type": "boolean"
+        },
+        "provides": {
+          "description": "What it is for, if the configuration says. An added field: an older page ignores it.",
+          "items": {
+            "$ref": "#/$defs/Provides"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
         }
       },
       "required": [
@@ -2196,6 +2216,26 @@
         "action"
       ],
       "type": "object"
+    },
+    "Provides": {
+      "description": "What a program or an endpoint is for, where its configuration says. The page sorts its choices by it.",
+      "oneOf": [
+        {
+          "const": "stt",
+          "description": "Writes down speech.",
+          "type": "string"
+        },
+        {
+          "const": "tts",
+          "description": "Speaks text.",
+          "type": "string"
+        },
+        {
+          "const": "mcp",
+          "description": "An MCP server.",
+          "type": "string"
+        }
+      ]
     },
     "TerminalSize": {
       "description": "The size of a `pty` program's terminal.",

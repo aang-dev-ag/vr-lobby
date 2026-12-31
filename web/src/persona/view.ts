@@ -10,6 +10,13 @@ import { instance } from './view/instance.ts';
 import { list, newPersona } from './view/list.ts';
 import type { PanelActions, PanelModel } from './view/model.ts';
 import { persona } from './view/persona.ts';
+import { theirs } from './view/theirs.ts';
+
+/** The Assistant's own page, fetched when it is first opened: the first chunk of the page has no room for it. */
+let assistantPage: typeof import('./view/assistant.ts').assistantPage | undefined;
+export const loadAssistantPage = async (): Promise<void> => {
+  assistantPage ??= (await import('./view/assistant.ts')).assistantPage;
+};
 
 export { approvalWindow } from './view/approval.ts';
 export { wholeText, type CleanUp, type FieldId, type PanelActions, type PanelModel, type Screen, type Tab } from './view/model.ts';
@@ -23,9 +30,11 @@ export function personaPanel(m: PanelModel, a: PanelActions): UiContent {
   if (at.at === 'new') return newPersona(a);
   const own = m.assistant?.id === at.id ? m.assistant : undefined;
   const of = own ?? m.personas.find((p) => p.id === at.id);
-  // The assistant is the lobby's own wording: it is looked at, and its instances handled, but never edited.
-  if (!of || (own && at.at === 'edit')) return list(m, a);
+  if (!of) return list(m, a);
+  // The assistant is the lobby's own wording: only what it runs on is chosen, on a page of its own.
+  if (own && at.at === 'edit') return assistantPage?.(m, a, own, at) ?? list(m, a);
   if (at.at === 'inspect') return inspectView(m, a, of, at);
   if (at.at === 'edit') return persona(m, a, of, at.tab ?? 'who', at.deleting === true, at.removing);
+  if (at.at === 'theirs') return theirs(m, a, of, at) ?? persona(m, a, of, 'room', false);
   return instance(m, a, of, at) ?? (own ? list(m, a) : persona(m, a, of, 'room', false));
 }

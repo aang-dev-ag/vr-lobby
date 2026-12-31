@@ -9,7 +9,7 @@ pub struct Parsed {
     pub warnings: Vec<String>,
 }
 
-const KEYS: [&str; 25] = [
+const KEYS: [&str; 29] = [
     "visible",
     "update_check",
     "attachment",
@@ -19,6 +19,10 @@ const KEYS: [&str; 25] = [
     "right_wrist",
     "wrist_fade",
     "wrist_fade_end_deg",
+    "wrist_show",
+    "mute_when_away",
+    "warning_colors",
+    "transparent",
     "clock_format",
     "width_m",
     "alpha",
@@ -144,7 +148,25 @@ fn placement(r: &mut Reader, config: &mut Config) {
 
 fn display(r: &mut Reader, config: &mut Config) {
     r.flag("wrist_fade", &mut config.wrist_fade);
-    r.number("wrist_fade_end_deg", 35.0, 90.0, &mut config.wrist_fade_end_deg);
+    // `wrist_fade_end_deg` is still a known key: `wrist_show` took its place.
+    let show = &mut config.wrist_show;
+    r.object("wrist_show", "wrist_show.", |r| {
+        r.unknown(&["face_deg", "look_deg", "distance_m", "delay_s", "face_dir"]);
+        r.number("face_deg", 10.0, 90.0, &mut show.face_deg);
+        r.number("look_deg", 10.0, 90.0, &mut show.look_deg);
+        r.number("distance_m", 0.2, 2.0, &mut show.distance_m);
+        r.number("delay_s", 0.0, 2.0, &mut show.delay_s);
+        if let Some(value) = r.object.get("face_dir") {
+            let numbers: Vec<f64> = value.as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
+            match <[f64; 3]>::try_from(numbers) {
+                Ok(dir) if dir.iter().any(|v| v.abs() > 0.01) => show.face_dir = dir,
+                _ => r.warnings.push("wrist_show.face_dir must be 3 numbers, not all zero".into()),
+            }
+        }
+    });
+    r.flag("mute_when_away", &mut config.mute_when_away);
+    r.flag("warning_colors", &mut config.warning_colors);
+    r.flag("transparent", &mut config.transparent);
     if let Some(value) = r.object.get("clock_format") {
         match value.as_f64().filter(|v| [0.0, 12.0, 24.0].contains(v)) {
             Some(v) => config.clock_format = v as u32,

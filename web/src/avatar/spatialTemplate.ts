@@ -1,6 +1,5 @@
 import {
   normalizeQuat,
-  type LobbyLayout,
   type QuatTuple,
   type Vec3Tuple,
 } from '../protocol/packets.ts';
@@ -33,20 +32,13 @@ export const IDENTITY_RIG: Readonly<RigPose> = { position: [0, 0, 0], yawRad: 0 
  * shared screen at world origin (0, SHARED_EYE_HEIGHT_M, 0) facing +Z,
  * seats arranged ergonomically in front of it.
  */
-const LAYOUT_SEATS: Record<LobbyLayout, readonly SeatAnchor[]> = {
-  'co-watch': [
-    { seatIndex: 0, position: [-0.62, SHARED_EYE_HEIGHT_M, 1.95], yawRad: -0.14 },
-    { seatIndex: 1, position: [0.62, SHARED_EYE_HEIGHT_M, 1.95], yawRad: 0.14 },
-  ],
-  conversational: [
-    { seatIndex: 0, position: [-0.78, SHARED_EYE_HEIGHT_M, 1.72], yawRad: -0.68 },
-    { seatIndex: 1, position: [0.78, SHARED_EYE_HEIGHT_M, 1.72], yawRad: 0.68 },
-  ],
-};
+const SEATS: readonly SeatAnchor[] = [
+  { seatIndex: 0, position: [-0.62, SHARED_EYE_HEIGHT_M, 1.95], yawRad: -0.14 },
+  { seatIndex: 1, position: [0.62, SHARED_EYE_HEIGHT_M, 1.95], yawRad: 0.14 },
+];
 
-export function getSeatAnchor(layout: LobbyLayout, seatIndex: number): SeatAnchor {
-  const seats = LAYOUT_SEATS[layout];
-  return seats[Math.max(0, Math.min(seats.length - 1, seatIndex))];
+export function getSeatAnchor(seatIndex: number): SeatAnchor {
+  return SEATS[Math.max(0, Math.min(SEATS.length - 1, seatIndex))];
 }
 
 export function yawFromQuat(q: Readonly<QuatTuple>): number {
@@ -130,22 +122,12 @@ export function rigToWorld(seat: Readonly<SeatAnchor>, rig: Readonly<RigPose>): 
 }
 
 export class SpatialTemplate {
-  layout: LobbyLayout;
-
-  constructor(layout: LobbyLayout = 'co-watch') {
-    this.layout = layout;
-  }
-
-  setLayout(layout: LobbyLayout): void {
-    this.layout = layout;
-  }
-
   /** Maps a seat-relative pose (as carried on the wire) into shared lobby world coordinates. */
   toWorldPose(seatIndex: number, deltaPos: Readonly<Vec3Tuple>, deltaRot: Readonly<QuatTuple>): {
     position: Vec3Tuple;
     quaternion: QuatTuple;
   } {
-    const seat = getSeatAnchor(this.layout, seatIndex);
+    const seat = getSeatAnchor(seatIndex);
     const rotated = rotateY(deltaPos, seat.yawRad);
     return {
       position: [

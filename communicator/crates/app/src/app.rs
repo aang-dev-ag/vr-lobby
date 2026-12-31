@@ -18,6 +18,7 @@ use comm_system::logs::service::SessionService;
 
 use crate::autostart::Switch;
 use crate::link::Link;
+use crate::recording::Recording;
 use crate::screen::Screen;
 use crate::sources::Sources;
 use crate::updates::Updates;
@@ -51,6 +52,11 @@ pub struct App {
     /// Set while connected to SteamVR.
     pub screen: Option<Screen>,
     pub grab: Grab,
+    /// The panel's button the laser is on.
+    pub menu_hover: Option<comm_render::Press>,
+    pub recording: Option<Recording>,
+    /// The headset is off the head.
+    pub away: bool,
     /// The dashboard tab needs drawing.
     pub tab_dirty: bool,
     /// When the panel is drawn next.
@@ -100,6 +106,9 @@ impl App {
             lobby: LobbyView::default(),
             screen: None,
             grab: Grab::default(),
+            menu_hover: None,
+            recording: None,
+            away: false,
             tab_dirty: true,
             next_panel: 0.0,
             quit: false,
@@ -155,9 +164,17 @@ impl App {
         if let Some(screen) = &mut self.screen {
             screen.apply_config(&self.config, now);
         }
-        self.link.apply(&self.config.lobby);
+        self.apply_lobby();
+        self.renderer.set_transparent(self.config.transparent);
         self.next_panel = self.next_panel.min(now);
         self.tab_dirty = true;
+    }
+
+    /// The lobby's settings, with the microphone also off while the headset is put down.
+    pub fn apply_lobby(&mut self) {
+        let mut lobby = self.config.lobby.clone();
+        lobby.muted |= self.away && self.config.mute_when_away;
+        self.link.apply(&lobby);
     }
 
     /// The one way the running app changes its layout.
@@ -196,7 +213,11 @@ impl App {
     ) -> WidgetContext<'a> {
         let mut ctx = WidgetContext::new(store);
         ctx.processes = Some(sources.processes());
-        ctx.thresholds = config.thresholds;
+        if config.warning_colors {
+            ctx.thresholds = config.thresholds;
+        } else {
+            ctx.thresholds = crate::quiet::no_warnings();
+        }
         ctx.now = now;
         ctx.graph_seconds = config.graph_seconds;
         ctx.clock_format = config.clock_format;
@@ -205,7 +226,7 @@ impl App {
 
     /// Draws the panel; the picture is uploaded only when something in it changed.
     pub fn draw_panel(&mut self, now: f64) {
-        let card = self.logs.card(now, &ENGLISH);
+        let card = self.recording_card(now).unwrap_or_else(|| self.logs.card(now, &ENGLISH));
         self.renderer.set_overlay(&card);
         let ctx = Self::widget_context(&self.config, &self.store, &self.sources, now);
         match self.renderer.render(&self.fonts, &ctx) {

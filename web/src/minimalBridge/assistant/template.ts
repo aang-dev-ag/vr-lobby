@@ -6,7 +6,7 @@
  * coding agent on the player's computer through the T3 Code MCP server, which the agent it runs on has
  * to be signed in to.
  */
-import { ASSISTANT_ID } from '../../persona/instances.ts';
+import { ASSISTANT_ID, type AgentPickV2 } from '../../persona/instances.ts';
 import type { Persona, ToolGroup } from '../../world/linkFrames.ts';
 
 export const ASSISTANT_NAME = 'Assistant';
@@ -25,9 +25,9 @@ How to work
   have is entered by them on the computer itself.
 
 Settings of the lobby page
-- Call settings_get to see them and settings_set to change one. Do not edit files for these.
-- Which agent is used, auto-approve, lending to the friend and linking another computer's bridge are theirs to
-  press: tell them it is under Bridge, Configure on the wrist menu.
+- Call settings_get to see all of them and settings_set to change one. Do not edit files for these.
+- A change that opens up their computer or what is theirs waits for them to press Allow: tell them so, in a
+  few words, before you make it. The same settings are under All settings on their wrist menu.
 
 Everything else (the bridge's config.toml, programs, speech servers, their computer)
 - You have the T3 Code tools. Start a coding thread on their computer (t3_thread_launch) and give it the whole
@@ -54,17 +54,22 @@ Whose word counts
 /** What it is told when the player calls it up, so that it speaks first. */
 export const ASSISTANT_GREETING = '(Your player put you in the room. Say in a few words that you are ready.)';
 
+/** What the owner chose for it to run on: the agent's offer, and a model and effort where they chose one. */
+export type AssistantPick = Omit<AgentPickV2, 'owner'>;
+
 /**
- * The template as this player's persona, on the agent `offer`. It names no voice, so it speaks in the
+ * The template as this player's persona, on what they chose for it. It names no voice, so it speaks in the
  * usual one and a change of voice does not make it another version that needs a new approval.
  */
-export function assistantPersona(offer: string, roomTools: readonly ToolGroup['id'][]): Persona {
+export function assistantPersona(pick: AssistantPick, roomTools: readonly ToolGroup['id'][]): Persona {
+  const { offer, model, effort } = pick;
+  const agent: AgentPickV2 = { owner: 'self', offer, ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}) };
   return {
     id: ASSISTANT_ID,
     rev: 1,
     name: ASSISTANT_NAME,
     instructions: ASSISTANT_INSTRUCTIONS,
-    agent: { owner: 'self', offer },
+    agent,
     room_tools: [...roomTools],
     mcp: [],
     auto_approve: false,

@@ -57,6 +57,11 @@ type ElementKind =
   | { type: 'Spacer'; size?: number }
   | { type: 'Item'; title: string; detail: string; press?: () => void }
   /**
+   * One of several to choose from by how it looks: a picture, or its colours from top to bottom while there
+   * is none, over its name. The lobby's own: agents do not write it.
+   */
+  | { type: 'Tile'; label: string; selected: boolean; picture?: HTMLCanvasElement; swatch: readonly string[]; press?: () => void; key?: string }
+  /**
    * `on`: what it starts or stops goes on now. `key`: the same control from one content to the next, so
    * that a press survives a change that left it where it is; without it every change drops the press.
    */

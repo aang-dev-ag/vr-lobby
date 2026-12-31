@@ -2,8 +2,8 @@
 Type=Application
 Name=Frame Communicator
 Comment=Voice line to a friend's VR lobby, with a performance panel. Launch again while running to show or hide it.
-# install.sh puts the program's full path here: started by Steam, PATH may not have it.
-Exec=@BINARY@
+# install.sh puts launch.sh's full path here so Steam overrides are stripped and the service runs outside Steam.
+Exec=@LAUNCHER@
 Icon=frame-communicator
 Terminal=false
 Categories=Utility;

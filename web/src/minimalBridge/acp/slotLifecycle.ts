@@ -2,7 +2,7 @@
  * Pure and focused slot-lifecycle helpers for `slots.ts`: persistence records,
  * persona instance lookup/refresh/put-away, recovery candidates, and idle parking.
  */
-import { instanceName, type Bring, type PutAway, type StartWish } from '../../persona/instances.ts';
+import { ASSISTANT_ID, instanceName, type Bring, type PutAway, type StartWish } from '../../persona/instances.ts';
 import { stoodThere } from './comeback.ts';
 import type { AcpRecord, Records } from './records.ts';
 import type { LiveState } from './session.ts';
@@ -39,6 +39,7 @@ export function buildRecord(
     ...(slot.label !== undefined ? { label: slot.label } : {}),
     waiting: [...slot.waiting],
     ...(slot.place !== undefined ? { place: slot.place } : {}),
+    ...(slot.player !== undefined ? { player: slot.player } : {}),
   };
   if (title) record.title = title;
   if (slot.persona) {
@@ -67,7 +68,8 @@ export function keptRecord(
     .find(
       (r) =>
         r.persona?.id === talk.id &&
-        r.persona.version === talk.version &&
+        // The Assistant is this page's own words: one asked for by name goes on although they have changed since.
+        (r.persona.version === talk.version || (talk.id === ASSISTANT_ID && instance !== undefined)) &&
         r.source === source &&
         !r.archived &&
         (instance === undefined ? !slots.some((s) => s.acpId === r.id) : r.key === instance),
@@ -169,6 +171,25 @@ export function listPutAway(records: Records, slots: readonly Slot[]): PutAway[]
     out.push({ instance: r.key, persona: recipe, name: r.label ?? instanceName(recipe.name, r.nth ?? 1), title: r.title ?? '', ...ran });
   }
   return out;
+}
+
+/**
+ * A persona's instance takes another model and effort. They are kept for when its agent next starts; true where
+ * the agent that runs took them at once, which one that is busy or cannot change them does not.
+ */
+export async function retuneSlot(slot: Slot, pick: { model?: string | undefined; effort?: string | undefined }): Promise<boolean> {
+  const before = slot.persona;
+  if (!before) return false;
+  slot.persona = { ...before, model: pick.model, effort: pick.effort };
+  let now = true;
+  for (const kind of ['model', 'effort'] as const) {
+    const value = pick[kind];
+    if (value === before[kind]) continue;
+    // Back to its usual one is not something a running agent can be asked for.
+    const done = value !== undefined && (await slot.session?.setConfig(kind, value)) === true;
+    now &&= done;
+  }
+  return now;
 }
 
 /** `slot` where it is in the room, else the record of one that is put away. */

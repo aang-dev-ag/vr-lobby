@@ -55,7 +55,17 @@ pub fn to_json(config: &Config) -> String {
     }
     out.extend([
         format!("  \"wrist_fade\": {}", config.wrist_fade),
-        format!("  \"wrist_fade_end_deg\": {}", n(config.wrist_fade_end_deg)),
+        format!(
+            "  \"wrist_show\": {{ \"face_deg\": {}, \"look_deg\": {}, \"distance_m\": {}, \"delay_s\": {}, \"face_dir\": [{}] }}",
+            n(config.wrist_show.face_deg),
+            n(config.wrist_show.look_deg),
+            n(config.wrist_show.distance_m),
+            n(config.wrist_show.delay_s),
+            config.wrist_show.face_dir.map(n).join(", ")
+        ),
+        format!("  \"mute_when_away\": {}", config.mute_when_away),
+        format!("  \"warning_colors\": {}", config.warning_colors),
+        format!("  \"transparent\": {}", config.transparent),
         format!("  \"clock_format\": {}", config.clock_format),
         format!("  \"width_m\": {}", n(config.width_m)),
         format!("  \"alpha\": {}", n(config.alpha)),

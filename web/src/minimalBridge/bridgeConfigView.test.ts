@@ -41,12 +41,38 @@ describe('the voices offered', () => {
     return settings.find((s) => s.key === 'tts')!.options.map((o) => o.value);
   };
 
-  it('leaves out T3 Code’s MCP server, offered tools and the program that writes down speech', () => {
-    expect(voices({ stt: { protocol: 'oneshot-file', source: 'whisper' }, mcp_offers: ['kokoro'] })).toEqual(['off', 'wyoming:piper-tts']);
+  it('leaves out T3 Code’s MCP server, offered tools and what writes down speech', () => {
+    expect(voices({ mcp_offers: ['kokoro'] })).toEqual(['off', 'wyoming:piper-tts']);
   });
 
-  it('keeps what it cannot tell apart, and what was chosen before', () => {
-    expect(voices({})).toEqual(['off', 'wyoming:piper-tts', 'openai-http:kokoro', 'oneshot-file:whisper']);
+  it('keeps an endpoint it cannot tell apart, and what was chosen before', () => {
+    expect(voices({})).toEqual(['off', 'wyoming:piper-tts', 'openai-http:kokoro']);
     expect(voices({ tts: { protocol: 'openai-http', source: 't3' } })).toContain('openai-http:t3');
+  });
+
+  it('offers a program that runs once only when its name says it does speech', () => {
+    const programs = ['ideas-read', 'ideas-pull', 'macos-say', 'mac/whisper'].map((id) => ({ id, kind: 'oneshot-file' }));
+    const only = { ...manifest, endpoints: [], executables: programs } as unknown as Manifest;
+    const { settings } = buildBridgeConfig({ manifest: only, primary: only, remotes: [], prefs: base, agents: [], agent: null, autoApprove: false, problem: '' });
+    const offered = (key: string) => settings.find((s) => s.key === key)!.options.map((o) => o.value);
+    expect(offered('tts')).toEqual(['off', 'oneshot-file:macos-say']);
+    expect(offered('stt')).toEqual(['off', 'oneshot-file:mac/whisper']);
+  });
+
+  it('goes by what an entry says it is for, whatever its name', () => {
+    const said = {
+      ...manifest,
+      endpoints: [
+        { id: 'lantern', protocol: 'http', provides: ['tts'] },
+        { id: 'piper-tts', protocol: 'http', provides: ['stt'] },
+        { id: 'coach', protocol: 'http', provides: ['mcp'] },
+      ],
+      executables: [{ id: 'ideas-read', kind: 'oneshot-file', provides: [] }, { id: 'say', kind: 'oneshot-file', provides: ['stt'] }],
+    } as unknown as Manifest;
+    const { settings } = buildBridgeConfig({ manifest: said, primary: said, remotes: [], prefs: base, agents: [], agent: null, autoApprove: false, problem: '' });
+    const offered = (key: string) => settings.find((s) => s.key === key)!.options.map((o) => o.value);
+    expect(offered('tts')).toEqual(['off', 'openai-http:lantern']);
+    expect(offered('stt')).toEqual(['off', 'openai-batch:piper-tts', 'oneshot-file:say']);
+    expect(settings.filter((s) => s.key.startsWith('mcp.')).map((s) => s.key)).toEqual(['mcp.coach']);
   });
 });

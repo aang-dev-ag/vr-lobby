@@ -52,10 +52,18 @@ const SLOW_RATIO = 0.85;
 const SLOW_WINDOWS = 2;
 /** A gap this long is a paused or hidden page, not a slow one. */
 const PAUSE_MS = 1000;
+/** How long a smaller video is kept before a larger one is tried again. */
+const RETRY_MS = 60_000;
+/** Each try that fails doubles the wait, up to this. */
+const MAX_RETRY_MS = 300_000;
+/** A step down this soon after a try means the try failed. */
+const TRIAL_MS = 30_000;
 
 /**
  * Watches the viewer's own frame rate and steps the friend's video down when it drops clearly
- * below what it was without a share. Never steps back up by itself, so quality cannot see-saw.
+ * below what it was without a share. Plenty besides the video drops frames (a page update, a heavy
+ * room, another program), so a step is not for good: a larger video is tried again after a while,
+ * and kept unless it costs frame rate itself. Failed tries come further apart, to limit see-sawing.
  */
 export class ShareGovernor {
   private usualFps = 0;
@@ -65,14 +73,22 @@ export class ShareGovernor {
   private slowWindows = 0;
   private receiving = false;
   private inVR = false;
+  /** When the limits last changed. */
+  private changedAt = 0;
+  private triedAt = -Infinity;
+  private retryMs = RETRY_MS;
+  private tier: number;
 
-  constructor(private tier = 0) {}
+  /** `best` is the tier this machine starts at; it is never exceeded. */
+  constructor(private readonly best = 0) {
+    this.tier = best;
+  }
 
   get limits(): ScreenLimits {
     return SHARE_TIERS[this.tier];
   }
 
-  /** Call once per rendered frame; true when `limits` just became stricter. */
+  /** Call once per rendered frame; true when `limits` just changed. */
   frame(nowMs: number, receiving: boolean, inVR: boolean): boolean {
     if (inVR !== this.inVR) {
       // The page and the headset refresh at different rates.
@@ -104,10 +120,23 @@ export class ShareGovernor {
     // Joined with the share already running: headsets run at 72 Hz or more.
     const usual = this.usualFps || (inVR ? 72 : 0);
     this.slowWindows = fps < usual * SLOW_RATIO ? this.slowWindows + 1 : 0;
-    if (this.slowWindows < SLOW_WINDOWS || this.tier >= SHARE_TIERS.length - 1) return false;
-    this.slowWindows = 0;
-    this.tier++;
+    if (this.slowWindows >= SLOW_WINDOWS && this.tier < SHARE_TIERS.length - 1) {
+      this.retryMs = nowMs - this.triedAt < TRIAL_MS ? Math.min(this.retryMs * 2, MAX_RETRY_MS) : RETRY_MS;
+      this.step(1, nowMs);
+      return true;
+    }
+    if (this.tier === this.best || nowMs - this.changedAt < this.retryMs) return false;
+    // Judge the larger video by what it costs from here: the old baseline may no longer be reachable.
+    this.usualFps = fps;
+    this.triedAt = nowMs;
+    this.step(-1, nowMs);
     return true;
+  }
+
+  private step(by: 1 | -1, nowMs: number): void {
+    this.tier += by;
+    this.changedAt = nowMs;
+    this.slowWindows = 0;
   }
 
   private restart(): void {

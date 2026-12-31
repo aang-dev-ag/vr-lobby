@@ -160,10 +160,7 @@ describe('the Minimal Bridge link', () => {
       'video.sound',
       'stt',
       'tts',
-      'voice.openai-http:whisper',
-      'voice.oneshot-file:say',
       'mcp.whisper',
-      'lend',
       'auto_approve',
     ]);
     expect(link.video.sources.map((s) => s.id)).toEqual(['mac']);
@@ -172,33 +169,82 @@ describe('the Minimal Bridge link', () => {
   it('keeps a setting in the browser and tells the bridge nothing', async () => {
     const { bridge, link, prefs } = await setup();
     const before = bridge.sent.length;
-    expect(link.setBridgeSetting('lend', 'on')).toBe(true);
+    expect(link.setBridgeSetting('video.sound', 'on')).toBe(true);
     expect(link.setBridgeSetting('video.quality', 'low')).toBe(true);
     expect(link.setBridgeSetting('stt', 'openai-batch:whisper')).toBe(true);
     expect(link.setBridgeSetting('tts', 'oneshot-file:say')).toBe(true);
-    expect(link.setBridgeSetting('lend', 'maybe')).toBe(false);
+    expect(link.setBridgeSetting('video.sound', 'maybe')).toBe(false);
     expect(link.setBridgeSetting('nothing', 'on')).toBe(false);
     await vi.waitFor(async () => expect((await prefs())?.tts).toEqual({ protocol: 'oneshot-file', source: 'say' }));
-    expect(await prefs()).toMatchObject({ lend: true, video: { mac: { width: 1280, fps: 30 } }, stt: { source: 'whisper' } });
-    expect(link.bridgeConfig?.settings.find((s) => s.key === 'lend')?.value).toBe('on');
+    expect(await prefs()).toMatchObject({ screen_sound: true, video: { mac: { width: 1280, fps: 30 } }, stt: { source: 'whisper' } });
+    expect(link.bridgeConfig?.settings.find((s) => s.key === 'video.sound')?.value).toBe('on');
     expect(link.canListen).toBe(true);
     expect(bridge.sent.slice(before).filter((f) => f.type !== 'exec.write')).toEqual([]);
   });
 
+  it('takes auto-approve from the owner’s menu or voice only, after a yes', async () => {
+    const { link, agent } = await setup();
+    await agent();
+    const shown = (): string | undefined => link.bridgeConfig?.settings.find((s) => s.key === 'auto_approve')?.value;
+    // The friend's words are words for the agent, whatever they say.
+    link.sendRequest('auto approve on', { source: 'voice', player: 'friend' });
+    expect(link.hostedAgent?.confirm).toBeUndefined();
+    await vi.waitFor(() => expect(link.hostedAgent?.status).toBe('working'));
+    expect(shown()).toBe('off');
+
+    expect(link.setBridgeSetting('auto_approve', 'on')).toBe(true);
+    expect(shown()).toBe('off');
+    const id = link.hostedAgent?.confirm?.id ?? '';
+    expect(link.setAutoApprove({ on: true, id })).toBe(true);
+    await vi.waitFor(() => expect(shown()).toBe('on'));
+    expect(link.setBridgeSetting('auto_approve', 'off')).toBe(true);
+    await vi.waitFor(() => expect(shown()).toBe('off'));
+
+    link.sendRequest('auto approve on', { source: 'voice' });
+    await vi.waitFor(() => expect(link.hostedAgent?.confirm).toBeDefined());
+  });
+
   it('says in the menu why a setting was not taken', async () => {
     const { link } = await setup();
-    expect(link.setBridgeSetting('lend', 'maybe')).toBe(false);
+    expect(link.setBridgeSetting('video.sound', 'maybe')).toBe(false);
     expect(link.bridgeConfig?.problem).toContain('could not be set');
-    expect(link.setBridgeSetting('lend', 'on')).toBe(true);
+    expect(link.setBridgeSetting('video.sound', 'on')).toBe(true);
     expect(link.bridgeConfig?.problem).toBe('');
   });
 
   it('does not lose its own settings when the agent host stores its choice', async () => {
     const { link, prefs, agent } = await setup();
     await agent();
-    link.setBridgeSetting('lend', 'on');
+    link.setBridgeSetting('video.sound', 'on');
     expect(link.setBridgeSetting('agent', 'codex')).toBe(true);
-    await vi.waitFor(async () => expect(await prefs()).toMatchObject({ agent: 'codex', lend: true }));
+    await vi.waitFor(async () => expect(await prefs()).toMatchObject({ agent: 'codex', screen_sound: true }));
+  });
+
+  it('keeps one choice of what the Assistant runs on, from its page and from Bridge, Configure', async () => {
+    const onPersona = vi.fn();
+    const { link, prefs, agent } = await setup({ onPersona });
+    await agent();
+    const assistant = () => onPersona.mock.calls.map(([f]) => f as { type: string; assistant?: { agent: { offer: string } } }).filter((f) => f.type === 'persona.state').at(-1)?.assistant?.agent;
+    const chosen = () => link.bridgeConfig?.settings.find((s) => s.key === 'agent')?.value;
+    await vi.waitFor(() => expect(assistant()).toEqual({ owner: 'self', offer: 'claude' }));
+    // On its page.
+    link.sendPersona({ type: 'persona.assistant', agent: { offer: 'codex' } } as never);
+    await vi.waitFor(async () => expect(await prefs()).toMatchObject({ agent: 'codex' }));
+    await vi.waitFor(() => expect(assistant()).toEqual({ owner: 'self', offer: 'codex' }));
+    expect(chosen()).toBe('codex');
+    // A model that the agent does not offer is not kept as its model.
+    link.sendPersona({ type: 'persona.assistant', agent: { offer: 'codex', model: 'no-such-model' } } as never);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect((await prefs())?.model).toBeUndefined();
+    expect(assistant()).toEqual({ owner: 'self', offer: 'codex' });
+    // Under Bridge, Configure: the same choice, and the last agent's model goes.
+    expect(link.setBridgeSetting('agent', 'claude')).toBe(true);
+    await vi.waitFor(() => expect(assistant()).toEqual({ owner: 'self', offer: 'claude' }));
+    await vi.waitFor(async () => expect((await prefs())?.model).toBeUndefined());
+    // An agent this bridge does not have is not chosen.
+    link.sendPersona({ type: 'persona.assistant', agent: { offer: 'nothing' } } as never);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect((await prefs())?.agent).toBe('claude');
   });
 
   it('passes the bridge’s MCP frames on to the room server, without ui_* for outside agents', async () => {
@@ -377,7 +423,7 @@ describe('the Minimal Bridge link', () => {
     const { bridge, link, agent, mcp } = await setup({ onPersona, onSay });
     await agent();
     link.sendPersona({ type: 'persona.people', self: 'me' });
-    link.sendPersona({ type: 'persona.ask', persona: assistantPersona('claude', []), for_friend: false });
+    link.sendPersona({ type: 'persona.ask', persona: assistantPersona({ offer: 'claude' }, []), for_friend: false });
     const last = () => onPersona.mock.calls.map(([f]) => f as { type: string; prompt?: { id: number } | null }).filter((f) => f.type === 'persona.prompt').at(-1)?.prompt;
     await vi.waitFor(() => expect(last()).toBeTruthy());
     link.sendPersona({ type: 'persona.answer', id: last()!.id, allow: true, session: true });
@@ -544,7 +590,7 @@ describe('the agents and voices of a second bridge', () => {
     await idle('mac-bridge/opencode');
     expect(link.providers.providers.map((p) => p.id)).toEqual(['mac-bridge/opencode', 'mac-bridge/antigravity', 'mac-bridge/pi']);
     expect(setting('remote.mac-bridge')?.value).toBe('on');
-    expect(values('stt')).toEqual(['off', 'openai-batch:mac-bridge/fluidvoice-stt', 'openai-batch:mac-bridge/kokoro-tts']);
+    expect(values('stt')).toEqual(['off', 'openai-batch:mac-bridge/fluidvoice-stt']);
     expect(values('tts')).toContain('openai-http:mac-bridge/kokoro-tts');
     expect(link.bridgeConfig?.facts.find((f) => f.label === 'Bridges')?.value).toBe('mac-bridge (connected)');
     expect((await storage.get('prefs', 'prefs'))?.remotes).toEqual([{ id: 'mac-bridge', kind: 'tunneled', endpoint_id: 'mac-bridge', token: '' }]);

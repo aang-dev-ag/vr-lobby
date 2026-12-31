@@ -18,6 +18,8 @@ export interface PersonaStageOptions {
   acp: MinimalAcpHost;
   /** Words from the friend's page were given to a persona: they are a line of its conversation. */
   heard: (convo: string, text: string, from?: string) => number;
+  /** The lines of this conversation. */
+  history?: PersonaStage['history'];
   /** The turn about to begin in this conversation is its greeting. */
   greeting?: (convo: string) => void;
   /** That line was not delivered. */
@@ -28,7 +30,7 @@ export interface PersonaStageOptions {
   forget?: (convo?: string) => void;
 }
 
-export function createPersonaStage({ acp, heard, lost, autoApproves, forget, greeting }: PersonaStageOptions): PersonaStage {
+export function createPersonaStage({ acp, heard, lost, autoApproves, forget, greeting, history }: PersonaStageOptions): PersonaStage {
   return {
     async start({ persona, digest }, front, wish) {
       const { offer } = persona.agent;
@@ -51,7 +53,7 @@ export function createPersonaStage({ acp, heard, lost, autoApproves, forget, gre
       );
       activeConvo = convo;
       // It says it is there when the player adds or calls it, not each time one comes back.
-      if (persona.id === ASSISTANT_ID && wish.instance === undefined && wish.refresh === undefined) {
+      if (persona.id === ASSISTANT_ID && wish.instance === undefined && wish.refresh === undefined && !wish.summoned) {
         greeting?.(convo);
         acp.prompt(ASSISTANT_GREETING, { convo });
       }
@@ -65,7 +67,10 @@ export function createPersonaStage({ acp, heard, lost, autoApproves, forget, gre
     },
     nameOf: (convo) => acp.agentOf(convo)?.name,
     putAway: () => acp.putAway(),
+    ...(history ? { history } : {}),
+    state: (convo) => acp.stateOfConvo(convo),
     rename: (convo, name) => acp.rename(convo, name),
+    retune: (convo, pick) => acp.retune(convo, pick),
     plain: () => acp.plain().map(offerId),
     adopt: (offer, persona, digest) => {
       const source = acp.plain().find((s) => offerId(s) === offer);

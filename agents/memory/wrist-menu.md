@@ -17,21 +17,20 @@ Reorganized 2026-12-29 at the player's request. Checked as canvas pictures in he
 
 ## Where a thing goes
 
-The menu is sorted by what the player is trying to do, one page at a time:
+Since 2026-12-30 (player's request: the menu was too cramped): the wrist holds **quick things only**; everything
+else is in one large config window. Both are made from the config map, [docs/CONFIG.md](../../docs/CONFIG.md)
+(`web/src/settings/`). A new setting goes into the map, not into a page of the wrist menu.
 
-| Page | Holds |
+| Where | Holds |
 |---|---|
-| Play | What the two of you do: game table, your games, the agent's saved games |
-| Screens | What is shown on screens and whether your pointer drives it |
-| Room | The shared place and the other person: seats, background, friend's volume, recentre |
-| Agent | Everything about your own agent |
-| Clipboard | Two lists. Text: everything you dictated, with one-click Paste into any active panel/page field or open controllable shared screen (or browser clipboard fallback). Pictures: every Show agent picture (IndexedDB, `world/pictureHistory.ts`), to attach again, up to 4 a message |
-| Bridge | The program on your PC: updating the PC helper, what the bridge runs with, and what may be changed there (the page words it, and the choices are kept in the browser: `web/src/minimalBridge/bridgeConfigView.ts`) |
-| Settings | Set once, only for you: moving, comfort, announcements |
-| Status (top pill) | Numbers and what is wrong. The pill itself shows frame rate and round trip, or the first problem, live: keep that line, the player uses it (lost once in the 2026-12-29 reorganization) |
+| Quick | *All settings*, and the settings marked `quick` (at most 6 switches fit) |
+| Personas | Instances and personas |
+| Clipboard | Dictated text and pictures sent to agents |
+| Status (top pill) | Numbers and what is wrong. The pill shows frame rate and round trip, or the first problem, live: keep that line, the player uses it |
+| All settings | Every setting, by section |
 
-Every page also has the mic and Talk (the two things needed at any moment). Add to a page; do not add another row
-of buttons outside the pages, and do not bring back side drawers: that is what made the old menu a mess.
+Every page also has the mic and Talk. Do not add rows of buttons outside the pages, or side drawers.
+The settings code is a lazy chunk (`settings/lazy.ts`): the entry bundle has almost no room left.
 
 Since 2026-12-29 it is a `FlatPanel` painted by the controls of `ui/` (`menu/widgets.ts` says which): it presses on
 release over what was pressed, except `pull:*`, which pulls on the trigger going down so that the same hold carries the

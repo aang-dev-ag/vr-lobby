@@ -29,6 +29,20 @@ struct Engine<'a> {
     paused: bool,
 }
 
+/// A minute of 16 kHz, 16 bit.
+const MAX_RECORDING: usize = 16_000 * 2 * 60;
+
+/// 48 kHz down to the 16 kHz speech is written down at.
+fn record(pcm: &mut Vec<u8>, samples: &[f32]) {
+    for three in samples.as_chunks::<3>().0 {
+        if pcm.len() >= MAX_RECORDING {
+            return;
+        }
+        let mean = (three[0] + three[1] + three[2]) / 3.0;
+        pcm.extend_from_slice(&((mean.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
+    }
+}
+
 pub(super) fn run(rx: Receiver<VoiceIn>, tx: Sender<VoiceIn>, heard: &Heard) {
     let (encoder, decoder) = match (OpusEncoder::new_voip(BITRATE), OpusDecoder::new()) {
         (Ok(encoder), Ok(decoder)) => (encoder, decoder),
@@ -112,6 +126,13 @@ impl Engine<'_> {
     }
 
     fn mic(&mut self, samples: &[f32]) {
+        if let Ok(mut recording) = self.heard.recording.lock() {
+            if let Some(pcm) = recording.as_mut() {
+                self.heard.talking.store(false, Ordering::Relaxed);
+                record(pcm, samples);
+                return;
+            }
+        }
         let live = !self.muted && !self.paused;
         let talking = self.gate.feed(samples) && live;
         self.heard.talking.store(talking, Ordering::Relaxed);

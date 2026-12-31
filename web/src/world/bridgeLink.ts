@@ -70,6 +70,9 @@ export function createBridgeLink(opts: AgentLinkOptions, load: LoadMinimalBridge
     get agentList() {
       return active?.agentList ?? [];
     },
+    get personasOnly() {
+      return active?.personasOnly ?? false;
+    },
     get chat() {
       return active?.chat ?? [];
     },
@@ -94,7 +97,7 @@ export function createBridgeLink(opts: AgentLinkOptions, load: LoadMinimalBridge
     get canListen() {
       return active?.canListen ?? false;
     },
-    listen: (onText) => active?.listen(onText) ?? null,
+    listen: (onText, stt) => active?.listen(onText, stt) ?? null,
     get canSendPictures() {
       return active?.canSendPictures ?? false;
     },

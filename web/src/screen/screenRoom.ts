@@ -4,7 +4,6 @@
  */
 import * as THREE from 'three';
 import { SHARED_EYE_HEIGHT_M } from '../avatar/spatialTemplate.ts';
-import type { LobbyLayout } from '../protocol/packets.ts';
 import type { VideoSources } from '../ui/video.ts';
 import { aboveFloor, clampPlacement, defaultPlacement, resizedWidth, tilted, type Placement } from './layout.ts';
 import { VirtualScreen, type ScreenCanvas, type ScreenChrome, type ScreenPart } from './virtualScreen.ts';
@@ -79,7 +78,6 @@ export class ScreenRoom implements VideoSources {
   readonly usable = new Set<string>();
   private readonly screens: Record<ScreenOwner, Entry[]> = { local: [], remote: [] };
   private seatIndex = 0;
-  private layout: LobbyLayout = 'co-watch';
   private readonly maxAnisotropy: number;
   /** Screens came or went since the layers were made. */
   layersDirty = false;
@@ -93,9 +91,8 @@ export class ScreenRoom implements VideoSources {
     this.maxAnisotropy = maxAnisotropy;
   }
 
-  setSeat(seatIndex: number, layout: LobbyLayout): void {
+  setSeat(seatIndex: number): void {
     this.seatIndex = seatIndex;
-    this.layout = layout;
     this.arrange();
   }
 
@@ -144,7 +141,7 @@ export class ScreenRoom implements VideoSources {
       // The host's screens are on the left (in front of seat 0) and the guest's on the right.
       const side = (owner === 'local') === (this.seatIndex === 0) ? -1 : 1;
       this.screens[owner].forEach((entry, index) => {
-        this.apply(entry, entry.placement ?? defaultPlacement(side, index, this.layout !== 'co-watch', SHARED_EYE_HEIGHT_M));
+        this.apply(entry, entry.placement ?? defaultPlacement(side, index, SHARED_EYE_HEIGHT_M));
       });
     }
   }

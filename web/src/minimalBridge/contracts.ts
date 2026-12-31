@@ -357,7 +357,8 @@ export interface AgentUiHost extends Pick<AgentLink, 'agentChange' | 'sendUiInpu
  * give it a `connect` that answers as a Deepgram-style listen socket does, from the speech worker.
  */
 export interface SpeechHost extends Pick<AgentLink, 'canListen'> {
-  listen(onText?: (text: string) => void): ListenStream | null;
+  /** `prefs`: instead of the player's own speech to text, as for what the friend borrows. */
+  listen(onText?: (text: string) => void, prefs?: SpeechToTextPrefs): ListenStream | null;
   /** Says what an agent said, sentence by sentence, through `play`; in `voice`, else in the player's usual one. */
   speak(text: string, about?: { agent?: AgentRef; convo?: string }, voice?: string): Promise<void>;
   /** Of one speaker (its conversation's key, or else its agent's id), or of all. */

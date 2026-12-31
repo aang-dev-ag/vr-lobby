@@ -9,8 +9,6 @@ pub const WRIST_POLL_FADE_SEC: f64 = 1.0 / 30.0;
 /// How often while it is fully shown or hidden; also how soon lost tracking is noticed.
 pub const WRIST_POLL_STEADY_SEC: f64 = 0.1;
 const WRIST_FADE_MAX_STEP_SEC: f64 = WRIST_POLL_FADE_SEC;
-/// The angle over which it goes from shown to gone.
-const FADE_BAND_DEG: f64 = 30.0;
 const FADE_TIME_CONSTANT: f64 = 0.08;
 
 fn from_rotation(r: [[f64; 3]; 3], position: [f64; 3]) -> Mat34 {
@@ -47,23 +45,18 @@ pub fn compose(parent: &Mat34, local: &Mat34) -> Mat34 {
     })
 }
 
-/// 1 while the face of the panel points within `fade_end_deg - 30°` of the head, 0 from `fade_end_deg` on, smooth
-/// between. 0 if the two are in the same place or the numbers are broken.
-pub fn wrist_facing_alpha(panel: &Mat34, head: &Mat34, fade_end_deg: f64) -> f64 {
-    let to_head: [f64; 3] = std::array::from_fn(|i| f64::from(head[i][3] - panel[i][3]));
-    let squared: f64 = to_head.iter().map(|v| v * v).sum();
-    if !squared.is_finite() || squared < 1e-8 {
-        return 0.0;
+/// Whether the controller is aimed at the panel, within its size and some slack. SteamVR does the exact hit test; this
+/// only decides when the laser is worth taking from the game. `was` widens it, so it does not flicker at the edge.
+pub fn pointing_at(pointer: &Mat34, panel: &Mat34, radius_m: f64, was: bool) -> bool {
+    let to_panel: [f64; 3] = std::array::from_fn(|i| f64::from(panel[i][3] - pointer[i][3]));
+    let distance = to_panel.iter().map(|v| v * v).sum::<f64>().sqrt();
+    if !distance.is_finite() || !(1e-4..=1.2).contains(&distance) {
+        return false;
     }
-    let length = squared.sqrt();
-    let facing: f64 = (0..3).map(|i| f64::from(panel[i][2]) * to_head[i] / length).sum();
-    if !facing.is_finite() {
-        return 0.0;
-    }
-    let angle = facing.clamp(-1.0, 1.0).acos().to_degrees();
-    let end = fade_end_deg.clamp(35.0, 90.0);
-    let t = ((end - angle) / FADE_BAND_DEG).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
+    // A controller points along its -z.
+    let facing: f64 = (0..3).map(|i| -f64::from(pointer[i][2]) * to_panel[i] / distance).sum();
+    let slack = if was { 35.0_f64 } else { 25.0 }.to_radians();
+    facing.clamp(-1.0, 1.0).acos() <= (radius_m / distance).atan() + slack
 }
 
 /// Approaches the target with an 80 ms time constant, whatever the calling interval.
@@ -71,10 +64,8 @@ pub fn smooth_wrist_alpha(current: f64, target: f64, elapsed: f64) -> f64 {
     target + (current - target) * (-elapsed.max(0.0) / FADE_TIME_CONSTANT).exp()
 }
 
-pub fn wrist_poll_interval(alpha: f64, target: f64) -> f64 {
-    let changing = (alpha - target).abs() > 0.01;
-    let in_band = target > 0.001 && target < 0.999;
-    if changing || in_band {
+pub fn wrist_poll_interval(alpha: f64, target: f64, pending: bool) -> f64 {
+    if pending || (alpha - target).abs() > 0.01 {
         WRIST_POLL_FADE_SEC
     } else {
         WRIST_POLL_STEADY_SEC
@@ -168,14 +159,12 @@ mod tests {
     }
 
     #[test]
-    fn faces_fade_by_angle() {
-        let panel: Mat34 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
-        let at = |x: f32, z: f32| [[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, z]];
-        assert_eq!(wrist_facing_alpha(&panel, &at(0.0, 0.5), 75.0), 1.0);
-        assert_eq!(wrist_facing_alpha(&panel, &at(0.5, 0.0), 75.0), 0.0);
-        let half = wrist_facing_alpha(&panel, &at(0.866, 0.5), 75.0);
-        assert!((half - 0.5).abs() < 0.01, "{half}");
-        assert_eq!(wrist_facing_alpha(&panel, &at(0.0, 0.0), 75.0), 0.0);
+    fn only_an_aimed_controller_points() {
+        let panel: Mat34 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, -0.4]];
+        let ahead: Mat34 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
+        let behind: Mat34 = [[-1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, -1.0, 0.0]];
+        assert!(pointing_at(&ahead, &panel, 0.1, false));
+        assert!(!pointing_at(&behind, &panel, 0.1, true));
     }
 
     #[test]

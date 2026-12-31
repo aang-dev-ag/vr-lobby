@@ -4,10 +4,10 @@ import { bridgeScreenId, createLocalScreens, type LocalScreen } from './localScr
 
 describe('where screens stand', () => {
   it('puts each of a player’s screens in a place of its own, the two sides mirrored', () => {
-    const left = Array.from({ length: MAX_SCREENS }, (_, i) => defaultPlacement(-1, i, false, 1.5));
+    const left = Array.from({ length: MAX_SCREENS }, (_, i) => defaultPlacement(-1, i, 1.5));
     expect(left[0]).toEqual({ pos: [-1.05, 1.5, -0.35], yaw: 0.14, pitch: 0, size: 1.92 });
     expect(new Set(left.map((p) => p.pos.map((v) => v.toFixed(1)).join())).size).toBe(MAX_SCREENS);
-    const right = defaultPlacement(1, 3, false, 1.5);
+    const right = defaultPlacement(1, 3, 1.5);
     expect(right.pos[0]).toBeCloseTo(-left[3].pos[0]);
     expect(right.yaw).toBeCloseTo(-left[3].yaw);
   });

@@ -1,5 +1,6 @@
 import type { Op } from './layout.ts';
 import type { StatusIcon } from './status.ts';
+import { paintTile } from './controls.ts';
 import { fontString } from './fonts.ts';
 import { paintFace, paintProgress, paintSlider, paintToggle, roundRect, type Ctx2D } from './paint.ts';
 
@@ -142,6 +143,9 @@ function drawOp(ctx: Ctx2D, op: Op, hover: number, pressed: number): void {
       return paintSlider(ctx, op.x, op.y, op.w, op.frac);
     case 'icon':
       return drawIcon(ctx, op.icon, op.x, op.y, op.size, op.color);
+    case 'tile':
+      paintTile(ctx, op, op.label, { selected: op.selected, picture: op.picture, swatch: op.swatch, hover: op.hit >= 0 && op.hit === hover, pressed: false });
+      return;
     case 'image':
       ctx.drawImage(op.image, op.x, op.y, op.w, op.h);
       return;

@@ -38,7 +38,14 @@ pub struct Screen {
     thumbnail_texture: Option<Texture>,
     gpu: Rc<Gpu>,
     placement: Placement,
-    interactive: bool,
+    /// The laser may grab the panel in the room.
+    grabbable: bool,
+    /// The other controller is aimed at the wrist panel.
+    pointed: bool,
+    input: bool,
+    takes_laser: bool,
+    /// Keep the wrist panel up: it is being adjusted.
+    preview: bool,
     vrserver: Option<i32>,
     /// The last upload error of each, so it is logged once.
     panel_error: String,
@@ -85,11 +92,16 @@ impl Screen {
             thumbnail_texture: None,
             gpu,
             placement: Placement::default(),
-            interactive: false,
+            grabbable: false,
+            pointed: false,
+            input: false,
+            takes_laser: false,
+            preview: false,
             vrserver: find_vrserver(),
             panel_error: String::new(),
             settings_error: String::new(),
         };
+        screen.scale_pointer();
         // Without the tab the panel still works.
         if let Err(error) = screen.create_dashboard(settings) {
             log::warn!("vr: no dashboard tab: {error:#}");
@@ -125,7 +137,10 @@ impl Screen {
         self.retired = None;
         if (width, height) != (self.panel_texture.width, self.panel_texture.height) {
             match Texture::new(&self.gpu, width, height, Pixels::Bgra) {
-                Ok(next) => self.retired = Some(std::mem::replace(&mut self.panel_texture, next)),
+                Ok(next) => {
+                    self.retired = Some(std::mem::replace(&mut self.panel_texture, next));
+                    self.scale_pointer();
+                }
                 Err(error) => {
                     log::warn!("vr: no {width}x{height} panel: {error:#}");
                     return false;
@@ -175,14 +190,41 @@ impl Screen {
     }
 
     pub fn panel_interactive(&self) -> bool {
-        self.interactive
+        self.input
     }
 
     /// Whether the laser can grab the panel.
     pub fn set_panel_interactive(&mut self, interactive: bool) {
-        if interactive != self.interactive && check("panel input", self.vr.set_pointer_input(self.panel, interactive)) {
-            self.interactive = interactive;
+        self.grabbable = interactive;
+        self.apply_input();
+    }
+
+    fn set_pointed(&mut self, pointed: bool) {
+        self.pointed = pointed;
+        self.apply_input();
+    }
+
+    /// Pointer input while either wants it; the game's controls are taken only while the wrist panel is aimed at.
+    fn apply_input(&mut self) {
+        let input = self.grabbable || self.pointed;
+        if input != self.input && check("panel input", self.vr.set_pointer_input(self.panel, input)) {
+            self.input = input;
         }
+        if self.pointed != self.takes_laser
+            && check("laser", self.vr.set_flag(self.panel, OverlayFlag::Interactive, self.pointed))
+        {
+            self.takes_laser = self.pointed;
+        }
+    }
+
+    /// Pointer positions on the panel are its picture's pixels.
+    fn scale_pointer(&self) {
+        let (width, height) = (self.panel_texture.width as f32, self.panel_texture.height as f32);
+        check("panel pointer scale", self.vr.set_pointer_scale(self.panel, width, height));
+    }
+
+    pub fn open_settings(&self) {
+        self.vr.show_dashboard(DASHBOARD_KEY);
     }
 }
 

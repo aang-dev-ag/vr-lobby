@@ -16,10 +16,10 @@ import {
 } from '../world/agentLink.ts';
 import type { BridgeVideoState } from '../world/bridgeVideo.ts';
 import type { WorldChange } from '../world/types.ts';
-import { actingPlayer, changeSide, peerOfSide } from '../ui/guest.ts';
+import { actingPlayer, changeSide, ownWords, peerOfSide } from '../ui/guest.ts';
 import type { PlayerMessage } from './mcp/sessions.ts';
 import { roomSoundTrial } from '../audio/lobbyOutput.ts';
-import { buildBridgeConfig, prefsChange } from './bridgeConfigView.ts';
+import { buildBridgeConfig, prefsChange, sttPrefsOf } from './bridgeConfigView.ts';
 import type { FederationManager, MinimalBridgePrefs, MinimalStorage, MinimalTransport } from './contracts.ts';
 import { createFederationManager } from './federation.ts';
 import { createHosts, type Hosts } from './hosts.ts';
@@ -238,12 +238,7 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
       transportOf: (bridge) => federation.transport(bridge),
       storage,
       prefs: () => prefs,
-      settings: {
-        menu: () => bridgeConfig()?.settings ?? [],
-        choose: (key, value) => setBridgeSetting(key, value),
-        speech: () => ({ stt: prefs.stt, tts: prefs.tts }),
-        setSpeech: (change) => savePrefs((before) => ({ ...before, ...change({ stt: before.stt, tts: before.tts }) }) as MinimalBridgePrefs),
-      },
+      settings: opts.settings,
       onAgents,
       onChat: (next) => {
         chat = next;
@@ -322,7 +317,7 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
       prefs,
       agents: current.acp.providers.providers.map((p) => p.id),
       agent: current.acp.providers.active,
-      autoApprove: current.acp.hostedAgent?.auto_approve === true,
+      autoApprove: current.acp.autoApprove,
       problem: settingProblem || storageProblem || current.video.soundProblem,
       roomSound: roomSoundTrial(),
     });
@@ -355,7 +350,13 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     const setting = bridgeConfig()?.settings.find((s) => s.key === key);
     if (!current || !manifest || !storage || !setting?.options.some((o) => o.value === value)) return false;
     if (key === 'agent') return current.acp.selectProvider(value);
-    if (key === 'auto_approve') return current.acp.setAutoApprove({ on: value === 'on' });
+    if (key === 'auto_approve') {
+      const done = current.acp.setAutoApprove({ on: value === 'on' });
+      config = null;
+      // The confirmation is shown on a persona's window, so there has to be one.
+      if (!done) report('Auto-approve is confirmed on a persona’s window: add a persona, then switch it on.');
+      return done;
+    }
     const change = prefsChange(key, value, manifest);
     if (!change) return false;
     savePrefs(change);
@@ -375,7 +376,7 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     report('');
     try {
       const done = applySetting(key, value);
-      if (!done) report('That could not be set just now. Try again once your bridge is connected.');
+      if (!done && !settingProblem) report('That could not be set just now. Try again once your bridge is connected.');
       return done;
     } catch (error) {
       failed('That could not be set')(error);
@@ -387,6 +388,7 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
   let token = '';
 
   return {
+    personasOnly: !deps.plainConversation,
     get state() {
       return state;
     },
@@ -432,6 +434,8 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
         at_ms: Date.now(),
         source: context.source ?? 'typed',
         ...(context.to !== undefined ? { to: context.to } : {}),
+        // Stamped here, where the page's own player sends it, and nowhere else.
+        ...(player === 'mine' && ownWords() ? { own: true as const } : {}),
         ...(context.pointing_at !== undefined ? { pointing_at: context.pointing_at } : {}),
         ...(context.head ? { head: context.head } : {}),
         ...(picture ? { picture } : {}),
@@ -463,7 +467,13 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     get canListen() {
       return live()?.speech.canListen ?? false;
     },
-    listen: (onText) => live()?.speech.listen(onText) ?? null,
+    listen(onText, stt) {
+      const current = live();
+      if (stt === undefined) return current?.speech.listen(onText) ?? null;
+      const manifest = current?.federated.manifest;
+      const chosen = manifest ? sttPrefsOf(manifest, prefs, stt) : null;
+      return chosen ? (current!.speech.listen(onText, chosen) ?? null) : null;
+    },
     get canSendPictures() {
       return connected();
     },
@@ -533,6 +543,19 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     // This bridge runs no scripts of its own, so it never asks.
     mayMove: (caller, target) => live()?.mayMove(caller, target) ?? false,
 
+    speechPrefs: {
+      get: () => ({ stt: prefs.stt, tts: prefs.tts }),
+      setWord(kind, field, value) {
+        savePrefs((before) => {
+          const chosen = before[kind];
+          if (!chosen) return before;
+          const next: Record<string, unknown> = { ...chosen };
+          if (value.trim() === '') delete next[field];
+          else next[field] = value.trim();
+          return { ...before, [kind]: next } as MinimalBridgePrefs;
+        });
+      },
+    },
     get hasSettings() {
       return connected();
     },

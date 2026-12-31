@@ -6,6 +6,7 @@ use tokio::sync::mpsc;
 use vr_lobby_net::{load_turn_config, mint_cloudflare_turn_credentials, next_dial_retry_delay_ms};
 use vr_lobby_proto::{IceServer, IceUrls};
 
+use crate::agents::PersonKey;
 use crate::peer::{Ended, Peer};
 use crate::signal::{self, Connection, Listener};
 use crate::{LinkState, LobbyCommand, LobbyConfig, LobbyEvent, LobbyHandle};
@@ -16,7 +17,11 @@ pub fn spawn(config: LobbyConfig) -> (LobbyHandle, tokio::task::JoinHandle<()>) 
     let (commands, command_rx) = mpsc::unbounded_channel();
     let (event_tx, events) = mpsc::unbounded_channel();
     let task = tokio::spawn(async move {
-        let mut lobby = Lobby { config, commands: command_rx, events: event_tx, muted: false };
+        // The key sits beside the lobby's own.
+        let key = PersonKey::load(&config.store_path.with_file_name("person.key"))
+            .inspect_err(|e| log::warn!("agents: {e:#}"))
+            .ok();
+        let mut lobby = Lobby { config, commands: command_rx, events: event_tx, muted: false, key };
         match lobby.config.invite.clone() {
             Some(invite) => lobby.visit(&invite).await,
             None => lobby.host().await,
@@ -30,6 +35,7 @@ struct Lobby {
     commands: mpsc::UnboundedReceiver<LobbyCommand>,
     events: mpsc::UnboundedSender<LobbyEvent>,
     muted: bool,
+    key: Option<PersonKey>,
 }
 
 impl Lobby {
@@ -105,6 +111,7 @@ impl Lobby {
                 name: &self.config.name,
                 ice_servers: &ice_servers,
                 muted: &mut self.muted,
+                key: self.key.as_ref(),
                 events: &self.events,
                 loopback_only: self.config.loopback_only,
             };
@@ -166,6 +173,7 @@ impl Lobby {
                         name: &self.config.name,
                         ice_servers: &[],
                         muted: &mut self.muted,
+                        key: self.key.as_ref(),
                         events: &self.events,
                         loopback_only: self.config.loopback_only,
                     };

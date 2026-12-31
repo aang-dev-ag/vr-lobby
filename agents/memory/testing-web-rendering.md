@@ -79,3 +79,8 @@ bridge from the first.
   where a join stands and the connection log (`diag/joinWatch.ts`, `diag/connectionLog.ts`); the status says "Connected" only once
   something arrives from the friend's page. A transport that a build from before this handed over in a live update still replaces
   at once, until the page is reloaded.
+
+- Two players with one real bridge, without the lobby: bundle a harness around `createPersonas` and `createBridgeLink`
+  (as `web/scripts/check-minimal-bridge-e2e.mjs` does) into two pages of one context joined by a `BroadcastChannel`,
+  give both the same `fingerprints()`, and prefix the guest's `localStorage` keys and IndexedDB names in an init script.
+  Press window buttons by wrapping `personas.panel.show` and calling the elements' `press`. Used 2026-12-31 for sharing.

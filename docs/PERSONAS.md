@@ -5,6 +5,8 @@
 > and relays what is lent. This text was first written for a bridge that did all of that itself (removed 2026-12-30).
 > Where §2, §3 and §5 say "the owner's bridge" approves, prompts, checks or runs, that is now the owner's page
 > together with its bridge.
+> What the friend may use is what its owner shares under **Services** ([SERVICES.md](SERVICES.md)), in place of
+> `lend` and offers.
 
 Custom agents the players put together in VR. A new persona needs no code change and no rebuild: an owner declares once
 what their bridge may lend, and the rest is picked in the room.
@@ -98,14 +100,17 @@ version number.
 | | | Everything below is ignored until the proof holds |
 | `offers` | `offers` | What the sender's bridge offers (null: none) |
 | `def` | `persona` | A persona, or its tombstone (`deleted`); the higher `rev` wins |
-| `state` | `running`, `granted` | What the sender's bridge runs and which `(persona, digest)` the receiver may use |
+| `state` | `running`, `granted`, `yours?` | What the sender's bridge runs, which `(persona, digest)` the receiver may use, and which instances there are the receiver's own |
 | `ask` | `persona` | "May I talk to this?" The receiver's bridge prompts its player |
-| `say` | `id`, `text`, `own?` | Words for a persona that runs on the receiver's bridge. They are the sender's, unless `own`: the receiver pressed **Send** themselves, on their picture of the sender's window. A build without it takes them for the sender's |
+| `say` | `id`, `text`, `own?`, `instance?` | Words for a persona that runs on the receiver's bridge. They are the sender's, unless `own`: the receiver pressed **Send** themselves, on their picture of the sender's window. A build without it takes them for the sender's |
 | `voice` | `req`, `id`, `body`, `audio` | The same, spoken: 16 kHz mono 16-bit sound, base64, at most 2 minutes, said to the puppet `body` |
 | `heard` | `req`, `text` or `error` | What the receiver's bridge wrote it down as and gave to the persona, or why not |
 | `line` | `id`, `name`, `text` | An answer of the persona, for the other player |
 | `borrow` | `req`, `persona`, `call` | Use the receiver's voice or tool for one sentence or call |
-| `lent` | `req`, `ok`, `audio`, `mime`, `text`, `error` | The answer to `borrow` |
+| `lent` | `req`, `ok`, `audio`, `mime`, `text`, `error` | The answer to `borrow`, sent in paced pieces |
+| `services` | `stt` | The speech to text the sender shares ([SERVICES.md](SERVICES.md)) |
+| `instance` | `op` (`add`, `back`, `away`, `delete`, `read`), `persona?`, `convo?` | What the sender wants done with their own instances on the receiver's computer. Only where `state` carried `yours` |
+| `chat` | `convo`, `lines`, `state?` | The answer to `instance` `read` |
 
 **Speaking to a body.** A player allowed to talk to the other's persona may face its puppet and hold the talk control,
 as with their own; they need no agent and no bridge for it. Each entry of `state.running` carries `bodies`, the puppet
@@ -190,7 +195,8 @@ loaded.
 those put away (**Bring back**), and those the other player shares (talk only). **Personas** are the templates: **+ Add**
 puts a new instance in the room, **Edit** and **Delete** change the template, **+ New persona** starts an empty one or a
 GUPPI. **Select…** in either list puts away, brings back or deletes several at once; deleting asks first. There is no
-talking to anything that is no persona's instance: with nobody in the room, the page says to add one.
+talking to anything that is no persona's instance: with nobody in the room, the owner's own words call their
+Assistant ([below](#the-default-assistant)).
 
 ## The default assistant
 
@@ -201,6 +207,36 @@ Personas window lists it too); it stands in the room and asks what to change.
 
 - It runs on the agent in use, speaks in the usual voice and never approves by itself. The owner allows it once, as any
   persona, and again when the agent in use or its instructions change.
+- **It comes when its owner speaks to an empty room.** With no instance and no guest in the room, what the owner
+  says into their microphone or types into the page's request box, to nobody by name, stands the Assistant up, and
+  those words are the first it is asked; it is not told to greet. What they say while it starts waits and follows in
+  order. There is no "start this persona?" question for it: speaking to it is the owner's yes, which is kept and
+  listed under **Allowed** like one they pressed, and is theirs to take back. That yes is to the Assistant only: what
+  it does with commands and files is asked about as ever, unless **Commands and files without asking** or the
+  global auto-approve is on. Where it was allowed before as something else (its instructions or its agent changed
+  since), or its instructions are not the page's own, the usual question is shown and the words are listed as not
+  heard.
+  - Only the owner's own words call it. The page marks a request as such in one place, where its request box and its
+    talk control send (`asOwnWords` in [guest.ts](../web/src/ui/guest.ts), from
+    [requestPicture.ts](../web/src/world/requestPicture.ts)); the mark is not sent to anyone. The friend's words, a
+    window's or a script's text, a press, a rule set's wake, a timer, a watched thread, another agent and whatever
+    arrives over a connection do not carry it, and do not pass where it is looked at
+    ([summon.ts](../web/src/minimalBridge/assistant/summon.ts), asked from `takeRequest` in
+    [hosts.ts](../web/src/minimalBridge/hosts.ts)).
+  - After a reload, the words wait for those that stood in the room and go to the one that was in front; no second
+    Assistant is called while they come back ([comeback.ts](../web/src/minimalBridge/acp/comeback.ts)).
+  - Where it cannot come (the bridge offers no agent, it could not be started), the words are listed as not
+    delivered with a "Lobby" line that says why, which is also shown as a caption. With the bridge away or personas
+    off, the request is not sent at all and the page says so, as before.
+- **What it runs on** is chosen on a page of its own: press it in the Personas window, or **Runs on** beside it on the
+  wrist menu's Personas tab. There are its agent (the same choice as **Bridge ▸ Configure ▸ Agent**), a model and an
+  effort of that agent, and **Commands and files without asking**, which is asked about in the owner's window as for
+  any persona and, where the Assistant was not allowed yet, allows it too. All four are its owner's alone to press
+  and are kept in their browser ([runsOn.ts](../web/src/minimalBridge/assistant/runsOn.ts)). The next Assistant
+  starts on them; one in the room on the same agent takes a new model or effort at once where its agent can change
+  them as it runs, and else when it next starts. Its model and effort are no part of what the owner allowed
+  (`versionOf` in [personas.ts](../web/src/minimalBridge/personas.ts)), as its voice is not: changing them does not
+  ask again. Another agent does.
 - The page's own settings it changes with `settings_get` and `settings_set`, which no other conversation has
   ([settingsTools.ts](../web/src/minimalBridge/assistant/settingsTools.ts)). Which agent is used, auto-approve, lending
   and other bridges stay the player's own presses, and speech to text is not turned off by talking.
@@ -218,6 +254,9 @@ Personas window lists it too); it stands in the room and asks what to change.
   confirmation). A friend-triggered turn uses auto-approve only when both the owner's and friend's grants allow it. That
   covers what the friend says, what they press and the wakes that follow from it, also one that waited behind a turn
   of the owner's.
+- The owner's switch for all (**Bridge ▸ Configure ▸ Auto-approve**, or "auto approve on" by their own voice, either
+  confirmed on a persona's window) lets every persona this page hosts run without asking, whatever its own setting. It
+  never does so in a turn of the friend's. Off, each persona goes by its own setting above. It is kept in this browser.
 - Its instructions are [template.ts](../web/src/minimalBridge/assistant/template.ts), and only the page words them.
 
 ## 8. Built in three stages

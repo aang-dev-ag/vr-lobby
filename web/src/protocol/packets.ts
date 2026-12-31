@@ -40,6 +40,7 @@ const INV_SQRT2 = Math.SQRT1_2;
 const SMALLEST_THREE_MAX_Q = 1023;
 
 export type Platform = 'web' | 'steam-frame';
+/** Deprecated: there is one seating, 'co-watch'. Kept for peers built before that (`layout_change`). */
 export type LobbyLayout = 'co-watch' | 'conversational';
 export type QuatTuple = [x: number, y: number, z: number, w: number];
 export type Vec3Tuple = [x: number, y: number, z: number];

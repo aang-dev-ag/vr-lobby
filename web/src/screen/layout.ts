@@ -42,15 +42,15 @@ const HUB_Z = 1.5;
  * right (the guest's); `index` counts that player's screens. The first is where the one screen always
  * was; the next goes above it, and further pairs go round towards that side.
  */
-export function defaultPlacement(side: -1 | 1, index: number, conversational: boolean, eyeHeight: number): Placement {
-  const x = side * (conversational ? 1.25 : 1.05);
-  const z = conversational ? -0.55 : -0.35;
-  const y = eyeHeight + (conversational ? 0.04 : 0);
+export function defaultPlacement(side: -1 | 1, index: number, eyeHeight: number): Placement {
+  const x = side * 1.05;
+  const z = -0.35;
+  const y = eyeHeight;
   const column = Math.floor(index / 2);
   const above = index % 2 === 1;
   const up = above ? { y: y + 1.26, pitch: 0.32 } : { y, pitch: 0 };
   if (column === 0) {
-    return { pos: [x, up.y, z], yaw: -side * (conversational ? 0.36 : 0.14), pitch: up.pitch, size: DEFAULT_SIZE_M };
+    return { pos: [x, up.y, z], yaw: -side * 0.14, pitch: up.pitch, size: DEFAULT_SIZE_M };
   }
   const radius = Math.hypot(x, z - HUB_Z);
   const angle = Math.atan2(x, HUB_Z - z) + side * column * 0.82;

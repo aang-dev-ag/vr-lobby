@@ -45,8 +45,11 @@ export interface Caller extends AgentRef {
   convo?: string;
 }
 
-/** `player`: who of the two said or did it; absent where neither did, as for a timer (ui/guest.ts). */
-export type PlayerMessage = PlayerRequest & { to?: string; player?: PlayerSide };
+/**
+ * `player`: who of the two said or did it; absent where neither did, as for a timer (ui/guest.ts). `own`: this
+ * page's player typed or said it themself, to their agents (`ownWords`), which alone calls the Assistant.
+ */
+export type PlayerMessage = PlayerRequest & { to?: string; player?: PlayerSide; own?: true };
 
 /** Why a request is not the player's: a rule set woke the agent with it. */
 export interface Wake {

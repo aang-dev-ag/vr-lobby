@@ -11,11 +11,13 @@ archive=$name-aarch64-unknown-linux-gnu.tar.gz
 
 "$here/build.sh" build --release --locked -p "$name"
 rm -rf "$dist"
-mkdir -p "$dist/files/contrib" "$dist/files/licenses"
+mkdir -p "$dist/files/contrib/art" "$dist/files/licenses"
 docker run --rm -v frame-communicator-target:/target:ro -v "$dist/files:/out" frame-communicator-dev \
     cp "/target/release/$name" /out/
 cp "$here/install.sh" "$here/README.md" "$dist/files/"
-cp "$here/contrib/$name.service" "$here/contrib/$name.desktop" "$dist/files/contrib/"
+cp "$here/contrib/$name.service" "$here/contrib/$name.desktop" "$here/contrib/$name-launch.sh" \
+    "$here/contrib/register-steam-shortcut.py" "$dist/files/contrib/"
+cp "$here"/contrib/art/*.png "$dist/files/contrib/art/"
 cp "$here"/licenses/* "$dist/files/licenses/"
 # Without macOS's metadata files and attributes in the archive.
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$dist/files" -czf "$dist/$archive" "$name" install.sh README.md contrib licenses

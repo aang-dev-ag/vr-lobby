@@ -1,4 +1,5 @@
 import type { ListenStream } from '../audio/listenStream.ts';
+import type { AgentSettings } from '../settings/agentAccess.ts';
 import type { TracePiece } from './agentTrace.ts';
 import type { BridgeConfig } from './bridgeSettings.ts';
 import type { VoiceLink } from './voices/voiceLink.ts';
@@ -191,7 +192,15 @@ export interface AgentSocket {
   close(): void;
 }
 
+export interface SpeechPrefsAccess {
+  get(): { stt?: object | undefined; tts?: object | undefined };
+  /** Empty leaves it to the server. */
+  setWord(kind: 'stt' | 'tts', field: 'language' | 'model' | 'voice', value: string): void;
+}
+
 export interface AgentLinkOptions {
+  /** The page's config map, which the client of the bridge offers to agents. */
+  settings?: AgentSettings;
   store: WorldStore;
   /** Head and hand poses of both players, for the agent's `world_get`. */
   getPlayers: () => unknown;
@@ -283,6 +292,8 @@ export interface AgentLink {
   readonly agents: number;
   /** Who they are; empty unless `connected`, and with a bridge that does not name them. */
   readonly agentList: readonly AgentInfo[];
+  /** There are no agents to talk to by themselves, only personas' instances and guests (world/talkList.ts). */
+  readonly personasOnly?: boolean;
   /** The conversation so far, oldest first. Kept by the bridge; what was last seen stays here while it is away. */
   readonly chat: readonly ChatMessage[];
   connect(url: string, token: string): void;
@@ -313,7 +324,8 @@ export interface AgentLink {
    * A new recording for the bridge to write down while it is spoken (audio/listenStream.ts), or null
    * when it cannot. It keeps what it was given until the text is there, also across a lost connection.
    */
-  listen(onText?: (text: string) => void): ListenStream | null;
+  /** `stt`: that speech to text (its `offerId`) instead of the player's own choice; null when there is none. */
+  listen(onText?: (text: string) => void, stt?: string): ListenStream | null;
   readonly video: BridgeVideoState;
   /** Shows one more screen the bridge forwards. */
   startVideo(sourceId: string): boolean;
@@ -374,6 +386,8 @@ export interface AgentLink {
   readonly hasSettings: boolean;
   /** Its configuration; null until it has said. */
   readonly bridgeConfig: BridgeConfig | null;
+  /** The words of the chosen speech servers, kept by the page. */
+  readonly speechPrefs?: SpeechPrefsAccess | undefined;
   /** Changes one of the offered settings in the bridge's config.toml. */
   setBridgeSetting(key: string, value: string): boolean;
   /** Has the bridge read its config.toml again. */

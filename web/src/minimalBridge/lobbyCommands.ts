@@ -43,7 +43,7 @@ export function createLobbyCommands({ acp, agentUi, stopSpeaking }: LobbyCommand
         // The agent host still asks to have it confirmed.
         return acp.hostedAgent && !acp.hostedAgent.auto_approve && acp.setAutoApprove({ on: true }) ? 'auto-approve asked for' : null;
       case 'auto_approve.off':
-        return acp.hostedAgent?.auto_approve && acp.setAutoApprove({ on: false }) ? 'auto-approve off' : null;
+        return acp.autoApprove && acp.setAutoApprove({ on: false }) ? 'auto-approve off' : null;
       case 'agent.stop':
       case 'agent.pause':
       case 'agent.resume':

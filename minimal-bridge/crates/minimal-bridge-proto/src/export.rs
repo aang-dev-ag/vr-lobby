@@ -92,6 +92,7 @@ pub fn typescript() -> String {
     }
     declare!(
         ExecutableKind,
+        Provides,
         ExecutableManifest,
         EndpointProtocol,
         EndpointManifest,

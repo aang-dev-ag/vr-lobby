@@ -8,6 +8,7 @@ pub mod context;
 pub mod draw;
 mod graph;
 pub mod grid;
+pub mod menu;
 mod redux;
 pub mod theme;
 pub mod widgets;
@@ -16,6 +17,7 @@ mod wrap;
 pub use context::{ProcessItem, ProcessLists, WidgetContext};
 pub use draw::{Fonts, Pen};
 pub use grid::GridRenderer;
+pub use menu::{Menu, MenuButton, Press};
 pub use wrap::wrap_lines;
 /// Width of one grid column (px).
 pub const COLUMN_WIDTH: i32 = 512;

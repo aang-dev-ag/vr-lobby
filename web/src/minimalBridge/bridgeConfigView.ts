@@ -6,9 +6,10 @@
 import type { BridgeConfig } from '../world/bridgeSettings.ts';
 import type { BridgeFact, BridgeSetting, SettingOption } from '../world/linkFrames.ts';
 import type { AgentLinkState } from '../world/agentLink.ts';
+import { offerId } from '../services/store.ts';
 import type { MinimalBridgePrefs, RemoteBridge, SpeechToTextPrefs, TextToSpeechPrefs, VideoStreamPrefs } from './contracts.ts';
 import { DEFAULT_STREAM_PREFS } from './videoAdapter.ts';
-import type { Manifest } from './wire.ts';
+import type { Manifest, Provides } from './wire.ts';
 
 export const VIDEO_PRESETS: ReadonlyArray<{ id: string; name: string; prefs: Omit<VideoStreamPrefs, 'app'> }> = [
   { id: 'low', name: '720p, 30 fps', prefs: { width: 1280, height: 720, fps: 30, bitrate_kbps: 8000 } },
@@ -66,19 +67,39 @@ function ttsChoices(manifest: Manifest): TtsChoice[] {
   ];
 }
 
+/** For an entry that does not say what it is for: how its id says which way it goes. */
+const SPEAKS = /tts|voice|say|speak|piper|kokoro/i;
+const LISTENS = /stt|whisper|transcri|dictat/i;
+
+/** What an entry's configuration says it is for; undefined where it says nothing. */
+const providesOf = (manifest: Manifest, id: string): readonly Provides[] | undefined =>
+  (manifest.executables.find((e) => e.id === id) ?? manifest.endpoints.find((e) => e.id === id))?.provides;
+
 /**
- * The sources worth offering as a voice. The manifest does not say what a program or an endpoint does, so only
- * what is known to be something else is left out: an MCP server (T3 Code's, or one whose tools are offered) and
- * the program that writes down speech. What was chosen as a voice before stays.
+ * The sources worth offering to speak or to write down speech: those whose entry says so (`provides`). For an
+ * entry that does not say: a program that runs once can be anything (`git pull`), so it is offered only when its
+ * id says it does this; an endpoint is left out when its id says the other way round, or it is an MCP server (T3
+ * Code's, or one whose tools are offered). What was chosen before stays.
  */
-function voiceChoices(manifest: Manifest, prefs: MinimalBridgePrefs): TtsChoice[] {
-  const chosenBefore = new Set([prefs.tts, ...(prefs.voice_offers ?? [])].map((v) => v && choiceValue(v)));
+function speechSources<T extends SpeechChoice>(choices: readonly T[], kind: 'tts' | 'stt', manifest: Manifest, prefs: MinimalBridgePrefs): T[] {
+  const before = kind === 'tts' ? [prefs.tts, ...(prefs.voice_offers ?? [])] : [prefs.stt];
+  const chosen = new Set(before.map((v) => v && choiceValue(v)));
   const tools = new Set(prefs.mcp_offers ?? []);
-  return ttsChoices(manifest).filter((c) => {
-    if (chosenBefore.has(choiceValue(c))) return true;
-    if (c.protocol === 'oneshot-file') return !(prefs.stt?.protocol === 'oneshot-file' && prefs.stt.source === c.source);
-    return !(c.protocol === 'openai-http' && (tools.has(c.source) || c.source === 't3' || c.source.endsWith('/t3')));
+  const [own, other] = kind === 'tts' ? [SPEAKS, LISTENS] : [LISTENS, SPEAKS];
+  return choices.filter((c) => {
+    if (chosen.has(choiceValue(c))) return true;
+    const provides = providesOf(manifest, c.source);
+    if (provides) return provides.includes(kind);
+    if (c.protocol === 'oneshot-file') return own.test(c.source);
+    if (other.test(c.source) && !own.test(c.source)) return false;
+    return !(tools.has(c.source) || c.source === 't3' || c.source.endsWith('/t3'));
   });
+}
+
+/** The speech to text known by `id` (services/store.ts `offerId`); the player's own words for it where it is theirs. */
+export function sttPrefsOf(manifest: Manifest, prefs: MinimalBridgePrefs, id: string): SpeechToTextPrefs | null {
+  if (prefs.stt && offerId(prefs.stt.source) === id) return prefs.stt;
+  return sttChoices(manifest, prefs.remotes).find((c) => offerId(c.source) === id) ?? null;
 }
 
 const speechOptions = (choices: readonly SpeechChoice[]): SettingOption[] => [
@@ -144,9 +165,9 @@ export function buildBridgeConfig({ manifest, primary, remotes, prefs, agents, a
     const sound = prefs.screen_sound !== true ? OFF : prefs.screen_sound_here === true ? HERE : prefs.screen_sound_room === true && roomSound ? ROOM : ON;
     settings.push({ key: 'video.sound', label: 'Screen sound', value: sound, options: roomSound ? SOUND : SOUND.filter((o) => o.value !== ROOM) });
   }
-  const stt = sttChoices(manifest, prefs.remotes);
+  const stt = speechSources(sttChoices(manifest, prefs.remotes), 'stt', manifest, prefs);
   if (stt.length > 0) settings.push({ key: 'stt', label: 'Speech to text', value: choiceValue(prefs.stt), options: speechOptions(stt) });
-  const tts = voiceChoices(manifest, prefs);
+  const tts = speechSources(ttsChoices(manifest), 'tts', manifest, prefs);
   if (tts.length > 0) settings.push({ key: 'tts', label: 'Agent voice', value: choiceValue(prefs.tts), options: speechOptions(tts) });
   if (tts.length > 1) {
     const extraVoices = new Set((prefs.voice_offers ?? []).map((v) => `${v.protocol}:${v.source}`));
@@ -158,8 +179,9 @@ export function buildBridgeConfig({ manifest, primary, remotes, prefs, agents, a
   }
   const speechEndpoints = new Set([prefs.stt?.source, prefs.tts?.source].filter(Boolean));
   const mcpOffered = new Set(prefs.mcp_offers ?? []);
-  for (const { id, protocol } of manifest.endpoints) {
+  for (const { id, protocol, provides } of manifest.endpoints) {
     if (protocol !== 'http' || speechEndpoints.has(id)) continue;
+    if (provides && !provides.includes('mcp') && !mcpOffered.has(id)) continue;
     settings.push({ key: `${MCP_OFFER_KEY}${id}`, label: `MCP tools: ${id}`, value: mcpOffered.has(id) ? ON : OFF, options: SWITCH });
   }
   const bridges = tunnels(prefs.remotes);
@@ -167,7 +189,6 @@ export function buildBridgeConfig({ manifest, primary, remotes, prefs, agents, a
     if (protocol !== 'ws') continue;
     settings.push({ key: `${REMOTE_KEY}${id}`, label: `Bridge: ${id}`, value: bridges.has(id) ? ON : OFF, options: SWITCH });
   }
-  settings.push({ key: 'lend', label: 'Lend to their personas', value: prefs.lend ? ON : OFF, options: SWITCH });
   settings.push({ key: 'auto_approve', label: 'Auto-approve', value: autoApprove ? ON : OFF, options: SWITCH });
   return { facts: facts(manifest, remotes), settings, problem };
 }
@@ -201,7 +222,6 @@ export function prefsChange(key: string, value: string, manifest: Manifest): ((p
       return { ...prefs, voice_offers: value === ON ? [...others, found] : others };
     };
   }
-  if (key === 'lend') return (prefs) => ({ ...prefs, lend: value === ON });
   if (key === 'video.sound') {
     return (prefs) => ({ ...prefs, screen_sound: value !== OFF, screen_sound_here: value === HERE, screen_sound_room: value === ROOM });
   }

@@ -12,19 +12,9 @@ import { createHttpMcpClient, type HttpMcpClient } from './mcpClient.ts';
 import { fromBase64 } from './speech/bytes.ts';
 import { WyomingDecoder, encodeWyoming } from './speech/wyoming.ts';
 import { updatePrefs } from './storage.ts';
+import { offerId } from '../services/store.ts';
 
-/**
- * The id a persona names an agent or a voice by. Personas take letters, digits, - and _, at most 24
- * (persona/types.ts, here and on the other player's page), and those of another computer are
- * `mac-bridge/opencode`: they go by their end and a hash of the whole.
- */
-export function offerId(source: string): string {
-  if (/^[A-Za-z0-9_-]{1,24}$/.test(source)) return source;
-  // FNV-1a.
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < source.length; i++) hash = Math.imul(hash ^ source.charCodeAt(i), 0x01000193) >>> 0;
-  return `${source.replace(/[^A-Za-z0-9_-]+/g, '-').slice(-15)}-${hash.toString(16).padStart(8, '0')}`;
-}
+export { offerId };
 
 const PROBE_TIMEOUT_MS = 3_000;
 export const MCP_RETRY_MS = 30_000;

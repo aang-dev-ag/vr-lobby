@@ -8,6 +8,8 @@ import * as THREE from 'three';
 import { asGuest, guestActing } from '../ui/guest.ts';
 import { UiWindows } from '../ui/windows.ts';
 import type { BridgeMessage, Grant, PageMessage, Persona, Prompt } from '../world/linkFrames.ts';
+import { createGuestControl } from './guestControl.ts';
+import type { GuestInstance, HistoryMessage } from './guestInstances.ts';
 import { agentSetup } from './agentSetup.ts';
 import { pressRoster, rosterOf, type RosterVerb } from './roster.ts';
 import { ACTIVITY_PAGE } from './view/activity.ts';
@@ -20,6 +22,7 @@ import type {
   AdoptFrame,
   AnswerFrame,
   ApprovalPromptExt,
+  AssistantFrame,
   DeleteFrame,
   ForgetFrame,
   InstanceState,
@@ -42,7 +45,9 @@ import { threadOf, threadState, type ThreadPuppets } from './threadPuppets.ts';
 import { createVoiceHearer, createVoiceSender, MAX_VOICE_SEC } from './voiceRelay.ts';
 import type { TalkStream } from '../world/agentTalk.ts';
 import type { FriendListener } from '../world/talkAim.ts';
-import { approvalWindow, personaPanel, type FieldId, type PanelActions, type PanelModel } from './view.ts';
+import { services, sharedOffers, STT_PREFIX, type Named } from '../services/store.ts';
+import { personaDefaults, readStt } from '../services/peer.ts';
+import { approvalWindow, loadAssistantPage, personaPanel, type FieldId, type PanelActions, type PanelModel } from './view.ts';
 
 /** The prompt's buttons work only after this long, so that a press that was on its way does nothing. */
 export const ARM_MS = 1200;
@@ -72,7 +77,9 @@ export interface PersonaOptions {
   /** The puppets of this player's agents that are no personas, which the friend speaks to as well. */
   threads?: ThreadPuppets;
   /** The own bridge, writing down speech; null when it cannot. */
-  listen?: () => TalkStream | null;
+  listen?: (stt?: string) => TalkStream | null;
+  /** This player's speech to text that the friend may use. */
+  stt?: () => Named[];
   scene: THREE.Scene;
   head: () => { pos: THREE.Vector3; forward: THREE.Vector3 };
   key: Promise<PersonKey>;
@@ -132,12 +139,15 @@ export function createPersonas(opts: PersonaOptions) {
     mine: null,
     theirs: null,
     assistant: null,
+    assistantUnasked: false,
     personas: store.list(),
     running: [],
     putAway: null,
     memories: null,
     approvals: [],
     friendRunning: [],
+    yours: null,
+    theirChat: null,
     granted: [],
     field: null,
     say: '',
@@ -208,7 +218,10 @@ export function createPersonas(opts: PersonaOptions) {
 
   const forBridge = (p: PersonaV2): Persona => (model.putAway === null ? downgradePersonaV1(p) : p);
   const forPeer = (p: PersonaV2): PersonaV2 => (peer?.version === 1 ? downgradePersonaV1(p) : p);
-  const forPeerOffers = () => (model.mine && peer?.version === 1 ? downgradeOffersV1(model.mine) : model.mine);
+  const forPeerOffers = () => {
+    const offers = model.mine && sharedOffers(model.mine);
+    return offers && peer?.version === 1 ? downgradeOffersV1(offers) : offers;
+  };
 
   const renderPrompt = (fresh = false): void => {
     if (!prompt) return void prompts.close(PROMPT);
@@ -272,6 +285,26 @@ export function createPersonas(opts: PersonaOptions) {
   let bodiesAt = 0;
   const allBodies = (): string => `${model.running.map((r) => bodiesOf(r.id).join()).join(';')}|${threadState(opts.threads).key}`;
 
+  const guests = createGuestControl({
+    model,
+    send: (message) => peer?.send(message),
+    sendLarge: (message) => peer?.sendLarge(message),
+    toHost: (frame) => void opts.sendBridge(frame as unknown as PageMessage),
+    keep: (persona) => {
+      if (persona.id !== ASSISTANT_ID && (!compared || !store.get(persona.id))) store.merge(persona);
+    },
+    forHost: (persona) => forBridge(persona),
+    forPeer: (persona) => forPeer(store.get(persona.id) ?? persona),
+    watching: () => windows.has(PANEL),
+    render: () => render(),
+    now: () => now(),
+  });
+
+  const yoursThere = (): { yours?: GuestInstance[] } => {
+    const yours = guests.yours();
+    return yours ? { yours } : {};
+  };
+
   const tellFriendState = (): void => {
     if (!model.friend) return;
     toldBodies = allBodies();
@@ -288,11 +321,31 @@ export function createPersonas(opts: PersonaOptions) {
         .filter((r) => hearsFriend(r.id))
         .flatMap((r) => [...new Set([r.rev, store.get(r.id)?.rev ?? r.rev])].map((rev) => ({ id: r.id, rev })))
         .concat(threads.granted),
+      ...yoursThere(),
     });
   };
 
-  const sendEverything = (): void => {
+  const sendServices = (): void => {
     peer?.send({ t: 'offers', offers: forPeerOffers() });
+    peer?.send({ t: 'services', stt: opts.stt?.() ?? [] });
+  };
+  /** What the friend shares, for the settings menu and for dictation. */
+  let theirStt: Named[] = [];
+  const tellServices = (): void => {
+    services.setFriend(model.friend ? { name: model.friend.name, offers: model.theirs, stt: theirStt } : null);
+  };
+  // Only a change of the choices is sent: the friend's own shares come through the same store.
+  let toldChoices = JSON.stringify(services.choices);
+  const unshare = services.subscribe(() => {
+    const now = JSON.stringify(services.choices);
+    if (now === toldChoices) return;
+    toldChoices = now;
+    sendServices();
+    tellFriendState();
+  });
+
+  const sendEverything = (): void => {
+    sendServices();
     for (const entry of shares('persona') ? store.all() : []) peer?.send({ t: 'def', persona: 'deleted' in entry ? entry : forPeer(entry) });
     tellFriendState();
   };
@@ -422,21 +475,20 @@ export function createPersonas(opts: PersonaOptions) {
       model.notice = '';
       render();
       read();
+      if (screen.at === 'edit' && screen.id === ASSISTANT_ID) void loadAssistantPage().then(render);
     },
     create() {
       commitField();
       if (store.full()) return note('There are as many personas as there can be. Delete one first.');
-      const own = model.mine?.agents[0];
-      const other = model.theirs?.agents[0];
-      const agent =
-        own && model.me ? { owner: model.me, offer: own.id } : other && model.friend ? { owner: model.friend.key, offer: other.id } : null;
-      if (!agent) return note('Nothing to run it on yet: turn it on under Bridge ▸ Configure on the wrist menu.');
+      const { agent, voice } = personaDefaults({ me: model.me, mine: model.mine, friend: model.friend?.key ?? null, theirs: model.theirs });
+      if (!agent) return note('Nothing to run it on yet: turn it on under All settings, Personas.');
       const persona: PersonaV2 = {
         id: newId(),
         rev: 0,
         name: 'New persona',
         instructions: '',
         agent,
+        ...(voice ? { voice } : {}),
         room_tools: (model.mine ?? model.theirs)?.room_tools.map((g) => g.id) ?? [],
         mcp: [],
       };
@@ -446,12 +498,11 @@ export function createPersonas(opts: PersonaOptions) {
     createGuppi() {
       commitField();
       if (store.full()) return note('There are as many personas as there can be. Delete one first.');
-      const own = model.mine?.agents[0];
-      const other = model.theirs?.agents[0];
-      const agent =
-        own && model.me ? { owner: model.me, offer: own.id } : other && model.friend ? { owner: model.friend.key, offer: other.id } : null;
-      if (!agent) return note('Nothing to run it on yet: turn it on under Bridge ▸ Configure on the wrist menu.');
-      const { roomTools, voice } = guppiDefaults();
+      const chosen = personaDefaults({ me: model.me, mine: model.mine, friend: model.friend?.key ?? null, theirs: model.theirs });
+      const { agent } = chosen;
+      if (!agent) return note('Nothing to run it on yet: turn it on under All settings, Personas.');
+      const { roomTools, voice: guppiVoice } = guppiDefaults();
+      const voice = chosen.voice ?? guppiVoice;
       const persona = createGuppiPersona({ id: newId(), agent, roomTools, ...(voice ? { voice } : {}) });
       save(persona);
       actions.open({ at: 'edit', id: persona.id });
@@ -488,6 +539,12 @@ export function createPersonas(opts: PersonaOptions) {
       );
     },
     edit(persona) {
+      // Of the Assistant only what it runs on is chosen, which its own host keeps: it is not among the personas.
+      if (persona.id === ASSISTANT_ID) {
+        const { owner: _owner, ...agent } = persona.agent;
+        const frame: AssistantFrame = { type: 'persona.assistant', agent };
+        return void opts.sendBridge(frame as unknown as PageMessage);
+      }
       const before = store.get(persona.id);
       commitField();
       const now = store.get(persona.id);
@@ -594,12 +651,16 @@ export function createPersonas(opts: PersonaOptions) {
       model.notice = `Asked ${model.friend?.name ?? 'your friend'}.`;
       render();
     },
-    send(persona) {
+    theirs(op, of) {
+      commitField();
+      guests.press(op, of);
+    },
+    send(persona, instance) {
       commitField();
       if (model.say === '') return;
       // The friend can press this on their picture of the window: their persona then hears its own player.
       const theirs = guestActing();
-      peer?.send({ t: 'say', id: persona.id, text: model.say, ...(theirs ? { own: true as const } : {}) });
+      peer?.send({ t: 'say', id: persona.id, text: model.say, ...(theirs ? { own: true as const } : {}), ...(instance === undefined ? {} : { instance }) });
       addLine(persona.id, `${theirs ? model.friend?.name : 'You'}: ${model.say}`);
       model.say = '';
       render();
@@ -655,11 +716,14 @@ export function createPersonas(opts: PersonaOptions) {
   });
   const voiceIn = createVoiceHearer({
     allowed: (id) => {
+      if (id.startsWith(STT_PREFIX)) return model.friend !== null && services.isShared('stt', id.slice(STT_PREFIX.length));
       if (model.friend !== null && threadOf(opts.threads, id)) return true;
       return hearsFriend(id);
     },
-    listen: () => opts.listen?.() ?? null,
+    listen: (id) => opts.listen?.(id.startsWith(STT_PREFIX) ? id.slice(STT_PREFIX.length) : undefined) ?? null,
     say: (id, body, text) => {
+      // Written down for their own dictation: it is nobody's here.
+      if (id.startsWith(STT_PREFIX)) return;
       const thread = threadOf(opts.threads, id);
       // Only the friend comes this way: the request to the agent is signed as theirs.
       if (thread) return asGuest(() => opts.threads!.say(thread, text));
@@ -672,9 +736,9 @@ export function createPersonas(opts: PersonaOptions) {
   });
 
   /** What was typed on their page, for a persona that runs here. */
-  const passOnSaid = ({ id, text, own }: Extract<PeerMessage, { t: 'say' }>): void => {
+  const passOnSaid = ({ id, text, own, instance }: Extract<PeerMessage, { t: 'say' }>): void => {
     if (typeof id !== 'string' || typeof text !== 'string') return;
-    const frame: SayFrame = { type: 'persona.say', persona_id: id.slice(0, 24), text: block(text, MAX_SAY), ...(own === true ? { own } : {}) };
+    const frame: SayFrame = { type: 'persona.say', persona_id: id.slice(0, 24), text: block(text, MAX_SAY), ...(own === true ? { own } : {}), ...(typeof instance === 'string' ? { instance: instance.slice(0, 64) } : {}) };
     opts.sendBridge(frame);
   };
 
@@ -682,6 +746,11 @@ export function createPersonas(opts: PersonaOptions) {
     switch (message.t) {
       case 'offers':
         model.theirs = message.offers === null ? null : readOffers(message.offers);
+        tellServices();
+        break;
+      case 'services':
+        theirStt = readStt(message.stt);
+        tellServices();
         break;
       case 'def': {
         // A friend that compares what is kept says it that way (sync/), which keeps two edits apart.
@@ -703,7 +772,12 @@ export function createPersonas(opts: PersonaOptions) {
         model.granted = Array.isArray(message.granted)
           ? message.granted.slice(0, 200).map((g) => ({ id: String(g?.id), rev: Number(g?.rev) }))
           : [];
+        guests.listed(message.yours);
         break;
+      case 'instance':
+        return guests.wished(message);
+      case 'chat':
+        return guests.told(message);
       case 'ask': {
         const persona = readPersona(message.persona);
         if (!persona || persona.id === ASSISTANT_ID) return;
@@ -751,11 +825,15 @@ export function createPersonas(opts: PersonaOptions) {
     peer = null;
     voiceOut.drop();
     voiceIn.drop();
+    services.setBorrow(null);
+    theirStt = [];
     model.friend = null;
     model.theirs = null;
     model.friendRunning = [];
+    guests.gone();
     model.granted = [];
     model.lines = [];
+    tellServices();
     tellPeople();
     render();
   };
@@ -780,6 +858,8 @@ export function createPersonas(opts: PersonaOptions) {
       onProven: (friend) => {
         model.friend = { key: friend.key, name: line(opts.friendName(), 40) || 'Your friend' };
         tellPeople();
+        services.setBorrow((id) => voiceOut.stream(`${STT_PREFIX}${id}`, ''));
+        tellServices();
         sendEverything();
         render();
       },
@@ -928,6 +1008,7 @@ export function createPersonas(opts: PersonaOptions) {
       else {
         model.mine = null;
         model.assistant = null;
+        model.assistantUnasked = false;
         model.running = [];
         model.putAway = null;
         model.memories = null;
@@ -944,7 +1025,8 @@ export function createPersonas(opts: PersonaOptions) {
       switch (message.type) {
         case 'persona.offers':
           model.mine = readOffers(message.offers);
-          peer?.send({ t: 'offers', offers: forPeerOffers() });
+          services.setMine(model.mine);
+          sendServices();
           takeUp();
           break;
         case 'persona.state':
@@ -953,6 +1035,7 @@ export function createPersonas(opts: PersonaOptions) {
           model.memories = (message as InstanceState).memories ?? null;
           model.approvals = message.approvals;
           model.assistant = (message as InstanceState).assistant ?? null;
+          model.assistantUnasked = (message as InstanceState).assistant_unasked === true;
           plain = (message as InstanceState).plain ?? [];
           tellFriendState();
           takeUp();
@@ -977,12 +1060,16 @@ export function createPersonas(opts: PersonaOptions) {
           if (model.friend) peer?.send({ t: 'borrow', req: message.req, persona: forPeer(message.persona), call: message.call });
           return;
         case 'persona.lent':
-          peer?.send({ t: 'lent', ...message.lent });
+          // Sound is large: in pieces, as the line takes them.
+          void peer?.sendLarge({ t: 'lent', ...message.lent }).catch((err: unknown) => console.warn('[vr-lobby] what was lent did not reach them:', err));
           return;
         case 'persona.notice':
           return note(message.text);
-        default:
+        default: {
+          const told = message as unknown as HistoryMessage;
+          if (told.type === 'persona.history') guests.history(told);
           return;
+        }
       }
       render();
     },
@@ -1011,11 +1098,15 @@ export function createPersonas(opts: PersonaOptions) {
         armedAt = -Infinity;
         renderPrompt();
       }
+      guests.update();
       const { pos } = opts.head();
       windows.update(pos);
       prompts.update(pos);
     },
     dispose(): void {
+      unshare();
+      services.setBorrow(null);
+      services.setFriend(null);
       // A recording still going out is given up with it.
       unheard?.();
       voiceOut.drop();

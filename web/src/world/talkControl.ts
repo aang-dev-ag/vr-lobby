@@ -3,6 +3,7 @@
  * pressed, the player's agent or a text field (audio/dictationControl.ts), and how it is told of on the
  * page, in view in VR and on the wrist menu. Which agent hears is the caller's to say (`address`).
  */
+import { services } from '../services/store.ts';
 import { recordClip } from '../audio/clipRecorder.ts';
 import { isDictationField, type TextTarget } from '../audio/dictation.ts';
 import { createDictation, type SharedKeyboard } from '../audio/dictationControl.ts';
@@ -142,7 +143,9 @@ export function createTalkControl(opts: TalkControlOptions) {
       const friends = opts.friends();
       // Their persona needs nothing of this player's: no agent and no bridge.
       if (friends && 'listen' in friends) return null;
-      if (!opts.on()) return 'Not sent: personas are off. Turn them on under Bridge on the wrist menu.';
+      // The friend's speech to text, chosen as this player's default: no bridge of their own is needed.
+      if (services.borrowedStt()) return friends?.refuse ?? null;
+      if (!opts.on()) return 'Not sent: personas are off. Turn them on under All settings, Personas.';
       if (opts.link().state !== 'connected') return 'Not sent: the lobby bridge is not connected.';
       if (!opts.link().canListen) return 'Not sent: speech is not set up in the lobby bridge ([stt] in its configuration).';
       // The friend's agent is faced: it is theirs to talk to, and nobody else is meant, so nothing is recorded.
@@ -150,7 +153,7 @@ export function createTalkControl(opts: TalkControlOptions) {
     },
     openMic,
     record: async (track, onSamples) => recordClip(track, await opts.voice.ensureContext(), { onSamples }),
-    listen: (onText) => relay?.listen() ?? opts.timed(opts.link().listen(onText)),
+    listen: (onText) => relay?.listen() ?? services.borrowedStt()?.() ?? opts.timed(opts.link().listen(onText)),
     context: (source) => {
       const hit = source.startsWith('vr-') ? aim : source === 'key-field' ? null : opts.pointed();
       const aimed = hit !== null && hit.screen === 'local' && !opts.isPanel(hit.id);
@@ -187,7 +190,7 @@ export function createTalkControl(opts: TalkControlOptions) {
       // The hosted agent's conversation it was said to, though another may have been talked to since.
       if (convo !== undefined) opts.selectConvo(convo);
       const sent = opts.send(text, context);
-      dictation.record(text, sent === true ? heardName || 'Agent' : 'not sent');
+      dictation.record(text, sent === true ? heardName || 'Sent' : 'not sent');
       return sent;
     },
     // Words for the friend's persona are not sent later either.
