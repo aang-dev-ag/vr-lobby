@@ -8,6 +8,7 @@
  * and the approval windows stay as they are. What it cannot do by itself (run an agent, make a voice,
  * call a tool) is handed in as `PersonaStage` and `PersonaLender`.
  */
+import { CLASSIFIER_MODE, confirmWords, permissionKind, type PermissionChoice } from '../agentUi/permissionModes.ts';
 import { ASSISTANT_ID } from '../persona/instances.ts';
 import type {
   AnswerFrame,
@@ -168,6 +169,8 @@ export interface PersonaStage {
   say(convo: string, text: string, from?: string): void;
   /** Deletes the instance of `convo` for good, or without one every instance and conversation. */
   forget?(convo?: string): void;
+  /** What an approval allows has changed: the instances that run follow it. */
+  syncModes?(): void;
   /** What the one in the room is called. */
   nameOf?(convo: string): string | undefined;
   /** What was said to and by it, the oldest first, and what it is doing. */
@@ -215,6 +218,8 @@ export interface PersonaHostOptions {
   memory?: Pick<MemoryStore, 'all' | 'remove' | 'onChange'>;
   /** What the player shares (services/store.ts). */
   shares?: ServiceStore;
+  /** The permission modes of one of this player's agents, by its offer, for the owner to choose among. */
+  modesOf?: (offer: string) => PermissionChoice[];
   now?: () => number;
 }
 
@@ -248,13 +253,19 @@ export interface MinimalPersonaHost extends PersonaHost {
   tools(convo: string): McpToolDefinition[];
   /** Null when `name` is not one of those tools. */
   callTool(convo: string, name: string, args: Record<string, unknown>): Promise<McpToolResult> | null;
-  /** Whether owner approvals currently auto-approve tool calls for this running instance's active turn. */
-  autoApproves(convo: string): boolean;
+  /** The permission mode the owner's approvals allow this running instance in its active turn; null: it asks. */
+  modeOf(convo: string): string | null;
   /** Marks who triggered the current turn (`SELF` when omitted, e.g. on turn end). */
   setTurnBy(convo: string, player?: PlayerSide): void;
 }
 
 /** As kept in the `approvals` store: what the frozen record has, and what the panel shows. */
+/** The mode of an approval; one from before modes were chosen stands for the agent's `auto` mode. */
+const modeOfGrant = (g: Pick<StoredApproval, 'mode' | 'auto_approve'> | undefined): string | null => g?.mode ?? (g?.auto_approve === true ? CLASSIFIER_MODE : null);
+
+/** The mode chosen in the approval window; the yes of a page from before modes were chosen stands for the agent's `auto` mode. */
+const modeOfAnswer = (frame: AnswerFrame): string | null => frame.mode ?? (frame.auto_approve === true ? CLASSIFIER_MODE : null);
+
 interface Approval extends StoredApproval {
   persona_name?: string;
   rev?: number;
@@ -343,7 +354,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     digest: string,
     peer: Person,
     session: boolean,
-    autoApprove = false,
+    mode: string | null = null,
   ): Promise<void> => {
     const approval: Approval = {
       peer_key: peer.key,
@@ -353,7 +364,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       persona_name: persona.name,
       rev: persona.rev,
       peer_name: line(peer.name, 40),
-      ...(autoApprove && !digest.startsWith(movesDigest('')) ? { auto_approve: true } : {}),
+      ...(mode !== null && !digest.startsWith(movesDigest('')) ? { mode } : {}),
     };
     const key = approvalKey(peer.key, persona.id, digest);
     grants.delete(key);
@@ -413,10 +424,12 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
         if (toldAssistant === of && !disposed) tellState();
       });
     }
-    const unasked = helperVersion?.of === toldAssistant && grants.get(approvalKey(SELF, ASSISTANT_ID, helperVersion.digest))?.auto_approve === true;
+    const helperMode = helperVersion?.of === toldAssistant ? modeOfGrant(grants.get(approvalKey(SELF, ASSISTANT_ID, helperVersion.digest))) : null;
+    const modes = Object.fromEntries(offered().agents.map((a) => [a.id, opts.modesOf?.(a.id) ?? []] as const).filter(([, list]) => list.length > 0));
     const state: StateMessage = {
       type: 'persona.state',
-      ...(helper ? { assistant: helper, ...(unasked ? { assistant_unasked: true } : {}) } : {}),
+      ...(helper ? { assistant: helper, ...(helperMode !== null ? { assistant_mode: helperMode } : {}) } : {}),
+      ...(Object.keys(modes).length > 0 ? { modes } : {}),
       running: running.map((r) => ({
         id: r.persona.id,
         name: (r.convo === undefined ? undefined : opts.stage?.nameOf?.(r.convo)) ?? r.persona.name,
@@ -437,7 +450,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
           peer_name: g.peer_name ?? g.peer_key.slice(0, 6),
           session: g.session,
           ...(g.digest.startsWith(movesDigest('')) ? { moves: true as const } : {}),
-          ...(g.auto_approve === true ? { auto_approve: true as const } : {}),
+          ...(modeOfGrant(g) !== null ? { mode: modeOfGrant(g)! } : {}),
         }),
       ),
     };
@@ -586,7 +599,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       if (color) lines.push(`Colour: ${color}.`);
       const groups = GROUPS.filter((g) => persona.room_tools.includes(g.id)).map((g) => g.label.toLowerCase());
       lines.push(groups.length === 0 ? 'Room tools: none but talking.' : `Room tools: ${groups.join(', ')}.`);
-      warnings.push('Its own shell and file tools are held back only as far as it asks permission, unless you enable auto-approve below.');
+      warnings.push('Its own shell and file tools are held back only as far as it asks permission: how much it asks is the permission mode you choose below.');
       if (persona.id === ASSISTANT_ID) warnings.push('Its model and effort are yours to change on its page, without being asked again.');
     }
     const voice = persona.voice;
@@ -613,7 +626,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       lines,
       detail: persona.instructions,
       warnings,
-      ...(canAutoApprove ? { can_auto_approve: true as const } : {}),
+      ...(canAutoApprove ? { can_auto_approve: true as const, modes: opts.modesOf?.(persona.agent.offer) ?? [] } : {}),
     };
   };
 
@@ -662,7 +675,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     tellPrompt();
   }
 
-  const answer = async (id: number, allow: boolean, session: boolean, autoApprove = false): Promise<void> => {
+  const answer = async (id: number, allow: boolean, session: boolean, mode: string | null = null): Promise<void> => {
     // Only the one that is shown: a press that was meant for another does nothing.
     if (prompts[0]?.prompt.id !== id) {
       tellState();
@@ -671,56 +684,74 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     const { waits } = prompts.shift()!;
     if (waits.kind === 'call') waits.answer(allow, session);
     else if (allow) {
-      await grant(waits.persona, waits.digest, waits.peer, session, autoApprove && ours(waits.persona.agent.owner));
+      // Only one of the modes its agent has: the window that was answered is where it was chosen.
+      const known = mode !== null && ours(waits.persona.agent.owner) && (opts.modesOf?.(waits.persona.agent.offer) ?? []).some((m) => m.id === mode);
+      await grant(waits.persona, waits.digest, waits.peer, session, known ? mode : null);
       if (ours(waits.persona.agent.owner)) await start(waits.persona, waits.peer.key === SELF, waits.wish);
     }
     tellState();
     tellPrompt();
   };
 
-  const autoApproveQuestion = (name: string, whom: string): Prompt => ({
+  const modeQuestion = (name: string, whom: string, choice: PermissionChoice): Prompt => ({
     id: 0,
     kind: 'call',
-    title: `Allow auto-approve for "${name}"?`,
+    title: `Let "${name}" run in the mode "${choice.name}"?`,
     lines: [`For: ${whom}.`],
-    detail: 'Commands and file changes this persona asks for will run without asking you.',
-    warnings: ['Turn it off any time under Personas, on its Allowed tab.'],
+    detail: confirmWords(choice, 'this persona').replace(/ Turn it on\?$/, ''),
+    warnings: ['Change it any time under Personas, on its Allowed tab.'],
   });
+
+  /** The mode of that id among those the persona's agent has; null where it has none such. */
+  const choiceOf = (personaId: string, mode: string, on?: string): PermissionChoice | null => {
+    const persona = personaId === ASSISTANT_ID ? assistant() : running.find((r) => r.persona.id === personaId)?.persona;
+    const offer = on ?? persona?.agent.offer;
+    return (offer === undefined ? undefined : opts.modesOf?.(offer).find((m) => m.id === mode)) ?? null;
+  };
 
   /**
    * The switch on the Assistant's own page is for what it is now. Where that was not allowed yet, the owner's
    * yes to the question allows it as well: it is asked in the window only they can press.
    */
-  const setAssistantAutoApprove = async (on: boolean): Promise<void> => {
+  const setAssistantMode = async (on: boolean, mode: string): Promise<void> => {
     const helper = assistant();
     if (!helper || checkPersona(helper) !== null) return;
     const digest = await versionOf(helper);
-    if (grants.has(approvalKey(SELF, ASSISTANT_ID, digest))) return setGrantAutoApprove({ type: 'persona.auto_approve', persona_id: ASSISTANT_ID, digest, peer: SELF, on });
-    if (!on || !(await askCall(autoApproveQuestion(helper.name, 'you'))).allow) return;
-    await grant(helper, digest, { key: SELF, name: 'you' }, false, true);
+    if (grants.has(approvalKey(SELF, ASSISTANT_ID, digest))) return setGrantMode({ type: 'persona.auto_approve', persona_id: ASSISTANT_ID, digest, peer: SELF, on, mode });
+    const choice = on ? choiceOf(ASSISTANT_ID, mode) : null;
+    if (!choice || !(await askCall(modeQuestion(helper.name, 'you', choice))).allow) return;
+    await grant(helper, digest, { key: SELF, name: 'you' }, false, choice.id);
+    opts.stage?.syncModes?.();
     tellState();
   };
 
-  const setGrantAutoApprove = async (frame: SetAutoApproveFrame): Promise<void> => {
-    if (frame.persona_id === ASSISTANT_ID && frame.digest === '') return setAssistantAutoApprove(frame.on);
+  const setGrantMode = async (frame: SetAutoApproveFrame): Promise<void> => {
+    const wanted = frame.mode ?? CLASSIFIER_MODE;
+    if (frame.persona_id === ASSISTANT_ID && frame.digest === '') return setAssistantMode(frame.on, wanted);
     const key = approvalKey(frame.peer, frame.persona_id, frame.digest);
     const existing = grants.get(key);
     if (!existing || existing.digest.startsWith(movesDigest(''))) return;
-    const apply = async (on: boolean): Promise<void> => {
+    const apply = async (mode: string | null): Promise<void> => {
       const current = grants.get(key);
       if (!current) return;
-      const { auto_approve: _prev, ...rest } = current;
-      const updated = on ? { ...rest, auto_approve: true as const } : rest;
+      const { auto_approve: _old, mode: _prev, ...rest } = current;
+      const updated = mode !== null ? { ...rest, mode } : rest;
       grants.set(key, updated);
       if (!updated.session) {
         const { session: _session, ...record } = updated;
         await stored(() => opts.storage.put('approvals', key, record));
       }
+      // The one that runs follows it now, not at its next turn.
+      opts.stage?.syncModes?.();
       tellState();
     };
-    if (!frame.on) return apply(false);
+    if (!frame.on) return apply(null);
+    const choice = choiceOf(frame.persona_id, wanted, frame.offer);
+    if (!choice) return;
+    // One that asks about everything, or only plans, needs no question.
+    if (!choice.confirm) return apply(permissionKind(choice.id) === 'plans' ? choice.id : null);
     const whom = existing.peer_key === SELF ? 'you' : (existing.peer_name ?? existing.peer_key.slice(0, 6));
-    if ((await askCall(autoApproveQuestion(existing.persona_name ?? existing.persona_id, whom))).allow) await apply(true);
+    if ((await askCall(modeQuestion(existing.persona_name ?? existing.persona_id, whom, choice))).allow) await apply(choice.id);
   };
 
   // --- What the Assistant runs on.
@@ -916,7 +947,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     if (runsOn.type === 'persona.assistant') return retune(runsOn.agent);
     if (raw.type === 'persona.auto_approve') {
       // Not awaited: turning it on waits for a press that arrives as a later frame on this queue.
-      void setGrantAutoApprove(raw);
+      void setGrantMode(raw);
       return;
     }
     switch (frame.type) {
@@ -925,7 +956,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       case 'persona.ask':
         return ask(frame.persona, frame.for_friend);
       case 'persona.answer':
-        return answer(frame.id, frame.allow, frame.session, (frame as AnswerFrame).auto_approve === true);
+        return answer(frame.id, frame.allow, frame.session, modeOfAnswer(frame));
       case 'persona.revoke': {
         const key = approvalKey(frame.peer, frame.persona_id, frame.digest);
         grants.delete(key);
@@ -989,6 +1020,8 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
   // A service that is no longer shared stops what only that share allowed.
   const unshare = shares.subscribe(() => {
     stopUnallowed();
+    // "Decides routine things itself" of an agent may have been switched.
+    opts.stage?.syncModes?.();
     tellState();
   });
 
@@ -1072,15 +1105,16 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       return lender.tool(offer, tool, args).then(succeeded, failed);
     },
 
-    autoApproves(convo) {
+    modeOf(convo) {
       const entry = of(convo);
-      if (!entry) return false;
+      if (!entry) return null;
       const speaker = turnBy.get(convo) ?? SELF;
-      if (shares.runsUnasked(speaker === SELF ? 'mine' : 'friend', 'agent', entry.persona.agent.offer)) return true;
-      const selfGrant = grants.get(approvalKey(SELF, entry.persona.id, entry.digest));
-      if (selfGrant?.auto_approve !== true) return false;
-      if (speaker === SELF) return true;
-      return grants.get(approvalKey(speaker, entry.persona.id, entry.digest))?.auto_approve === true;
+      // The agent's switch under All settings, Services: its `auto` mode, where it has one.
+      if (shares.runsUnasked(speaker === SELF ? 'mine' : 'friend', 'agent', entry.persona.agent.offer)) return CLASSIFIER_MODE;
+      const own = modeOfGrant(grants.get(approvalKey(SELF, entry.persona.id, entry.digest)));
+      if (own === null || speaker === SELF) return own;
+      // A turn of the friend's: only where the owner chose a mode for them as well as for themselves.
+      return modeOfGrant(grants.get(approvalKey(speaker, entry.persona.id, entry.digest)));
     },
 
     setTurnBy(convo, player) {

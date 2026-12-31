@@ -205,6 +205,8 @@ export interface ProvidersState {
 export interface ConfigChoice {
   value: string;
   name: string;
+  /** What choosing it does, in a few words. */
+  note?: string;
 }
 
 export interface AgentConfigSelector {
@@ -226,10 +228,17 @@ export interface HostedAgent {
   model?: AgentConfigSelector;
   /** Selectable ACP effort / thought level options, when exposed by the agent. */
   effort?: AgentConfigSelector;
-  /** The player has switched auto-approve on: what the agent asks is allowed without asking them. */
+  /**
+   * The agent's permission modes, by its own ids and names, and the one its owner chose for it. Where this is
+   * there, it is what the player chooses among, and `auto_approve` is not used.
+   */
+  permissions?: AgentConfigSelector;
+  /** Why the agent is not in the mode chosen for it, and asks every time: it has no such mode, or did not take it. */
+  permission_note?: string;
+  /** Of a bridge without `permissions`: the player has switched auto-approve on, and what the agent asks is allowed without asking them. */
   auto_approve?: true;
-  /** The player is to confirm that auto-approve goes on. */
-  confirm?: { id: string; kind: 'auto_approve' };
+  /** The player is to confirm that auto-approve, or the mode of `title`, goes on. `title` is the host's own question. */
+  confirm?: { id: string; kind: 'auto_approve'; title?: string };
   /** The player stopped this conversation; queued prompts and wakes wait until it is resumed. */
   paused?: true;
 }
@@ -587,7 +596,8 @@ function readConfigSelector(raw: unknown, maxOptions: number): AgentConfigSelect
     if (seen.has(item.value)) continue;
     seen.add(item.value);
     const name = cleanText(item.name, MAX_CONFIG_NAME_CHARS) || cleanText(item.value, MAX_CONFIG_NAME_CHARS);
-    options.push({ value: item.value, name });
+    const note = cleanText(item.note, MAX_CONFIG_NAME_CHARS);
+    options.push({ value: item.value, name, ...(note ? { note } : {}) });
   }
   if (options.length === 0) return undefined;
   return { current: raw.current, options };
@@ -635,8 +645,13 @@ export function readAgent(raw: unknown): HostedAgent | null {
     if (effort) agent.effort = effort;
     if (raw.auto_approve === true) agent.auto_approve = true;
     else if (isObj(raw.confirm) && raw.confirm.kind === 'auto_approve' && typeof raw.confirm.id === 'string' && raw.confirm.id !== '' && raw.confirm.id.length <= 200) {
-      agent.confirm = { id: raw.confirm.id, kind: 'auto_approve' };
+      const title = cleanText(raw.confirm.title, MAX_TEXT);
+      agent.confirm = { id: raw.confirm.id, kind: 'auto_approve', ...(title ? { title } : {}) };
     }
+    const permissions = readConfigSelector(raw.permissions, MAX_EFFORT_OPTIONS);
+    if (permissions) agent.permissions = permissions;
+    const note = cleanText(raw.permission_note, 240);
+    if (note) agent.permission_note = note;
     if (raw.paused === true) agent.paused = true;
     return agent;
   } catch {

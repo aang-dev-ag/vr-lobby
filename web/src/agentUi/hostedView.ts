@@ -42,11 +42,16 @@ export function canAutoApprove(agent: HostedAgent): boolean {
   return agent.status === 'idle' || canStop(agent);
 }
 
-/** The player's switch, or their answer to the confirmation `id`. `permissionId`: the waiting question they want allowed with it. */
+/**
+ * The player's choice of a permission mode (`mode`, the agent's id of it), their switch where there are no
+ * modes to choose, or their answer to the confirmation `id`. `permissionId`: the waiting question they want
+ * allowed with it.
+ */
 export interface AutoApproveWish {
   on: boolean;
   id?: string;
   permissionId?: string;
+  mode?: string;
 }
 
 /** What the host asks before it answers in the player's place. The words are the host's own, never the agent's. */
@@ -69,8 +74,9 @@ export function autoApproveAsk(agent: HostedAgent): AutoApproveAsk | null {
   }
   buttons.push({ key: 'cancel', label: 'Cancel', wish: { on: false } });
   return {
-    heading: 'Auto-approve',
-    title: 'The agent will run commands and change files without asking you. Turn on?',
+    heading: agent.confirm.title ? 'Permissions' : 'Auto-approve',
+    // The mode's own question, or that of a bridge that has only the one switch.
+    title: agent.confirm.title ?? 'The agent will run commands and change files without asking you. Turn on?',
     detail: waiting ? [`A question is waiting: ${waiting.title}`, ...waiting.detail] : [],
     buttons,
   };

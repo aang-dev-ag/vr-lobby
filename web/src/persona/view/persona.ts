@@ -5,6 +5,7 @@ import { PERSONA_COLORS } from '../colors.ts';
 import { isGuppiPersona } from '../guppiTemplate.ts';
 import type { PersonaV2 } from '../instances.ts';
 import { chosen, deleteConfirm, field, grid, offered, side, type PanelActions, type PanelModel, type Tab } from './model.ts';
+import { permissionPicker } from './permissions.ts';
 
 /** One choice of a few short words, the chosen one lit. */
 const pick = (on: boolean, label: string, press: () => void): UiElement => Button(label, press, on ? 'primary' : 'normal');
@@ -104,11 +105,13 @@ export function allowed(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement
     if (auto) out.push(Label('It does what it asks to without asking, once its owner has allowed it so: commands and file changes on their computer too.', 'warn'));
   }
   for (const g of m.approvals.filter((g) => g.persona_id === p.id)) {
-    const { moves, auto_approve: auto } = g as typeof g & { moves?: true; auto_approve?: true };
+    const { moves, auto_approve: auto, mode } = g as typeof g & { moves?: true; auto_approve?: true; mode?: string };
+    // How much it does without asking is its owner's to choose, for each person.
+    const modes = !moves && m.putAway !== null ? permissionPicker(m.modes[p.agent.offer], mode ?? null, (to) => a.setPermissions(g, to.id, p.agent.offer)) : [];
     const whom = g.peer === 'self' ? 'you' : g.peer_name;
     out.push(Card(`For ${whom}`, [
       Text(`${moves ? 'May move the bodies of others. ' : `May be run${auto ? ', and runs commands and changes files without asking' : ''}. `}${g.session ? 'For this session.' : 'Until you take it back.'}`, 'muted'),
-      ...(!moves && m.putAway !== null ? [ownerOnly(Toggle('Commands and files without asking', auto === true, (on) => a.setAutoApprove(g, on)))] : []),
+      ...modes,
       ownerOnly(Button('Take it back', () => a.revoke(g), 'danger')),
     ]));
   }

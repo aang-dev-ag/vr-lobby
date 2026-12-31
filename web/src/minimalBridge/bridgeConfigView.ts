@@ -3,6 +3,7 @@
  * read. The settings are the player's own, kept in this browser (the `prefs` store): the bridge is told
  * nothing, and nothing here can change its config.toml.
  */
+import type { AgentConfigSelector } from '../agentUi/types.ts';
 import type { BridgeConfig } from '../world/bridgeSettings.ts';
 import type { BridgeFact, BridgeSetting, SettingOption } from '../world/bridgeV2.ts';
 import type { AgentLinkState } from '../world/agentLink.ts';
@@ -141,13 +142,14 @@ export interface ConfigViewInput {
   /** The agents there are to choose from, and the one in use. */
   agents: readonly string[];
   agent: string | null;
-  autoApprove: boolean;
+  /** The permission modes of the agent in use, and the one chosen; null while there is no agent. */
+  permissions: AgentConfigSelector | null;
   problem: string;
   /** Whether "from the screen" is offered for a screen's sound (audio/lobbyOutput.ts `roomSoundTrial`). */
   roomSound?: boolean;
 }
 
-export function buildBridgeConfig({ manifest, primary, remotes, prefs, agents, agent, autoApprove, problem, roomSound }: ConfigViewInput): BridgeConfig {
+export function buildBridgeConfig({ manifest, primary, remotes, prefs, agents, agent, permissions, problem, roomSound }: ConfigViewInput): BridgeConfig {
   const settings: BridgeSetting[] = [];
   if (agents.length > 0) {
     settings.push({ key: 'agent', label: 'Agent', value: agent ?? '', options: agents.map((id) => ({ value: id, name: id })) });
@@ -189,13 +191,16 @@ export function buildBridgeConfig({ manifest, primary, remotes, prefs, agents, a
     if (protocol !== 'ws') continue;
     settings.push({ key: `${REMOTE_KEY}${id}`, label: `Bridge: ${id}`, value: bridges.has(id) ? ON : OFF, options: SWITCH });
   }
-  settings.push({ key: 'auto_approve', label: 'Auto-approve', value: autoApprove ? ON : OFF, options: SWITCH });
+  if (permissions) {
+    const options = permissions.options.map((o) => ({ value: o.value, name: o.note ? `${o.name}: ${o.note}` : o.name }));
+    settings.push({ key: 'permissions', label: 'Permissions', value: permissions.current, options });
+  }
   return { facts: facts(manifest, remotes), settings, problem };
 }
 
 /**
  * What a chosen value does to the preferences, for the settings that are only preferences; null for the
- * others (`agent`, `auto_approve`), which the agent host carries out.
+ * others (`agent`, `permissions`), which the agent host carries out.
  */
 export function prefsChange(key: string, value: string, manifest: Manifest): ((prefs: MinimalBridgePrefs) => MinimalBridgePrefs) | null {
   if (key.startsWith(REMOTE_KEY)) {

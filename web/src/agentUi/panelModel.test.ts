@@ -252,6 +252,19 @@ describe('pressing the agent panel', () => {
     expect(s.calls.onInput).not.toHaveBeenCalled();
   });
 
+  it('chooses a permission mode from the list of the agent’s own', async () => {
+    const s = await setup();
+    const permissions = { current: 'default', options: [{ value: 'default', name: 'Manual' }, { value: 'auto', name: 'Auto' }] };
+    s.model.setAgent(readAgent({ name: 'A', status: 'working', permissions }));
+    clock.ms = 1000;
+    expect(s.shown('Permissions: Manual')).toBe(true);
+    s.click('host:pick:mode');
+    s.click('host:select:mode:auto');
+    // The host asks before one that does not ask about everything goes on: the press only says which.
+    expect(s.calls.onAutoApprove).toHaveBeenLastCalledWith({ on: true, mode: 'auto' });
+    expect(s.calls.onSetConfig).not.toHaveBeenCalled();
+  });
+
   it('guards the buttons again when a question comes in under the one about auto-approve, or is left of it', async () => {
     const s = await setup();
     const confirm = { id: 'c1', kind: 'auto_approve' };

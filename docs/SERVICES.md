@@ -19,8 +19,10 @@ Services**. Why it is built this way: [SHARED-RESOURCES-PLAN.md](SHARED-RESOURCE
 - Nothing is shared until its owner shares it. Only shared services are told to the other page.
 - Sharing is the permission: the friend's persona starts on a shared agent, and borrows a shared voice or tool, with no
   question, also after the persona was edited. Taking the share back stops it.
-- An agent or tool has two further switches, both off: it runs commands without asking for the owner's requests, and for
-  the friend's. With the second, the friend can act on the owner's computer through it.
+- A tool has two further switches, both off: it runs without asking for the owner's requests, and for the friend's.
+  An agent has the same two, which put it in its own `auto` mode where it has one: it decides routine things itself
+  with its safety check and asks its owner about the rest. With the second, the friend can act on the owner's
+  computer through it.
 - A shared speech to text also writes down the friend's dictation, once the friend makes it their default. They need no
   bridge for that. Their recording is sent to the owner's page, which has its bridge write it down.
 - The other player's services work only while their lobby is open.

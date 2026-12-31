@@ -18,7 +18,7 @@ const whenOn = (why: string) => (value: string): string | null => (value === OFF
 
 const FIXED: Readonly<Record<string, Place>> = {
   agent: { key: 'agents.agent', section: 'services', group: 'In use', why: () => 'It changes which program runs as your agent' },
-  auto_approve: { key: 'agents.auto_approve', section: 'agents', group: 'Hosted agent', why: whenOn('Your agent then runs commands and changes files without asking you') },
+  permissions: { key: 'agents.permissions', section: 'agents', group: 'Hosted agent' },
   'video.quality': { key: 'screens.quality', section: 'screens', group: 'Picture and sound' },
   'video.sound': { key: 'screens.sound', section: 'screens', group: 'Picture and sound', why: whenOn('Your friend then hears what that computer plays') },
   stt: {

@@ -38,7 +38,7 @@ are there only while their thing is: a screen, a bridge, a hosted agent.
 | | `sound.friend_volume`\*, `sound.persona_voices`\*, `sound.announcements`, `sound.announcement_volume`, `sound.thing.<thing>` | |
 | Comfort | `comfort.turning`, `.snap_angle`, `.turn_speed`, `.walking`, `.walking_speed`, `.forward`, `.walking_stick`, `.wrist_rotation`, `.vignette`, `.blink`, `.personal_space`, `.height_cm`, `.recentre`\*, `.reset` | |
 | Personas | `agents.on`, `agents.manage`, `agents.voices`, `agents.talk_to`, `agents.assistant`, `agents.model`, `agents.effort` | |
-| | `agents.auto_approve` | yes |
+| | `agents.permissions` | yes |
 | PC & connection | `agents.bridge.<name>`, `pc.pairing`, `pc.helper_update`, `pc.helper_address`, `pc.helper_token`, `bridge.<key>` | yes |
 | | `pc.fact.<n>`, `pc.reload`, `pc.bridge` | |
 

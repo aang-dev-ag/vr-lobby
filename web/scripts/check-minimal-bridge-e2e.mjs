@@ -438,7 +438,7 @@ roots = [${JSON.stringify(root)}]
     assert.deepEqual(await browser.run(() => window.e2e.told.filter((t) => t.includes('calling your Assistant'))), ['Nobody is in the room: calling your Assistant.']);
     const called = await browser.run(() => window.e2e.link.chat.filter((m) => m.text.endsWith(' words')).map((m) => ({ text: m.text, lost: m.undelivered === true, to: m.convo === window.e2e.link.sessions.front })));
     assert.deepEqual(called, [{ text: 'first words', lost: false, to: true }, { text: 'second words', lost: false, to: true }]);
-    assert.deepEqual(await browser.run(() => window.e2e.state().approvals.map((a) => [a.persona_id, a.peer, a.auto_approve === true])), [['player-assistant', 'self', false]]);
+    assert.deepEqual(await browser.run(() => window.e2e.state().approvals.map((a) => [a.persona_id, a.peer, a.mode ?? null])), [['player-assistant', 'self', null]]);
     await until(() => browser.run(() => window.e2e.link.hostedAgent?.status === 'idle'), 'the Assistant to be ready');
     passed('the owner’s own words to an empty room call the Assistant without a question; it hears them first, in order, and may not act unasked');
 

@@ -317,7 +317,7 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
       prefs,
       agents: current.acp.providers.providers.map((p) => p.id),
       agent: current.acp.providers.active,
-      autoApprove: current.acp.autoApprove,
+      permissions: current.acp.providers.active === null ? null : current.acp.permissionsOf(current.acp.providers.active),
       problem: settingProblem || storageProblem || current.video.soundProblem,
       roomSound: roomSoundTrial(),
     });
@@ -350,11 +350,12 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     const setting = bridgeConfig()?.settings.find((s) => s.key === key);
     if (!current || !manifest || !storage || !setting?.options.some((o) => o.value === value)) return false;
     if (key === 'agent') return current.acp.selectProvider(value);
-    if (key === 'auto_approve') {
-      const done = current.acp.setAutoApprove({ on: value === 'on' });
+    if (key === 'permissions') {
+      const agent = current.acp.providers.active;
+      const done = agent !== null && current.acp.choosePermission(agent, value);
       config = null;
-      // The confirmation is shown on a persona's window, so there has to be one.
-      if (!done) report('Auto-approve is confirmed on a persona’s window: add a persona, then switch it on.');
+      // A mode that does not ask about everything is confirmed on a persona's window, so there has to be one.
+      if (!done) report('That permission mode is confirmed on a persona’s window: add a persona, then choose it.');
       return done;
     }
     const change = prefsChange(key, value, manifest);

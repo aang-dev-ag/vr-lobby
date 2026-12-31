@@ -62,9 +62,9 @@ describe('the Assistant its owner called by speaking to an empty room', () => {
     const mine = w.state().approvals.filter((a) => a.persona_id === ASSISTANT_ID);
     expect(mine).toMatchObject([{ peer: 'self', peer_name: 'you' }]);
     expect((mine[0] as { auto_approve?: boolean }).auto_approve).not.toBe(true);
-    expect(w.state().assistant_unasked).not.toBe(true);
+    expect(w.state().assistant_mode).toBeUndefined();
     const convo = w.state().running[0].convo!;
-    expect(w.host.autoApproves(convo)).toBe(false);
+    expect(w.host.modeOf(convo)).toBeNull();
   });
 
   it('is not started a second time while it stands', async () => {

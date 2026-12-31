@@ -1,4 +1,5 @@
 /** What the Assistant runs on: chosen on its page, kept by its own host, and taken by the one in the room. */
+import { permissionChoice } from '../../agentUi/permissionModes.ts';
 import { describe, expect, it } from 'vitest';
 import { ASSISTANT_ID, type AssistantFrame, type PersonaV2, type SetAutoApproveFrame, type StateMessage } from '../../persona/instances.ts';
 import type { BridgeMessage, PageMessage, Prompt } from '../../world/bridgeV2.ts';
@@ -34,6 +35,7 @@ async function world(live = true) {
   const kept: AssistantPick[] = [];
   let pick: AssistantPick = { offer: 'claude' };
   const host = createPersonaHost({
+    modesOf: () => [permissionChoice('default', 'Manual'), permissionChoice('auto', 'Auto')],
     storage: storage(),
     callbacks: { onPersona: (m) => messages.push(m) },
     offers: () => ({ agents: OFFERS, voices: [], mcp: [] }),
@@ -170,24 +172,25 @@ describe('choosing what the Assistant runs on', () => {
   });
 });
 
-describe('“without asking” on the Assistant’s page', () => {
-  const unasked = (on: boolean): SetAutoApproveFrame => ({ type: 'persona.auto_approve', persona_id: ASSISTANT_ID, digest: '', peer: 'self', on });
+describe('the permission mode on the Assistant’s page', () => {
+  /** As the page sends it: a mode of its agent, or without one that it asks again. */
+  const unasked = (on: boolean, mode = 'auto'): SetAutoApproveFrame => ({ type: 'persona.auto_approve', persona_id: ASSISTANT_ID, digest: '', peer: 'self', on, ...(on ? { mode } : {}) });
 
   it('is asked in the owner’s window, and holds across a change of model', async () => {
     const { send, call, choose, state, prompt, host } = await world();
     await call();
-    expect(state().assistant_unasked).toBeUndefined();
+    expect(state().assistant_mode).toBeUndefined();
     await send(unasked(true));
-    expect(prompt()?.title).toBe('Allow auto-approve for "Assistant"?');
-    expect(host.autoApproves('c1')).toBe(false);
+    expect(prompt()?.title).toBe('Let "Assistant" run in the mode "Auto"?');
+    expect(host.modeOf('c1')).toBeNull();
     await send({ type: 'persona.answer', id: prompt()!.id, allow: true, session: false });
-    expect(state().assistant_unasked).toBe(true);
-    expect(host.autoApproves('c1')).toBe(true);
+    expect(state().assistant_mode).toBe('auto');
+    expect(host.modeOf('c1')).toBe('auto');
     await choose({ offer: 'claude', model: 'opus' });
-    expect(state().assistant_unasked).toBe(true);
+    expect(state().assistant_mode).toBe('auto');
     await send(unasked(false));
-    expect(state().assistant_unasked).toBeUndefined();
-    expect(host.autoApproves('c1')).toBe(false);
+    expect(state().assistant_mode).toBeUndefined();
+    expect(host.modeOf('c1')).toBeNull();
   });
 
   it('stays off when the owner says no', async () => {
@@ -195,8 +198,8 @@ describe('“without asking” on the Assistant’s page', () => {
     await call();
     await send(unasked(true));
     await send({ type: 'persona.answer', id: prompt()!.id, allow: false, session: false });
-    expect(state().assistant_unasked).toBeUndefined();
-    expect(host.autoApproves('c1')).toBe(false);
+    expect(state().assistant_mode).toBeUndefined();
+    expect(host.modeOf('c1')).toBeNull();
   });
 
   it('allows an Assistant that was not allowed yet only with the owner’s yes to that question', async () => {
@@ -204,8 +207,8 @@ describe('“without asking” on the Assistant’s page', () => {
     await send(unasked(true));
     expect(state().approvals).toEqual([]);
     await send({ type: 'persona.answer', id: prompt()!.id, allow: true, session: false });
-    expect(state().approvals).toMatchObject([{ persona_id: ASSISTANT_ID, peer: 'self', auto_approve: true }]);
-    expect(state().assistant_unasked).toBe(true);
+    expect(state().approvals).toMatchObject([{ persona_id: ASSISTANT_ID, peer: 'self', mode: 'auto' }]);
+    expect(state().assistant_mode).toBe('auto');
   });
 
   it('does not hold for another agent', async () => {
@@ -214,6 +217,6 @@ describe('“without asking” on the Assistant’s page', () => {
     await send(unasked(true));
     await send({ type: 'persona.answer', id: prompt()!.id, allow: true, session: false });
     await choose({ offer: 'codex' });
-    expect(state().assistant_unasked).toBeUndefined();
+    expect(state().assistant_mode).toBeUndefined();
   });
 });

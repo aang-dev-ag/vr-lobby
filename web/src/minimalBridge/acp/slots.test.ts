@@ -5,13 +5,18 @@ import { talkables } from '../../world/agentBodies.ts';
 import type { AgentReply } from '../../world/agentLink.ts';
 import { knowPlayers } from '../../ui/guest.ts';
 import type { MinimalStorage } from '../contracts.ts';
-import { FakeBridge, memoryStorage, type FakeAgent } from './fake.testhelper.ts';
+import { FakeAgent, FakeBridge, memoryStorage } from './fake.testhelper.ts';
 import { createAcpHost, MAX_INSTANCES, MAX_WAITING, type AcpHostOptions, type MinimalAcpHost } from './slots.ts';
 
 const hosts: MinimalAcpHost[] = [];
 afterEach(() => {
   for (const host of hosts.splice(0)) host.dispose();
+  FakeAgent.reset();
 });
+
+const AUTO = [{ id: 'auto', name: 'Auto', description: 'Claude handles permission decisions' }];
+/** Every mode the agent was asked for, in order. */
+const modesAsked = (agent: FakeAgent): unknown[] => agent.received.filter((m) => m.method === 'session/set_mode').map((m) => (m.params as { modeId: unknown }).modeId);
 
 function page(bridge = new FakeBridge(), storage: MinimalStorage = memoryStorage(), extra: Partial<AcpHostOptions> = {}) {
   const said: string[] = [];
@@ -110,7 +115,47 @@ describe('a turn', () => {
     await wait(() => expect(p.host.hostedAgent?.mode).toBe('default'));
   });
 
-  it('asks the player, and answers for them only when auto-approve was confirmed', async () => {
+  it('lists the modes the agent offers, and takes the one chosen only after a yes', async () => {
+    FakeAgent.extraModes = AUTO;
+    const p = await opened();
+    const agent = p.bridge.agent;
+    expect(p.host.hostedAgent?.permissions).toEqual({
+      current: 'default',
+      options: [
+        { value: 'default', name: 'default', note: 'asks every time' },
+        { value: 'acceptEdits', name: 'acceptEdits', note: 'edits files without asking' },
+        { value: 'plan', name: 'plan', note: 'plans only' },
+        { value: 'auto', name: 'Auto', note: 'decides routine things itself, asks about the rest' },
+      ],
+    });
+    // One that does not ask about everything is asked about first, in words that say what it does.
+    expect(p.host.setAutoApprove({ on: true, mode: 'auto' })).toBe(true);
+    const confirm = p.host.hostedAgent?.confirm;
+    expect(confirm?.title).toBe('In the mode "Auto", Fake will decide routine things itself, using its own safety check, and ask you about the rest. Turn it on?');
+    expect(agent.mode).toBe('default');
+    // A no leaves it as it was.
+    p.host.setAutoApprove({ on: false });
+    expect(p.host.hostedAgent?.confirm).toBeUndefined();
+    expect(p.host.setAutoApprove({ on: true, id: confirm?.id ?? '' })).toBe(false);
+    expect(agent.mode).toBe('default');
+    p.host.setAutoApprove({ on: true, mode: 'auto' });
+    p.host.setAutoApprove({ on: true, id: p.host.hostedAgent?.confirm?.id ?? '' });
+    await wait(() => expect(agent.mode).toBe('auto'));
+    await wait(() => expect(p.host.hostedAgent?.permissions?.current).toBe('auto'));
+    expect(p.host.hostedAgent?.permission_note).toBeUndefined();
+    // One that asks about everything, or only plans, needs no question.
+    expect(p.host.setAutoApprove({ on: true, mode: 'plan' })).toBe(true);
+    expect(p.host.hostedAgent?.confirm).toBeUndefined();
+    await wait(() => expect(agent.mode).toBe('plan'));
+    p.host.setAutoApprove({ on: true, mode: 'default' });
+    await wait(() => expect(agent.mode).toBe('default'));
+    // Only what the agent itself offers.
+    expect(p.host.setAutoApprove({ on: true, mode: 'bypassPermissions' })).toBe(false);
+    expect(modesAsked(agent)).toEqual(['auto', 'plan', 'default']);
+  });
+
+  it('answers nothing in the player’s place, in whichever mode the agent is', async () => {
+    FakeAgent.extraModes = AUTO;
     const p = await opened();
     const agent = await ask(p, 'edit it');
     const edit = { kind: 'edit', title: 'Edit notes', locations: [{ path: '/work/notes.txt' }], rawInput: { file_path: '/work/notes.txt', new_string: 'hi' } };
@@ -118,33 +163,91 @@ describe('a turn', () => {
     await wait(() => expect(p.seen.agent?.status).toBe('waiting-permission'));
     const question = p.seen.agent?.permission;
     expect(question?.detail).toContain('file: notes.txt');
-    p.host.setAutoApprove({ on: true });
-    const confirm = p.host.hostedAgent?.confirm?.id ?? '';
+    // Chosen while a question waits: the player may have that one allowed with it, once.
+    p.host.setAutoApprove({ on: true, mode: 'auto' });
     expect(agent.answerTo(first)).toBeUndefined();
-    p.host.setAutoApprove({ on: true, id: confirm, permissionId: question?.id ?? '' });
+    p.host.setAutoApprove({ on: true, id: p.host.hostedAgent?.confirm?.id ?? '', permissionId: question?.id ?? '' });
     await wait(() => expect(agent.answerTo(first)).toEqual({ outcome: { outcome: 'selected', optionId: 'yes' } }));
+    // In a running turn too: the agent is in its auto mode from here.
+    await wait(() => expect(agent.mode).toBe('auto'));
+    // What it still asks is the player's to answer.
     const second = agent.ask(edit);
-    await wait(() => expect(agent.answerTo(second)).toEqual({ outcome: { outcome: 'selected', optionId: 'yes' } }));
-    // Sandbox denials still reject immediately even with auto-approve confirmed on.
+    await wait(() => expect(p.host.hostedAgent?.permission).toBeDefined());
+    expect(agent.answerTo(second)).toBeUndefined();
+    p.host.answerPermission(p.host.hostedAgent?.permission?.id ?? '', 'o2');
+    await wait(() => expect(agent.answerTo(second)).toEqual({ outcome: { outcome: 'selected', optionId: 'no' } }));
+    // What the sandbox denies stays denied, and is not asked about.
     const blockedCmd = agent.ask({ kind: 'execute', title: 'Run', rawInput: { command: 'rm -rf /' } });
     const blockedRead = agent.ask({ kind: 'read', locations: [{ path: '/etc/passwd' }] });
     await wait(() => expect(agent.answerTo(blockedCmd)).toEqual({ outcome: { outcome: 'selected', optionId: 'no' } }));
     await wait(() => expect(agent.answerTo(blockedRead)).toEqual({ outcome: { outcome: 'selected', optionId: 'no' } }));
-    p.host.setAutoApprove({ on: false });
-    const third = agent.ask(edit);
-    await wait(() => expect(p.host.hostedAgent?.permission).toBeDefined());
-    p.host.answerPermission(p.host.hostedAgent?.permission?.id ?? '', 'o2');
-    await wait(() => expect(agent.answerTo(third)).toEqual({ outcome: { outcome: 'selected', optionId: 'no' } }));
+  });
+
+  it('puts the agent back into the mode chosen when it leaves it', async () => {
+    FakeAgent.extraModes = AUTO;
+    const p = await opened();
+    const agent = p.bridge.agent;
+    p.host.setAutoApprove({ on: true, mode: 'auto' });
+    p.host.setAutoApprove({ on: true, id: p.host.hostedAgent?.confirm?.id ?? '' });
+    await wait(() => expect(agent.mode).toBe('auto'));
+    agent.mode = 'acceptEdits';
+    agent.update({ sessionUpdate: 'current_mode_update', currentModeId: 'acceptEdits' });
+    await wait(() => expect(modesAsked(agent)).toEqual(['auto', 'auto']));
+    await wait(() => expect(p.host.hostedAgent?.mode).toBe('Auto'));
+  });
+
+  it('falls back to the mode that asks, and says so, when the agent does not take the one chosen', async () => {
+    FakeAgent.extraModes = AUTO;
+    FakeAgent.refuses = 'auto';
+    const p = await opened();
+    const agent = p.bridge.agent;
+    const choose = (): void => {
+      p.host.setAutoApprove({ on: true, mode: 'auto' });
+      p.host.setAutoApprove({ on: true, id: p.host.hostedAgent?.confirm?.id ?? '' });
+    };
+    choose();
+    await wait(() => expect(p.host.hostedAgent?.permission_note).toContain('did not go into the mode "auto"'));
+    expect(p.host.hostedAgent?.permission_note).toContain('so it asks you every time');
+    expect(agent.mode).toBe('default');
+    expect(p.host.hostedAgent?.permissions?.current).toBe('default');
+    expect(p.host.hostedAgent?.status).toBe('idle');
+
+    // One that answers with another mode is not left there: Claude Code takes "Accept edits" on a model without Auto.
+    FakeAgent.refuses = null;
+    FakeAgent.lands = { auto: 'acceptEdits' };
+    p.host.setAutoApprove({ on: true, mode: 'default' });
+    choose();
+    await wait(() => expect(p.host.hostedAgent?.permission_note).toContain('it went into "acceptEdits" instead'));
+    await wait(() => expect(agent.mode).toBe('default'));
+    expect(p.host.hostedAgent?.status).toBe('idle');
+    // Asked once, not at every turn.
+    const asked = modesAsked(agent).length;
+    const turn = await ask(p, 'go on');
+    turn.finish();
+    await wait(() => expect(p.host.hostedAgent?.status).toBe('idle'));
+    expect(modesAsked(agent)).toHaveLength(asked);
+  });
+
+  it('says so for an agent that has not got the mode chosen, which then asks every time', async () => {
+    const storage = memoryStorage();
+    await storage.put('prefs', 'prefs', { version: 1, video: {}, auto_approve: false, lend: false, remotes: [], permission_modes: { claude: 'auto' } });
+    const p = await opened(undefined, storage);
+    const agent = p.bridge.agent;
+    expect(agent.mode).toBe('default');
+    expect(modesAsked(agent)).toEqual([]);
+    expect(p.host.hostedAgent?.permission_note).toBe('Fake has no mode "auto", so it asks you every time.');
+    expect(p.host.hostedAgent?.permissions?.current).toBe('default');
+    // The old switch stands for that mode alone: with none, there is nothing to switch on.
+    expect(p.host.setAutoApprove({ on: true })).toBe(false);
   });
 });
 
-describe('the owner’s switch for auto-approve and personas', () => {
+describe('the mode chosen for an agent, and personas', () => {
   const EDIT = { kind: 'edit', title: 'Edit notes', locations: [{ path: '/work/notes.txt' }], rawInput: { file_path: '/work/notes.txt', new_string: 'hi' } };
-  const allowed = { outcome: { outcome: 'selected', optionId: 'yes' } };
-  const stored = (storage: MinimalStorage, auto_approve: boolean): Promise<void> =>
-    storage.put('prefs', 'prefs', { version: 1, video: {}, auto_approve, lend: false, remotes: [] });
-  const turnOn = (p: Page): void => {
-    p.host.setAutoApprove({ on: true });
+  const stored = (storage: MinimalStorage, auto_approve: boolean, permission_modes?: Record<string, string>): Promise<void> =>
+    storage.put('prefs', 'prefs', { version: 1, video: {}, auto_approve, lend: false, remotes: [], ...(permission_modes ? { permission_modes } : {}) });
+  const choose = (p: Page, mode: string): void => {
+    p.host.setAutoApprove({ on: true, mode });
     p.host.setAutoApprove({ on: true, id: p.host.hostedAgent?.confirm?.id ?? '' });
   };
   const agentWith = (p: Page, text: string): Promise<FakeAgent> =>
@@ -153,7 +256,7 @@ describe('the owner’s switch for auto-approve and personas', () => {
       expect(found).toBeDefined();
       return found as FakeAgent;
     });
-  /** A question of the persona's that the player is asked. */
+  /** A question that the player is asked. */
   const asked = async (p: Page, agent: FakeAgent): Promise<void> => {
     const question = agent.ask(EDIT);
     await wait(() => expect(p.host.hostedAgent?.permission).toBeDefined());
@@ -162,65 +265,114 @@ describe('the owner’s switch for auto-approve and personas', () => {
     await wait(() => expect(agent.answerTo(question)).toBeDefined());
   };
 
-  it('answers for every persona while it is on, and leaves each to its own while it is off', async () => {
+  it('holds for every persona on that agent, and a persona keeps the mode its owner allowed it', async () => {
+    FakeAgent.extraModes = AUTO;
     const p = await opened();
     const convo = await p.host.openPersona('claude', scout(), true);
     const agent = await ask(p, 'edit it');
-    await asked(p, agent);
-    turnOn(p);
+    expect(agent.mode).toBe('default');
+    choose(p, 'auto');
     expect(p.host.autoApprove).toBe(true);
-    const unasked = agent.ask(EDIT);
-    await wait(() => expect(agent.answerTo(unasked)).toEqual(allowed));
-    // What the sandbox denies stays denied.
-    const blocked = agent.ask({ kind: 'execute', title: 'Run', rawInput: { command: 'rm -rf /' } });
-    await wait(() => expect(agent.answerTo(blocked)).toEqual({ outcome: { outcome: 'selected', optionId: 'no' } }));
-    p.host.setAutoApprove({ on: false });
+    await wait(() => expect(agent.mode).toBe('auto'));
+    // Asked all the same where it asks.
     await asked(p, agent);
+    // Every agent asks again: the old switch, off.
+    p.host.setAutoApprove({ on: false });
+    expect(p.host.autoApprove).toBe(false);
+    await wait(() => expect(agent.mode).toBe('default'));
     agent.finish();
 
-    // Off: the one its owner lets run without asking still does.
+    // Nothing chosen for the agent: the one its owner allowed a mode still runs in it.
     p.host.closePersona(convo);
-    await p.host.openPersona('claude', { ...scout('v2'), id: 'trusted', autoApprove: true }, true);
+    await p.host.openPersona('claude', { ...scout('v2'), id: 'trusted', mode: 'acceptEdits' }, true);
     expect(p.host.prompt('now yours')).toBe(true);
     const trusted = await agentWith(p, 'now yours');
-    const own = trusted.ask(EDIT);
-    await wait(() => expect(trusted.answerTo(own)).toEqual(allowed));
+    expect(trusted.mode).toBe('acceptEdits');
+    await asked(p, trusted);
   });
 
-  it('is honoured as it was stored, and shown also with nobody in the room', async () => {
+  it('is kept for each agent, shown with nobody in the room, and taken again at the next start', async () => {
+    FakeAgent.extraModes = AUTO;
+    const bridge = new FakeBridge();
     const storage = memoryStorage();
-    await stored(storage, true);
+    const first = await opened(bridge, storage);
+    choose(first, 'auto');
+    await wait(() => expect(first.bridge.agent.mode).toBe('auto'));
+    await wait(async () => expect((await storage.get('prefs', 'prefs'))?.permission_modes).toEqual({ claude: 'auto' }));
+    first.host.dispose();
+    for (const [handle] of bridge.processes) bridge.exit(handle);
+
     const p = page(new FakeBridge(), storage, { personasOnly: true });
     await p.host.attach();
     expect(p.host.hostedAgent).toBeNull();
     expect(p.host.autoApprove).toBe(true);
+    // What it offered last, before it has started again; and nothing of it for another agent.
+    expect(p.host.permissionsOf('claude')).toMatchObject({ current: 'auto' });
+    expect(p.host.permissionsOf('codex')).toEqual({ current: 'default', options: [{ value: 'default', name: 'Ask every time', note: 'asks every time' }] });
     await p.host.openPersona('claude', scout(), true);
-    expect(p.host.hostedAgent?.auto_approve).toBe(true);
     const agent = await ask(p, 'edit it');
-    const unasked = agent.ask(EDIT);
-    await wait(() => expect(agent.answerTo(unasked)).toEqual(allowed));
+    expect(agent.mode).toBe('auto');
+    expect(modesAsked(agent)).toEqual(['auto']);
+    await asked(p, agent);
   });
 
-  it('never answers in a turn of the friend’s, also one that was running when the page was left', async () => {
-    const bridge = new FakeBridge();
+  it('takes the old switch as the agent’s auto mode, and as nothing more', async () => {
+    FakeAgent.extraModes = AUTO;
     const storage = memoryStorage();
     await stored(storage, true);
+    const p = await opened(undefined, storage);
+    expect(p.bridge.agent.mode).toBe('auto');
+    expect(modesAsked(p.bridge.agent)).toEqual(['auto']);
+    expect(p.host.hostedAgent?.permissions?.current).toBe('auto');
+    p.host.dispose();
+
+    // An agent without that mode asks, whatever else it offers.
+    FakeAgent.extraModes = [{ id: 'bypassPermissions', name: 'Bypass permissions' }, { id: 'yolo' }];
+    const other = await opened(undefined, storage);
+    expect(other.bridge.agent.mode).toBe('default');
+    expect(modesAsked(other.bridge.agent)).toEqual([]);
+    expect(other.host.hostedAgent?.permission_note).toContain('has no mode "auto"');
+
+    // Off was off.
+    FakeAgent.extraModes = AUTO;
+    const off = memoryStorage();
+    await stored(off, false);
+    const asking = await opened(undefined, off);
+    expect(asking.bridge.agent.mode).toBe('default');
+    expect(asking.host.autoApprove).toBe(false);
+  });
+
+  it('asks in a turn of the friend’s, also one that was running when the page was left', async () => {
+    FakeAgent.extraModes = AUTO;
+    const bridge = new FakeBridge();
+    const storage = memoryStorage();
+    await stored(storage, false, { claude: 'auto' });
     const first = await opened(bridge, storage);
-    const convo = await first.host.openPersona('claude', scout(), true);
+    const convo = await first.host.openPersona('claude', { ...scout(), mode: 'auto' }, true);
     expect(first.host.prompt('theirs', { player: 'friend' })).toBe(true);
     const agent = await agentWith(first, 'theirs');
+    // Its owner's choice, and a mode given to the persona as it is, are for its owner's turns.
+    expect(agent.mode).toBe('default');
     await asked(first, agent);
     first.host.dispose();
     const second = await opened(bridge, storage);
-    await second.host.openPersona('claude', scout(), true, { instance: convo });
+    await second.host.openPersona('claude', { ...scout(), mode: 'auto' }, true, { instance: convo });
+    expect(agent.mode).toBe('default');
     await asked(second, agent);
+    // The owner's next turn is in the mode they chose again.
+    agent.finish();
+    await wait(() => expect(second.host.stateOfConvo(convo)).toBe('ready'));
+    expect(second.host.prompt('mine again', { convo })).toBe(true);
+    await agentWith(second, 'mine again');
+    expect(agent.mode).toBe('auto');
   });
 });
 
 describe('whom a request is from', () => {
   afterEach(() => knowPlayers(() => ({ mine: '', friend: '' })));
 
-  it('says so by name, also for one that waited, and the friend’s does not get the owner’s auto-approve', async () => {
+  it('says so by name, also for one that waited, and the friend’s is not in the mode its owner chose', async () => {
+    FakeAgent.extraModes = AUTO;
     knowPlayers(() => ({ mine: 'Kim', friend: 'Sam' }));
     const turns: Array<string | undefined> = [];
     const p = await opened(undefined, undefined, { onTurn: (_convo, phase, player) => {
@@ -233,16 +385,17 @@ describe('whom a request is from', () => {
       return found as FakeAgent;
     });
     expect(agent.prompt?.text).toContain('From Kim, your owner.');
+    // The old switch, by voice: the agent's auto mode, after a yes.
     p.host.setAutoApprove({ on: true });
     p.host.setAutoApprove({ on: true, id: p.host.hostedAgent?.confirm?.id ?? '' });
     const edit = { kind: 'edit', title: 'Edit notes', locations: [{ path: '/work/notes.txt' }], rawInput: { file_path: '/work/notes.txt', new_string: 'hi' } };
-    const own = agent.ask(edit);
-    await wait(() => expect(agent.answerTo(own)).toBeDefined());
+    await wait(() => expect(agent.mode).toBe('auto'));
     // It waits behind the owner's turn, and is still the friend's when its own turn comes.
     expect(p.host.prompt('then theirs', { player: 'friend' })).toBe(true);
     agent.finish();
     await wait(() => expect(agent.prompt?.text).toContain('From Sam, the other player, not your owner.'));
     expect(turns).toEqual(['mine', 'friend']);
+    expect(agent.mode).toBe('default');
     const theirs = agent.ask(edit);
     await wait(() => expect(p.host.hostedAgent?.permission).toBeDefined());
     expect(agent.answerTo(theirs)).toBeUndefined();
@@ -450,7 +603,7 @@ describe('a page that is loaded again', () => {
   });
 });
 
-const scout = (version = 'v1') => ({ id: 'scout', version, name: 'Scout', instructions: 'Be brief.', autoApprove: false });
+const scout = (version = 'v1') => ({ id: 'scout', version, name: 'Scout', instructions: 'Be brief.', mode: null as string | null });
 
 describe('the id of a conversation', () => {
   const front = (p: Page): string => p.seen.sessions?.front ?? '';

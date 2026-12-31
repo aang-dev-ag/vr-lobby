@@ -1,6 +1,7 @@
 /**
  * One conversation with one agent process: starts it, speaks ACP with it, keeps it in a mode in which
- * it asks the player, and turns what it does into events. The conversations are kept by slots.ts.
+ * it asks the player (or in the one of its modes that its owner chose), and turns
+ * what it does into events. The conversations are kept by slots.ts.
  */
 import { cleanText, type AgentStatus, type HostedAgent } from '../../agentUi/types.ts';
 import type { TracePiece } from '../../world/agentTrace.ts';
@@ -16,7 +17,8 @@ import {
   type LineChannel,
   type RpcId,
 } from './client.ts';
-import { askingMode, knownAskMode, MAX_MODE_CHARS, modeLabel, modeProblem, SessionModes, wrongMode, type ModeSelector } from './modes.ts';
+import type { PermissionChoice } from '../../agentUi/permissionModes.ts';
+import { askingMode, knownAskMode, MAX_MODE_CHARS, modeLabel, modeProblem, notInMode, offeredModes, SessionModes, wrongMode, type ModeSelector } from './modes.ts';
 import { SessionOptions, type ConfigKind, type OptionsSnapshot } from './options.ts';
 import { decide, UNASKED_ROOM_TOOLS, type Ask } from './permissions.ts';
 import { firstPrompt, ownWords, roomMcpServers } from './prompts.ts';
@@ -87,10 +89,14 @@ export interface SessionConfig {
   timeouts: Timeouts;
   defaultModel?: string | undefined;
   defaultEffort?: string | undefined;
-  /** The player's switch, read at each question. */
   /** Sees every message, `to` the agent or from it. */
   tap?: (to: boolean, line: string) => void;
-  autoApprove: () => boolean;
+  /**
+   * The permission mode its owner chose for it among those the agent offers, by the agent's id; null: one
+   * that asks. Never an answer in the player's place. Read where the mode is set: at the start, before
+   * each turn, and when `syncMode` says the choice may have changed.
+   */
+  mode: () => string | null;
   /** Numbers of turns and questions, which a page must not meet twice. */
   next: () => number;
   emit: (event: SessionEvent) => void;
@@ -185,6 +191,10 @@ export class AcpSession {
   private readonly modes = new SessionModes();
   private readonly options = new SessionOptions();
   private reverts: number[] = [];
+  /** The owner's choice as the mode last followed it. */
+  private wished: string | null = null;
+  /** The chosen mode that the agent did not take, and why, in words for the player. */
+  private refused: { mode: string; why: string } | null = null;
   private guard: Promise<void> | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private graceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -277,7 +287,8 @@ export class AcpSession {
       if (!(resume !== null && this.canLoad && (await this.load(connection, resume, params)))) {
         await this.openNew(connection, params);
       }
-      await this.keepAsking();
+      this.wished = this.config.mode();
+      await this.keepMode();
     } finally {
       this.opening = false;
     }
@@ -337,13 +348,75 @@ export class AcpSession {
     if (defaultEffort !== undefined) await this.applyOption('effort', defaultEffort);
   }
 
-  // --- The agent's permission mode: one that asks, whatever the agent makes of it.
+  // --- The agent's permission mode: the one its owner chose, and without a choice one that asks.
 
   private askMode(): string | undefined {
     return knownAskMode(this.name, this.config.providerId);
   }
 
-  /** Before anything is asked of the agent, it has to be in a mode in which it asks. */
+  /** The modes to choose among, as the agent names them. */
+  permissionModes(): PermissionChoice[] {
+    return offeredModes(this.modes, this.askMode());
+  }
+
+  /** The chosen mode, where the agent offers it and has not refused it; null: one that asks. */
+  private target(): string | null {
+    const chosen = this.config.mode();
+    if (chosen === null || this.refused?.mode === chosen) return null;
+    return this.permissionModes().some((m) => m.id === chosen) ? chosen : null;
+  }
+
+  /** The first place where the agent is not in the mode it is to be in. */
+  private offMode(): ModeSelector | null {
+    const target = this.target();
+    return target === null ? wrongMode(this.modes, this.askMode()) : notInMode(this.modes, target);
+  }
+
+  /** Why the agent is not in the mode chosen for it, for the player; null while it is. */
+  private modeNote(): string | null {
+    const chosen = this.config.mode();
+    if (chosen === null || this.target() !== null) return null;
+    if (this.refused?.mode === chosen) return this.refused.why;
+    // Nothing is said of an agent that has not named its modes yet.
+    return this.modes.selectors().length === 0 ? null : `${this.name} has no mode "${cleanText(chosen, 40)}", so it asks you every time.`;
+  }
+
+  /**
+   * Before anything is asked of the agent, it has to be in the mode its owner chose, and without a choice
+   * in one that asks. An agent that does not take the chosen mode is put into the asking one, never left
+   * where it went instead.
+   */
+  private async keepMode(): Promise<void> {
+    const target = this.target();
+    if (target !== null) {
+      const why = await this.enter(target);
+      if (why === null) return;
+      this.refused = { mode: target, why: `${this.name} did not go into the mode "${cleanText(target, 40)}" (${cleanText(why, 160)}), so it asks you every time.` };
+      this.traces.note('note', this.refused.why);
+    }
+    await this.keepAsking();
+  }
+
+  /** Null when the agent is in mode `target` everywhere; else why it is not. */
+  private async enter(target: string): Promise<string | null> {
+    for (let attempt = 0; attempt < MODE_ATTEMPTS; attempt++) {
+      const selector = notInMode(this.modes, target);
+      if (!selector) return null;
+      let confirmed: boolean;
+      try {
+        confirmed = await this.requestMode(selector, target);
+      } catch (e) {
+        if (e instanceof RpcFailure && e.kind === 'closed') throw e;
+        return describeFailure(e).message;
+      }
+      if (!confirmed) return 'it did not confirm the change';
+      // An agent may answer with another mode: Claude Code takes "Accept edits" where the model has no auto mode.
+      const now = this.modes.selectors().find((s) => s.configId === selector.configId);
+      if (now && now.current !== target) return `it went into "${modeLabel(now)}" instead`;
+    }
+    return notInMode(this.modes, target) ? 'it did not stay in it' : null;
+  }
+
   private async keepAsking(): Promise<void> {
     let why = 'it did not stay in one that asks';
     const extra = this.askMode();
@@ -358,37 +431,58 @@ export class AcpSession {
     if (still) throw new Refused(failure('mode', modeProblem(still, why)));
   }
 
-  /** False when the agent did not confirm it. */
+  /** Into a mode that asks. False when the agent did not confirm it; one that fails at it is not used. */
   private async setMode(selector: ModeSelector, target: string): Promise<boolean> {
+    try {
+      return await this.requestMode(selector, target);
+    } catch (e) {
+      if (e instanceof RpcFailure && e.kind === 'closed') throw e;
+      const reason = `changing it to "${cleanText(target, 40)}" failed: ${describeFailure(e).message}`;
+      throw new Refused(failure('mode', modeProblem(selector, reason)));
+    }
+  }
+
+  /** Asks the agent for a mode. False when it did not confirm it; rejects when it refused. */
+  private async requestMode(selector: ModeSelector, target: string): Promise<boolean> {
     if (!this.connection || this.sessionId === null) throw new RpcFailure('closed', 'the connection closed');
     this.modes.awaiting(selector.configId);
     const [method, params]: [string, Json] =
       selector.configId === null
         ? ['session/set_mode', { sessionId: this.sessionId, modeId: target }]
         : ['session/set_config_option', { sessionId: this.sessionId, configId: selector.configId, value: target }];
-    try {
-      await this.connection.request(method, params, { timeoutMs: this.config.timeouts.mode, onResult: (r) => this.absorb(r) }).result;
-    } catch (e) {
-      if (e instanceof RpcFailure && e.kind === 'closed') throw e;
-      const reason = `changing it to "${cleanText(target, 40)}" failed: ${describeFailure(e).message}`;
-      throw new Refused(failure('mode', modeProblem(selector, reason)));
-    }
+    await this.connection.request(method, params, { timeoutMs: this.config.timeouts.mode, onResult: (r) => this.absorb(r) }).result;
     return this.modes.answered(selector.configId, target);
   }
 
-  /** The agent has said which mode it is in. If it is a wrong one, it is put back at once, or stopped. */
+  /**
+   * The agent has said which mode it is in, or its owner's choice may have changed. If the mode is not the
+   * one it is to be, it is put there at once, or the agent is stopped.
+   */
   private modesChanged(): void {
     if (this.opening || this.guard || this.sessionId === null || this.failed || this.status === 'stopped') return;
-    const wrong = wrongMode(this.modes, this.askMode());
+    const chosen = this.config.mode();
+    // Chosen again, after another: the agent is asked once more.
+    if (this.refused && this.refused.mode !== chosen) this.refused = null;
+    // The choice changed: that is its owner's doing, not the agent leaving its mode.
+    const switched = chosen !== this.wished;
+    this.wished = chosen;
+    const wrong = this.offMode();
     if (!wrong) return;
-    const now = Date.now();
-    this.reverts = [...this.reverts.filter((at) => now - at < 60_000), now];
-    const tooOften = this.reverts.length > MAX_MODE_REVERTS;
+    let tooOften = false;
+    if (!switched) {
+      const now = Date.now();
+      this.reverts = [...this.reverts.filter((at) => now - at < 60_000), now];
+      tooOften = this.reverts.length > MAX_MODE_REVERTS;
+    }
     const back = async (): Promise<void> => {
       try {
-        if (tooOften) throw new Refused(failure('mode', modeProblem(wrong, 'it keeps leaving the one that asks')));
-        await this.keepAsking();
-        this.traces.note('note', `put back into the mode that asks you: it had changed to "${cleanText(wrong.current, 40)}"`);
+        if (tooOften) throw new Refused(failure('mode', modeProblem(wrong, 'it keeps leaving the mode it is to be in')));
+        await this.keepMode();
+        const target = this.target();
+        const into = target === null ? 'the mode that asks you' : `the mode "${cleanText(target, 40)}"`;
+        if (!switched) this.traces.note('note', `put back into ${into}: it had changed to "${cleanText(wrong.current, 40)}"`);
+        // One that did not take the mode chosen has said so already.
+        else if (target !== null || chosen === null) this.traces.note('note', `now in ${into}, as you chose`);
       } catch (e) {
         this.sendCancel();
         this.fail(describeFailure(e));
@@ -398,7 +492,13 @@ export class AcpSession {
       this.guard = null;
       // One that came while the last was being dealt with.
       this.modesChanged();
+      this.changed();
     });
+  }
+
+  /** Its owner's choice may have changed: the mode follows it, also while a turn runs. */
+  syncMode(): void {
+    this.modesChanged();
   }
 
   // --- Turns: one at a time.
@@ -421,6 +521,9 @@ export class AcpSession {
   private async runTurn(turn: Turn, text: string): Promise<void> {
     // It may have changed its mode since the last turn, and be on its way back.
     await this.guard;
+    // Whose turn it is counts for the mode, and is known by now (slots.ts `send`, `settingsOf`).
+    this.modesChanged();
+    while (this.guard) await this.guard;
     if (this.turn !== turn) return;
     if (turn.cancelled || !this.connection || this.sessionId === null) {
       this.finish(turn, 'cancelled', null);
@@ -535,12 +638,8 @@ export class AcpSession {
       this.answer(rpcId, decision.auto);
       return;
     }
+    // Whatever the agent asks is the player's to answer, in every mode.
     const { ask } = decision;
-    if (this.config.autoApprove() && ask.allowOnce !== null) {
-      this.answer(rpcId, ask.allowOnce);
-      this.approved(ask);
-      return;
-    }
     this.traces.note('note', `asked you: ${ask.view.title}`);
     const limit = this.config.timeouts.permission;
     const question: Question = { id: `p${this.config.next()}`, rpcId, params, ask, timer: undefined };
@@ -550,7 +649,7 @@ export class AcpSession {
   }
 
   private approved(ask: Ask): void {
-    this.traces.note('note', `approved without asking: ${ask.view.title} | ${ask.view.detail[0] ?? ''}`);
+    this.traces.note('note', `allowed by you: ${ask.view.title} | ${ask.view.detail[0] ?? ''}`);
     this.activity = cleanText(`approved: ${ask.view.title}`, MAX_ACTIVITY_CHARS);
     this.activityTool = '';
     this.changed();
@@ -595,7 +694,7 @@ export class AcpSession {
     return true;
   }
 
-  /** Auto-approve went on, and the player wants the question they saw allowed with it. */
+  /** The player chose a mode that asks less, and wants the question they saw waiting allowed, this once. */
   allowWaiting(id: string): void {
     const head = this.questions[0];
     if (!head || head.id !== id || head.ask.allowOnce === null) return;
@@ -628,6 +727,11 @@ export class AcpSession {
   async setConfig(kind: ConfigKind, value: string): Promise<boolean> {
     if (this.status !== 'idle' || this.turn) return false;
     const done = await this.applyOption(kind, value);
+    // Another model may have the mode that the last one did not.
+    if (done && kind === 'model') {
+      this.refused = null;
+      this.modesChanged();
+    }
     // Whatever became of it, the page is not left showing a choice that was not taken.
     this.changed();
     return done;
@@ -790,6 +894,15 @@ export class AcpSession {
     if (this.sessionId === null || this.failed || this.status === 'stopped') return agent;
     const mode = this.modes.selectors()[0];
     if (mode) agent.mode = modeLabel(mode).slice(0, MAX_MODE_CHARS);
+    const offered = this.permissionModes();
+    if (offered.length > 0) {
+      agent.permissions = {
+        current: this.target() ?? (mode && askingMode(mode, this.askMode())?.id) ?? offered[0]!.id,
+        options: offered.map((m) => ({ value: m.id, name: m.name, ...(m.does ? { note: m.does } : {}) })),
+      };
+    }
+    const note = this.modeNote();
+    if (note) agent.permission_note = cleanText(note, 240);
     const model = this.options.view('model');
     if (model) agent.model = model;
     const effort = this.options.view('effort');

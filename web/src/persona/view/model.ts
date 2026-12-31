@@ -1,4 +1,5 @@
 /** What the persona windows are made from and what pressing in them asks for, with the parts they share. */
+import type { PermissionChoice } from '../../agentUi/permissionModes.ts';
 import { Button, Field, Item, Label, type UiElement } from '../../ui/elements.ts';
 import type { Grant, RunningPersona } from '../../world/bridgeV2.ts';
 import type { ActivityLine, Inspection, WireLine } from '../agentSetup.ts';
@@ -42,8 +43,10 @@ export interface PanelModel {
   theirs: OffersV2 | null;
   /** The default persona every player has; null where there is none. */
   assistant: PersonaV2 | null;
-  /** The owner lets the Assistant, as it is now, run commands and change files without asking. */
-  assistantUnasked: boolean;
+  /** The permission mode the owner allowed the Assistant, as it is now; null: it asks. */
+  assistantMode: string | null;
+  /** The permission modes of this player's agents, by offer. */
+  modes: Readonly<Record<string, PermissionChoice[]>>;
   personas: readonly PersonaV2[];
   /** The personas the own bridge runs, each with a body in the room; several where it knows of instances. */
   running: readonly RunningPersona[];
@@ -98,8 +101,8 @@ export interface PanelActions {
   /** Adds one of this player's on the other player's computer, or does something with one of them. */
   theirs(op: 'add' | 'back' | 'away' | 'delete', of: PersonaV2 | string): void;
   revoke(grant: Grant): void;
-  /** Turns auto-approve on or off on an existing grant (Minimal Bridge). */
-  setAutoApprove(grant: Grant, on: boolean): void;
+  /** Chooses a permission mode of the agent `offer` on an existing grant (Minimal Bridge); null: it asks again. */
+  setPermissions(grant: Grant, mode: string | null, offer: string): void;
   /** Deletes an instance for good, with everything it gathered. */
   deleteInstance(instance: string): void;
   /** Deletes a note of an instance. */

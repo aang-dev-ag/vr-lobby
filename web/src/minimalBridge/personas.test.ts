@@ -1,3 +1,4 @@
+import { permissionChoice } from '../agentUi/permissionModes.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BridgeMessage, LendCall, PageMessage, Persona } from '../world/bridgeV2.ts';
 import type { StartFrame, StartWish, StopFrame } from '../persona/instances.ts';
@@ -62,6 +63,7 @@ function setup({ mem = memory(), over = {} as Partial<PersonaHostOptions> } = {}
     stop: vi.fn(),
     say: vi.fn(),
     forget: vi.fn(),
+    syncModes: vi.fn(),
     history: vi.fn(() => [{ from: 'agent' as const, text: 'Ready.' }]),
     state: vi.fn(() => 'working' as const),
   };
@@ -70,6 +72,7 @@ function setup({ mem = memory(), over = {} as Partial<PersonaHostOptions> } = {}
     tool: vi.fn(async () => 'done'),
   };
   const host = createPersonaHost({
+    modesOf: () => [permissionChoice('default', 'Manual'), permissionChoice('acceptEdits', 'Accept edits'), permissionChoice('auto', 'Auto')],
     storage: mem.storage,
     callbacks: { onPersona: (f) => frames.push(f), onPersonaBridge: bridge },
     offers,
@@ -295,12 +298,13 @@ describe('what is shared with the friend’s persona', () => {
     await t.send({ type: 'persona.ask', persona: persona(), for_friend: true });
     expect(t.last('persona.prompt')?.prompt ?? null).toBeNull();
     expect(t.stage.start).toHaveBeenCalledTimes(1);
-    expect(t.host.autoApproves('convo-abcd1234')).toBe(false);
+    expect(t.host.modeOf('convo-abcd1234')).toBeNull();
+    // The agent's switch for the friend's requests: its own auto mode, and no other.
     t.shares.setUnasked('friend', 'agent', 'oc', true);
     t.host.setTurnBy('convo-abcd1234', 'friend');
-    expect(t.host.autoApproves('convo-abcd1234')).toBe(true);
+    expect(t.host.modeOf('convo-abcd1234')).toBe('auto');
     t.host.setTurnBy('convo-abcd1234');
-    expect(t.host.autoApproves('convo-abcd1234')).toBe(false);
+    expect(t.host.modeOf('convo-abcd1234')).toBeNull();
     t.shares.share('agent', 'oc', false);
     await t.settle();
     expect(t.stage.stop).toHaveBeenCalledWith('convo-abcd1234');
@@ -453,31 +457,63 @@ describe('step 7: effort, colour, and owner-owned auto-approve', () => {
     expect(checkPersona(withColor)).toBeNull();
   });
 
-  it('stores auto-approve on the owner grant and checks friend turns', async () => {
+  it('keeps the permission mode on the owner’s approval, and asks in the friend’s turns', async () => {
     const t = setup();
     await t.join();
     await t.send({ type: 'persona.start', persona: persona({ mcp: [], auto_approve: true }) });
-    const prompt = t.last('persona.prompt')!.prompt as { id: number; can_auto_approve?: true };
+    const prompt = t.last('persona.prompt')!.prompt as { id: number; can_auto_approve?: true; modes?: Array<{ id: string }> };
     expect(prompt.can_auto_approve).toBe(true);
-    // Answering without auto_approve keeps it off even if the recipe requested it.
+    // The modes of its agent are there to choose among.
+    expect(prompt.modes?.map((m) => m.id)).toEqual(['default', 'acceptEdits', 'auto']);
+    // Answering without a mode leaves it asking, even if the recipe of an older page requested otherwise.
     await t.send({ type: 'persona.answer', id: prompt.id, allow: true, session: false });
-    expect(t.host.autoApproves('convo-abcd1234')).toBe(false);
+    expect(t.host.modeOf('convo-abcd1234')).toBeNull();
 
-    // Turning on from "What I allowed" asks the owner to confirm.
+    // Choosing one that does not ask about everything, under "Allowed", asks the owner to confirm, in words that say what it does.
     const [grant] = t.last('persona.state')!.approvals;
-    await t.send({ type: 'persona.auto_approve', persona_id: grant!.persona_id, digest: grant!.digest, peer: grant!.peer, on: true } as never);
-    expect(t.host.autoApproves('convo-abcd1234')).toBe(false);
+    const choose = (mode: string | null) =>
+      t.send({ type: 'persona.auto_approve', persona_id: grant!.persona_id, digest: grant!.digest, peer: grant!.peer, on: mode !== null, ...(mode !== null ? { mode } : {}) } as never);
+    await choose('auto');
+    expect(t.host.modeOf('convo-abcd1234')).toBeNull();
+    expect(t.last('persona.prompt')!.prompt).toMatchObject({
+      title: 'Let "Quizmaster" run in the mode "Auto"?',
+      detail: 'In the mode "Auto", this persona will decide routine things itself, using its own safety check, and ask you about the rest.',
+    });
     await t.allow();
-    expect(t.host.autoApproves('convo-abcd1234')).toBe(true);
+    expect(t.host.modeOf('convo-abcd1234')).toBe('auto');
+    expect(t.last('persona.state')!.approvals[0]).toMatchObject({ mode: 'auto' });
+    expect(t.stage.syncModes).toHaveBeenCalled();
 
-    // Friend-triggered turn requires friend's grant to allow auto-approve too.
+    // A turn of the friend's asks, unless the owner chose a mode for the friend too.
     t.host.setTurnBy('convo-abcd1234', 'friend');
-    expect(t.host.autoApproves('convo-abcd1234')).toBe(false);
+    expect(t.host.modeOf('convo-abcd1234')).toBeNull();
     t.host.setTurnBy('convo-abcd1234');
-    expect(t.host.autoApproves('convo-abcd1234')).toBe(true);
+    expect(t.host.modeOf('convo-abcd1234')).toBe('auto');
 
-    // Turning off takes effect immediately without a confirmation prompt.
-    await t.send({ type: 'persona.auto_approve', persona_id: grant!.persona_id, digest: grant!.digest, peer: grant!.peer, on: false } as never);
-    expect(t.host.autoApproves('convo-abcd1234')).toBe(false);
+    // Another mode is asked about again; one the agent has not got is not taken.
+    await choose('acceptEdits');
+    expect(t.host.modeOf('convo-abcd1234')).toBe('auto');
+    await t.allow();
+    expect(t.host.modeOf('convo-abcd1234')).toBe('acceptEdits');
+    await choose('bypassPermissions');
+    expect(t.host.modeOf('convo-abcd1234')).toBe('acceptEdits');
+
+    // The mode that asks, and no mode, take effect at once without a question.
+    await choose('default');
+    expect(t.host.modeOf('convo-abcd1234')).toBeNull();
+    await choose('acceptEdits');
+    await t.allow();
+    await choose(null);
+    expect(t.host.modeOf('convo-abcd1234')).toBeNull();
+  });
+
+  it('takes an approval from before modes were chosen as the agent’s auto mode', async () => {
+    const t = setup();
+    await t.join();
+    await t.send({ type: 'persona.start', persona: persona({ mcp: [] }) });
+    const prompt = t.last('persona.prompt')!.prompt as { id: number };
+    await t.send({ type: 'persona.answer', id: prompt.id, allow: true, session: false, auto_approve: true } as never);
+    expect(t.host.modeOf('convo-abcd1234')).toBe('auto');
+    expect(t.last('persona.state')!.approvals[0]).toMatchObject({ mode: 'auto' });
   });
 });

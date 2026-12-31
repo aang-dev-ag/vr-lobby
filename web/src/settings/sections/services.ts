@@ -82,8 +82,12 @@ export function serviceSettings(list: readonly Service[], link: () => AgentLink)
         set: (on) => store.setUnasked(who, kind, id, on),
         confirm: (to) => (to === 'on' ? why : null),
       });
-      if (kind === 'agent') all.push(unasked('mine', 'Runs without asking: your requests', 'Commands and file changes', 'It then runs commands without asking you'));
-      if (service.shared) {
+      // An agent goes into its own `auto` mode, where it has one; a tool that is lent simply runs.
+      const itself = 'It then decides routine things itself, using its own safety check, and asks you only about the rest. An agent without such a mode keeps asking you';
+      if (kind === 'agent') all.push(unasked('mine', 'Decides routine things itself: your requests', 'Its own auto mode: it asks you about the rest', itself));
+      if (service.shared && kind === 'agent') {
+        all.push(unasked('friend', `Decides routine things itself: ${friend}’s requests`, `Lets ${friend} act on your computer through it`, `${friend} can then act on your computer through it. ${itself}`));
+      } else if (service.shared) {
         all.push(unasked('friend', `Runs without asking: ${friend}’s requests`, `Lets ${friend} act on your computer through it`, `${friend} can then act on your computer unasked`));
       }
     }

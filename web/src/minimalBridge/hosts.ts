@@ -532,7 +532,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
         greeting: (convo) => greeting.add(convo),
         heard: (convo, text, from) => chat.add({ from: 'player', text: from === undefined ? text : `${from}: ${text}`, agent: hostedRef(convo), convo }),
         lost: (line) => chat.amend(line, (m) => ({ ...m, undelivered: true })),
-        autoApproves: (convo) => personas?.autoApproves(convo) ?? false,
+        modeOf: (convo) => personas?.modeOf(convo) ?? null,
         history: (convo) => chat.history().filter((m) => m.convo === convo && m.event === undefined).map((m) => ({ from: m.from, text: m.text })),
         forget: (convo) =>
           forgetConvos(
@@ -540,6 +540,10 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
             convo,
           ),
       }),
+      modesOf: (offer) => {
+        const source = hosted.providers.providers.find((p) => offerId(p.id) === offer)?.id;
+        return source === undefined ? [] : hosted.modesOf(source);
+      },
       lender: createPersonaLender({ transport: servers.transport, dsp, prefs, catalog }),
     });
   }

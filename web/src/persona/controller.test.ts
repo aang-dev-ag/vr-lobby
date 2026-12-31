@@ -1,3 +1,4 @@
+import { permissionChoice } from '../agentUi/permissionModes.ts';
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { fieldTarget, type FieldElement } from '../audio/dictation.ts';
@@ -12,6 +13,7 @@ import { ARM_MS, createPersonas } from './controller.ts';
 import type { FieldInput, FieldOpenOptions } from './field.ts';
 
 /** The windows without their canvases: what each one holds, to be pressed by hand. */
+const MODES = [permissionChoice('default', 'Manual'), permissionChoice('acceptEdits', 'Accept edits'), permissionChoice('auto', 'Auto')];
 const shown = vi.hoisted(() => new Map<string, { content: unknown; onClose?: () => void; onSelect?: () => void }>());
 vi.mock('../ui/windows.ts', () => ({
   UiWindows: class {
@@ -288,7 +290,8 @@ describe('what the friend who is shown the window may not press', () => {
     } as StateMessage);
     t.personas.actions.open({ at: 'edit', id, tab: 'allowed' });
     expect(found(content().children, 'Take it back')!.ownerOnly).toBe(true);
-    expect(found(content().children, 'Commands and files without asking')!.ownerOnly).toBe(true);
+    // How much it does without asking is its owner's to choose.
+    expect(found(content().children, 'Ask every time')!.ownerOnly).toBe(true);
     t.personas.actions.open({ at: 'list' });
     expect(found(content().children, '+ Add')!.ownerOnly).toBeUndefined();
     // What goes between the page and the agents holds tokens.
@@ -545,8 +548,9 @@ describe('step 7 UI controls on minimal bridge', () => {
       running: [],
       put_away: [],
       approvals: [
-        { persona_id: 'p1', persona_name: 'GUPPI', rev: 1, digest: 'd1', peer: 'self', peer_name: 'you', session: false, auto_approve: true } as never,
+        { persona_id: 'p1', persona_name: 'GUPPI', rev: 1, digest: 'd1', peer: 'self', peer_name: 'you', session: false, mode: 'auto' } as never,
       ],
+      modes: { oc: MODES },
     } as StateMessage);
     t.personas.open();
     newPersona();
@@ -559,23 +563,32 @@ describe('step 7 UI controls on minimal bridge', () => {
     expect(saved.agent.effort).toBe('high');
     expect(saved.color).toBe('#2ec4b6');
 
-    // Armed approval window lets owner toggle auto-approve right in the prompt.
+    // The armed approval window lets the owner choose a permission mode of its agent right in the prompt.
     t.personas.frame({
       type: 'persona.prompt',
-      prompt: { id: 9, kind: 'persona', title: 'Allow GUPPI?', lines: [], detail: '', warnings: [], can_auto_approve: true } as Prompt,
+      prompt: { id: 9, kind: 'persona', title: 'Allow GUPPI?', lines: [], detail: '', warnings: [], can_auto_approve: true, modes: MODES } as Prompt,
     });
     t.pass(ARM_MS);
-    const approvalToggle = toggles((shown.get('approval')!.content as UiContent).children).find((x) => x.label === 'Auto-approve its tool calls');
-    expect(approvalToggle).toBeDefined();
-    approvalToggle!.set!(true);
+    expect(buttons((shown.get('approval')!.content as UiContent).children).map((b) => b.label)).toEqual(expect.arrayContaining(['Manual', 'Accept edits', 'Auto']));
+    press('approval', 'Auto');
     press('approval', 'Allow until I revoke it');
     expect(t.sent.filter((f) => f.type === 'persona.answer').at(-1)).toEqual({
       type: 'persona.answer',
       id: 9,
       allow: true,
       session: false,
-      auto_approve: true,
+      mode: 'auto',
     });
+    // The mode that asks is no mode: the next approval is answered without one.
+    t.personas.frame({
+      type: 'persona.prompt',
+      prompt: { id: 10, kind: 'persona', title: 'Allow GUPPI?', lines: [], detail: '', warnings: [], can_auto_approve: true, modes: MODES } as Prompt,
+    });
+    t.pass(ARM_MS);
+    press('approval', 'Auto');
+    press('approval', 'Manual');
+    press('approval', 'Allow until I revoke it');
+    expect(t.sent.filter((f) => f.type === 'persona.answer').at(-1)).toEqual({ type: 'persona.answer', id: 10, allow: true, session: false });
 
     // What was allowed is under the persona it is for, and can be turned down there.
     const id = t.personas.store.list()[0]!.id;
@@ -583,11 +596,12 @@ describe('step 7 UI controls on minimal bridge', () => {
       type: 'persona.state',
       running: [],
       put_away: [],
-      approvals: [{ persona_id: id, persona_name: 'New persona', rev: 1, digest: 'd1', peer: 'self', peer_name: 'you', session: false, auto_approve: true } as never],
+      approvals: [{ persona_id: id, persona_name: 'New persona', rev: 1, digest: 'd1', peer: 'self', peer_name: 'you', session: false, mode: 'auto' } as never],
+      modes: { oc: MODES },
     } as StateMessage);
     t.personas.actions.open({ at: 'edit', id, tab: 'allowed' });
-    toggle('Commands and files without asking').set!(false);
-    expect(t.sent.at(-1)).toEqual({ type: 'persona.auto_approve', persona_id: id, digest: 'd1', peer: 'self', on: false });
+    press('personas', 'Accept edits');
+    expect(t.sent.at(-1)).toEqual({ type: 'persona.auto_approve', persona_id: id, digest: 'd1', peer: 'self', on: true, mode: 'acceptEdits', offer: 'oc' });
   });
 
   it('creates a valid GUPPI persona from the template button and opens the editor', async () => {
@@ -768,19 +782,19 @@ describe('the Assistant’s own page', () => {
       type: 'persona.offers',
       offers: { agents: [{ id: 'oc', name: 'OpenCode', models: ['m1', 'm2'], efforts: ['low', 'high'] } as never], voices: [], mcp: [], room_tools: [] },
     });
-    t.personas.frame({ type: 'persona.state', running: [], put_away: [], approvals: [], assistant, assistant_unasked: true } as StateMessage);
+    t.personas.frame({ type: 'persona.state', running: [], put_away: [], approvals: [], assistant, assistant_mode: 'auto', modes: { oc: MODES } } as StateMessage);
     t.personas.open();
     item('Assistant').press!();
     await vi.waitFor(() => expect((shown.get('personas')!.content as UiContent).title).toBe('Persona: Assistant'));
-    expect(toggle('Commands and files without asking').on).toBe(true);
+    expect(buttons((shown.get('personas')!.content as UiContent).children).filter((b) => (b as { style?: string }).style === 'primary').map((b) => b.label)).toContain('Auto');
     const before = sendPeer.mock.calls.length;
     press('personas', 'high');
     item('m2').press!();
-    toggle('Commands and files without asking').set!(false);
+    press('personas', 'Manual');
     expect(t.sent.slice(-3)).toEqual([
       { type: 'persona.assistant', agent: { offer: 'oc', effort: 'high' } },
       { type: 'persona.assistant', agent: { offer: 'oc', model: 'm2' } },
-      { type: 'persona.auto_approve', persona_id: 'player-assistant', digest: '', peer: 'self', on: false },
+      { type: 'persona.auto_approve', persona_id: 'player-assistant', digest: '', peer: 'self', on: true, mode: 'default', offer: 'oc' },
     ]);
     // It is not one of the shared personas: nothing is kept with them, and the other player is told nothing.
     expect(t.personas.store.list()).toEqual([]);

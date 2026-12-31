@@ -162,7 +162,9 @@ HostedAgent = { name: string, status: 'starting' | 'idle' | 'working' | 'waiting
                 model?: ConfigSelector,       // selectable ACP models, when exposed by the agent
                 effort?: ConfigSelector,      // selectable ACP effort/thought levels, when exposed by the agent
                 auto_approve?: true,          // only while the player's switch is on
-                confirm?: { id: string, kind: 'auto_approve' },   // the player is to confirm that it goes on
+                confirm?: { id: string, kind: 'auto_approve', title?: string },   // the player is to confirm that it goes on; `title` is the question, where the host words it
+                permissions?: ConfigSelector, // the agent's permission modes the player may choose from (page-hosted agents); options may carry `note`, what the mode does
+                permission_note?: string,     // why the chosen mode is not the one in use, ≤ 240 characters
                 paused?: true }               // the player stopped this conversation; queued prompts and wakes wait until resumed
 ConfigSelector = { current: string, options: Array<{ value: string, name: string }> }
 Permission  = { id: string, title: string, kind: string, detail: string[],   // ≤ 8 lines of ≤ 200 characters
@@ -238,6 +240,12 @@ The page sends `{ type: 'acp.session_desktop', key? }` to hand an open conversat
 - A spoken request (`source: "voice"`) whose whole text is one of the commands (`bridge/crates/vr-lobby-bridge/src/host_commands.rs`) is not passed to an agent, whatever its `to`. Off
   is at once; on raises the `confirm`, which a client brings before the player like a permission. The chat line is the player's, `spoken`,
   with `"host": "<what came of it>"` and neither `taken_by` nor `undelivered`. A typed request is never a command.
+- A page-hosted agent (Minimal Bridge) has no such switch. Its `acp.agent` carries `permissions`, the agent's own
+  permission modes, and the client offers them as a choice in its host chrome; `auto_approve` is never set. Choosing one
+  is `on: true` with `mode: "<value>"`: a mode that asks about everything, or only plans, is taken at once, any other
+  raises a `confirm` whose `title` says what that mode does. The host answers no permission request in the player's
+  place: it keeps the session in the chosen mode (asking, where none was chosen, or the agent does not offer, refuses or
+  leaves it, which `permission_note` then says). `on: false` puts every agent back to asking.
 - The switch is the player's and is kept by the bridge (`[node] auto_approve`): a bridge or agent that starts again
   takes it up. It goes by every open conversation. After 30 s without a page it is off until one is back.
 

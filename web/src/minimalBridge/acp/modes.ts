@@ -2,13 +2,15 @@
  * The permission modes of an agent's session, and which of them ask the player.
  *
  * An agent asks for permission because it chooses to, and many have a mode in which they do not. The
- * page keeps the session in one that asks. It fails closed: a mode that is not known to ask counts as
- * one that may not.
+ * page keeps the session in the mode its owner chose among those the agent offers, and without a choice
+ * in one that asks. It fails closed: a mode that is not known to ask counts as one that may not, and a
+ * session found in a mode its owner did not choose is put back.
  *
  * ACP has two ways to say it, and an agent may use both for the same thing: `modes`
  * (`session/set_mode`, `current_mode_update`), and a select among the `configOptions`
  * (`session/set_config_option`, `config_option_update`) whose `category` is `mode`.
  */
+import { ASKING, ASKS_EVERY_TIME, permissionChoice, plain, type PermissionChoice } from '../../agentUi/permissionModes.ts';
 import { cleanText } from '../../agentUi/types.ts';
 import { isObject, type Json } from './client.ts';
 
@@ -16,8 +18,7 @@ export const MAX_MODE_CHARS = 40;
 const MAX_ID_CHARS = 200;
 const MAX_MODES = 64;
 
-/** Without case and punctuation: `auto-edit`, `autoEdit` and `auto_edit` are one. */
-export const plain = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+export { plain };
 
 /** Modes in which the agent decides, by id or name. */
 const AUTO = new Set([
@@ -45,11 +46,6 @@ const AUTO = new Set([
   'fullauto',
   'unrestricted',
 ]);
-/**
- * Modes that ask, by id, the most useful first. Not here on purpose: `plan`, which changes nothing and
- * so cannot build, and `agent`, `build` and `code`, which say nothing about asking.
- */
-const ASKING = ['default', 'manual', 'ask', 'alwaysask', 'readonly'];
 /** Levels of thinking, which some agents offer as modes. */
 const THINKING = new Set(['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
 /** Config options that are a permission mode although their category does not say so. */
@@ -58,6 +54,8 @@ const MODE_OPTIONS = new Set(['mode', 'sessionmode', 'permissionmode', 'permissi
 export interface Mode {
   id: string;
   name: string;
+  /** What the agent says it does. */
+  description?: string;
 }
 
 /** One place where the agent keeps a mode. */
@@ -84,7 +82,9 @@ function readList(list: unknown, key: 'id' | 'value', into: Mode[]): void {
       continue;
     }
     const id = idOf(m[key]);
-    if (id !== null) into.push({ id, name: typeof m.name === 'string' ? m.name : '' });
+    if (id === null) continue;
+    const description = cleanText(m.description, 200);
+    into.push({ id, name: typeof m.name === 'string' ? m.name : '', ...(description ? { description } : {}) });
   }
 }
 
@@ -218,6 +218,27 @@ export function askingMode(s: ModeSelector, extraAskMode?: string): Mode | null 
 /** The first place where the agent keeps a mode that does not ask. */
 export function wrongMode(modes: SessionModes, extraAskMode?: string): ModeSelector | null {
   return modes.selectors().find((s) => classifyMode(currentMode(s), extraAskMode) !== 'asking') ?? null;
+}
+
+/**
+ * The modes the owner may choose among: those that every place where the agent keeps a permission mode
+ * offers, in the agent's order and under its own names. None while the agent has named none.
+ */
+export function offeredModes(modes: SessionModes, extraAskMode?: string): PermissionChoice[] {
+  const [first, ...others] = modes.selectors();
+  if (!first) return [];
+  return first.available
+    .filter((m) => others.every((s) => s.available.some((o) => o.id === m.id)))
+    .map((m) => {
+      const choice = permissionChoice(m.id, cleanText(m.name, MAX_MODE_CHARS), m.description);
+      // An agent whose asking mode has a name of its own.
+      return classifyMode(m, extraAskMode) === 'asking' && choice.confirm ? { ...choice, does: ASKS_EVERY_TIME, confirm: false } : choice;
+    });
+}
+
+/** The first place that is not in mode `id`. */
+export function notInMode(modes: SessionModes, id: string): ModeSelector | null {
+  return modes.selectors().find((s) => s.current !== id) ?? null;
 }
 
 /** For the player: the name the agent gives it, or its id. */

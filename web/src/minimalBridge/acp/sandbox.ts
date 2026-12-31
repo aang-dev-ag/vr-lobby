@@ -3,7 +3,13 @@
  *
  * Keeps only workspace-confined file tools alongside the room MCP server and any MCP servers added
  * inside the isolated `CLAUDE_CONFIG_DIR`, while disabling shell, web, subagents, skills, hooks,
- * auto-memory, project/local settings, bypass/auto permission modes, and Chrome integration.
+ * auto-memory, project/local settings, the bypass permission mode, and Chrome integration.
+ *
+ * Auto mode is left available (no `disableAutoMode`), because the adapter decides once, when the session
+ * opens, which modes it offers (claude-agent-acp 0.120.1, v1/acp-agent.js `allowAuto`), and its owner
+ * chooses among them while it runs. The session still starts in `default`, and session.ts keeps it in the
+ * mode its owner chose. The bypass mode stays off, so the adapter does not offer it: that would take
+ * both `allowDangerouslySkipPermissions` and `disableBypassPermissionsMode` away (`allowBypass` there).
  */
 import type { Json } from './client.ts';
 import { plain } from './modes.ts';
@@ -42,7 +48,6 @@ export function claudeSessionMeta(agentName: string, agentTitle: string, provide
           permissions: {
             defaultMode: 'default',
             disableBypassPermissionsMode: 'disable',
-            disableAutoMode: 'disable',
             blockReadsOutsideWorkingDirectories: true,
             blockWritesOutsideWorkingDirectories: true,
           },

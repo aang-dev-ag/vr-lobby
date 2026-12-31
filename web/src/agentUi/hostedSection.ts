@@ -44,6 +44,10 @@ export class HostedSection {
       const id = (ev.target as HTMLSelectElement).value;
       if (id) callbacks.onSelectProvider(id);
     };
+    (this.part('permissions') as HTMLSelectElement).onchange = (ev) => {
+      const mode = (ev.target as HTMLSelectElement).value;
+      if (mode) callbacks.onAutoApprove({ on: true, mode });
+    };
     (this.part('model') as HTMLSelectElement).onchange = (ev) => {
       const value = (ev.target as HTMLSelectElement).value;
       if (value) callbacks.onSetConfig('model', value);
@@ -67,11 +71,12 @@ export class HostedSection {
     this.part('restart').classList.toggle('hidden', !agent || !canRestart(agent));
     (this.part('restart') as HTMLButtonElement).disabled = restarting;
     this.autoApprove = agent?.auto_approve === true;
-    this.part('auto').classList.toggle('hidden', !agent || !canAutoApprove(agent));
+    // The switch of a bridge whose agent has no permission modes to choose among.
+    this.part('auto').classList.toggle('hidden', !agent || !canAutoApprove(agent) || !!agent.permissions);
     this.part('auto').textContent = this.autoApprove ? 'Turn auto-approve off' : 'Auto-approve…';
     this.part('auto-on').classList.toggle('hidden', !this.autoApprove);
     this.renderSelectors(agent, providers);
-    this.show('mode', agent?.mode ? `Its permission mode: ${agent.mode}` : '');
+    this.show('mode', [agent?.mode ? `Its permission mode: ${agent.mode}` : '', agent?.permission_note ?? ''].filter(Boolean).join(' · '));
     this.show('error', agent?.error ? agent.error.message || agent.error.code : '');
     this.show('change-label', change?.label ?? '');
     this.part('change').classList.toggle('hidden', change === null);
@@ -107,7 +112,10 @@ export class HostedSection {
     const effort: AgentConfigSelector | undefined = agent?.effort;
     const showModel = this.renderSelect('model', 'model-wrap', 'model', model?.current ?? '', model?.options ?? [], !idle);
     const showEffort = this.renderSelect('effort', 'effort-wrap', 'effort', effort?.current ?? '', effort?.options ?? [], !idle);
-    this.part('selectors').classList.toggle('hidden', !(showProvider || showModel || showEffort));
+    const modes = agent && canAutoApprove(agent) ? agent.permissions : undefined;
+    const named = (modes?.options ?? []).map((o) => ({ value: o.value, name: o.note ? `${o.name}: ${o.note}` : o.name }));
+    const showModes = this.renderSelect('permissions', 'permissions-wrap', 'permissions', modes?.current ?? '', named, !!agent?.confirm);
+    this.part('selectors').classList.toggle('hidden', !(showProvider || showModel || showEffort || showModes));
   }
 
   renderReply(live: Pick<LiveReply, 'text' | 'thought'>): void {

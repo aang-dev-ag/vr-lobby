@@ -28,6 +28,13 @@ describe('the question before auto-approve goes on', () => {
     expect(autoApproveAsk(readAgent(PERMISSION_AGENT)!)).toBeNull();
   });
 
+  it('asks in the host’s words for the mode that was chosen, where the agent has modes to choose', () => {
+    const title = 'In the mode "Auto", Claude will decide routine things itself, using its own safety check, and ask you about the rest. Turn it on?';
+    const ask = autoApproveAsk(readAgent({ name: 'A', status: 'idle', confirm: { ...confirm, title } })!)!;
+    expect(ask).toMatchObject({ heading: 'Permissions', title });
+    expect(ask.buttons.map((b) => b.wish)).toEqual([{ on: true, id: 'c1' }, { on: false }]);
+  });
+
   it('counts as another question than the one below it', () => {
     const keys = [null, PERMISSION_AGENT, { ...PERMISSION_AGENT, confirm }, { name: 'A', status: 'idle', confirm }].map((a) => askKey(readAgent(a)));
     expect(keys[0]).toBeNull();

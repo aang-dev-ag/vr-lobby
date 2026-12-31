@@ -6,6 +6,7 @@
  * Everything in src/minimalBridge/ is loaded with a dynamic `import()`: nothing outside it may import
  * a value from it statically. The wire types are wire.ts, generated from the bridge's.
  */
+import type { PermissionChoice } from '../agentUi/permissionModes.ts';
 import type { ListenStream } from '../audio/listenStream.ts';
 import type { PanelState } from '../agentUi/types.ts';
 import type { AgentRef, ChatMessage } from '../world/agentChat.ts';
@@ -134,7 +135,12 @@ export interface StoredApproval {
   /** Of what was approved: a changed persona is asked about again. */
   digest: string;
   at_ms: number;
-  /** Owner-granted auto-approve for this persona + person (step 7). */
+  /**
+   * The permission mode the owner allowed this persona for this person, by the agent's id of it; without
+   * one it asks. Only the owner's own computer keeps it.
+   */
+  mode?: string;
+  /** From before a mode was chosen: on counts as the agent's `auto` mode, where it has one. */
   auto_approve?: boolean;
 }
 
@@ -262,7 +268,15 @@ export interface MinimalBridgePrefs {
   effort?: string;
   /** The number of the last conversation: none is given twice. */
   conversations?: number;
+  /**
+   * The old switch for all agents, from before a mode was chosen for each: on counts as the agent's `auto`
+   * mode for an agent that nothing was chosen for since (acp/modeChoice.ts `chosenMode`).
+   */
   auto_approve: boolean;
+  /** The permission mode the owner chose for each agent, by the agent's id of it; empty: one that asks. */
+  permission_modes?: Record<string, string>;
+  /** The modes each agent last offered, to choose among before it has started. */
+  agent_modes?: Record<string, PermissionChoice[]>;
   /** Whether personas of the friend may be offered what this bridge has. */
   lend: boolean;
   remotes: RemoteBridge[];

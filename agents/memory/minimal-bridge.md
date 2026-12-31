@@ -183,3 +183,20 @@ the plan's audit of `bridge/` and its research, not measured on this code.
 - Agents not heard: look first at Room, Persona voices (`vr-lobby.agentVoices` in `localStorage`, off until the player
   turns it on). The page now leaves a "Lobby:" line in the conversation when a line is muted, has no voice or fails.
 
+
+## Permission modes of a hosted agent (2026-12-31)
+
+- The page answers no permission question for the player any more (it used to answer `allow_once` while Auto-approve
+  was on). The owner picks one of the agent's own modes (`web/src/minimalBridge/acp/modeChoice.ts`, kept per agent in
+  `prefs.permission_modes`, per persona on the owner's approval as `mode`), and `session.ts` keeps the session in it:
+  default asking; a mode the agent does not offer, refuses or leaves is put back to asking, with a note on the panel.
+- Read in `@agentclientprotocol/claude-agent-acp` 0.120.1 (SDK 0.3.355, Claude Code 2.1.355), not tried with a real
+  session: modes are `default` ("Manual"), `acceptEdits`, `plan` always; `auto` unless settings say
+  `disableAutoMode: "disable"` (top level or under `permissions`); `bypassPermissions` only without
+  `permissions.disableBypassPermissionsMode: "disable"`, without `allowDangerouslySkipPermissions: false` in the
+  session's `_meta.claudeCode.options`, and not as root. Decided once, at session creation. `dontAsk` is never offered.
+- So `sandbox.ts` no longer sets `disableAutoMode`, and keeps `defaultMode: "default"`: without it a session would
+  start in `auto`. Both bypass locks stay; the picker lists what the agent offers, so bypass does not appear.
+- `set_mode auto` on a model without auto support lands in `acceptEdits` (the adapter's fallback) and says so with
+  `current_mode_update`. The page treats landing elsewhere as refused and goes back to asking.
+- The legacy `bridge/` still has the old switch, and the panel shows it only where `acp.agent` has no `permissions`.

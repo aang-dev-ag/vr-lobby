@@ -235,8 +235,8 @@ Personas window lists it too); it stands in the room and asks what to change.
   those words are the first it is asked; it is not told to greet. What they say while it starts waits and follows in
   order. There is no "start this persona?" question for it: speaking to it is the owner's yes, which is kept and
   listed under **Allowed** like one they pressed, and is theirs to take back. That yes is to the Assistant only: what
-  it does with commands and files is asked about as ever, unless **Commands and files without asking** or the
-  global auto-approve is on. Where it was allowed before as something else (its instructions or its agent changed
+  it does with commands and files is asked about as ever, unless its **Permissions** or those of its agent
+  (**Bridge ▸ Configure ▸ Permissions**) are set to a mode that asks less. Where it was allowed before as something else (its instructions or its agent changed
   since), or its instructions are not the page's own, the usual question is shown and the words are listed as not
   heard.
   - Only the owner's own words call it. The page marks a request as such in one place, where its request box and its
@@ -253,7 +253,7 @@ Personas window lists it too); it stands in the room and asks what to change.
     off, the request is not sent at all and the page says so, as before.
 - **What it runs on** is chosen on a page of its own: press it in the Personas window, or **Runs on** beside it on the
   wrist menu's Personas tab. There are its agent (the same choice as **Bridge ▸ Configure ▸ Agent**), a model and an
-  effort of that agent, and **Commands and files without asking**, which is asked about in the owner's window as for
+  effort of that agent, and **Permissions** (the modes that agent offers), which is asked about in the owner's window as for
   any persona and, where the Assistant was not allowed yet, allows it too. All four are its owner's alone to press
   and are kept in their browser ([runsOn.ts](../web/src/minimalBridge/assistant/runsOn.ts)). The next Assistant
   starts on them; one in the room on the same agent takes a new model or effort at once where its agent can change
@@ -261,7 +261,7 @@ Personas window lists it too); it stands in the room and asks what to change.
   (`versionOf` in [personas.ts](../web/src/minimalBridge/personas.ts)), as its voice is not: changing them does not
   ask again. Another agent does.
 - The page's own settings it changes with `settings_get` and `settings_set`, which no other conversation has
-  ([settingsTools.ts](../web/src/minimalBridge/assistant/settingsTools.ts)). Which agent is used, auto-approve, lending
+  ([settingsTools.ts](../web/src/minimalBridge/assistant/settingsTools.ts)). Which agent is used, its permissions, lending
   and other bridges stay the player's own presses, and speech to text is not turned off by talking.
 - Everything else, `config.toml` too, it hands to a coding agent through the T3 Code MCP server, which the agent it
   runs on has to be signed in to ([setup](../minimal-bridge/README.md)). The thread outlives a restart of the bridge.
@@ -272,14 +272,22 @@ Personas window lists it too); it stands in the room and asks what to change.
   sources (including Wyoming `describe` and HTTP `/voices` discovery), opted-in HTTP MCP tool offers (toggled under
   **Bridge ▸ Configure**), per-persona **Effort**, and per-persona body **Colour** (the collar keeps the owner's hue).
   Peers still on v1 and legacy bridges receive downgraded v1 payloads.
-- On the Minimal Bridge, **Auto-approve** belongs to the owner's approval rather than the shared recipe: it is toggled
-  in the armed approval window or on the persona's **Allowed** tab (turning it off applies immediately; turning it on asks for
-  confirmation). A friend-triggered turn uses auto-approve only when both the owner's and friend's grants allow it. That
-  covers what the friend says, what they press and the wakes that follow from it, also one that waited behind a turn
-  of the owner's.
-- The owner's switch for all (**Bridge ▸ Configure ▸ Auto-approve**, or "auto approve on" by their own voice, either
-  confirmed on a persona's window) lets every persona this page hosts run without asking, whatever its own setting. It
-  never does so in a turn of the friend's. Off, each persona goes by its own setting above. It is kept in this browser.
+- On the Minimal Bridge, **Permissions** belong to the owner's approval rather than the shared recipe (changed
+  2026-12-31; it was an Auto-approve switch that answered every question with yes). The choice is one of the
+  permission modes the persona's agent itself offers, by the agent's names: for Claude Code "Manual" (asks every
+  time), "Accept edits", "Plan" and "Auto", in which Claude decides routine things itself with its safety check and
+  asks about the rest. It is picked in the armed approval window or on the persona's **Allowed** tab; a mode that asks
+  less than every time is confirmed first, going back to asking applies at once. The page never answers a permission
+  question for the player in any mode: what the agent still asks reaches its owner.
+- A friend-triggered turn uses the mode only when both the owner's and the friend's grants name one; otherwise the
+  agent asks every time for it. That covers what the friend says, what they press and the wakes that follow from it,
+  also one that waited behind a turn of the owner's.
+- The owner's choice for an agent (**Bridge ▸ Configure ▸ Permissions**, the **Permissions** chip on its panel, or
+  "auto approve on" by their own voice for the mode `auto`, each confirmed on the agent's window) holds for every
+  conversation of that agent on this page that has no mode of its own. It never holds in a turn of the friend's. It is
+  kept in this browser, per agent, and taken up again at the next start. An agent that does not offer the chosen mode,
+  refuses it or lands in another is put back to asking, and its panel says so. An old "on" becomes `auto` where the
+  agent offers that, and asking where it does not.
 - Its instructions are [template.ts](../web/src/minimalBridge/assistant/template.ts), and only the page words them.
 
 ## 8. Built in three stages

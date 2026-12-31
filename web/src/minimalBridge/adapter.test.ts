@@ -4,7 +4,7 @@ import { ASSISTANT_ID } from '../persona/instances.ts';
 import { ASSISTANT_GREETING, assistantPersona } from './assistant/template.ts';
 import type { AgentLink, AgentLinkOptions, AgentLinkState } from '../world/agentLink.ts';
 import { DEFAULT_PHYSICS, type WorldChange, type WorldStore } from '../world/types.ts';
-import { FakeBridge, MANIFEST, memoryStorage } from './acp/fake.testhelper.ts';
+import { FakeAgent, FakeBridge, MANIFEST, memoryStorage } from './acp/fake.testhelper.ts';
 import { createMinimalAgentLink } from './adapter.ts';
 import type { MinimalBridgePrefs, MinimalStorage, RequestBody, RequestType } from './contracts.ts';
 import { POLL_MS } from './t3/watcher.ts';
@@ -161,8 +161,9 @@ describe('the Minimal Bridge link', () => {
       'stt',
       'tts',
       'mcp.whisper',
-      'auto_approve',
+      'permissions',
     ]);
+    expect(config.settings.find((s) => s.key === 'permissions')).toMatchObject({ label: 'Permissions', value: 'default' });
     expect(link.video.sources.map((s) => s.id)).toEqual(['mac']);
     expect(link.desktopConvo('c1')).toBe(false);
     expect(link.answerScript({ id: 1, allow: true } as never)).toBe(false);
@@ -184,26 +185,40 @@ describe('the Minimal Bridge link', () => {
     expect(bridge.sent.slice(before).filter((f) => f.type !== 'exec.write')).toEqual([]);
   });
 
-  it('takes auto-approve from the owner’s menu or voice only, after a yes', async () => {
-    const { link, agent } = await setup();
-    await agent();
-    const shown = (): string | undefined => link.bridgeConfig?.settings.find((s) => s.key === 'auto_approve')?.value;
-    // The friend's words are words for the agent, whatever they say.
-    link.sendRequest('auto approve on', { source: 'voice', player: 'friend' });
-    expect(link.hostedAgent?.confirm).toBeUndefined();
-    await vi.waitFor(() => expect(link.hostedAgent?.status).toBe('working'));
-    expect(shown()).toBe('off');
+  it('takes a permission mode from the owner’s menu or voice only, after a yes', async () => {
+    FakeAgent.extraModes = [{ id: 'auto', name: 'Auto' }];
+    try {
+      const { link, agent } = await setup();
+      await agent();
+      const setting = () => link.bridgeConfig?.settings.find((s) => s.key === 'permissions');
+      const shown = (): string | undefined => setting()?.value;
+      // What the agent itself offers, with what each does.
+      await vi.waitFor(() => expect(setting()?.options.map((o) => o.name)).toEqual([
+        'default: asks every time',
+        'acceptEdits: edits files without asking',
+        'plan: plans only',
+        'Auto: decides routine things itself, asks about the rest',
+      ]));
+      // The friend's words are words for the agent, whatever they say.
+      link.sendRequest('auto approve on', { source: 'voice', player: 'friend' });
+      expect(link.hostedAgent?.confirm).toBeUndefined();
+      await vi.waitFor(() => expect(link.hostedAgent?.status).toBe('working'));
+      expect(shown()).toBe('default');
 
-    expect(link.setBridgeSetting('auto_approve', 'on')).toBe(true);
-    expect(shown()).toBe('off');
-    const id = link.hostedAgent?.confirm?.id ?? '';
-    expect(link.setAutoApprove({ on: true, id })).toBe(true);
-    await vi.waitFor(() => expect(shown()).toBe('on'));
-    expect(link.setBridgeSetting('auto_approve', 'off')).toBe(true);
-    await vi.waitFor(() => expect(shown()).toBe('off'));
+      expect(link.setBridgeSetting('permissions', 'auto')).toBe(true);
+      expect(shown()).toBe('default');
+      const id = link.hostedAgent?.confirm?.id ?? '';
+      expect(link.setAutoApprove({ on: true, id })).toBe(true);
+      await vi.waitFor(() => expect(shown()).toBe('auto'));
+      expect(link.setBridgeSetting('permissions', 'default')).toBe(true);
+      await vi.waitFor(() => expect(shown()).toBe('default'));
+      expect(link.setBridgeSetting('permissions', 'bypassPermissions')).toBe(false);
 
-    link.sendRequest('auto approve on', { source: 'voice' });
-    await vi.waitFor(() => expect(link.hostedAgent?.confirm).toBeDefined());
+      link.sendRequest('auto approve on', { source: 'voice' });
+      await vi.waitFor(() => expect(link.hostedAgent?.confirm).toBeDefined());
+    } finally {
+      FakeAgent.reset();
+    }
   });
 
   it('says in the menu why a setting was not taken', async () => {

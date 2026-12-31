@@ -283,7 +283,9 @@ your PC.
 
 An agent that the bridge [hosts](../bridge/README.md#the-hosted-agent) is kept in a mode in which it asks you before it runs a command. With
 **Auto-approve** in the drawer or on its panel, or "auto approve on" by voice, the bridge says yes for you: it then runs commands and changes files without
-asking you. A yellow sign shows while that is on; "auto approve off" ends it at once.
+asking you. A yellow sign shows while that is on; "auto approve off" ends it at once. With the Minimal Bridge there is
+a **Permissions** choice instead, which lists the agent's own modes: in Claude's "Auto" it decides routine things itself
+with its safety check and still asks you about the rest. Nothing says yes for you.
 
 ---
 

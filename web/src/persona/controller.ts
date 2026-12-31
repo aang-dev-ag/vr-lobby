@@ -130,7 +130,8 @@ export function createPersonas(opts: PersonaOptions) {
   /** The friend's page compares what is kept with ours. */
   let compared = false;
   let prompt: (Prompt & ApprovalPromptExt) | null = null;
-  let promptAutoApprove = false;
+  /** The permission mode chosen in the approval window that is up; null: it asks. */
+  let promptMode: string | null = null;
   const model: PanelModel = {
     screen: { at: 'list' },
     me: null,
@@ -139,7 +140,8 @@ export function createPersonas(opts: PersonaOptions) {
     mine: null,
     theirs: null,
     assistant: null,
-    assistantUnasked: false,
+    assistantMode: null,
+    modes: {},
     personas: store.list(),
     running: [],
     putAway: null,
@@ -229,10 +231,11 @@ export function createPersonas(opts: PersonaOptions) {
     const armed = now() >= armedAt;
     const autoControl = shown.can_auto_approve
       ? {
-          on: promptAutoApprove,
-          set: (on: boolean) => {
+          modes: shown.modes,
+          chosen: promptMode,
+          set: (mode: string | null) => {
             if (!armed) return;
-            promptAutoApprove = on;
+            promptMode = mode;
             renderPrompt();
           },
         }
@@ -255,11 +258,11 @@ export function createPersonas(opts: PersonaOptions) {
       id: to.id,
       allow,
       session,
-      ...(allow && to.can_auto_approve && promptAutoApprove ? { auto_approve: true } : {}),
+      ...(allow && to.can_auto_approve && promptMode !== null ? { mode: promptMode } : {}),
     };
     opts.sendBridge(frame);
     prompt = null;
-    promptAutoApprove = false;
+    promptMode = null;
     prompts.close(PROMPT);
     opts.onQuestion?.(false);
   };
@@ -668,8 +671,8 @@ export function createPersonas(opts: PersonaOptions) {
     revoke(grant: Grant) {
       opts.sendBridge({ type: 'persona.revoke', persona_id: grant.persona_id, digest: grant.digest, peer: grant.peer });
     },
-    setAutoApprove(grant: Grant, on: boolean) {
-      const frame: SetAutoApproveFrame = { type: 'persona.auto_approve', persona_id: grant.persona_id, digest: grant.digest, peer: grant.peer, on };
+    setPermissions(grant: Grant, mode: string | null, offer: string) {
+      const frame: SetAutoApproveFrame = { type: 'persona.auto_approve', persona_id: grant.persona_id, digest: grant.digest, peer: grant.peer, on: mode !== null, ...(mode !== null ? { mode } : {}), offer };
       opts.sendBridge(frame as unknown as PageMessage);
     },
     cleanUp(what, keepTemplates) {
@@ -1008,7 +1011,8 @@ export function createPersonas(opts: PersonaOptions) {
       else {
         model.mine = null;
         model.assistant = null;
-        model.assistantUnasked = false;
+        model.assistantMode = null;
+        model.modes = {};
         model.running = [];
         model.putAway = null;
         model.memories = null;
@@ -1035,7 +1039,8 @@ export function createPersonas(opts: PersonaOptions) {
           model.memories = (message as InstanceState).memories ?? null;
           model.approvals = message.approvals;
           model.assistant = (message as InstanceState).assistant ?? null;
-          model.assistantUnasked = (message as InstanceState).assistant_unasked === true;
+          model.assistantMode = (message as InstanceState).assistant_mode ?? null;
+          model.modes = (message as InstanceState).modes ?? {};
           plain = (message as InstanceState).plain ?? [];
           tellFriendState();
           takeUp();
@@ -1050,7 +1055,7 @@ export function createPersonas(opts: PersonaOptions) {
           if (same) return;
           if (fresh) {
             armedAt = now() + ARM_MS;
-            promptAutoApprove = false;
+            promptMode = null;
             opts.say(`Needs your OK: ${next.title}`);
           }
           renderPrompt(fresh);
