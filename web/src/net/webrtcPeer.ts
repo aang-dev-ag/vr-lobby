@@ -171,6 +171,9 @@ export class WebRTCPeer {
   private offerPending = false;
   private makingOffer = false;
   private ignoreOffer = false;
+  private signalQueue: Promise<void> = Promise.resolve();
+  private hostOffered = false;
+  private inactive = false;
 
   // Counters for HUD telemetry
   private txPackets = 0;
@@ -199,8 +202,11 @@ export class WebRTCPeer {
       peerId: options.peerId,
       pc: () => this.pc,
       send: (msg) => this.sendControl(msg),
-      // Before the host's offer a guest has nothing to add to; its screens go once that is answered.
-      renegotiate: () => (this.role === 'guest' && !this.remoteDescSet ? Promise.resolve() : this.renegotiate()),
+      // Before the host's first offer or the guest's first answer, media waits for that exchange.
+      renegotiate: () =>
+        (this.role === 'guest' && !this.remoteDescSet) || (this.role === 'host' && !this.hostOffered)
+          ? Promise.resolve()
+          : this.renegotiate(),
       prepare: preferH264OnTransceiver,
       onFriendScreens: (screens) => this.callbacks.onRemoteScreens?.(screens),
       voice: () => this.voiceTransceiver(),
@@ -258,6 +264,11 @@ export class WebRTCPeer {
     this.assetsOpen = false;
     this.voiceSender = null;
     this.pendingIce = [];
+    this.inactive = true;
+    this.ignoreOffer = false;
+    this.offerPending = false;
+    this.makingOffer = false;
+    this.hostOffered = false;
     return handoff;
   }
 
@@ -273,6 +284,7 @@ export class WebRTCPeer {
     const pc = h.pc;
     if (!pc || pc.connectionState === 'closed') return;
     this.pc = pc;
+    this.hostOffered = true;
     this.bindPeerConnection(pc);
     if (h.avatarDc) this.bindAvatarChannel(h.avatarDc);
     if (h.controlDc) this.bindControlChannel(h.controlDc);
@@ -385,13 +397,26 @@ export class WebRTCPeer {
         type: 'ice_servers',
         iceServers: this.iceServers,
       });
+      if (this.inactive) return;
       this.ensurePeerConnection();
       this.setupHostDataChannels();
+      await this.screens.refresh();
+      if (this.inactive) return;
+      this.hostOffered = true;
       await this.renegotiate();
     }
   }
 
-  async handleSignalingMessage(msg: SignalingMessage): Promise<void> {
+  handleSignalingMessage(msg: SignalingMessage): Promise<void> {
+    const run = this.signalQueue.then(() => this.processSignalingMessage(msg));
+    this.signalQueue = run.catch((err) => {
+      console.warn('[WebRTCPeer] signaling message failed:', err);
+    });
+    return run;
+  }
+
+  private async processSignalingMessage(msg: SignalingMessage): Promise<void> {
+    if (this.inactive) return;
     switch (msg.type) {
       case 'hello':
         this.screens.setFriendVersion(msg.version);
@@ -405,72 +430,81 @@ export class WebRTCPeer {
         }
         break;
 
-      case 'sdp': {
-        const pc = this.ensurePeerConnection();
-        if (msg.sdp_type === 'offer') {
-          const offerCollision = this.makingOffer || pc.signalingState !== 'stable';
-          const polite = this.role === 'guest';
-          this.ignoreOffer = !polite && offerCollision;
-          if (this.ignoreOffer) return;
-          if (polite && offerCollision) {
-            await pc.setLocalDescription({ type: 'rollback' });
-            this.offerPending = true;
-          }
-          await pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
-          this.remoteDescSet = true;
-          await this.flushPendingIce();
-          if (this.localVoiceTrack) {
-            const tr = this.voiceTransceiver();
-            if (tr) {
-              await tr.sender.replaceTrack(this.localVoiceTrack);
-              tr.direction = 'sendrecv';
-              this.voiceSender = tr.sender;
-            }
-          }
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription({ type: 'answer', sdp: stereoScreenSound(answer.sdp ?? '') });
-          await this.sendSignaling({
-            type: 'sdp',
-            sdp_type: 'answer',
-            sdp: pc.localDescription?.sdp ?? answer.sdp ?? '',
-          });
-          await this.offerUnsentMedia();
-          this.screens.announce();
-        } else {
-          if (pc.signalingState !== 'have-local-offer') return;
-          await pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
-          this.remoteDescSet = true;
-          await this.flushPendingIce();
-          await this.offerUnsentMedia();
-          this.screens.announce();
-        }
+      case 'sdp':
+        await this.handleSdp(msg);
         break;
-      }
 
-      case 'ice': {
-        if (this.ignoreOffer) return;
-        const init: RTCIceCandidateInit = {
-          candidate: msg.candidate,
-          sdpMid: msg.sdpMid,
-          sdpMLineIndex: msg.sdpMLineIndex,
-        };
-        if (this.pc && this.remoteDescSet) {
-          try {
-            await this.pc.addIceCandidate(init);
-          } catch (err) {
-            console.warn('[WebRTCPeer] addIceCandidate failed:', err);
-          }
-        } else {
-          this.pendingIce.push(init);
-        }
+      case 'ice':
+        await this.handleIce(msg);
         break;
-      }
 
       case 'bye':
         this.callbacks.onRemoteBye?.();
         this.callbacks.onStatus?.(msg.reason ? `Peer left (${msg.reason})` : 'Peer left');
         this.close();
         break;
+    }
+  }
+
+  private async handleSdp(msg: Extract<SignalingMessage, { type: 'sdp' }>): Promise<void> {
+    const pc = this.ensurePeerConnection();
+    if (msg.sdp_type === 'offer') {
+      const offerCollision = this.makingOffer || pc.signalingState !== 'stable';
+      const polite = this.role === 'guest';
+      this.ignoreOffer = !polite && offerCollision;
+      if (this.ignoreOffer) return;
+      if (polite && offerCollision) {
+        await pc.setLocalDescription({ type: 'rollback' });
+        this.offerPending = true;
+      }
+      await pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
+      this.remoteDescSet = true;
+      await this.flushPendingIce();
+      if (this.localVoiceTrack) {
+        const tr = this.voiceTransceiver();
+        if (tr) {
+          await tr.sender.replaceTrack(this.localVoiceTrack);
+          tr.direction = 'sendrecv';
+          this.voiceSender = tr.sender;
+        }
+      }
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription({ type: 'answer', sdp: stereoScreenSound(answer.sdp ?? '') });
+      if (this.inactive || this.pc !== pc) return;
+      await this.sendSignaling({
+        type: 'sdp',
+        sdp_type: 'answer',
+        sdp: pc.localDescription?.sdp ?? answer.sdp ?? '',
+      });
+      await this.offerUnsentMedia();
+      this.screens.announce();
+      return;
+    }
+    if (pc.signalingState !== 'have-local-offer') return;
+    this.ignoreOffer = false;
+    await pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
+    this.remoteDescSet = true;
+    await this.flushPendingIce();
+    await this.offerUnsentMedia();
+    this.screens.announce();
+  }
+
+  private async handleIce(msg: Extract<SignalingMessage, { type: 'ice' }>): Promise<void> {
+    const init: RTCIceCandidateInit = {
+      candidate: msg.candidate,
+      sdpMid: msg.sdpMid,
+      sdpMLineIndex: msg.sdpMLineIndex,
+    };
+    if (this.pc && this.remoteDescSet) {
+      try {
+        await this.pc.addIceCandidate(init);
+      } catch (err) {
+        if (!this.ignoreOffer) {
+          console.warn('[WebRTCPeer] addIceCandidate failed:', err);
+        }
+      }
+    } else {
+      this.pendingIce.push(init);
     }
   }
 
@@ -493,8 +527,8 @@ export class WebRTCPeer {
       }
     }
 
-    // Screens chosen before there was a connection.
-    queueMicrotask(() => void this.screens.refresh());
+    // Screens chosen before there was a connection (the host awaits them before its first offer).
+    if (this.role === 'guest') queueMicrotask(() => void this.screens.refresh());
     this.bindPeerConnection(pc);
     return pc;
   }
@@ -679,7 +713,7 @@ export class WebRTCPeer {
   private async renegotiate(): Promise<void> {
     const pc = this.pc;
     if (!pc) return;
-    if (this.makingOffer || pc.signalingState === 'have-local-offer') {
+    if (this.makingOffer || pc.signalingState !== 'stable') {
       this.offerPending = true;
       return;
     }
@@ -951,6 +985,11 @@ export class WebRTCPeer {
     this.screens.close();
     this.pendingIce = [];
     this.remoteDescSet = false;
+    this.inactive = true;
+    this.ignoreOffer = false;
+    this.offerPending = false;
+    this.makingOffer = false;
+    this.hostOffered = false;
     this.reportWorldClosed();
     this.reportAssetsClosed();
   }

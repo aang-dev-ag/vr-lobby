@@ -82,20 +82,30 @@ async function makeHost() {
 interface FakeTransceiver {
   mid: string | null;
   direction: string;
-  sender: { getParameters: () => object; setParameters: () => Promise<void> };
+  sender: { getParameters: () => object; setParameters: () => Promise<void>; replaceTrack?: () => Promise<void> };
   receiver: { track: { kind: string } };
 }
 
 /** Tracks which transceivers an offer of ours has carried, and the signaling state. */
 class MediaPeerConnection extends FakePeerConnection {
+  static lastMedia: MediaPeerConnection;
   transceivers: FakeTransceiver[] = [];
   localDescription: { type: string; sdp: string } | null = null;
+  addedIce: RTCIceCandidateInit[] = [];
+  iceError: Error | null = null;
+  offerTransceiverCounts: number[] = [];
+  remoteDescHook: ((desc: { type: string }) => Promise<void> | void) | null = null;
+  createAnswerHook: (() => Promise<void> | void) | null = null;
+  constructor() {
+    super();
+    MediaPeerConnection.lastMedia = this;
+  }
   override addTransceiver(_track?: unknown, init?: { direction?: string }) {
     const tr: FakeTransceiver = {
       mid: null,
       direction: init?.direction ?? 'sendrecv',
-      sender: { getParameters: () => ({}), setParameters: async () => {} },
-      receiver: { track: { kind: 'video' } },
+      sender: { getParameters: () => ({}), setParameters: async () => {}, replaceTrack: async () => {} },
+      receiver: { track: { kind: typeof _track === 'string' ? _track : 'video' } },
     };
     this.transceivers.push(tr);
     return tr;
@@ -103,11 +113,20 @@ class MediaPeerConnection extends FakePeerConnection {
   override getTransceivers() {
     return this.transceivers as never[];
   }
+  override async createOffer() {
+    this.offerTransceiverCounts.push(this.transceivers.length);
+    return { type: 'offer', sdp: 'x' };
+  }
   async createAnswer() {
+    await this.createAnswerHook?.();
     return { type: 'answer', sdp: 'a' };
   }
   override async setLocalDescription(desc?: { type: string; sdp: string }) {
     if (!desc) return;
+    if (desc.type === 'rollback') {
+      this.signalingState = 'stable';
+      return;
+    }
     this.localDescription = desc;
     if (desc.type === 'offer') {
       this.transceivers.forEach((t, i) => (t.mid ??= String(i)));
@@ -115,7 +134,12 @@ class MediaPeerConnection extends FakePeerConnection {
     } else this.signalingState = 'stable';
   }
   async setRemoteDescription(desc: { type: string }) {
+    await this.remoteDescHook?.(desc);
     this.signalingState = desc.type === 'offer' ? 'have-remote-offer' : 'stable';
+  }
+  async addIceCandidate(init: RTCIceCandidateInit) {
+    this.addedIce.push(init);
+    if (this.iceError) throw this.iceError;
   }
 }
 
@@ -153,6 +177,118 @@ describe('a screen shared before the friend (re)connects', () => {
     const { peer, sent } = makeSharingGuest();
     await peer.handleSignalingMessage({ type: 'sdp', sdp_type: 'offer', sdp: 'o' });
     expect(sent.map((m) => m.sdp_type)).toEqual(['answer']);
+  });
+});
+
+describe('signaling serialization and glare handling', () => {
+  beforeEach(() => {
+    vi.stubGlobal('RTCPeerConnection', MediaPeerConnection);
+    vi.stubGlobal('MediaStream', class {});
+    vi.stubGlobal('RTCRtpReceiver', {});
+  });
+
+  function makeMediaPeer(role: 'host' | 'guest') {
+    const sent: { type: string; sdp_type?: string }[] = [];
+    const signaling = { send: async (m: { type: string }) => void sent.push(m) } as unknown as SignalingTransport;
+    const peer = new WebRTCPeer({ role, peerId: role === 'host' ? 0 : 1, displayName: role, signaling, callbacks: {} });
+    return { peer, sent };
+  }
+
+  function fakeScreen(id: string) {
+    const track = { kind: 'video', getSettings: () => ({}) } as unknown as MediaStreamTrack;
+    return { id, track, forwarded: false, label: id, width: 0, height: 0, placement: { pos: [0, 1, 0] as [number, number, number], yaw: 0, pitch: 0, size: 2 } };
+  }
+
+  it('keeps applying ICE during an impolite offer collision, silences errors only while ignoring, and clears on answer', async () => {
+    const { peer, sent } = makeMediaPeer('host');
+    await peer.onSignalingConnected();
+    const pc = MediaPeerConnection.lastMedia;
+    await peer.handleSignalingMessage({ type: 'sdp', sdp_type: 'answer', sdp: 'a1' });
+
+    await peer.setScreens([fakeScreen('c1')]);
+    expect(pc.signalingState).toBe('have-local-offer');
+    const offersBefore = sent.filter((m) => m.sdp_type === 'offer').length;
+
+    await peer.handleSignalingMessage({ type: 'sdp', sdp_type: 'offer', sdp: 'colliding' });
+    expect(sent.filter((m) => m.sdp_type === 'answer')).toHaveLength(0);
+    expect(sent.filter((m) => m.sdp_type === 'offer')).toHaveLength(offersBefore);
+
+    await peer.handleSignalingMessage({ type: 'ice', candidate: 'c1', sdpMid: '0', sdpMLineIndex: 0 });
+    expect(pc.addedIce).toEqual([{ candidate: 'c1', sdpMid: '0', sdpMLineIndex: 0 }]);
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    pc.iceError = new Error('unknown mid');
+    await peer.handleSignalingMessage({ type: 'ice', candidate: 'c2', sdpMid: '9', sdpMLineIndex: 9 });
+    expect(pc.addedIce).toHaveLength(2);
+    expect(warn).not.toHaveBeenCalled();
+
+    await peer.handleSignalingMessage({ type: 'sdp', sdp_type: 'answer', sdp: 'a2' });
+    await peer.handleSignalingMessage({ type: 'ice', candidate: 'c3', sdpMid: '9', sdpMLineIndex: 9 });
+    expect(pc.addedIce).toHaveLength(3);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it('serializes back-to-back answer and offer messages so the follow-up offer is answered', async () => {
+    const { peer, sent } = makeMediaPeer('host');
+    await peer.onSignalingConnected();
+    const pc = MediaPeerConnection.lastMedia;
+
+    let releaseAnswer!: () => void;
+    const answerGate = new Promise<void>((resolve) => {
+      releaseAnswer = resolve;
+    });
+    pc.remoteDescHook = async (desc) => {
+      if (desc.type === 'answer') await answerGate;
+    };
+
+    const pAnswer = peer.handleSignalingMessage({ type: 'sdp', sdp_type: 'answer', sdp: 'a1' });
+    const pOffer = peer.handleSignalingMessage({ type: 'sdp', sdp_type: 'offer', sdp: 'o2' });
+    await Promise.resolve();
+    releaseAnswer();
+    await Promise.all([pAnswer, pOffer]);
+
+    expect(sent.filter((m) => m.type === 'sdp').map((m) => m.sdp_type)).toEqual(['offer', 'answer']);
+    expect(pc.signalingState).toBe('stable');
+  });
+
+  it('includes pre-existing host screens in the single initial offer', async () => {
+    const { peer, sent } = makeMediaPeer('host');
+    await peer.setScreens([fakeScreen('c1')]);
+    await peer.onSignalingConnected();
+    const pc = MediaPeerConnection.lastMedia;
+
+    expect(sent.filter((m) => m.type === 'sdp').map((m) => m.sdp_type)).toEqual(['offer']);
+    expect(pc.offerTransceiverCounts).toEqual([2]);
+  });
+
+  it('defers renegotiation requested during have-remote-offer until signaling returns to stable', async () => {
+    const { peer, sent } = makeMediaPeer('guest');
+    let enteredAnswer!: () => void;
+    const inAnswer = new Promise<void>((resolve) => {
+      enteredAnswer = resolve;
+    });
+    let releaseAnswer!: () => void;
+    const answerGate = new Promise<void>((resolve) => {
+      releaseAnswer = resolve;
+    });
+
+    const handleOffer = peer.handleSignalingMessage({ type: 'sdp', sdp_type: 'offer', sdp: 'o1' });
+    await Promise.resolve();
+    const pc = MediaPeerConnection.lastMedia;
+    pc.createAnswerHook = async () => {
+      enteredAnswer();
+      await answerGate;
+    };
+    await inAnswer;
+    expect(pc.signalingState).toBe('have-remote-offer');
+
+    await peer.setScreens([fakeScreen('c1')]);
+    expect(sent.filter((m) => m.type === 'sdp')).toEqual([]);
+
+    releaseAnswer();
+    await handleOffer;
+    expect(sent.filter((m) => m.type === 'sdp').map((m) => m.sdp_type)).toEqual(['answer', 'offer']);
   });
 });
 
