@@ -29,6 +29,9 @@ const UNDO = 50;
 const MENU_PARTS = 'parts';
 const WELCOME = 'Press a thing in the list to add it, or drag it by its dots';
 
+/** How high it is for its width. */
+export const EDITOR_ASPECT = EDITOR_H / EDITOR_W;
+
 export interface MenuEditorPage {
   settings: () => ConfigModel;
   /** What the wrist menu is told of the lobby. */

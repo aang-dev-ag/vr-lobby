@@ -100,6 +100,10 @@ builder made of settings (2026-12-31). What there is and the format: [docs/MENU-
 - `main.ts` is at its limit: a new wire costs a line elsewhere. `settings.menu()` and `settings.change()` take the
   place of several.
 
+Tried on 2027-01-01 in the emulated headset (`fake-webxr.js`), with controllers and with pinches: pulling the menu off, the
+pencil, dragging by the handles, taking off and undo. A handle is 1.5 by 2.6 degrees at 1 m. In that stub the grip needs
+`squeezestart` and `squeezeend` events on the session; its gamepad button does nothing.
+
 Unverified on a headset: all of it, above all how well small handles (about 2.5 cm wide at 1 m) are hit, and whether
 the editor is at a good distance. Checked by tests, and with a mouse in the real page in headless Chromium: gizmo,
 pencil, dragging, adding a menu, switching.

@@ -3,7 +3,7 @@ import type * as THREE from 'three';
 
 /**
  * A panel in the room that is pressed with a ray (the one the player's agent wrote). The wrist menu goes
- * before it; it goes before the screens and everything that can be grabbed. It has one pointer, which the
+ * before it; it goes before everything that can be grabbed, and before the screens behind it (scene/panelStack.ts). It has one pointer, which the
  * scene gives to one hand, or the mouse, at a time.
  */
 export interface ScenePanel {

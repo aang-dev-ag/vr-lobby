@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { moveRig, type RigPose } from '../avatar/spatialTemplate.ts';
 import type { ScreenHolds, ScreenRoom, ScreenTarget } from '../screen/screenRoom.ts';
+import { panelInSight } from './panelStack.ts';
 import type { LobbySceneCallbacks, SceneGizmos, SceneInteractable, ScenePanel, ScreenButton, ScreenHit } from './types.ts';
 
 const PANEL_SCROLL_PX_PER_NOTCH = 100;
@@ -290,7 +291,7 @@ export class FlatInput {
   private onContextMenu(e: MouseEvent): void {
     if (this.aimGizmo(e)) return e.preventDefault();
     const panel = this.host.agentPanel();
-    if (panel && this.flatRay(e) && panel.intersect(this.tmpVec, this.tmpDir) !== null) {
+    if (this.flatRay(e) && panelInSight(panel, this.host.screens, this.tmpVec, this.tmpDir) !== null) {
       return e.preventDefault();
     }
     const hit = this.flatHitTest(e);
@@ -347,7 +348,11 @@ export class FlatInput {
   private aimPanel(e: { clientX: number; clientY: number }): boolean {
     const panel = this.host.agentPanel();
     if (!panel) return false;
-    if (this.flatRay(e) && panel.aim(this.tmpVec, this.tmpDir) !== null) return true;
+    if (this.flatRay(e)) {
+      // What is held stays held, also when it is carried behind a screen.
+      const reached = this.host.getPanelHeld() === 'flat' || panelInSight(panel, this.host.screens, this.tmpVec, this.tmpDir) !== null;
+      if (reached && panel.aim(this.tmpVec, this.tmpDir) !== null) return true;
+    }
     panel.clearAim();
     return false;
   }

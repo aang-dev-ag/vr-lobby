@@ -49,6 +49,21 @@
 - With `fake-webxr.js` the local-floor point `[0, 1.6, 0]` is put on the player's seat (seat 0: `[-0.62, 1.5, 1.95]`, turned -0.14 rad), so
   convert room positions before posing `__xr.head` or a controller at something in the room. Seen 2026-12-29.
 
+## The virtual player (`pnpm check:vr`, 2027-01-01, emulator only)
+
+`web/scripts/check-vr.mjs` plays through the room in `fake-webxr.js` after a build, in about two and a half minutes: the menu editor and its
+dots, pinches, quick keys, the corner of Settings, portals (alone, and with a friend's page), and a reload. Name scenarios to run only those.
+`web/scripts/vr/player.js` is the player: it finds things by the words painted on them, aims from a hand that trembles, and measures frames.
+Add to `vr/scenarios.mjs` what a new thing in the room has to do.
+
+- It marks each number: `same` (sizes, distances, what is hidden) holds everywhere; `estimate` rests on an assumed tremor and an assumed
+  wrist; `here` is the computer's. In the cloud that is software rendering, good for comparing two builds only. `--gpu` opens a window
+  on the computer's own card: run it on a player's PC for times that mean something there (written, not yet tried on one).
+- It does not cover a conversation's window after a reload (that needs an agent), how anything feels, lenses, or the headset's own compositor.
+- The grip is `__xr.grip(side, on)`: it sends the session's `squeezestart` and `squeezeend`. Gamepad button 1 does nothing.
+- Found with it, not fixed: the game table takes the pointer up to 1.02 m from the floor (`DESK_BOUNDS`), which is empty air beside its
+  console. A menu pulled off and left low over the table never shows its ring, so its options and the editor cannot be reached until it is moved.
+
 ## Windows in the room, and two players, without a headset
 
 Seen in headless Chromium on 2026-12-29: a plain mouse click at a window's screen position presses its button, so a

@@ -6,7 +6,7 @@
  * `--disable-blink-features=WebXR`. Then press the page's "Enter VR" button and move things through
  * `window.__xr`: `head`, `left` and `right` have poses `{ p: [x, y, z], q: [x, y, z, w] }` in the
  * local-floor space (`left.gripSpace.pose`, `right.targetRaySpace.pose`), `trigger('right', true)`
- * holds the trigger, `right.gamepad.axes[3]` is the stick, `session.end()` leaves.
+ * holds the trigger, `grip('right', true)` the grip (the page listens for its events), `right.gamepad.axes[3]` is the stick, `session.end()` leaves.
  *
  * `hands(true)`, before or during a session, turns the controllers into tracked hands, as a headset does when
  * they are put down: a skeleton that hangs on `gripSpace.pose` as its wrist, no gamepad, and `pinch('right', true)`
@@ -35,6 +35,7 @@
     hands(on){ for(const side of ['left','right']){ const c=xr[side]; const next=Object.assign({},c,on
         ? { hand:handOf(c), gamepad:undefined, profiles:['generic-hand-select','generic-hand'] } : { hand:null, gamepad:ctl(side,0).gamepad, profiles:['fake'] });
         if(xr.session){ xr.session.inputSources=xr.session.inputSources.map((s)=>s===c?next:s); } xr[side]=next; } },
+    grip(side,on){ xr.session.dispatchEvent(Object.assign(new Event(on?'squeezestart':'squeezeend'),{ inputSource:xr[side] })); },
     pinch(side,on){ xr.session.dispatchEvent(Object.assign(new Event(on?'selectstart':'selectend'),{ inputSource:xr[side] })); } };
   class Layer { constructor(s,gl){ this.gl=gl; this.framebuffer=null; this.framebufferWidth=gl.drawingBufferWidth; this.framebufferHeight=gl.drawingBufferHeight; this.ignoreDepthValues=false; }
     getViewport(){ return {x:0,y:0,width:this.framebufferWidth,height:this.framebufferHeight}; } }
