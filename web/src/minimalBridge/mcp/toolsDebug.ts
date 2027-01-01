@@ -22,7 +22,7 @@ const MAX_FORGOTTEN = 100;
 const TOOL: McpToolDefinition = {
   name: 'lobby_debug',
   description:
-    'For a coding agent that looks into how the lobby page behaves; it changes nothing and puts no puppet of you into the room. Gives a snapshot (build, open and kept conversations, agents, puppets and which agent each is the body of) and the latest events (bodies and puppets made, waiting and removed with the reason, conversations opened and closed, agent processes, persona delete and reset). Holds ids, names and states only, never what was said.',
+    'For a coding agent that looks into how the lobby page behaves; it changes nothing and puts no puppet of you into the room. Gives a snapshot (build, open and kept conversations, agents, puppets and which agent each is the body of, and under room how many entities were found with nothing but an id since the page loaded: refused, dropped, repaired, replaced and the latest of them, all zero when the room is kept as it should be) and the latest events (bodies and puppets made, waiting and removed with the reason, conversations opened and closed, agent processes, persona delete and reset, room.shell for each such entity). Holds ids, names and states only, never what was said.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -90,6 +90,8 @@ async function snapshot({ storage, acp, agents }: DebugToolOptions): Promise<Rec
     agents: agents().map((a) => ({ id: a.id, name: a.name, client: a.client, listening: a.listening, silent: a.silent, task: a.task?.status })),
     bodies: debugView('bodies'),
     puppets: debugView('puppets'),
+    // Entities found with nothing but an id, and what was done about each (world/shell.ts): all zero is right.
+    room: debugView('room'),
     persona_instances_put_away: acp.putAway().map((p) => ({ instance: p.instance, persona: p.persona.id, name: p.name })),
     records: {
       kept_total: kept.length,

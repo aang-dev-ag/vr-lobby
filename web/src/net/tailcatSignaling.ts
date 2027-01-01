@@ -447,6 +447,11 @@ export class TailcatSignaling implements SignalingTransport {
     });
   }
 
+  redial(): SignalingTransport | null {
+    const invite = parseInvite(this.inviteUrl);
+    return invite ? new TailcatSignaling({ role: 'guest', inviteAddr: invite }) : null;
+  }
+
   close(): void {
     this.closed = true;
     this.dialSleepCancel?.();

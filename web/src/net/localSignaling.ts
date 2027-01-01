@@ -2,6 +2,9 @@ import { isSignalingMessage, type SignalingMessage } from '../protocol/packets.t
 import { NewcomerGate } from './newcomer.ts';
 import type { SignalingEvents, SignalingRole, SignalingTransport } from './signaling.ts';
 
+/** How often a guest asks again for a host that has not answered. */
+const JOIN_AGAIN_MS = 1000;
+
 interface LocalEnvelope {
   from: string;
   role: SignalingRole;
@@ -69,7 +72,13 @@ export class LocalSignaling implements SignalingTransport {
       events.onStatus?.(`Local room "${this.room}" ready — open guest tab`);
     } else {
       events.onStatus?.(`Joining local room "${this.room}"…`);
-      this.post({ from: this.tabId, role: this.role, kind: 'join' });
+      // The host's tab may not be there yet, or be loading again: asked until it answers, as the real link dials.
+      const ask = (): void => {
+        if (this.closed || this.channel !== channel || this.peerConnected) return;
+        this.post({ from: this.tabId, role: this.role, kind: 'join' });
+        setTimeout(ask, JOIN_AGAIN_MS);
+      };
+      ask();
     }
   }
 
@@ -119,6 +128,10 @@ export class LocalSignaling implements SignalingTransport {
     }
     const to = this.gate?.friend;
     this.post({ from: this.tabId, role: this.role, kind: 'msg', payload: msg, ...(to ? { to } : {}) });
+  }
+
+  redial(): SignalingTransport {
+    return new LocalSignaling(this.role, this.room);
   }
 
   close(): void {

@@ -24,6 +24,7 @@ import {
   type WorldScriptMessage,
 } from '../types.ts';
 import { WATCH_INTERVAL_MS, createPageWatch, describeStall } from './pageWatch.ts';
+import { noteRest, readMade, readRest, savedMade, savedRest, standing, toRest, type Resumable } from './resumed.ts';
 import { PUPPET_OPS, ScriptSet, WAKE_MAX_CHARS, WAKE_OP, type PuppetOp } from './scriptSet.ts';
 import { createSetWindows } from './setWindows.ts';
 import { packScript, unpackScript } from './sharedScript.ts';
@@ -63,7 +64,7 @@ const TOGETHER_MS = 5000;
 
 type SavedPose = RulesSnapshot['sets'][number]['poses'][number];
 
-interface RuleSet {
+interface RuleSet extends Resumable {
   name: string;
   kind: RuleSetKind;
   state: RuleSetState;
@@ -82,8 +83,6 @@ interface RuleSet {
   actor?: PlayerSide;
   /** Where `reset` puts things: as they were when the set was loaded, or spawned by it. A set moved since takes them along. */
   poses: Map<string, SetPose>;
-  /** What it has spawned. */
-  made: Set<string>;
   log: string[];
   lastLine: string;
   repeats: number;
@@ -215,6 +214,9 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
   function perform(set: RuleSet, op: RuleOp, args: Record<string, unknown>): unknown {
     switch (op) {
       case 'spawn': {
+        // One that starts over builds its things again: they are there, as they were left.
+        const there = standing(set, args.spec, store);
+        if (there) return there;
         options.requireAssets?.(args.spec);
         const entity = store.spawn(args.spec as EntitySpec);
         set.made.add(entity.id);
@@ -306,7 +308,11 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
         return;
       case 'remove':
         if (change.entity.tags) goneTags.set(change.entity.id, change.entity.tags);
-        for (const set of all()) set.script?.noteEntity(change.entity.id, true);
+        for (const set of all()) {
+          set.script?.noteEntity(change.entity.id, true);
+          // Another thing under that id later rests where it is made.
+          set.rest.delete(change.entity.id);
+        }
         return;
       case 'reset':
         for (const set of all()) set.script?.noteCleared();
@@ -515,7 +521,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
   function make(name: string, kind: RuleSetKind, vars: Vars): RuleSet {
     return {
       name, kind, state: 'running', vars, firstVars: new Map(vars), table: [], timers: new Map(), startDue: false, script: null,
-      poses: new Map(), made: new Set(), log: [], lastLine: '', repeats: 0, loadedMs: now(), windowMs: -Infinity, calls: 0, dropped: 0,
+      poses: new Map(), made: new Set(), before: new Set(), rest: new Map(), log: [], lastLine: '', repeats: 0, loadedMs: now(), windowMs: -Infinity, calls: 0, dropped: 0,
       shared: false, home: true, load: 0, sendDue: false, friendCopy: 'none', retried: false, unansweredMs: -1, stallRestartMs: -1,
     };
   }
@@ -542,7 +548,12 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
         home: set.home,
         createSandbox: options.createSandbox,
         players: options.players,
-        drive: options.drive,
+        drive: (id, pos, rot) => {
+          const moved = options.drive(id, pos, rot);
+          // Shown a little behind: it still stands where it stood before this first move.
+          if (moved) noteRest(set, id, store);
+          return moved;
+        },
         act: (op, args) => {
           if (!spend(set)) throw new WorldError('limit', LIMIT_MESSAGE);
           if (op === WAKE_OP) {
@@ -580,6 +591,12 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
       }
       watchTimer ??= setInterval(watch, WATCH_INTERVAL_MS);
     });
+  }
+
+  /** Starts a script over that ran in the page or build before. Nobody waits for it: what goes wrong is in its state and log. */
+  function resume(set: RuleSet, source: string): void {
+    toRest(set, store);
+    launch(set, source, true).catch(() => undefined);
   }
 
   /** Scripts that have not said yet that they run, with what tells their loader otherwise. */
@@ -849,6 +866,8 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
         first_vars: Object.fromEntries(set.firstVars),
         vars: Object.fromEntries(set.vars),
         poses: [...set.poses].map(([id, { pos, rot, anchor }]) => (anchor ? [id, pos, rot, anchor] : [id, pos, rot]) as SavedPose),
+        made: savedMade(set),
+        rest: savedRest(set),
         log: [...set.log],
         age_ms: now() - set.loadedMs,
         ...(set.shared ? { shared: true } : {}),
@@ -878,6 +897,9 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
           set.log = saved.log.slice(-RULES_LOG_LINES);
           set.loadedMs = now() - saved.age_ms;
           set.poses = new Map(saved.poses.map(([id, pos, rot, anchor]) => [id, { pos, rot, ...(anchor ? { anchor } : {}) }]));
+          // A build before this one kept no list: what carries the set's own tag is taken to be its making.
+          set.before = saved.made ? readMade(saved.made) : new Set([...store.entities()].filter((e) => e.tags?.includes(`g-${saved.name}`)).map((e) => e.id));
+          set.rest = readRest(saved.rest);
           set.rules = saved.rules;
           if (saved.script !== undefined) set.source = saved.script;
           if (saved.by) set.by = loadedBy(saved.by);
@@ -891,15 +913,14 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
           if (again) {
             const before = saved.reason ?? 'an error';
             log(set, `started once more after the page was reloaded; it had stopped: ${before}`);
-            launch(set, checkScript(saved.script), true).catch(() => undefined);
+            resume(set, checkScript(saved.script));
           } else if (saved.state !== 'running') {
             set.state = saved.state;
             if (saved.reason !== undefined) set.reason = saved.reason;
           } else if (saved.kind === 'table') {
             begin(set, table, true);
           } else {
-            // Nobody waits for it: what goes wrong is in its state and log.
-            launch(set, checkScript(saved.script), true).catch(() => undefined);
+            resume(set, checkScript(saved.script));
           }
         } catch (err) {
           console.warn(`[rules] Could not carry over "${saved.name}":`, err);

@@ -54,6 +54,8 @@ export interface SessionOptions {
   onPeer?: (kinds: readonly string[]) => void;
   /** What the friend holds of `kind` has been taken in. */
   onTaken?: (kind: string) => void;
+  /** An entry of `kind` said a thing is there and held nothing of it; it now counts as removed. */
+  onHollow?: (kind: string, id: string) => void;
   onConflicts?: (all: Conflict[]) => void;
 }
 
@@ -121,11 +123,31 @@ export function createSession(opts: SessionOptions) {
     if (!same(opts.ledger.get(key(kind, id)), entry)) opts.ledger.put(key(kind, id), entry);
   };
 
+  /**
+   * An entry that says a thing is there and holds nothing of it is what is left of one that lost its fields
+   * (sync/ledger.ts, before 2fb87ff). It counts as removed, which the friend's side is told like any removal:
+   * handed on as it is, it would be made into an empty thing over there.
+   */
+  const sound = (source: Source, id: string, entry: Entry): Entry => {
+    if (removed(entry) || !source.hollow?.(id, valuesOf(entry))) return entry;
+    opts.onHollow?.(source.kind, id);
+    return bury(entry, entry.born);
+  };
+
   /** Writes down what was done here since last time. */
   const refresh = (source: Source): void => {
     const { items, removed: gone } = source.read();
-    for (const [id, item] of items) keep(source.kind, id, observe(opts.ledger.get(key(source.kind, id)), item, opts.replica));
+    for (const [id, found] of items) {
+      const before = opts.ledger.get(key(source.kind, id));
+      // Here, though that very one is known as removed, or as there with nothing left of it, which the friend
+      // may know as removed: it was brought back by hand, and is a thing of its own.
+      const lost = before && before.born === found.born && (removed(before) || source.hollow?.(id, valuesOf(before)) === true);
+      const item = lost && !source.hollow?.(id, found.fields) ? (source.reborn?.(id) ?? found) : found;
+      keep(source.kind, id, sound(source, id, observe(before, item, opts.replica)));
+    }
     for (const [id, born] of gone) keep(source.kind, id, bury(opts.ledger.get(key(source.kind, id)), born));
+    // What is neither here nor removed here is in the ledger alone: from the friend, or from before.
+    for (const [id, entry] of entriesOf(source.kind)) if (!items.has(id) && !gone.has(id)) keep(source.kind, id, sound(source, id, entry));
   };
 
   const all = (): Conflict[] =>
@@ -166,7 +188,7 @@ export function createSession(opts: SessionOptions) {
       const remote = readRemote(raw);
       if (!remote) continue;
       const before = opts.ledger.get(key(source.kind, id));
-      const next = merge(before, remote, stands);
+      const next = sound(source, id, merge(before, remote, stands));
       keep(source.kind, id, next);
       put(source, id, next, items, false, stands !== undefined);
       const told = canonical(bare(remote));

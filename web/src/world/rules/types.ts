@@ -176,6 +176,9 @@ export interface RulesSnapshot {
     first_vars: Record<string, Scalar>;
     vars: Record<string, Scalar>;
     poses: Array<[id: string, pos: Vec3Tuple, rot: QuatTuple, anchor?: SetPose['anchor']]>;
+    /** What it spawned, and where what its script moves stood before (rules/resumed.ts). A build before this one kept neither. */
+    made?: string[];
+    rest?: Array<[id: string, pos: Vec3Tuple, rot: QuatTuple, anchor?: SetPose['anchor']]>;
     log: string[];
     /** ms since it was loaded, which the times in the log count from. */
     age_ms: number;

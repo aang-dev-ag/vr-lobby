@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { memoryBackend } from '../store/db.ts';
 import { createStore, defineKind, type Store } from '../store/store.ts';
 import { RoomKeeper, savedRoomKind } from '../world/savedRoom.ts';
+import { noteShell, resetRoomHealth, roomHealth } from '../world/shell.ts';
+import { DEFAULT_PHYSICS } from '../world/types.ts';
 import { createWorldStore } from '../world/worldStore.ts';
 import type { WorldStore } from '../world/types.ts';
 import type { Entry } from './ledger.ts';
@@ -74,9 +76,8 @@ function meet(a: Store, b: Store, together = false): [Page, Page] {
         page.keeper.compared(i === 0);
         page.keeper.follows = i !== 0;
       },
-      onConflicts: (all) => {
-        page.keeper.skip = new Set(all.filter((c) => c.kind === 'room').map((c) => c.id));
-      },
+      onHollow: (_kind, id) => noteShell('dropped', id, 'what is kept to compare'),
+      onConflicts: (all) => page.keeper.differ(all.filter((c) => c.kind === 'room').map((c) => c.id), i === 0),
     });
   });
   for (const page of pages) page.world.peerOpened();
@@ -117,6 +118,8 @@ function alone(store: Store): WorldStore {
 afterEach(() => {
   wire.length = 0;
   vi.useRealTimers();
+  resetRoomHealth();
+  vi.restoreAllMocks();
 });
 
 describe('two copies of the room', () => {
@@ -295,5 +298,172 @@ describe('two copies of the room', () => {
     expect(a.opened(personaKind).get('aa')).toMatchObject({ deleted: true });
     expect(a.opened(ledgerKind).all().every(([key]) => /^(room|placement|persona)\//.test(key))).toBe(true);
     part(host, guest);
+  });
+});
+
+/** What a build before 2fb87ff left behind: a thing that was removed, counted as there again with no fields. */
+describe('an entity with nothing but its id', () => {
+  const quiet = (): void => void vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  const counts = (): number[] => {
+    const { refused, dropped, repaired, replaced } = roomHealth();
+    return [refused, dropped, repaired, replaced];
+  };
+  const shell = (store: Store, id: string, born = 'old'): void => {
+    store.opened(savedRoomKind).put(id, { born, entity: { id } });
+    store.opened(ledgerKind).put(`room/${id}`, { born, dead: [], fields: {} });
+  };
+  const shapes = (page: Page): string[] => [...page.world.entities()].map((e) => `${e.id}:${e.shape?.kind}`).sort();
+
+  it('does not come back with a reload, and the thing itself can be made again', async () => {
+    quiet();
+    const a = await makeStore();
+    shell(a, 'part');
+    a.opened(savedRoomKind).put('placed', { born: 'p', entity: { id: 'placed', pos: [0, 1, 0], rot: [0, 0, 0, 1] } });
+    alone(a).spawn(ball('other'));
+    const world = alone(a);
+    expect([...world.entities()].map((e) => e.id)).toEqual(['other']);
+    expect(a.opened(savedRoomKind).get('part')).toEqual({ born: 'old', gone: true });
+    world.spawn(ball('part'));
+    expect(saved(a)).toEqual(['other:#ff0000', 'part:#ff0000']);
+    expect(counts()).toEqual([0, 2, 0, 0]);
+    expect(roomHealth().last.at(-1)).toMatchObject({ id: 'placed', fate: 'dropped', where: 'the saved room' });
+  });
+
+  it('leaves a bare thing that was put somewhere, as a script’s mark is', async () => {
+    const a = await makeStore();
+    alone(a).spawn({ id: 'mark', pos: [1, 0, 2] });
+    expect([...alone(a).entities()].map((e) => `${e.id}@${e.pos.join()}`)).toEqual(['mark@1,0,2']);
+    expect(counts()).toEqual([0, 0, 0, 0]);
+  });
+
+  it('is replaced by a spawn of its id, which used to fail', async () => {
+    quiet();
+    const a = await makeStore();
+    const world = alone(a);
+    world.spawn({ id: 'part' });
+    expect(saved(a)).toEqual([]);
+    world.spawn(ball('part'));
+    expect(saved(a)).toEqual(['part:#ff0000']);
+    expect(() => world.spawn(ball('part'))).toThrow(/already an entity/);
+    expect(counts()).toEqual([1, 0, 0, 1]);
+  });
+
+  it('is not saved in place of the thing, which gets back what it lost', async () => {
+    quiet();
+    vi.useFakeTimers();
+    const [a, b] = [await makeStore(), await makeStore()];
+    alone(a).spawn(ball('part', '#00ff00'));
+    const [host, guest] = meet(a, b);
+    await settle();
+    // A page from before makes the shell and the world protocol brings it here, over the real one.
+    host.world.handleMessage({ type: 'world_spawn', rev: 1000, entity: { id: 'part', nid: 40000, creator: 1, owner: 1, pos: [0, 1, 0], rot: [0, 0, 0, 1] } });
+    await settle();
+    expect([shapes(host), shapes(guest), saved(a), saved(b)]).toEqual([['part:sphere'], ['part:sphere'], ['part:#00ff00'], ['part:#00ff00']]);
+    expect(roomHealth().repaired).toBe(1);
+    part(host, guest);
+  });
+
+  it('counts as removed for both, and neither page makes it', async () => {
+    quiet();
+    vi.useFakeTimers();
+    const [a, b] = [await makeStore(), await makeStore()];
+    alone(a).spawn(ball('real'));
+    // The host has only the entry, the friend also the saved shell.
+    a.opened(ledgerKind).put('room/part', { born: 'old', dead: [], fields: {} });
+    shell(b, 'part');
+    const [host, guest] = meet(a, b);
+    await settle();
+    expect([shapes(host), shapes(guest), saved(a), saved(b)]).toEqual([['real:sphere'], ['real:sphere'], ['real:#ff0000'], ['real:#ff0000']]);
+    for (const store of [a, b]) expect(store.opened(ledgerKind).get('room/part')).toEqual({ born: 'old', dead: ['old'], fields: {} });
+    expect(host.session!.conflicts()).toEqual([]);
+    part(host, guest);
+  });
+
+  it('gives way to the thing itself where the friend still has it', async () => {
+    quiet();
+    vi.useFakeTimers();
+    const [a, b] = [await makeStore(), await makeStore()];
+    shell(a, 'part');
+    alone(b).spawn(ball('part', '#0000ff'));
+    const [host, guest] = meet(a, b);
+    await settle();
+    expect([shapes(host), shapes(guest), saved(a), saved(b)]).toEqual([['part:sphere'], ['part:sphere'], ['part:#0000ff'], ['part:#0000ff']]);
+    expect(host.session!.conflicts()).toEqual([]);
+    part(host, guest);
+  });
+
+  it('that was filled by hand stays, though the friend knows the one before it as removed', async () => {
+    vi.useFakeTimers();
+    const [a, b] = [await makeStore(), await makeStore()];
+    // The shell stood under the born of a removed thing, and an agent gave it its shape back.
+    a.opened(savedRoomKind).put('part', { born: 'old', entity: { ...ball('part', '#00ff00'), pos: [1, 1, 1], rot: [0, 0, 0, 1] } });
+    a.opened(ledgerKind).put('room/part', { born: 'old', dead: [], fields: {} });
+    b.opened(ledgerKind).put('room/part', { born: 'old', dead: ['old'], fields: {} });
+    const [host, guest] = meet(a, b);
+    await settle();
+    expect([live(host), live(guest), saved(a), saved(b)]).toEqual([['part:#00ff00'], ['part:#00ff00'], ['part:#00ff00'], ['part:#00ff00']]);
+    expect(a.opened(savedRoomKind).get('part')!.born).not.toBe('old');
+    part(host, guest);
+    // And through the next reload of both.
+    const [again, friend] = meet(a, b);
+    await settle();
+    expect([live(again), live(friend)]).toEqual([['part:#00ff00'], ['part:#00ff00']]);
+    part(again, friend);
+  });
+
+  it('is not made of a place alone that the friend keeps', async () => {
+    quiet();
+    vi.useFakeTimers();
+    const [a, b] = [await makeStore(), await makeStore()];
+    b.opened(ledgerKind).put('room/part', { born: 'x', dead: [], fields: { pos: { value: [2, 0, 2], v: { b: 1 } }, rot: { value: [0, 0, 0, 1], v: { b: 1 } } } });
+    const [host, guest] = meet(a, b);
+    await settle();
+    expect([live(host), live(guest), saved(a)]).toEqual([[], [], []]);
+    expect(roomHealth().refused).toBeGreaterThan(0);
+    part(host, guest);
+  });
+});
+
+describe('what a page writes down while it sets itself up', () => {
+  const physics = (store: Store) => store.opened(savedRoomKind).get('~physics')?.physics?.gravity;
+
+  it('is not a change: a new friend’s page does not hold the physics every world starts with against the host’s', async () => {
+    vi.useFakeTimers();
+    const [a, b] = [await makeStore(), await makeStore()];
+    alone(a).setPhysics({ engine: 'simple', gravity: [0, -3, 0] });
+    // The friend's page carries its empty room over to a world for the guest, physics and all.
+    alone(b).setPhysics(structuredClone(DEFAULT_PHYSICS));
+    expect(physics(b)).toBeUndefined();
+    const [host, guest] = meet(a, b);
+    await settle();
+    expect([host.session!.conflicts(), guest.session!.conflicts()]).toEqual([[], []]);
+    expect([host.world.physics.gravity, guest.world.physics.gravity, physics(a), physics(b)]).toEqual([[0, -3, 0], [0, -3, 0], [0, -3, 0], [0, -3, 0]]);
+    part(host, guest);
+    // Chosen by a player after another was kept, the first physics are written down like any other.
+    const world = alone(a);
+    world.setPhysics(structuredClone(DEFAULT_PHYSICS));
+    expect(physics(a)).toEqual(DEFAULT_PHYSICS.gravity);
+  });
+
+  it('the host goes on saving a thing the two differ in, and has it after a reload', async () => {
+    vi.useFakeTimers();
+    const [a, b] = [await makeStore(), await makeStore()];
+    alone(a).spawn(ball('one'));
+    let [host, guest] = meet(a, b);
+    await settle();
+    part(host, guest);
+    alone(a).update('one', { material: { color: '#00ff00' } });
+    alone(b).update('one', { material: { color: '#0000ff' } });
+    [host, guest] = meet(a, b);
+    await settle();
+    expect(host.session!.conflicts()).toHaveLength(1);
+    // Nobody picks, and the game goes on.
+    host.world.update('one', { material: { color: '#ffffff' }, label: { text: 'Score 3' } });
+    await settle();
+    expect([saved(a), saved(b)]).toEqual([['one:#ffffff'], ['one:#0000ff']]);
+    expect(host.session!.conflicts().map((c) => [c.field, c.mine, c.theirs])).toEqual([['material', { color: '#ffffff' }, { color: '#0000ff' }]]);
+    part(host, guest);
+    const after = alone(a).get('one')!;
+    expect([after.material, after.label]).toEqual([{ color: '#ffffff' }, { text: 'Score 3' }]);
   });
 });
