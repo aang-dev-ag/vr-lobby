@@ -69,4 +69,12 @@ Design: [docs/STORAGE.md](../../docs/STORAGE.md). Built 2026-12-29.
   shown again with the same `on` and `place`, and of a closed one that place is remembered (`closed` in
   `vr-lobby.windows.room`). Naming another thing or place moves it. How the player's own panels were made was not
   seen: they were in their browser.
+- **A driven part after the browser was closed** (2027-01-01). `rest` (where a thing stood before its script first
+  moved it) was only written with the set's record at a change of the sets and as the page left. A reload starts the
+  script over, which clears `rest` and notes it anew at the first move, and nothing wrote that down: a browser
+  closed without `pagehide` (or a headset put to sleep) left the part saved in the middle of its swing with no
+  `rest`, and the script took that for its base. `check-room-cycles.mjs` showed it ("the browser was closed and
+  opened": the gate swings about another place). Now the first move of each thing calls the host's `onChange`, which
+  keeps the sets. Still seen in 2 of 3 runs of that check, not looked into: "the host reloads with the friend
+  there" asks a player to pick between two copies of `rg-gate.pos` and `rg-flag.pos`.
 

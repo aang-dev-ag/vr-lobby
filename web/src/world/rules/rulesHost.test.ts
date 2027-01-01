@@ -676,6 +676,28 @@ describe('scripts, with their real program and no sandbox', () => {
     expect(Math.min(...seen)).toBeGreaterThan(3);
   });
 
+  it('have where a thing stood written down as they first move it, not only when the page is left', async () => {
+    store.spawn({ id: 'gate', pos: [1, 1, 0] });
+    const changes = vi.fn();
+    let host!: RulesHost;
+    // What the page keeps at each change (rules/keptRules.ts): all there is once the browser is closed without a word.
+    let onDisk: unknown[] = [];
+    host = makeHost({
+      // As in the page: the move shows a little later, so the thing still stands where it stood.
+      drive: () => true,
+      onChange: () => {
+        changes();
+        onDisk = host ? (host.snapshot().sets[0]?.rest ?? []) : [];
+      },
+    });
+    await load(host, `world.on('tick', ({ time }) => world.setPose('gate', [1 + Math.sin(time * 3), 1, 0]));`);
+    changes.mockClear();
+    await live(host, 0.5);
+    // Once for the thing, not with every move of it.
+    expect(changes).toHaveBeenCalledTimes(1);
+    expect(onDisk).toEqual([['gate', [1, 1, 0], [0, 0, 0, 1]]]);
+  });
+
   it('get refusals as errors with the line, and can catch them', async () => {
     const host = makeHost();
     await load(host, `try { await world.spawn({ body: { type: 'dynamic' } }); } catch (e) { world.log(e.code, e.message); }
