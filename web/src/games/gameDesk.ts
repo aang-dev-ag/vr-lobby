@@ -68,10 +68,11 @@ const DESK_DEPTH = 0.72;
 /** The point the whole table stands on, and its bounds around it: what it is moved by. */
 export const DESK_PIVOT: Readonly<[number, number, number]> = [0, 0, DESK_CENTER_Z];
 /**
- * `height`: what a ray has to meet to point at the table, its top with the cartridges. `handle`: over the
- * TV, where its handle stands; a box up to there would catch rays that pass above the table.
+ * `height`: what a ray has to meet to point at the table, its top. The cartridges are taken by themselves, and a
+ * box that held them too would take the ray from what hangs low over the table. `handle`: over the TV, where its
+ * handle stands.
  */
-export const DESK_BOUNDS: Readonly<{ width: number; height: number; depth: number; handle: number }> = { width: DESK_WIDTH, height: 1.02, depth: DESK_DEPTH, handle: 1.22 };
+export const DESK_BOUNDS: Readonly<{ width: number; height: number; depth: number; handle: number }> = { width: DESK_WIDTH, height: DESK_TOP_Y, depth: DESK_DEPTH, handle: 1.22 };
 
 const CART_W = 0.07;
 const CART_H = 0.105;

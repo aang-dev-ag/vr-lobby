@@ -30,15 +30,14 @@ const openWrist = (page) =>
     await P.raiseWrist();
   });
 
-/** Pulls the menu off the wrist, puts it ahead, and opens the editor from its ring. */
-async function openEditor(page) {
+/** Pulls the menu off the wrist, leaves it at `to` from the seat, and opens the editor from its ring. */
+async function openEditor(page, to = [-0.1, 1.75, -0.75]) {
   await openWrist(page);
   return page.evaluate(
-    async ([WRIST, EDITOR]) => {
+    async ([WRIST, EDITOR, to]) => {
       const P = window.__player;
       const grip = P.find(WRIST, '⠿  Pull off');
-      // Clear of the game table: what hangs in the air right over it, the table takes the pointer from.
-      await P.drag('right', grip, P.toWorld([-0.1, 1.75, -0.75]));
+      await P.drag('right', grip, P.toWorld(to));
       P.rest('left');
       P.rest('right');
       await P.frames(6);
@@ -65,7 +64,7 @@ async function openEditor(page) {
       const editor = P.panel(...EDITOR);
       return editor ? { editor, covered: P.covered(...EDITOR) } : { failed: 'the pencil did not open the editor' };
     },
-    [WRIST, EDITOR],
+    [WRIST, EDITOR, to],
   );
 }
 
@@ -139,6 +138,14 @@ async function menuEditor(lab, report) {
     [EDITOR, HANDS.ordinary],
   );
   report.expect('a thing dragged by its dots goes where it is let go', drag.before > 0 && drag.after < 0, JSON.stringify(drag));
+  await context.close();
+}
+
+/** The menu is left low over the game table, which must not take the pointer from it. */
+async function overTable(lab, report) {
+  const context = await lab.browserContext();
+  const opened = await openEditor(await lab.open(context), [0.12, 1.45, -0.75]);
+  report.expect('a menu left low over the game table shows its ring and opens the editor', !opened.failed, opened.failed);
   await context.close();
 }
 
@@ -415,6 +422,7 @@ async function reload(lab, report) {
 /** `timed`: it measures time, so nothing may run beside it. */
 export const SCENARIOS = {
   editor: { title: 'Menu editor and its dots', run: menuEditor },
+  table: { title: 'Menu over the game table', run: overTable },
   pinches: { title: 'Pinches', run: pinches },
   'quick-keys': { title: 'Quick keys while pointing', run: quickKeys },
   settings: { title: 'Settings and its corner', run: settingsCorner, timed: true },

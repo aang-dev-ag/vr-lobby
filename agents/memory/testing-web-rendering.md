@@ -61,8 +61,8 @@ Add to `vr/scenarios.mjs` what a new thing in the room has to do.
   on the computer's own card: run it on a player's PC for times that mean something there (written, not yet tried on one).
 - It does not cover a conversation's window after a reload (that needs an agent), how anything feels, lenses, or the headset's own compositor.
 - The grip is `__xr.grip(side, on)`: it sends the session's `squeezestart` and `squeezeend`. Gamepad button 1 does nothing.
-- Found with it, not fixed: the game table takes the pointer up to 1.02 m from the floor (`DESK_BOUNDS`), which is empty air beside its
-  console. A menu pulled off and left low over the table never shows its ring, so its options and the editor cannot be reached until it is moved.
+- Found with it and fixed on 2027-01-01: the game table took the pointer 10 cm above its top (`DESK_BOUNDS`), so a menu left low over it
+  never showed its ring. The bounds of furniture end where the furniture does; what stands on it has its own.
 
 ## Windows in the room, and two players, without a headset
 

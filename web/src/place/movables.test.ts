@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { DESK_BOUNDS, DESK_PIVOT } from '../games/gameDesk.ts';
 import { createFakeStore, encodeFake } from '../world/fakeStore.testhelper.ts';
 import { createWorldRuntime } from '../world/worldRuntime.ts';
 import { WorldView } from '../world/worldView.ts';
 import { buildThings, type Thing } from '../world/prototypes/build.ts';
 import * as make from '../world/prototypes/builders.ts';
 import { groupTag, isArrangeable } from '../world/sets.ts';
-import { groupMovable, INSIDE_DIST_M, replace, worldMovable } from './movables.ts';
+import { furniture, groupMovable, INSIDE_DIST_M, replace, worldMovable } from './movables.ts';
 import { PlacementBook } from './placements.ts';
 import { createRoomArranger } from './roomArranger.ts';
 
@@ -29,6 +30,25 @@ async function makeRoom() {
 
 // Not grabbable, and no body: what an agent builds as scenery.
 const PILLAR = { id: 'pillar', pos: [0, 0.5, 0] as [number, number, number], shape: { kind: 'box' as const, size: [0.2, 1, 0.2] } };
+
+describe('the game table', () => {
+  const { width, height, depth } = DESK_BOUNDS;
+  const box = new THREE.Box3(new THREE.Vector3(-width / 2, 0, -depth / 2), new THREE.Vector3(width / 2, height, depth / 2));
+  const table = furniture('desk', 'Game table', new THREE.Group(), new THREE.Vector3(...DESK_PIVOT), box);
+  const hand = new THREE.Vector3(-0.33, 1.14, 1.67);
+  const reach = (to: THREE.Vector3): number | null => table.intersect(hand, to.clone().sub(hand).normalize());
+
+  it('does not take the pointer from what hangs low over it', () => {
+    const menu = new THREE.Vector3(-0.32, 0.97, 1.05);
+    const dist = reach(menu);
+    expect(dist === null || dist > hand.distanceTo(menu)).toBe(true);
+  });
+
+  it('is pointed at by its top', () => {
+    const top = new THREE.Vector3(-0.32, 0.92, 1.2);
+    expect(reach(top)).toBeCloseTo(hand.distanceTo(top));
+  });
+});
 
 describe('a thing of the agent world', () => {
   it('has a handle only when it is scenery, not when it is played with', () => {
