@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { OffersV2 } from '../persona/instances.ts';
+import type { Offers } from '../persona/messages.ts';
 import type { BridgeConfig } from '../world/bridgeSettings.ts';
 import { serviceCatalog } from './catalog.ts';
-import { personaDefaults, readStt, sharedStt } from './peer.ts';
+import { personaDefaults, sharedStt } from './peer.ts';
 import { createServiceStore, offerId, SERVICES_KEY, sharedOffers } from './store.ts';
 
-const offers = (agent: string): OffersV2 => ({
+const offers = (agent: string): Offers => ({
   agents: [{ id: agent, name: agent, models: ['m1'] }],
   voices: [{ id: `${agent}-voice`, name: 'Voice', voices: ['heart'] }],
   mcp: [],
@@ -64,7 +64,6 @@ describe('services', () => {
     const store = createServiceStore(null);
     store.share('stt', offerId('mac/whisper'), true);
     expect(sharedStt(config, store)).toEqual([{ id: offerId('mac/whisper'), name: 'mac/whisper' }]);
-    expect(readStt([{ id: 'w', name: 'a\nb' }, { id: 'no spaces', name: 'x' }, 7])).toEqual([{ id: 'w', name: 'a b' }]);
   });
 
   it('borrows speech to text only while it is the default and still shared', () => {

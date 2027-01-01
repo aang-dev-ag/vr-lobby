@@ -5,21 +5,22 @@
  * alone, which no agent can reach.
  */
 import { UiWindows } from '../ui/windows.ts';
-import type { BridgeMessage, Persona } from '../world/linkFrames.ts';
+import type { BridgeMessage } from '../world/linkFrames.ts';
+import { type Persona, readOffers } from './messages.ts';
 import { services } from '../services/store.ts';
 import { createPanelActions } from './actions.ts';
 import { createFields } from './fields.ts';
 import { createFriendLink } from './friendLink.ts';
 import type { HistoryMessage } from './guestInstances.ts';
 import { createInspection } from './inspection.ts';
-import { ASSISTANT_ID, type InstanceState, type PersonaV2 } from './instances.ts';
+import { ASSISTANT_ID, type InstanceState } from './instances.ts';
 import type { PersonaOptions } from './options.ts';
 import type { PersonaChunk } from './peer.ts';
 import { createApprovalPrompt } from './prompt.ts';
 import { pressRoster, rosterOf, type RosterVerb } from './roster.ts';
 import { PersonaStore } from './store.ts';
 import { createTakeUp } from './takeUp.ts';
-import { downgradePersonaV1, readOffers } from './types.ts';
+import { downgradePersonaV1 } from './types.ts';
 import { personaPanel, type PanelModel } from './view.ts';
 import { ACTIVITY_PAGE } from './view/activity.ts';
 
@@ -76,9 +77,9 @@ export function createPersonas(opts: PersonaOptions) {
     if (windows.has(PANEL)) windows.show(PANEL, personaPanel(model, actions), { ...headNow(), onSelect: () => fields.commitField() });
   };
 
-  const forBridge = (p: PersonaV2): Persona => (model.putAway === null ? downgradePersonaV1(p) : p);
+  const forBridge = (p: Persona): Persona => (model.putAway === null ? downgradePersonaV1(p) : p);
 
-  const save = (persona: PersonaV2): void => {
+  const save = (persona: Persona): void => {
     // Stored first: with no friend there is nobody to send to, and `peer?.` skips its arguments too.
     const stored = store.put(persona);
     friend.sendDef(stored);

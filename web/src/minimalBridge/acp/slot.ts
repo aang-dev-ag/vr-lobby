@@ -1,6 +1,6 @@
 /** One open conversation, an instance in the room (docs/AGENT-LAYERS.md), and how it looks to the page. */
 import type { HostedAgent } from '../../agentUi/types.ts';
-import type { PersonaV2 } from '../../persona/instances.ts';
+import type { Persona } from '../../persona/messages.ts';
 import { instanceName } from '../../persona/instances.ts';
 import type { AgentRef, OpenConvo, SessionState } from '../../world/agentChat.ts';
 import type { AgentReply } from '../../world/agentLink.ts';
@@ -28,7 +28,7 @@ export interface PersonaTalk {
    */
   mode: string | null | (() => string | null);
   /** The persona itself, kept with the instance so that it comes back as it was spawned. */
-  recipe?: PersonaV2 | undefined;
+  recipe?: Persona | undefined;
 }
 
 export interface Slot {

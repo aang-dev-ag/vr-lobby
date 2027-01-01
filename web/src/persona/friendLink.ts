@@ -3,35 +3,29 @@
  * arrives from them. A new peer message is read in `fromFriend`, and what sends one is a method of the link.
  */
 import { shares } from '../store/sharing.ts';
-import { readStt } from '../services/peer.ts';
-import { friendPhotos, givePlayer, MAX_NOTE_CHARS, offerFriendPhotos, type Photo } from '../photos/channel.ts';
+import { friendPhotos, givePlayer, offerFriendPhotos, type Photo } from '../photos/channel.ts';
 import { services, sharedOffers, type Named } from '../services/store.ts';
 import { guestActing } from '../ui/guest.ts';
-import type { PageMessage, Persona } from '../world/linkFrames.ts';
+import type { PageMessage } from '../world/linkFrames.ts';
+import { line, type Entry, type GuestInstance, type PeerMessage, type PeerMessageOf, type Persona } from './messages.ts';
 import { createFriendVoice } from './friendVoice.ts';
 import { createGuestControl } from './guestControl.ts';
-import type { GuestInstance } from './guestInstances.ts';
 import type { PersonKey } from './identity.ts';
-import { ASSISTANT_ID, type PersonaV2, type SayFrame } from './instances.ts';
+import { ASSISTANT_ID, type SayFrame } from './instances.ts';
 import type { PersonaOptions } from './options.ts';
 import { createPersonaPeer, type PersonaChunk, type PersonaPeer } from './peer.ts';
 import type { PersonaStore } from './store.ts';
 import { threadState } from './threadPuppets.ts';
-import { block, downgradeOffersV1, downgradePersonaV1, line, MAX_NAME, MAX_SAY, readEntry, readOffers, readPersona, type Entry, type PeerMessage } from './types.ts';
+import { downgradeOffersV1, downgradePersonaV1 } from './types.ts';
 import type { PanelModel } from './view.ts';
 
 const MAX_LINES = 6;
-/** Of a photo as base64: the room takes no picture over 4 MiB. */
-const MAX_PHOTO_CHARS = 6 * 1024 * 1024;
-const PHOTO_MIMES = ['image/png', 'image/jpeg', 'image/webp'];
-/** More than a bridge runs at once, for the list the other player's page sends. */
-const MAX_THEIR_RUNNING = 24;
 
 export function createFriendLink(deps: {
   model: PanelModel;
   store: PersonaStore;
   opts: PersonaOptions;
-  forBridge: (persona: PersonaV2) => Persona;
+  forBridge: (persona: Persona) => Persona;
   render: () => void;
   /** Whether the personas window is up. */
   watching: () => boolean;
@@ -45,7 +39,7 @@ export function createFriendLink(deps: {
   /** The friend's page compares what is kept with ours. */
   let compared = false;
 
-  const forPeer = (p: PersonaV2): PersonaV2 => (peer?.version === 1 ? downgradePersonaV1(p) : p);
+  const forPeer = (p: Persona): Persona => (peer?.version === 1 ? downgradePersonaV1(p) : p);
   const forPeerOffers = () => {
     const offers = model.mine && sharedOffers(model.mine);
     return offers && peer?.version === 1 ? downgradeOffersV1(offers) : offers;
@@ -143,11 +137,9 @@ export function createFriendLink(deps: {
   let theyTakePhotos = false;
 
   /** What was sent to this player, or to a persona of theirs. */
-  const takePhoto = (message: Extract<PeerMessage, { t: 'photo' }>): void => {
-    const { mime, data, from, note, persona } = message;
-    if (typeof data !== 'string' || data.length > MAX_PHOTO_CHARS || !PHOTO_MIMES.includes(mime)) return;
-    const photo: Photo = { mime, data_b64: data, from: line(String(from), MAX_NAME * 2) || 'Your friend', ...(typeof note === 'string' && note ? { note: line(note, MAX_NOTE_CHARS) } : {}) };
-    if (typeof persona === 'string') opts.sendBridge({ type: 'persona.photo', persona_id: persona.slice(0, 24), photo });
+  const takePhoto = ({ mime, data, from, note, persona }: PeerMessageOf<'photo'>): void => {
+    const photo: Photo = { mime, data_b64: data, from, ...(note ? { note } : {}) };
+    if (persona !== undefined) opts.sendBridge({ type: 'persona.photo', persona_id: persona, photo });
     else givePlayer(photo);
   };
 
@@ -180,43 +172,31 @@ export function createFriendLink(deps: {
   });
 
   /** What was typed on their page, for a persona that runs here. */
-  const passOnSaid = ({ id, text, own, instance }: Extract<PeerMessage, { t: 'say' }>): void => {
-    if (typeof id !== 'string' || typeof text !== 'string') return;
-    const frame: SayFrame = { type: 'persona.say', persona_id: id.slice(0, 24), text: block(text, MAX_SAY), ...(own === true ? { own } : {}), ...(typeof instance === 'string' ? { instance: instance.slice(0, 64) } : {}) };
+  const passOnSaid = ({ t: _t, id, ...said }: PeerMessageOf<'say'>): void => {
+    const frame: SayFrame = { type: 'persona.say', persona_id: id, ...said };
     opts.sendBridge(frame);
   };
 
   const fromFriend = (message: PeerMessage): void => {
     switch (message.t) {
       case 'offers':
-        model.theirs = message.offers === null ? null : readOffers(message.offers);
+        model.theirs = message.offers;
         tellServices();
         break;
       case 'services':
-        theirStt = readStt(message.stt);
+        theirStt = message.stt;
         tellServices();
         break;
       case 'def': {
         // A friend that compares what is kept says it that way (sync/), which keeps two edits apart.
         if (compared || !shares('persona')) break;
-        const entry = readEntry(message.persona);
-        if (entry && entry.id !== ASSISTANT_ID) store.merge(entry);
+        if (message.persona.id !== ASSISTANT_ID) store.merge(message.persona);
         break;
       }
       case 'state':
-        model.friendRunning = Array.isArray(message.running)
-          ? message.running.slice(0, MAX_THEIR_RUNNING).map((r) => ({
-              id: String(r?.id),
-              name: line(String(r?.name), MAX_NAME),
-              rev: Number(r?.rev),
-              // Said by a page that can hear the friend; an older one says none.
-              ...(Array.isArray(r?.bodies) ? { bodies: r.bodies.slice(0, 16).map(String) } : {}),
-            }))
-          : [];
-        model.granted = Array.isArray(message.granted)
-          ? message.granted.slice(0, 200).map((g) => ({ id: String(g?.id), rev: Number(g?.rev) }))
-          : [];
-        guests.listed(message.yours);
+        model.friendRunning = message.running;
+        model.granted = message.granted;
+        guests.listed(message.yours ?? null);
         voice.takesParts(message.parts === true);
         theyTakePhotos = message.photos === true;
         break;
@@ -227,8 +207,8 @@ export function createFriendLink(deps: {
       case 'chat':
         return guests.told(message);
       case 'ask': {
-        const persona = readPersona(message.persona);
-        if (!persona || persona.id === ASSISTANT_ID) return;
+        const { persona } = message;
+        if (persona.id === ASSISTANT_ID) return;
         if (!compared || !store.get(persona.id)) store.merge(persona);
         // The own bridge makes the question, from this persona: what is allowed is what is shown.
         opts.sendBridge({ type: 'persona.ask', persona: deps.forBridge(persona), for_friend: true });
@@ -242,19 +222,16 @@ export function createFriendLink(deps: {
         voice.receive(message);
         return;
       case 'line': {
-        if (typeof message.text !== 'string' || typeof message.name !== 'string') return;
-        const text = `${line(message.name, MAX_NAME)}: ${block(message.text, MAX_SAY)}`;
-        const id = String(message.id).slice(0, 24);
-        addLine(id, text);
-        const body = model.friendRunning.find((r) => r.id === id)?.bodies?.[0];
-        opts.friendAgentSays(body, block(message.text, MAX_SAY), text);
+        const { id, text } = message;
+        const shown = `${message.name}: ${text}`;
+        addLine(id, shown);
+        opts.friendAgentSays(model.friendRunning.find((r) => r.id === id)?.bodies?.[0], text, shown);
         break;
       }
       case 'borrow': {
-        const persona = readPersona(message.persona);
-        if (!persona || typeof message.req !== 'string') return;
-        const sent = opts.sendBridge({ type: 'persona.lend', req: message.req, persona: deps.forBridge(persona), call: message.call });
-        if (!sent) peer?.send({ t: 'lent', req: message.req, ok: false, error: 'their lobby bridge is not connected' });
+        const { req, persona, call } = message;
+        const sent = opts.sendBridge({ type: 'persona.lend', req, persona: deps.forBridge(persona), call });
+        if (!sent) peer?.send({ t: 'lent', req, ok: false, error: 'their lobby bridge is not connected' });
         return;
       }
       case 'lent': {
@@ -347,11 +324,11 @@ export function createFriendLink(deps: {
       peer?.send({ t: 'line', id: running.id, name: running.name, text });
     },
     /** The own bridge borrows a service of theirs for a persona. */
-    borrow(req: string, persona: Persona, call: Extract<PeerMessage, { t: 'borrow' }>['call']): void {
+    borrow(req: string, persona: Persona, call: PeerMessageOf<'borrow'>['call']): void {
       if (model.friend) peer?.send({ t: 'borrow', req, persona: forPeer(persona), call });
     },
     /** What was lent to them. */
-    lent(lent: Omit<Extract<PeerMessage, { t: 'lent' }>, 't'>): void {
+    lent(lent: Omit<PeerMessageOf<'lent'>, 't'>): void {
       // Sound is large: in pieces, as the line takes them.
       void peer?.sendLarge({ t: 'lent', ...lent }).catch((err: unknown) => console.warn('[vr-lobby] what was lent did not reach them:', err));
     },

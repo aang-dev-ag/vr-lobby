@@ -4,7 +4,7 @@
  * connection. Small and free of the DOM: the page, the persona windows and the settings menu all read it.
  */
 import type { TalkStream } from '../world/agentTalk.ts';
-import type { OffersV2 } from '../persona/instances.ts';
+import type { Offers } from '../persona/messages.ts';
 
 export type ServiceKind = 'stt' | 'tts' | 'agent' | 'tool';
 export type Side = 'mine' | 'friend';
@@ -35,7 +35,7 @@ export interface Named {
 /** The friend's side, as their page told it. */
 export interface FriendServices {
   name: string;
-  offers: OffersV2 | null;
+  offers: Offers | null;
   stt: readonly Named[];
 }
 
@@ -123,7 +123,7 @@ export function createServiceStore(storage: Store | null) {
   let choices = read(storage);
   let served = readServed(storage);
   let friend: FriendServices | null = null;
-  let mine: OffersV2 | null = null;
+  let mine: Offers | null = null;
   let borrow: ((id: string) => TalkStream) | null = null;
   const listeners = new Set<() => void>();
   const changed = (): void => {
@@ -148,10 +148,10 @@ export function createServiceStore(storage: Store | null) {
       return choices;
     },
     /** What the own bridge client can offer a persona, for the models and voices to choose among. */
-    get mine(): OffersV2 | null {
+    get mine(): Offers | null {
       return mine;
     },
-    setMine(next: OffersV2 | null): void {
+    setMine(next: Offers | null): void {
       mine = next;
       changed();
     },
@@ -214,7 +214,7 @@ export type ServiceStore = ReturnType<typeof createServiceStore>;
 export const services: ServiceStore = createServiceStore(browserStorage());
 
 /** What of this player's offers the other page is told: what is shared, under the player's own names. */
-export function sharedOffers(mine: OffersV2, store: ServiceStore = services): OffersV2 {
+export function sharedOffers(mine: Offers, store: ServiceStore = services): Offers {
   const pick = <T extends Named>(kind: ServiceKind, list: readonly T[]): T[] =>
     list.filter((o) => store.isShared(kind, o.id)).map((o) => ({ ...o, name: store.choices.names[serviceKey(kind, o.id)] ?? o.name }));
   return { ...mine, agents: pick('agent', mine.agents), voices: pick('tts', mine.voices), mcp: pick('tool', mine.mcp) };

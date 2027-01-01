@@ -4,11 +4,11 @@ import { currentPace } from './paced.ts';
 import { MAX_VOICE_SEC } from './voiceRelay.ts';
 import { normalizePersonaColor } from './colors.ts';
 import { fingerprintsOf, loadPersonKey, proofText, verifyProof, type KeyStorage, type PersonKey } from './identity.ts';
-import { CHUNK_CHARS, createPersonaPeer, PACED_CHUNK_CHARS, PERSONA_PROTOCOL, type PersonaChunk, type PersonaPeer } from './peer.ts';
+import { createPersonaPeer, PACED_CHUNK_CHARS, PERSONA_PROTOCOL, type PersonaChunk, type PersonaPeer } from './peer.ts';
 import { PersonaStore, type Storage } from './store.ts';
-import { downgradeOffersV1, downgradePersonaV1, readOffers, readPersona, type PeerMessage } from './types.ts';
-import { isControlMessage } from '../protocol/controlMessages.ts';
-import type { Persona } from '../world/linkFrames.ts';
+import { downgradeOffersV1, downgradePersonaV1 } from './types.ts';
+import { type PeerMessage, type Persona, readOffers, readPersona } from './messages.ts';
+import { isControlMessage, PERSONA_CHUNK_CHARS } from '../protocol/controlMessages.ts';
 
 const PRINTS = ['sha-256 aa:bb', 'sha-256 cc:dd'];
 
@@ -69,10 +69,10 @@ describe('two pages talking about personas', () => {
     await t.settle();
     expect(t.proven).toEqual([[t.keys[1].id], [t.keys[0].id]]);
     // A long one goes in pieces, each of them a control message the other build accepts.
-    const offers = 'x'.repeat(CHUNK_CHARS * 2);
-    t.peers[0]!.send({ t: 'say', id: 'a', text: offers });
+    const spoken: PeerMessage = { t: 'voice', req: 'v1', id: 'a', body: 'b', audio: 'x'.repeat(PERSONA_CHUNK_CHARS * 2) };
+    t.peers[0]!.send(spoken);
     await t.settle();
-    expect(t.got[1]).toEqual([{ t: 'say', id: 'a', text: offers }]);
+    expect(t.got[1]).toEqual([spoken]);
     expect(t.chunks.every(isControlMessage)).toBe(true);
   });
 
@@ -223,7 +223,7 @@ describe('what is large goes in paced pieces', () => {
     const message = longest();
     const going = sender.sendLarge(message);
     await Promise.resolve();
-    sender.send({ t: 'say', id: 'a', text: 'x'.repeat(CHUNK_CHARS * 2) });
+    sender.send({ t: 'say', id: 'a', text: 'x'.repeat(PERSONA_CHUNK_CHARS * 2) });
     await going;
     await vi.waitFor(() => expect(t.got[1]).toHaveLength(2));
     expect(t.got[1]).toContainEqual(message);

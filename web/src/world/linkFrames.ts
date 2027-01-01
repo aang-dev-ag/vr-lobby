@@ -1,63 +1,17 @@
 // What the page's agent link (agentLink.ts) and its client (src/minimalBridge/) say to each other and
 // keep: requests, conversations, personas, voices, video sources.
 
+import type { LendCall, Lent, Offers, Persona } from '../persona/messages.ts';
+import type { Photo } from '../photos/channel.ts';
+
 /**
  * What the player saw, sent along with what they typed or said.
  */
-import type { Photo } from '../photos/channel.ts';
-
 export type Picture = { 
 /**
  * `image/jpeg`.
  */
 mime: string, data_b64: string, };
-
-export type AgentOffer = { id: string, name: string, 
-/**
- * Model ids a persona may name; empty: only the agent's usual one.
- */
-models: Array<string>, };
-
-export type VoiceOffer = { id: string, name: string, 
-/**
- * Voice names; empty: only the usual one.
- */
-voices: Array<string>, };
-
-export type ToolOffer = { name: string, description: string, input_schema: unknown, };
-
-export type McpOffer = { id: string, name: string, tools: Array<ToolOffer>, 
-/**
- * Why its tools could not be listed.
- */
-error?: string, };
-
-/**
- * A group of the room's own tools a persona may have.
- */
-export type ToolGroup = { id: string, label: string, };
-
-export type Offers = { agents: Array<AgentOffer>, voices: Array<VoiceOffer>, mcp: Array<McpOffer>, room_tools: Array<ToolGroup>, };
-
-export type AgentPick = { 
-/**
- * The person key id of whoever offers it.
- */
-owner: string, offer: string, model?: string, };
-
-export type VoicePick = { owner: string, offer: string, voice?: string, };
-
-export type McpPick = { owner: string, offer: string, tools: Array<string>, };
-
-export type Persona = { id: string, 
-/**
- * Raised by every edit; the higher one wins between the players' copies.
- */
-rev: number, name: string, instructions: string, agent: AgentPick, voice?: VoicePick, 
-/**
- * Ids of [`ToolGroup`]s.
- */
-room_tools: Array<string>, mcp: Array<McpPick>, };
 
 /**
  * The other player, as the page has made them prove it.
@@ -97,13 +51,6 @@ export type RunningPersona = { id: string, name: string, rev: number,
  * The `key` of the hosted agent's conversation it is, once that is open.
  */
 convo?: string, };
-
-/**
- * Something of the other owner's that a persona uses.
- */
-export type LendCall = { "kind": "speak", offer: string, voice?: string, text: string, } | { "kind": "tool", offer: string, tool: string, args: unknown, };
-
-export type Lent = { req: string, ok: boolean, audio_b64?: string, mime?: string, text?: string, error?: string, };
 
 /**
  * What there is to choose from, and what was chosen.

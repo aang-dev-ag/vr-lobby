@@ -2,7 +2,8 @@
 import { permissionChoice } from '../../agentUi/permissionModes.ts';
 import { describe, expect, it } from 'vitest';
 import { settle } from '../settle.testhelper.ts';
-import { ASSISTANT_ID, type AssistantFrame, type PersonaV2, type SetPermissionsFrame, type StateMessage } from '../../persona/instances.ts';
+import { ASSISTANT_ID, type AssistantFrame, type SetPermissionsFrame, type StateMessage } from '../../persona/instances.ts';
+import type { Persona } from '../../persona/messages.ts';
 import type { BridgeMessage, PageMessage, Prompt } from '../../world/linkFrames.ts';
 import type { MinimalBridgePrefs, MinimalStorage } from '../contracts.ts';
 import { createPersonaHost, versionOf } from '../personas.ts';
@@ -29,7 +30,7 @@ const OFFERS = [
 /** A host whose Assistant runs on what was last chosen, as hosts.ts keeps it in the preferences. */
 async function world(live = true) {
   const messages: BridgeMessage[] = [];
-  const started: PersonaV2[] = [];
+  const started: Persona[] = [];
   const retuned: Array<[string, unknown]> = [];
   const kept: AssistantPick[] = [];
   let pick: AssistantPick = { offer: 'claude' };

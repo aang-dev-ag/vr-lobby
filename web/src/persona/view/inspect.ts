@@ -1,7 +1,7 @@
 /** Everything one persona, or one instance of it, is given, in three tabs; what is yours can be written there. */
 import { Button, Card, Label, Text, Transcript, Window, ownerOnly, type BarButton, type TranscriptLine, type UiContent, type UiElement } from '../../ui/elements.ts';
 import type { Inspection, Part, Variable } from '../agentSetup.ts';
-import type { PersonaV2 } from '../instances.ts';
+import type { Persona } from '../messages.ts';
 import { field, side, wholeText, type InspectTab, type PanelActions, type PanelModel, type Screen } from './model.ts';
 
 type At = Extract<Screen, { at: 'inspect' }>;
@@ -72,7 +72,7 @@ function settings(m: PanelModel, a: PanelActions, at: At, of: Inspection): UiEle
   return out;
 }
 
-export function inspectView(m: PanelModel, a: PanelActions, p: PersonaV2, at: At): UiContent {
+export function inspectView(m: PanelModel, a: PanelActions, p: Persona, at: At): UiContent {
   const of = m.inspection;
   const chip = (id: InspectTab, label: string): BarButton => ({
     id, label, on: at.tab === id, ...(at.tab === id ? { style: 'primary' as const } : {}), press: () => a.open({ ...at, tab: id }),

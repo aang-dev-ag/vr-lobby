@@ -3,14 +3,15 @@ import { Button, Item, Card, Label, Text, Toggle, Window, ownerOnly, type BarBut
 import { CHARACTER_PRESETS, readInstructions } from '../character.ts';
 import { PERSONA_COLORS } from '../colors.ts';
 import { isGuppiPersona } from '../guppiTemplate.ts';
-import type { ModeGrant, MoveGrant, PersonaV2 } from '../instances.ts';
+import type { ModeGrant, MoveGrant } from '../instances.ts';
+import type { Persona } from '../messages.ts';
 import { chosen, deleteConfirm, field, grid, offered, side, type PanelActions, type PanelModel, type Tab } from './model.ts';
 import { permissionPicker } from './permissions.ts';
 
 /** One choice of a few short words, the chosen one lit. */
 const pick = (on: boolean, label: string, press: () => void): UiElement => Button(label, press, on ? 'primary' : 'normal');
 
-function who(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
+function who(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
   const said = readInstructions(p.instructions);
   const out: UiElement[] = [
     ...(isGuppiPersona(p) ? [Button('Update from GUPPI template', () => a.updateFromGuppi(p.id))] : []),
@@ -49,7 +50,7 @@ function who(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
   return out;
 }
 
-function brain(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
+function brain(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
   const agents = offered(m, 'agents');
   const agent = agents.find((o) => o.owner === p.agent.owner && o.offer.id === p.agent.offer);
   const out: UiElement[] = [
@@ -96,7 +97,7 @@ function brain(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
 }
 
 /** What its owner allowed it, with the permission mode for each person, and what the other player may do with it. */
-export function allowed(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
+export function allowed(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
   const out: UiElement[] = [];
   const mineRuns = p.agent.owner === m.me;
   const theirsRuns = m.friend !== null && p.agent.owner === m.friend.key;
@@ -127,7 +128,7 @@ export function allowed(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement
 }
 
 /** Its instances: those in the room, those put away, and for the other player's, talking to it. */
-export function room(m: PanelModel, a: PanelActions, p: PersonaV2, removing?: string): UiElement[] {
+export function room(m: PanelModel, a: PanelActions, p: Persona, removing?: string): UiElement[] {
   // The Assistant is its player's own, whatever its recipe calls its owner.
   const mineRuns = p.agent.owner === m.me || p === m.assistant;
   const theirsRuns = m.friend !== null && p.agent.owner === m.friend.key;
@@ -191,7 +192,7 @@ export function room(m: PanelModel, a: PanelActions, p: PersonaV2, removing?: st
 
 const TABS = { who, brain, allowed, room } satisfies Record<Tab, unknown>;
 
-export function persona(m: PanelModel, a: PanelActions, p: PersonaV2, tab: Tab, deleting: boolean, removing?: string): UiContent {
+export function persona(m: PanelModel, a: PanelActions, p: Persona, tab: Tab, deleting: boolean, removing?: string): UiContent {
   const here = m.running.filter((r) => r.id === p.id).length;
   const chip = (id: Tab, label: string): BarButton => ({
     id, label, on: tab === id, ...(tab === id ? { style: 'primary' as const } : {}), press: () => a.open({ at: 'edit', id: p.id, tab: id }),

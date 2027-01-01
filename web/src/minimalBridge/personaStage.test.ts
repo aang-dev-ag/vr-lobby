@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { readOffers, readPersona } from '../persona/types.ts';
+import { readOffers, readPersona } from '../persona/messages.ts';
 import type { MinimalAcpHost } from './acp/slots.ts';
 import { createPersonaStage, offerId, personaOffers } from './personaStage.ts';
 import { defaultPrefs } from './storage.ts';

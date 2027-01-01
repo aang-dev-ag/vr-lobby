@@ -4,7 +4,7 @@
  * approvals, permissions, secrets and conversations have no source.
  */
 import { PLACEMENT_KEY_PATTERN, type PlacementItem } from '../protocol/controlMessages.ts';
-import { readEntry } from '../persona/types.ts';
+import { readEntry } from '../persona/messages.ts';
 import { ASSISTANT_ID } from '../persona/instances.ts';
 import type { Store } from '../store/store.ts';
 import { defineKind } from '../store/store.ts';

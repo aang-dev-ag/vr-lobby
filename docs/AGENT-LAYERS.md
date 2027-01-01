@@ -234,7 +234,7 @@ Each step ships alone. New product code goes in `web/`, per [AGENTS.md](../AGENT
 | 6 | **Done 2026-12-29.** §6: memory tools; outdated mark and refresh, bringing memory and history ([memory.ts](../web/src/minimalBridge/mcp/memory.ts), [slots.ts](../web/src/minimalBridge/acp/slots.ts)) | none |
 | 7 | **Done 2026-12-29.** Persona editor offers every agent's models/efforts, multiple voice sources, and opted-in HTTP MCP tools; effort; body colour; auto-approve moved into owner approvals with N-1 downgrade for v1 peers and legacy bridges ([offerCatalog.ts](../web/src/minimalBridge/offerCatalog.ts), [mcpClient.ts](../web/src/minimalBridge/mcpClient.ts), [colors.ts](../web/src/persona/colors.ts), [peer.ts](../web/src/persona/peer.ts), [personas.ts](../web/src/minimalBridge/personas.ts)) | persona protocol 2 (v1 compatible) |
 
-Step 7 uses persona protocol 2 because v1 readers drop unknown fields ([types.ts](../web/src/persona/types.ts)), which
+Step 7 uses persona protocol 2 because v1 readers drop unknown fields ([messages.ts](../web/src/persona/messages.ts)), which
 would produce different digests between players ([versioning](../protocol/README.md#versioning)). Connections negotiate
 down to `min(local, peer)` (`1` with a v1 page, stripping `agent.effort`, `color`, and `offers.agents[].efforts`).
 `slots.ts` was split with

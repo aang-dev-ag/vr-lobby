@@ -148,7 +148,7 @@ both sides reach the same state in any order, and a conflict is kept until someb
 clock deciding silently. It is our own code, a few KiB.
 
 **Protocol.** The control message `sync`, chunked like `persona`, version 1
-([protocol/README.md](../protocol/README.md#versioning)). A page without it drops it, so the connection's version
+([protocol/README.md](../protocol/README.md#versioning)), described in [messages.ts](../web/src/sync/messages.ts). A page without it drops it, so the connection's version
 stays 2, and it goes on getting `persona` `def` and `placement` from the newer side, which adapts.
 
 ## 6. The room's objects

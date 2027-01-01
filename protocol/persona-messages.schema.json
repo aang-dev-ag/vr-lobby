@@ -1,0 +1,1130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vr-lobby.local/protocol/persona-messages.schema.json",
+  "title": "VR Lobby messages about personas",
+  "description": "What the two pages say to each other about personas (docs/PERSONAS.md §5). Generated from web/src/persona/messages.ts by `pnpm protocol:schema`.",
+  "$defs": {
+    "PersonaMessage": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/PersonaHello"
+        },
+        {
+          "$ref": "#/$defs/PersonaProof"
+        },
+        {
+          "$ref": "#/$defs/PersonaOffers"
+        },
+        {
+          "$ref": "#/$defs/PersonaServices"
+        },
+        {
+          "$ref": "#/$defs/PersonaDef"
+        },
+        {
+          "$ref": "#/$defs/PersonaState"
+        },
+        {
+          "$ref": "#/$defs/PersonaInstance"
+        },
+        {
+          "$ref": "#/$defs/PersonaChat"
+        },
+        {
+          "$ref": "#/$defs/PersonaAsk"
+        },
+        {
+          "$ref": "#/$defs/PersonaSay"
+        },
+        {
+          "$ref": "#/$defs/PersonaVoice"
+        },
+        {
+          "$ref": "#/$defs/PersonaVoicePart"
+        },
+        {
+          "$ref": "#/$defs/PersonaHeard"
+        },
+        {
+          "$ref": "#/$defs/PersonaLine"
+        },
+        {
+          "$ref": "#/$defs/PersonaPhoto"
+        },
+        {
+          "$ref": "#/$defs/PersonaBorrow"
+        },
+        {
+          "$ref": "#/$defs/PersonaLent"
+        }
+      ]
+    },
+    "PersonaHello": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "hello"
+        },
+        "v": {
+          "type": "number"
+        },
+        "key": {
+          "type": "string"
+        },
+        "nonce": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "v",
+        "key",
+        "nonce"
+      ]
+    },
+    "PersonaProof": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "proof"
+        },
+        "sig": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "sig"
+      ]
+    },
+    "PersonaOffers": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "offers"
+        },
+        "offers": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "agents": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9_-]{1,24}$"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "models": {
+                                "type": "array",
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "default": null,
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 160
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "efforts": {
+                                "type": "array",
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "default": null,
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 64,
+                                          "pattern": "^\\P{Cc}{1,64}$"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "voices": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9_-]{1,24}$"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "voices": {
+                                "type": "array",
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "default": null,
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "mcp": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9_-]{1,24}$"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "tools": {
+                                "type": "array",
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "default": null,
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "name": {
+                                              "type": "string",
+                                              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                                            },
+                                            "description": {
+                                              "default": "",
+                                              "type": "string"
+                                            },
+                                            "input_schema": {
+                                              "default": {
+                                                "type": "object"
+                                              },
+                                              "type": "object",
+                                              "propertyNames": {
+                                                "type": "string"
+                                              },
+                                              "additionalProperties": {}
+                                            }
+                                          },
+                                          "required": [
+                                            "name",
+                                            "input_schema"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "error": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "room_tools": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "default": null,
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9_-]{1,24}$"
+                              },
+                              "label": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "label"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "t",
+        "offers"
+      ]
+    },
+    "PersonaServices": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "services"
+        },
+        "stt": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "default": null,
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{1,24}$"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "t"
+      ]
+    },
+    "PersonaDef": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "def"
+        },
+        "persona": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PersonaTombstone"
+            },
+            {
+              "$ref": "#/$defs/PersonaRecipe"
+            }
+          ]
+        }
+      },
+      "required": [
+        "t",
+        "persona"
+      ]
+    },
+    "PersonaTombstone": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9_-]{1,24}$"
+        },
+        "rev": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "deleted": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "id",
+        "rev",
+        "deleted"
+      ]
+    },
+    "PersonaRecipe": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,24}$"
+        },
+        "rev": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "name": {
+          "type": "string"
+        },
+        "instructions": {
+          "type": "string"
+        },
+        "agent": {
+          "type": "object",
+          "properties": {
+            "owner": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,44}$"
+            },
+            "offer": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,24}$"
+            },
+            "model": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "effort": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^\\P{Cc}{1,64}$"
+            }
+          },
+          "required": [
+            "owner",
+            "offer"
+          ]
+        },
+        "room_tools": {
+          "maxItems": 12,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,24}$"
+          }
+        },
+        "mcp": {
+          "maxItems": 16,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "owner": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,44}$"
+              },
+              "offer": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,24}$"
+              },
+              "tools": {
+                "maxItems": 64,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                }
+              }
+            },
+            "required": [
+              "owner",
+              "offer",
+              "tools"
+            ]
+          }
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "voice": {
+          "type": "object",
+          "properties": {
+            "owner": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,44}$"
+            },
+            "offer": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,24}$"
+            },
+            "voice": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          "required": [
+            "owner",
+            "offer"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "rev",
+        "name",
+        "instructions",
+        "agent",
+        "room_tools",
+        "mcp"
+      ]
+    },
+    "PersonaState": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "state"
+        },
+        "running": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "rev": {
+                        "type": "number"
+                      },
+                      "bodies": {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "default": null,
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "rev"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "granted": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "default": null,
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "rev": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "rev"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "yours": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "default": null,
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 24
+                      },
+                      "convo": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      },
+                      "away": {
+                        "type": "boolean",
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "convo",
+                      "name"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "parts": {
+          "type": "boolean",
+          "const": true
+        },
+        "photos": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "t"
+      ]
+    },
+    "PersonaInstance": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "instance"
+        },
+        "op": {
+          "type": "string",
+          "enum": [
+            "add",
+            "back",
+            "away",
+            "delete",
+            "read"
+          ]
+        },
+        "persona": {
+          "$ref": "#/$defs/PersonaRecipe"
+        },
+        "convo": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "op"
+      ]
+    },
+    "PersonaChat": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "chat"
+        },
+        "convo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "default": null,
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "from": {
+                        "default": "player",
+                        "type": "string",
+                        "enum": [
+                          "player",
+                          "agent"
+                        ]
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "from",
+                      "text"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "working",
+            "asking",
+            "starting",
+            "ready",
+            "error"
+          ]
+        }
+      },
+      "required": [
+        "t",
+        "convo"
+      ]
+    },
+    "PersonaAsk": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "ask"
+        },
+        "persona": {
+          "$ref": "#/$defs/PersonaRecipe"
+        }
+      },
+      "required": [
+        "t",
+        "persona"
+      ]
+    },
+    "PersonaSay": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "say"
+        },
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "own": {
+          "type": "boolean",
+          "const": true
+        },
+        "instance": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "id",
+        "text"
+      ]
+    },
+    "PersonaVoice": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "voice"
+        },
+        "req": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "audio": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "req",
+        "id",
+        "body",
+        "audio"
+      ]
+    },
+    "PersonaVoicePart": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "voice-part"
+        },
+        "req": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "audio": {
+          "type": "string"
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "end": {
+          "type": "string",
+          "enum": [
+            "said",
+            "dropped"
+          ]
+        }
+      },
+      "required": [
+        "t",
+        "req",
+        "id",
+        "body",
+        "audio",
+        "n"
+      ]
+    },
+    "PersonaHeard": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "heard"
+        },
+        "req": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        },
+        "again": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "t",
+        "req"
+      ]
+    },
+    "PersonaLine": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "line"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "id",
+        "name",
+        "text"
+      ]
+    },
+    "PersonaPhoto": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "photo"
+        },
+        "mime": {
+          "type": "string",
+          "pattern": "^image\\/(png|jpeg|webp)$"
+        },
+        "data": {
+          "type": "string",
+          "maxLength": 6291456
+        },
+        "from": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "persona": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "mime",
+        "data",
+        "from"
+      ]
+    },
+    "PersonaBorrow": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "borrow"
+        },
+        "req": {
+          "type": "string"
+        },
+        "persona": {
+          "$ref": "#/$defs/PersonaRecipe"
+        },
+        "call": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "speak"
+                },
+                "offer": {
+                  "type": "string"
+                },
+                "voice": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "offer",
+                "text"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "tool"
+                },
+                "offer": {
+                  "type": "string"
+                },
+                "tool": {
+                  "type": "string"
+                },
+                "args": {}
+              },
+              "required": [
+                "kind",
+                "offer",
+                "tool"
+              ]
+            }
+          ]
+        }
+      },
+      "required": [
+        "t",
+        "req",
+        "persona",
+        "call"
+      ]
+    },
+    "PersonaLent": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "lent"
+        },
+        "req": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "audio_b64": {
+          "type": "string"
+        },
+        "mime": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "req",
+        "ok"
+      ]
+    }
+  }
+}

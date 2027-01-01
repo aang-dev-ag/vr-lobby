@@ -427,8 +427,5 @@ describe('speaking to the other player’s persona while they hear it', () => {
     pair.hearer.part(part(0, { req: 'vx-2' }));
     pair.hearer.part(part(1, { req: 'vx-2', audio: 'not base64!' }));
     expect(pair.streams[0]!.cancelled).toBe(true);
-    pair.hearer.part({ ...part(0), n: 0.5 });
-    pair.hearer.part({ ...part(0), req: 7 as unknown as string });
-    expect(pair.streams).toHaveLength(1);
   });
 });

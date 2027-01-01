@@ -4,7 +4,7 @@
  * started with (slots.ts, launch.ts), so that what is shown is what it gets.
  */
 import type { AgentSetup, Inspection, Part, ToolSection, Variable } from '../../persona/agentSetup.ts';
-import type { PersonaV2 } from '../../persona/instances.ts';
+import type { Persona } from '../../persona/messages.ts';
 import { UI_TOOLS } from '../agentUi/tools.ts';
 import { HOSTED_INSTRUCTIONS } from '../mcp/instructions.ts';
 import { NOT_HOSTED, ROOM_TOOLS } from '../mcp/tools.ts';
@@ -34,7 +34,7 @@ const roomNames = (): string[] => [
   ]),
 ];
 
-function toolsOf(p: PersonaV2): ToolSection[] {
+function toolsOf(p: Persona): ToolSection[] {
   const names = roomNames();
   const section = (group: string, on: boolean, some: readonly string[]): ToolSection => ({
     group,
@@ -49,7 +49,7 @@ function toolsOf(p: PersonaV2): ToolSection[] {
   ];
 }
 
-function toldOf(p: PersonaV2, program: string, about: string): Part[] {
+function toldOf(p: Persona, program: string, about: string): Part[] {
   const introduction = firstPrompt().replace(FIRST_PROMPT_END, '').trim();
   return [
     { from: 'Room manual, from the room’s tool server', text: HOSTED_INSTRUCTIONS },
@@ -63,7 +63,7 @@ function toldOf(p: PersonaV2, program: string, about: string): Part[] {
 }
 
 export function createAgentSetup({ manifest, sourceOf, about }: AgentSetupOptions): AgentSetup {
-  const inspect = (p: PersonaV2, convo?: string): Inspection => {
+  const inspect = (p: Persona, convo?: string): Inspection => {
     const source = sourceOf(p.agent.offer);
     const listed = manifest()?.executables.find((e) => e.id === source);
     const program = source === null ? '' : programName(source);

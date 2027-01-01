@@ -8,7 +8,7 @@ import type { PersonaOptions } from './options.ts';
 import { PaceError } from './paced.ts';
 import type { PersonaPeer } from './peer.ts';
 import { threadOf } from './threadPuppets.ts';
-import { block, MAX_SAY, type PeerMessage } from './types.ts';
+import { block, MAX_SAY, type PeerMessage } from './messages.ts';
 import type { PanelModel } from './view.ts';
 import { createVoiceHearer, createVoiceSender, MAX_VOICE_SEC } from './voiceRelay.ts';
 

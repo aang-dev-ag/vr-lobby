@@ -2,7 +2,7 @@
  * What the persona windows show of how the page's own agents are set up and what they did, and what they
  * change of it. The page's persona host (minimalBridge/personas.ts) provides it.
  */
-import type { PersonaV2 } from './instances.ts';
+import type { Persona } from './messages.ts';
 
 /** One part of what an agent is told, headed by where it comes from; `edit`: what the player writes there. */
 export interface Part {
@@ -56,7 +56,7 @@ export interface WireLine {
 export interface AgentSetup {
   /** Reads what the player set; `inspect` and `instruction` know nothing of it before. */
   load(): Promise<void>;
-  inspect(persona: PersonaV2, convo?: string): Inspection;
+  inspect(persona: Persona, convo?: string): Inspection;
   /** What the player wrote for all agents, or for one program. */
   instruction(of: 'all' | 'program', program: string): string;
   setInstruction(of: 'all' | 'program', program: string, text: string): void;

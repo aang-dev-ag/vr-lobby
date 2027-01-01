@@ -6,8 +6,8 @@
  * coding agent on the player's computer through the T3 Code MCP server, which the agent it runs on has
  * to be signed in to.
  */
-import { ASSISTANT_ID, type AgentPickV2 } from '../../persona/instances.ts';
-import type { Persona, ToolGroup } from '../../world/linkFrames.ts';
+import { ASSISTANT_ID } from '../../persona/instances.ts';
+import type { AgentPick, Persona, ToolGroup } from '../../persona/messages.ts';
 
 export const ASSISTANT_NAME = 'Assistant';
 
@@ -55,7 +55,7 @@ Whose word counts
 export const ASSISTANT_GREETING = '(Your player put you in the room. Say in a few words that you are ready.)';
 
 /** What the owner chose for it to run on: the agent's offer, and a model and effort where they chose one. */
-export type AssistantPick = Omit<AgentPickV2, 'owner'>;
+export type AssistantPick = Omit<AgentPick, 'owner'>;
 
 /**
  * The template as this player's persona, on what they chose for it. It names no voice, so it speaks in the
@@ -63,7 +63,7 @@ export type AssistantPick = Omit<AgentPickV2, 'owner'>;
  */
 export function assistantPersona(pick: AssistantPick, roomTools: readonly ToolGroup['id'][]): Persona {
   const { offer, model, effort } = pick;
-  const agent: AgentPickV2 = { owner: 'self', offer, ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}) };
+  const agent: AgentPick = { owner: 'self', offer, ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}) };
   return {
     id: ASSISTANT_ID,
     rev: 1,

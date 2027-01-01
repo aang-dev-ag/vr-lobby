@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { settle } from '../settle.testhelper.ts';
 import { ASSISTANT_ID, type StartWish, type StateMessage } from '../../persona/instances.ts';
-import type { BridgeMessage, Persona } from '../../world/linkFrames.ts';
+import type { BridgeMessage } from '../../world/linkFrames.ts';
+import type { Persona } from '../../persona/messages.ts';
 import { COMEBACK_WAIT_MS } from '../acp/comeback.ts';
 import type { MinimalStorage } from '../contracts.ts';
 import { createPersonaHost, type PersonaStage, type Summoned } from '../personas.ts';
@@ -132,7 +133,7 @@ describe('the Assistant its owner called by speaking to an empty room', () => {
   it('waits for one that is being started', async () => {
     let stands: (convo: string) => void = () => {};
     const w = await world({ stage: { start: () => new Promise<string>((resolve) => (stands = resolve)) } });
-    const persona: Persona = { id: 'pirate', rev: 1, name: 'Pirate', instructions: 'Say arr.', agent: { owner: 'self', offer: 'claude' }, room_tools: [], mcp: [] } as unknown as Persona;
+    const persona: Persona = { id: 'pirate', rev: 1, name: 'Pirate', instructions: 'Say arr.', agent: { owner: 'self', offer: 'claude' }, room_tools: [], mcp: [] };
     w.host.sendPersona({ type: 'persona.ask', persona, for_friend: false });
     await settle();
     const asked = w.prompts().at(-1) as { prompt: { id: number } };

@@ -187,9 +187,15 @@ try {
   await call(pages.guest, 'go', 'Lobby');
   const LOBBY_NOW = [...LOBBY, ...PORTAL_ARCADE].sort();
   await expect('the guest takes both back to the lobby', { room: 'lobby', things: LOBBY_NOW, rules: ['swing:running'], gravity: -9.81, rooms: [`arcade:${ARCADE.length}`, `lobby:${LOBBY_NOW.length}`] });
-  const [a, b] = [await call(pages.host, 'liftY'), (await pages.host.waitForTimeout(300), await call(pages.host, 'liftY'))];
-  if (a === b) failures.push('the script of the lobby does not move its lift after coming back');
-  console.log(`${a === b ? 'FAIL' : 'ok  '} the lobby's script drives its lift again`);
+  const from = await call(pages.host, 'liftY');
+  let moves = false;
+  // Drawn by software, a page may take more than a second for a frame.
+  for (let i = 0; i < 25 && !moves; i++) {
+    await pages.host.waitForTimeout(200);
+    moves = (await call(pages.host, 'liftY')) !== from;
+  }
+  if (!moves) failures.push('the script of the lobby does not move its lift after coming back');
+  console.log(`${moves ? 'ok  ' : 'FAIL'} the lobby's script drives its lift again`);
 
   await reload('host');
   await reload('guest');

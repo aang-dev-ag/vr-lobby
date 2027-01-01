@@ -10,34 +10,13 @@
  */
 import { CLASSIFIER_MODE, confirmWords, permissionKind, type PermissionChoice } from '../agentUi/permissionModes.ts';
 import { ASSISTANT_ID } from '../persona/instances.ts';
-import type {
-  AnswerFrame,
-  ApprovalPromptExt,
-  AssistantFrame,
-  ModeGrant,
-  DeleteFrame,
-  ForgetFrame,
-  MoveGrant,
-  MoveQuestion,
-  OffersV2,
-  PersonaV2,
-  AdoptFrame,
-  RenameFrame,
-  PutAway,
-  ResetFrame,
-  SayFrame,
-  SetPermissionsFrame,
-  StartFrame,
-  StartWish,
-  StateMessage,
-  StopFrame,
-} from '../persona/instances.ts';
-import type { GuestFrame, GuestLine, GuestState } from '../persona/guestInstances.ts';
+import type { AnswerFrame, ApprovalPromptExt, AssistantFrame, ModeGrant, DeleteFrame, ForgetFrame, MoveGrant, MoveQuestion, AdoptFrame, RenameFrame, PutAway, ResetFrame, SayFrame, SetPermissionsFrame, StartFrame, StartWish, StateMessage, StopFrame } from '../persona/instances.ts';
+import { type GuestLine, type GuestState, isEffort, type LendCall, type Lent, line, MAX_INSTRUCTIONS, MAX_NAME, type Offers, type Persona, type ToolGroup, type ToolOffer } from '../persona/messages.ts';
+import type { GuestFrame } from '../persona/guestInstances.ts';
 import { createGuestInstances } from './guestInstances.ts';
 import { services, type ServiceStore } from '../services/store.ts';
 import { normalizePersonaColor } from '../persona/colors.ts';
-import { isEffort, line, MAX_INSTRUCTIONS, MAX_NAME } from '../persona/types.ts';
-import type { BridgeMessage, Grant, LendCall, Lent, PageMessage, Persona, Person, Prompt, ToolGroup, ToolOffer } from '../world/linkFrames.ts';
+import type { BridgeMessage, Grant, PageMessage, Person, Prompt } from '../world/linkFrames.ts';
 import type { Photo } from '../photos/channel.ts';
 import type { McpToolDefinition, McpToolResult, MinimalStorage, PersonaCallbacks, PersonaHost, StoredApproval } from './contracts.ts';
 import { COMEBACK_WAIT_MS } from './acp/comeback.ts';
@@ -82,7 +61,7 @@ export function hasRoomTool(picked: readonly string[], name: string): boolean {
 const plain = (v: string, max: number): boolean => v.length <= max && /^[A-Za-z0-9_-]+$/.test(v);
 
 /** Why the persona is refused, or null. Nothing is silently cut, as the owner approves what they read. */
-export function checkPersona(p: PersonaV2): string | null {
+export function checkPersona(p: Persona): string | null {
   if (!plain(p.id, 24) || p.id !== p.id.toLowerCase()) return "the persona's id is not one";
   if (p.name === '' || line(p.name, MAX_NAME) !== p.name) return `its name must be 1 to ${MAX_NAME} characters`;
   if ([...p.instructions].length > MAX_INSTRUCTIONS || /[^\P{Cc}\n\t]/u.test(p.instructions)) {
@@ -119,7 +98,7 @@ function canonical(value: unknown): string {
 }
 
 /** SHA-256 of everything in the persona but its revision, in one order. An approval is for this. */
-export async function personaDigest(p: PersonaV2): Promise<string> {
+export async function personaDigest(p: Persona): Promise<string> {
   const color = normalizePersonaColor(p.color);
   const same = {
     id: p.id,
@@ -149,13 +128,13 @@ export async function personaDigest(p: PersonaV2): Promise<string> {
  * The version an approval and an instance are for. The Assistant's leaves out its model and effort: they are
  * its owner's setting on its page, as its voice is theirs, and changing them does not ask again.
  */
-export const versionOf = (p: PersonaV2): Promise<string> =>
+export const versionOf = (p: Persona): Promise<string> =>
   personaDigest(p.id === ASSISTANT_ID ? { ...p, agent: { owner: p.agent.owner, offer: p.agent.offer } } : p);
 
 // --- What the personas need from the rest of the page.
 
 export interface RunningRecipe {
-  persona: PersonaV2;
+  persona: Persona;
   digest: string;
 }
 
@@ -184,7 +163,7 @@ export interface PersonaStage {
   rename?(convo: string, name: string): void;
   /** The offers whose conversations are of no persona yet, and giving them one. */
   plain?(): string[];
-  adopt?(offer: string, persona: PersonaV2, digest: string): void;
+  adopt?(offer: string, persona: Persona, digest: string): void;
   /**
    * One that stands takes another model and effort. True where its agent took them as it runs; false where it
    * takes them when it next starts.
@@ -205,7 +184,7 @@ export interface PersonaHostOptions {
   storage: MinimalStorage;
   callbacks: PersonaCallbacks;
   /** What this player can lend; the room's tool groups are added here. */
-  offers?: () => Pick<OffersV2, 'agents' | 'voices' | 'mcp'>;
+  offers?: () => Pick<Offers, 'agents' | 'voices' | 'mcp'>;
   /** The default assistant on the agent in use; null while there is none. */
   assistant?: (roomTools: Persona['room_tools']) => Persona | null;
   /**
@@ -316,7 +295,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
   };
   const notice = (text: string): void => emit({ type: 'persona.notice', text });
   const ours = (owner: string): boolean => owner === own || owner === SELF;
-  const offered = (): OffersV2 => ({
+  const offered = (): Offers => ({
     ...(opts.offers?.() ?? { agents: [], voices: [], mcp: [] }),
     room_tools: roomToolGroups(),
   });
@@ -326,7 +305,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
    * Whatever a frame says the assistant is, it is this page's own: nobody else words what it does. One that is
    * brought back (`instance`) stays on the agent it was on, which has its conversation.
    */
-  const ownRecipe = (persona: PersonaV2, instance?: string): PersonaV2 | null => {
+  const ownRecipe = (persona: Persona, instance?: string): Persona | null => {
     if (persona.id !== ASSISTANT_ID) return persona;
     const own = assistant();
     // On the same agent it takes the model and effort chosen since, as any that is started now.
@@ -510,7 +489,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     tellState();
   };
 
-  const start = async (wanted: PersonaV2, front: boolean, wish: StartWish = {}): Promise<void> => {
+  const start = async (wanted: Persona, front: boolean, wish: StartWish = {}): Promise<void> => {
     if (wish.instance !== undefined) held.delete(wish.instance);
     const persona = ownRecipe(wanted, wish.instance);
     if (!persona) return refused(wish, 'Not started: turn AI personas on first, under All settings, Personas.');
@@ -587,7 +566,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
   const usesOurs = (p: Persona): boolean => ours(p.agent.owner) || (p.voice !== undefined && ours(p.voice.owner)) || p.mcp.some((m) => ours(m.owner));
 
   /** What the owner reads before they allow it, made from the persona and the offers alone. Throws why not. */
-  const describe = (persona: PersonaV2, peer: Person): Prompt & ApprovalPromptExt => {
+  const describe = (persona: Persona, peer: Person): Prompt & ApprovalPromptExt => {
     const offers = offered();
     const lines = [peer.key === SELF ? 'For: you.' : ours(persona.agent.owner) ? `For: ${friendName(peer)}, when they talk to it.` : `For: the persona of ${friendName(peer)}.`];
     const warnings: string[] = [];
@@ -779,7 +758,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     const pick = pickOf(raw);
     if (!pick || !opts.setAssistant) return;
     await opts.setAssistant(pick);
-    const to: PersonaV2['agent'] | undefined = assistant()?.agent;
+    const to: Persona['agent'] | undefined = assistant()?.agent;
     const asked: Array<Promise<boolean>> = [];
     for (const r of running) {
       const { offer, model, effort } = r.persona.agent;

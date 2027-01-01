@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vr-lobby.local/protocol/sync-messages.schema.json",
+  "title": "VR Lobby messages about what the two pages keep",
+  "description": "How the two pages compare what they keep (docs/STORAGE.md §5). Generated from web/src/sync/messages.ts by `pnpm protocol:schema`.",
+  "$defs": {
+    "SyncMessage": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/SyncHello"
+        },
+        {
+          "$ref": "#/$defs/SyncState"
+        }
+      ]
+    },
+    "SyncHello": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "hello"
+        },
+        "v": {
+          "type": "number"
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "reply": {
+          "type": "boolean",
+          "const": true
+        },
+        "again": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "t",
+        "v",
+        "kinds"
+      ]
+    },
+    "SyncState": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "state"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "entries": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "default": null,
+            "anyOf": [
+              {
+                "$ref": "#/$defs/SyncEntry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "t",
+        "kind",
+        "entries"
+      ]
+    },
+    "SyncEntry": {
+      "type": "object",
+      "properties": {
+        "born": {
+          "type": "string"
+        },
+        "dead": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "fields": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "value": {},
+              "v": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
+            "required": [
+              "v"
+            ]
+          }
+        }
+      },
+      "required": [
+        "born",
+        "dead",
+        "fields"
+      ]
+    }
+  }
+}

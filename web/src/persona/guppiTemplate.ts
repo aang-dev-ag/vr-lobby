@@ -3,9 +3,8 @@
  * interface. Built purely as data on top of the shared `character.ts` format so it works
  * across both bridges and approval prompts without changing generated wire types.
  */
-import type { AgentPick, Persona, VoiceOffer, VoicePick } from '../world/linkFrames.ts';
+import type { AgentPick, Persona, VoiceOffer, VoicePick } from './messages.ts';
 import { writeInstructions } from './character.ts';
-import type { PersonaV2 } from './instances.ts';
 
 export const GUPPI_NAME = 'GUPPI';
 export const GUPPI_DEFAULT_ROOM_TOOLS = ['panel', 'windows', 'rules', 'puppets', 'screenshot', 'world'] as const;
@@ -85,7 +84,7 @@ export const GUPPI_TASK_INSTRUCTIONS = `## Voice & Reply Cadence
 
 export type GuppiPersona = Persona & { color?: string };
 
-export function isGuppiPersona(persona: Pick<PersonaV2, 'name' | 'instructions'>): boolean {
+export function isGuppiPersona(persona: Pick<Persona, 'name' | 'instructions'>): boolean {
   return /\bgupp?[iy]\b/i.test(persona.name) || /\bguppi\b/i.test(persona.instructions);
 }
 
@@ -96,7 +95,7 @@ export interface ApplyGuppiTemplateArgs {
   voice?: VoicePick;
 }
 
-export function applyGuppiTemplate(existing: PersonaV2, args: ApplyGuppiTemplateArgs = {}): PersonaV2 {
+export function applyGuppiTemplate(existing: Persona, args: ApplyGuppiTemplateArgs = {}): Persona {
   const snark = args.snark ?? 'books2to4';
   const character = GUPPI_CHARACTER[snark];
   const instructions = writeInstructions({
