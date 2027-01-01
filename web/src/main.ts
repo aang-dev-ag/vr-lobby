@@ -147,9 +147,9 @@ import { AgentBodies, type BodyRecord, bodyOfCaller, callerOf, freeSpot, frontOf
 import { friendsListenerOf, heardOf, litBody, readTalkPick, talkChoiceOf, type TalkChoice, type TalkPick } from './world/talkAim.ts';
 import { PanelStack } from './scene/panelStack.ts';
 import { hostedPanelSource } from './agentUi/hostedPanelSource.ts';
-import { AgentPanel, type PanelPlace } from './agentUi/agentPanel.ts';
+import type { PanelPlace } from './agentUi/agentPanel.ts';
+import { createHostedAgentPanel } from './agentUi/hostedAgentPanel.ts';
 import { HostedSection } from './agentUi/hostedSection.ts';
-import { LiveReply, PanelNews, askKey, canRestart, type PermissionWish } from './agentUi/hostedView.ts';
 import { blobToBase64 } from './world/base64.ts';
 import { CAPTION_MS, CaptionPanel } from './world/captionPanel.ts';
 import { createRoomUi } from './world/roomUi.ts';
@@ -939,8 +939,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       talk.cancel(active ? 'VR started' : 'VR ended');
       hud.session(active);
       // Behind the headset nobody looks at the page; what the panel does there has to be seen in the room.
-      if (active) aiAskToShow = askKey(aiLink.hostedAgent);
-      syncAiPanel();
+      if (active) hosted.askInVR();
+      hosted.sync();
     },
     onXRReset: () => {
       setStatus('Height and seat recalibrated');
@@ -1360,9 +1360,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     frontKey: () => frontKey(),
     panel: {
       visible: () => aiPanel.visible,
-      unread: () => aiPanelNews.unread,
-      open: (place) => openAiPanel(place),
-      close: () => closeAiPanel(),
+      unread: () => hosted.news.unread,
+      open: (place) => hosted.open(place),
+      close: () => hosted.close(),
     },
     get personas() { return personas; },
     status: (text) => setStatus(text),
@@ -1603,53 +1603,24 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   // --- The agent the bridge itself hosts, and the panel it wrote for this player (protocol/agent-ui.md) ---
 
-  /** The question that is open now, to tell a new one from more news about the same. */
-  let aiAsked: string | null = null;
-  /** The same for the host's own question before a permission mode goes on. */
-  let aiConfirm: string | null = null;
-  /** The player chose the mode: that question comes up where they are looking already. */
-  let aiSwitchPressed = false;
-  /** Its status as last shown among the agents. */
-  let aiHostedStatus: string | null = null;
-  /** What the player answered already: the question is on the panel and on the page. */
-  let aiAnswered: string | null = null;
-  /** The panel was open before a live update or a reload: it comes back where it was as soon as the bridge sends it. */
-  let aiPanelBefore: PanelPlace | null = handoff ? (handoff.state.aiAgent?.panel ?? null) : reloadKept.shown().panel;
-  /** The player asked for the hosted agent to be started again; until the bridge says how it is. */
-  let aiRestarting = false;
-  /** A question to bring in front of the player as soon as they are in VR. */
-  let aiAskToShow: string | null = null;
-  const aiReply = new LiveReply();
-  const aiPanelNews = new PanelNews();
-  const aiHosted = {
-    onStop: () => void aiLink.stopConvo(frontKey() || undefined),
-    onResume: () => void aiLink.resumeConvo(frontKey() || undefined),
-    onRestart: restartAiAgent,
-    onPermission: answerAiPermission,
-    onChangeAction: (action: 'keep' | 'undo') => void aiLink.resolveChange(action),
-    onPermissionMode: (wish: PermissionWish) => {
-      aiSwitchPressed = aiLink.setPermissionMode(wish) && wish.on && wish.id === undefined;
-    },
-    onOpenSession: (id: string | null) => void aiLink.openSession(id),
-    onArchiveSession: (id: string, archived: boolean) => void aiLink.archiveSession(id, archived),
-    onSelectProvider: (id: string) => {
-      aiReply.clear();
-      aiHostedSection.renderReply(aiReply);
-      void aiLink.selectProvider(id);
-    },
-    onSetConfig: (kind: 'model' | 'effort', value: string) => {
-      void aiLink.setAgentConfig(kind, value);
-    },
-  };
-  const aiHostedSection = new HostedSection($('ai-hosted'), aiHosted);
-  const aiPanel = new AgentPanel({
-    ...aiHosted,
-    onCancel: aiHosted.onStop,
-    onInput: (input) => void aiLink.sendUiInput(input),
-    onClose: closeAiPanel,
-    // Written down as it is put down elsewhere: a page can go without saying so.
-  }, { keep: keepAiPanel, moved: () => reloadKept.keepShown(shownNow()) });
-  aiPanel.model.setClosable(false);
+  const hosted = createHostedAgentPanel({
+    link: () => aiLink,
+    frontKey,
+    before: handoff ? (handoff.state.aiAgent?.panel ?? null) : reloadKept.shown().panel,
+    section: (callbacks) => new HostedSection($('ai-hosted'), callbacks),
+    page: { drawer: aiDrawer, chat: aiChat, panelButton: btnAiPanel },
+    gone: () => handedOver,
+    inVR: () => lobbyScene.inVR,
+    pose: () => lobbyScene.getListenerPose(),
+    moved: () => reloadKept.keepShown(shownNow()),
+    pull: (at) => pullPanel('hosted', at),
+    keptShared: () => localScreens.prefs('w-hosted').shared,
+    toggleKeptShare: () => screenControls.control('w-hosted', 'share'),
+    windows: agentWindows,
+    renderAgent: renderAiAgent,
+    renderSessions: renderAiSessions,
+  });
+  const aiPanel = hosted.panel;
   lobbyScene.scene.add(aiPanel.group);
   // The agent's panel and the conversations' windows share the one pointer the scene gives to a panel.
   const changes = new DeferredChangeBoard(handoff !== null, lobbyScene.scene, {
@@ -1665,112 +1636,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   cleanups.push(aiPanel.bindFlatPointer());
   ownMovables = () => [...screenControls.movables(), ...roomUi.movables(), ...readers.movables(), ...personas.movables(), ...voicePicker.movables(), ...keeping.movables(), ...settings.movables(), ...roomVoices.movables(), ...chatPanel.movables(), ...aiPanel.movables(), ...agentWindows.movables()];
 
-  /** Stands the agent's panel where it floats, as a screen of the room that stays there across reloads. */
-  function keepAiPanel(): void {
-    const shared = aiPanel.elements().length > 0;
-    if (!pullPanel('hosted', aiPanel.mesh?.getWorldPosition(new Vector3()) ?? null)) return;
-    // Who saw it keeps seeing it.
-    if (shared !== localScreens.prefs('w-hosted').shared) screenControls.control('w-hosted', 'share');
-    closeAiPanel();
-  }
-
-  function answerAiPermission(id: string, optionId: string | undefined): void {
-    if (id === aiAnswered || !aiLink.answerPermission(id, optionId)) return;
-    aiAnswered = id;
-    aiHostedSection.answered(id);
-  }
-
-  /** Once until the bridge has news of the agent, from whichever of the two buttons. */
-  function restartAiAgent(): void {
-    const agent = aiLink.hostedAgent;
-    if (aiRestarting || !agent || !canRestart(agent) || !aiLink.restartAgent()) return;
-    aiRestarting = true;
-    aiPanel.model.restartSent();
-    renderAiHosted();
-  }
-
-  /** In front of the player, also when it was open somewhere else. */
-  function openAiPanel(place?: PanelPlace): void {
-    aiPanelBefore = null;
-    const { pos, forward } = place
-      ? { pos: new Vector3(...place.head), forward: new Vector3(...place.forward) }
-      : lobbyScene.getListenerPose();
-    aiPanel.model.setClosable(true);
-    aiPanel.open(pos, forward, place?.at);
-    syncAiPanel();
-  }
-
-  function closeAiPanel(): void {
-    agentWindows.panelClosed();
-    aiPanel.close();
-    aiPanel.model.setClosable(false);
-    syncAiPanel();
-  }
-
-  function toggleAiPanel(): void {
-    if (aiPanel.visible) closeAiPanel();
-    else if (aiLink.hostedAgent) openAiPanel();
-  }
-
-  function setAiDrawer(open: boolean): void {
-    const opening = open && aiDrawer.classList.contains('hidden');
-    if (opening) aiHostedSection.shown();
-    aiDrawer.classList.toggle('hidden', !open);
-    // Lines that came while it was hidden could not scroll it, and it follows only from the end.
-    if (opening) aiChat.scrollTop = aiChat.scrollHeight;
-    syncAiPanel();
-  }
-
-  function aiPanelSeen(): boolean {
-    return aiPanel.visible || aiPanel.flatShown;
-  }
-
-  /** The panel is painted for the page only while the page shows it. */
-  function syncAiPanel(): void {
-    if (handedOver) return;
-    const shown = aiLink.hostedAgent !== null && !lobbyScene.inVR && !aiDrawer.classList.contains('hidden');
-    if (shown !== aiPanel.flatShown) aiPanel.flatShown = shown;
-    if (aiPanelSeen()) aiPanelNews.opened();
-    btnAiPanel.textContent = aiPanel.visible ? 'Hide panel in the room' : 'Show panel in the room';
-  }
-
-  function onAiHostedAgent(): void {
-    const agent = aiLink.hostedAgent;
-    agentWindows.hostedAgent(agent);
-    aiRestarting = false;
-    aiPanel.model.setAgent(agent);
-    if (handedOver) return;
-    const ask = agent?.permission?.id ?? null;
-    if (ask !== aiAnswered) aiAnswered = null;
-    if (!agent) {
-      aiReply.clear();
-      aiHostedSection.renderReply(aiReply);
-      if (aiPanel.visible) closeAiPanel();
-    }
-    const confirm = agent?.confirm?.id ?? null;
-    const isNew = (ask !== null && ask !== aiAsked) || (confirm !== null && confirm !== aiConfirm && !aiSwitchPressed);
-    if (confirm !== null) aiSwitchPressed = false;
-    aiAsked = ask;
-    aiConfirm = confirm;
-    if (ask === null && confirm === null) aiAskToShow = null;
-    renderAiHosted();
-    // Whether it runs is also said where the agents are listed, and that list need not change with it.
-    if (agent && agent.status !== aiHostedStatus) renderAiAgent();
-    if (agent?.status !== aiHostedStatus) renderAiSessions();
-    aiHostedStatus = agent?.status ?? null;
-    // The one thing that opens by itself: a question that waits for the answer.
-    if (isNew) {
-      aiAskToShow = askKey(agent);
-      if (!lobbyScene.inVR) setAiDrawer(true);
-    }
-    syncAiPanel();
-  }
-
-  function renderAiHosted(): void {
-    if (!handedOver) aiHostedSection.render(aiLink.hostedAgent, aiLink.agentChange, aiRestarting, aiLink.providers);
-  }
-
-  btnAiPanel.onclick = toggleAiPanel;
+  btnAiPanel.onclick = hosted.toggle;
 
   // --- Rule sets: what the player's agent loaded to run in this page (world/rules/) ---
 
@@ -1847,13 +1713,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       onAgents: renderAiAgent,
       onProviders: (providers) => {
         aiPanel.model.setProviders(providers);
-        renderAiHosted();
+        hosted.render();
       },
-      onHostedAgent: onAiHostedAgent,
+      onHostedAgent: hosted.agentChanged,
       onAgentReply: (reply) => {
         aiPanel.model.agentReply(reply);
         if (reply.thought) agentWindows.thought(reply.text);
-        if (aiReply.add(reply) && !handedOver) aiHostedSection.renderReply(aiReply);
+        hosted.said(reply);
       },
       onSessions: (all) => {
         agentWindows.sessionsChanged();
@@ -1865,14 +1731,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       },
       onAgentChange: (change) => {
         aiPanel.model.setChange(change);
-        renderAiHosted();
+        hosted.render();
       },
-      onUi: (frame) => {
-        aiPanel.model.applyUi(frame);
-        // A bridge that went away takes its panel with it, which is not news.
-        if ('panel' in frame && aiLink.state === 'connected') aiPanelNews.arrived(frame.panel, aiPanelSeen());
-        if ('panel' in frame && aiPanelBefore && aiLink.hostedAgent) openAiPanel(aiPanelBefore);
-      },
+      onUi: hosted.ui,
       takeUiScreenshot,
       onChat: renderAiChat,
       onStatus: (state) => {
@@ -2268,7 +2129,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   $<HTMLButtonElement>('btn-personas').onclick = () => personas.toggle();
   btnAiAgent.onclick = () => {
-    setAiDrawer(aiDrawer.classList.contains('hidden'));
+    hosted.setDrawer(aiDrawer.classList.contains('hidden'));
   };
   btnAiToggle.onclick = () => {
     if (aiOn) {
@@ -2329,7 +2190,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       return;
     }
     setAiPairing(pairing);
-    setAiDrawer(true);
+    hosted.setDrawer(true);
     if (!aiOn) setStatus('Paired with your lobby bridge. Turn personas on in this panel');
   }
   // The link opened in a tab that already shows the lobby changes only the fragment.
@@ -2607,10 +2468,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     settings.update(lobbyScene.getListenerPose().pos, nowMs);
     keeping.update(worldMs, lobbyScene.getListenerPose().pos);
     // The first frames of a session move the player to their seat.
-    if (aiAskToShow !== null && lobbyScene.inVR && lobbyScene.xrFramesRendered > 5) {
-      aiAskToShow = null;
-      openAiPanel();
-    }
+    hosted.showAsk(lobbyScene.inVR && lobbyScene.xrFramesRendered > 5);
     aiPanel.update(worldMs);
     pinned.update(worldMs);
     changes.update(!lobbyScene.inVR || lobbyScene.xrFramesRendered > 5, worldMs);
@@ -3695,7 +3553,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       /** Agents with a body, and the means to give the conversation that is talked to one, for automated tests. */
       actors: { shown: actors.shown(), spawn: (spec: PuppetSpec) => actors.spawn(spec).id, bodies: Object.fromEntries(agentBodies.entries()), without: agentBodies.without, eyeContact: eyeContact.with, windows: agentWindows.diag(), menu: room.arranger.menuFor, call: () => agentWindows.callBody(frontKey()) },
       voice: { speaking: agentVoice.speaking, context: voiceEngine.audioContext?.state ?? null, on: roomVoices.on, friendListens: voiceShare.friendListens, picker: { open: voicePicker.picker.open, choices: voicePicker.picker.choices, model: voicePicker.picker.model(), actions: voicePicker.picker.actions, bridge: aiLink.voices.state } },
-      hosted: { agent: aiLink.hostedAgent, change: aiLink.agentChange, panel: aiPanel.visible, unread: aiPanelNews.unread },
+      hosted: { agent: aiLink.hostedAgent, change: aiLink.agentChange, panel: aiPanel.visible, unread: hosted.news.unread },
       video: { sources: aiLink.video.sources.map((s) => s.id), wanted: aiLink.video.wanted, shown: localScreens.all.some((s) => s.forwarded) },
       ids: Array.from(world.store.entities(), (e) => e.id),
       caption: captionPanel.visible,
