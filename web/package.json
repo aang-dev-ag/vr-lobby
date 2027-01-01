@@ -12,6 +12,7 @@
     "check:deps": "node scripts/check-deps.mjs",
     "check:bundle": "node scripts/check-bundle.mjs",
     "check:perf": "node scripts/check-perf.mjs",
+    "check:vr": "node scripts/check-vr.mjs",
     "bench:avatar": "node scripts/bench-avatar.mjs",
     "test": "vitest run",
     "check:hygiene": "node ../scripts/check-hygiene.mjs"
