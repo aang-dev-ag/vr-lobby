@@ -187,11 +187,7 @@ export function createKeeping(page: KeepingPage) {
       together = false;
       window_?.show([]);
       page.personas().compare(false);
-      if (room) {
-        room.follows = false;
-        room.skip = new Set();
-        room.hold(false);
-      }
+      room?.parted();
     },
     update(nowMs: number, head: THREE.Vector3): void {
       room?.update(nowMs);

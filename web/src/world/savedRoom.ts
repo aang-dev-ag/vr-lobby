@@ -74,6 +74,16 @@ export class RoomKeeper {
    */
   follows = false;
   /**
+   * The host has gone, a reload or for good, and this page followed it: where each thing stood here when it
+   * went, that differed from what is kept of it. Such a place is what the host's page last showed, a moving
+   * part caught in the middle of its way, and the host wrote down its own as it left. Written down here as
+   * well, the two were changes that did not see each other, and a player was asked to pick between two places
+   * nobody chose. A thing is written down again once it is moved from there. Null while that does not apply.
+   */
+  private asLeft: Map<string, Pick<EntitySpec, 'pos' | 'rot'>> | null = null;
+  /** The places in `asLeft` are yet to be taken, once what the host was moving has stopped. */
+  private leaving = false;
+  /**
    * The room the live world shows (rooms/roomIds.ts). Only its things are saved from the world and put back
    * into it; those of the other rooms are kept as they were left, under keys of their own.
    */
@@ -179,6 +189,18 @@ export class RoomKeeper {
     this.held = on;
   }
 
+  /** The friend's page is gone. One that followed it leaves what it last showed as it is kept (`asLeft`). */
+  parted(): void {
+    if (this.follows) {
+      this.asLeft = new Map();
+      this.leaving = true;
+      this.restart = true;
+    }
+    this.follows = false;
+    this.skip = new Set();
+    this.held = false;
+  }
+
   /**
    * The two copies differ in these things, until a player picks. The live room shows the host's side, so the
    * host goes on saving it: left out, as it once was, whatever was done to such a thing since was gone with
@@ -198,6 +220,8 @@ export class RoomKeeper {
       for (const { id } of [...world.entities()]) if (this.saved.get(this.key(id))?.gone) world.remove(id);
     }
     this.held = false;
+    this.asLeft = null;
+    this.leaving = false;
   }
 
   /** For a host whose friend does not compare: the room as it is now is the host's to save. */
@@ -235,14 +259,29 @@ export class RoomKeeper {
    */
   savePoses(): void {
     if (this.held || this.away || !this.world) return;
+    const leaving = this.leaving;
+    this.leaving = false;
     for (const entity of this.world.entities()) {
       if (this.skip.has(this.key(entity.id))) continue;
       const simulated = entity.body?.type === 'dynamic';
       if (this.follows && !simulated) continue;
       const before = this.saved.get(this.key(entity.id));
       // A thing that was never saved is not saved for having been carried: it is not ours to keep.
-      if (before?.entity ? movedFrom(before.entity, entity) : simulated) this.save(entity);
+      if (!(before?.entity ? movedFrom(before.entity, entity) : simulated)) continue;
+      if (!simulated && this.leftThere(entity, leaving)) continue;
+      this.save(entity);
     }
+  }
+
+  /** Whether a thing still stands where the host's page last showed it (`asLeft`), which is not written down. */
+  private leftThere(entity: WorldEntity, leaving: boolean): boolean {
+    const left = this.asLeft;
+    if (!left) return false;
+    if (leaving) left.set(entity.id, { pos: [...entity.pos], rot: [...entity.rot] });
+    const there = left.get(entity.id);
+    if (there && !movedFrom(there as EntitySpec, entity)) return true;
+    left.delete(entity.id);
+    return false;
   }
 
   /** Once a frame. */
@@ -251,7 +290,12 @@ export class RoomKeeper {
   private movedAt = 0;
   /** Something moved since the places were last written down. */
   private unsaved = false;
+  /** The host was found gone since the frame before. */
+  private restart = false;
   update(nowMs: number): void {
+    // What the host was moving comes to a stop first: the time until the places are next written down starts over.
+    if (this.restart) this.posesAt = nowMs;
+    this.restart = false;
     const rev = this.world?.poseRevision ?? -1;
     if (rev !== this.poseRev) {
       this.poseRev = rev;
