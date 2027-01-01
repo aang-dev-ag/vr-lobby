@@ -2,31 +2,23 @@
  * The two pages' talk about personas (docs/PERSONAS.md §5): JSON messages in chunks over the one
  * control message `persona`, and nothing of the other side's is taken before it proved its key.
  */
-import { PERSONA_CHUNK_CHARS } from '../protocol/controlMessages.ts';
+import { createJoiner, MAX_MESSAGE_CHARS, pieces, type Chunk } from '../protocol/chunks.ts';
 import { createPacer, PaceError, type Line, type Pace, type Pacer } from './paced.ts';
 import { proofText, personId, verifyProof, base64url, type PersonKey } from './identity.ts';
-import { isObject, type PeerMessage } from './types.ts';
+import { type PeerMessage, readPeerMessage } from './messages.ts';
 
 export const PERSONA_PROTOCOL = 2;
 const MIN_PERSONA_PROTOCOL = PERSONA_PROTOCOL - 1;
-export const CHUNK_CHARS = PERSONA_CHUNK_CHARS;
-const MAX_MESSAGE_CHARS = 8 * 1024 * 1024;
-const MAX_PARTS = Math.ceil(MAX_MESSAGE_CHARS / CHUNK_CHARS);
-const MAX_PENDING = 4;
 /** A message whose pieces stopped coming for this long is taken to have been given up (paced.ts: stallMs). */
 const RECEIVING_MS = 20_000;
 /**
  * The size of the pieces of what is paced: small, so that little is queued, yet large enough that the
- * longest recording stays within MAX_PARTS of a receiver of any build.
+ * longest recording stays within the parts of a receiver of any build.
  */
 export const PACED_CHUNK_CHARS = 20 * 1024;
 
-export interface PersonaChunk {
+export interface PersonaChunk extends Chunk {
   type: 'persona';
-  id: number;
-  part: number;
-  parts: number;
-  data: string;
 }
 
 export interface Friend {
@@ -62,7 +54,7 @@ export function createPersonaPeer(opts: PersonaPeerOptions) {
   let version = PERSONA_PROTOCOL;
   let proven = false;
   let greeted = false;
-  const pending = new Map<number, { parts: string[]; got: number; size: number }>();
+  const incoming = createJoiner();
   /** When a piece of a message that is not whole yet last came. */
   let pieceAt = -Infinity;
   /** One at a time, in the order they came: checking a proof takes a while. */
@@ -72,13 +64,11 @@ export function createPersonaPeer(opts: PersonaPeerOptions) {
     const text = JSON.stringify(message);
     if (text.length > MAX_MESSAGE_CHARS) return;
     const id = ++serial;
-    const parts = Math.max(1, Math.ceil(text.length / CHUNK_CHARS));
-    for (let part = 0; part < parts; part++) {
-      opts.send({ type: 'persona', id, part, parts, data: text.slice(part * CHUNK_CHARS, (part + 1) * CHUNK_CHARS) });
-    }
+    const all = pieces(text);
+    all.forEach((data, part) => opts.send({ type: 'persona', id, part, parts: all.length, data }));
   };
 
-  /** One large message at a time: a receiver keeps only MAX_PENDING that are not whole. */
+  /** One large message at a time: a receiver keeps only a few that are not whole. */
   let large: Promise<void> = Promise.resolve();
 
   /** The control channel as what is paced sees it. */
@@ -92,14 +82,13 @@ export function createPersonaPeer(opts: PersonaPeerOptions) {
     const text = JSON.stringify(message);
     if (text.length > MAX_MESSAGE_CHARS) throw new Error('That is too large to send.');
     const id = ++serial;
-    const parts = Math.max(1, Math.ceil(text.length / PACED_CHUNK_CHARS));
+    const all = pieces(text, PACED_CHUNK_CHARS);
     let sent = 0;
-    const chunk = (part: number, data: string): void => opts.send({ type: 'persona', id, part, parts, data });
+    const chunk = (part: number, data: string): void => opts.send({ type: 'persona', id, part, parts: all.length, data });
     try {
-      for (let part = 0; part < parts; part++) {
+      for (const [part, data] of all.entries()) {
         const wait = pacer.turn();
         if (wait) await wait;
-        const data = text.slice(part * PACED_CHUNK_CHARS, (part + 1) * PACED_CHUNK_CHARS);
         chunk(part, data);
         sent = part + 1;
         pacer.sent(data.length);
@@ -107,7 +96,7 @@ export function createPersonaPeer(opts: PersonaPeerOptions) {
     } catch (err) {
       // Empty pieces for the rest: a receiver of any build then has all it was told of, finds that it
       // cannot be read, and lets go of it.
-      if (sent > 0) for (let part = sent; part < parts; part++) chunk(part, '');
+      if (sent > 0) for (let part = sent; part < all.length; part++) chunk(part, '');
       throw err;
     }
   };
@@ -157,7 +146,7 @@ export function createPersonaPeer(opts: PersonaPeerOptions) {
 
   const take = async (message: PeerMessage): Promise<void> => {
     if (message.t === 'hello') {
-      if (typeof message.key !== 'string' || typeof message.nonce !== 'string' || typeof message.v !== 'number' || !Number.isFinite(message.v) || message.v < MIN_PERSONA_PROTOCOL) return;
+      if (message.v < MIN_PERSONA_PROTOCOL) return;
       // Once per connection: a second key is not believed.
       if (theirs && theirs.key !== message.key) return;
       // A new nonce: their page was renewed and knows nothing any more, so both prove themselves again.
@@ -171,7 +160,7 @@ export function createPersonaPeer(opts: PersonaPeerOptions) {
     }
     if (message.t === 'proof') {
       const prints = opts.fingerprints();
-      if (proven || !theirs || prints.length === 0 || typeof message.sig !== 'string') return;
+      if (proven || !theirs || prints.length === 0) return;
       if (!(await verifyProof(theirs.key, proofText(nonce, prints, theirs.key), message.sig))) return;
       proven = true;
       opts.onProven({ key: await personId(theirs.key), version });
@@ -189,7 +178,7 @@ export function createPersonaPeer(opts: PersonaPeerOptions) {
     },
     /** Something large of theirs is arriving in pieces; one that stopped coming does not count for long. */
     get receiving(): boolean {
-      return pending.size > 0 && Date.now() - pieceAt < RECEIVING_MS;
+      return incoming.waiting && Date.now() - pieceAt < RECEIVING_MS;
     },
     /** Starts, or starts again after this page was renewed. */
     hello,
@@ -204,27 +193,9 @@ export function createPersonaPeer(opts: PersonaPeerOptions) {
     },
     sendLive,
     receive(chunk: PersonaChunk): Promise<void> {
-      const { id, part, parts, data } = chunk;
-      if (!(parts >= 1 && parts <= MAX_PARTS && part >= 0 && part < parts) || data.length > CHUNK_CHARS) return queue;
-      let message = pending.get(id);
-      if (!message) {
-        if (pending.size >= MAX_PENDING) pending.delete(pending.keys().next().value!);
-        pending.set(id, (message = { parts: new Array<string>(parts), got: 0, size: 0 }));
-      }
-      if (message.parts.length !== parts || message.parts[part] !== undefined) return queue;
-      message.parts[part] = data;
-      message.got++;
-      if (parts > 1) pieceAt = Date.now();
-      if (message.got < parts) return queue;
-      pending.delete(id);
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(message.parts.join(''));
-      } catch {
-        return queue;
-      }
-      if (!isObject(parsed) || typeof parsed.t !== 'string') return queue;
-      queue = queue.then(() => take(parsed as unknown as PeerMessage)).catch((err: unknown) => console.warn('[vr-lobby] a persona message failed:', err));
+      if (chunk.parts > 1) pieceAt = Date.now();
+      const message = readPeerMessage(incoming.take(chunk));
+      if (message) queue = queue.then(() => take(message)).catch((err: unknown) => console.warn('[vr-lobby] a persona message failed:', err));
       return queue;
     },
   };

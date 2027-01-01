@@ -2,16 +2,17 @@
  * What the page's own host told of: conversations of no persona, which become instances of "Helper", and
  * instances that were in the room when the page was left, which come back.
  */
-import type { PageMessage, Persona } from '../world/linkFrames.ts';
-import type { AdoptFrame, PersonaV2, StartWish } from './instances.ts';
+import type { PageMessage } from '../world/linkFrames.ts';
+import type { Persona } from './messages.ts';
+import type { AdoptFrame, StartWish } from './instances.ts';
 import type { PersonaStore } from './store.ts';
 import type { PanelModel } from './view.ts';
 
 export function createTakeUp(deps: {
   model: PanelModel;
   store: PersonaStore;
-  save: (persona: PersonaV2) => void;
-  forBridge: (persona: PersonaV2) => Persona;
+  save: (persona: Persona) => void;
+  forBridge: (persona: Persona) => Persona;
   sendBridge: (frame: PageMessage) => boolean;
   start: (persona: Persona, wish: StartWish) => void;
 }) {
@@ -27,15 +28,15 @@ export function createTakeUp(deps: {
     for (const offer of plain) {
       if (adopted.has(offer) || !model.me || !model.mine?.agents.some((o) => o.id === offer)) continue;
       const id = `helper-${offer.toLowerCase().replace(/[^a-z0-9_-]/g, '')}`.slice(0, 24);
-      let helper = store.get(id) as PersonaV2 | null;
+      let helper = store.get(id);
       if (!helper) {
         if (store.full()) continue;
         save({ id, rev: 0, name: 'Helper', instructions: '', agent: { owner: model.me, offer }, room_tools: model.mine.room_tools.map((g) => g.id), mcp: [] });
-        helper = store.get(id) as PersonaV2 | null;
+        helper = store.get(id);
       }
       if (!helper) continue;
       adopted.add(offer);
-      const frame: AdoptFrame = { type: 'persona.adopt', persona: deps.forBridge(helper) as PersonaV2 };
+      const frame: AdoptFrame = { type: 'persona.adopt', persona: deps.forBridge(helper) };
       deps.sendBridge(frame as unknown as PageMessage);
     }
     // In the order they were made, not the last changed first: what stands longest stays so (keys end in a number).

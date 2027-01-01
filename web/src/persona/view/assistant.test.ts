@@ -2,12 +2,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { permissionChoice } from '../../agentUi/permissionModes.ts';
 import type { UiContent, UiElement } from '../../ui/elements.ts';
-import type { PersonaV2 } from '../instances.ts';
+import type { Persona } from '../messages.ts';
 import { personaPanel, loadAssistantPage } from '../view.ts';
 import { assistantPage } from './assistant.ts';
 import type { PanelActions, PanelModel } from './model.ts';
 
-const assistant: PersonaV2 = {
+const assistant: Persona = {
   id: 'player-assistant', rev: 1, name: 'Assistant', instructions: 'The lobby’s own words.',
   agent: { owner: 'self', offer: 'claude', model: 'opus' }, room_tools: [], mcp: [],
 };
@@ -57,7 +57,7 @@ describe('the Assistant’s page', () => {
     named(page, 'high').press!();
     named(page, 'Its usual model').press!();
     named(page, 'Codex').press!();
-    expect(asked.edit.mock.calls.map(([p]) => (p as PersonaV2).agent)).toEqual([
+    expect(asked.edit.mock.calls.map(([p]) => (p as Persona).agent)).toEqual([
       { owner: 'self', offer: 'claude', model: 'haiku' },
       { owner: 'self', offer: 'claude', model: 'opus', effort: 'high' },
       { owner: 'self', offer: 'claude' },

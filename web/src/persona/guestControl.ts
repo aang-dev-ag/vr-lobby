@@ -3,10 +3,8 @@
  * on the computer that runs them it passes their wishes to the own host and tells them what came of it, on
  * the other side it asks and keeps what was told.
  */
-import { readGuestChat, readGuestInstances, type GuestFrame, type GuestInstance, type GuestOp, type HistoryMessage } from './guestInstances.ts';
-import type { PersonaV2 } from './instances.ts';
-import type { PeerMessage } from './types.ts';
-import { readPersona } from './types.ts';
+import type { GuestFrame, HistoryMessage } from './guestInstances.ts';
+import type { PeerMessage, GuestInstance, GuestOp, PeerMessageOf, Persona } from './messages.ts';
 import type { PanelModel } from './view/model.ts';
 
 const POLL_MS = 1500;
@@ -18,9 +16,9 @@ export interface GuestControlDeps {
   sendLarge: (message: PeerMessage) => Promise<void> | undefined;
   toHost: (frame: GuestFrame) => void;
   /** The persona another page named is kept, so that the own host can ask about it. */
-  keep: (persona: PersonaV2) => void;
-  forHost: (persona: PersonaV2) => PersonaV2;
-  forPeer: (persona: PersonaV2) => PersonaV2;
+  keep: (persona: Persona) => void;
+  forHost: (persona: Persona) => Persona;
+  forPeer: (persona: Persona) => Persona;
   /** Whether the window shows. */
   watching: () => boolean;
   render: () => void;
@@ -53,19 +51,16 @@ export function createGuestControl(deps: GuestControlDeps) {
     },
 
     /** From the friend's page, about an instance of theirs here. */
-    wished(message: Extract<PeerMessage, { t: 'instance' }>): void {
-      const { op, convo } = message;
+    wished(message: PeerMessageOf<'instance'>): void {
+      const { op, persona, convo } = message;
       // An older host has no instances, and would not know the frame.
       if (model.putAway === null) return;
       if (op === 'add') {
-        const persona = readPersona(message.persona);
         if (!persona) return;
         deps.keep(persona);
         return deps.toHost({ type: 'persona.guest', op, persona: deps.forHost(persona) });
       }
-      if ((op === 'back' || op === 'away' || op === 'delete' || op === 'read') && typeof convo === 'string') {
-        deps.toHost({ type: 'persona.guest', op, instance: convo.slice(0, 64) });
-      }
+      if (convo !== undefined) deps.toHost({ type: 'persona.guest', op, instance: convo });
     },
 
     /** The own host's answer to a `read`. */
@@ -74,18 +69,17 @@ export function createGuestControl(deps: GuestControlDeps) {
     },
 
     /** From the page that runs them: what is this player's there, and a conversation that was asked for. */
-    listed(yours: unknown): void {
-      model.yours = readGuestInstances(yours);
+    listed(yours: GuestInstance[] | null): void {
+      model.yours = yours;
     },
-    told(message: Extract<PeerMessage, { t: 'chat' }>): void {
-      const chat = readGuestChat(message as unknown as Record<string, unknown>);
-      if (!chat || JSON.stringify(chat) === JSON.stringify(model.theirChat)) return;
+    told({ t: _t, ...chat }: PeerMessageOf<'chat'>): void {
+      if (JSON.stringify(chat) === JSON.stringify(model.theirChat)) return;
       model.theirChat = chat;
       deps.render();
     },
 
     /** A press in the window. */
-    press(op: Exclude<GuestOp, 'read'>, of: PersonaV2 | string): void {
+    press(op: Exclude<GuestOp, 'read'>, of: Persona | string): void {
       deps.send(typeof of === 'string' ? { t: 'instance', op, convo: of } : { t: 'instance', op, persona: deps.forPeer(of) });
     },
 

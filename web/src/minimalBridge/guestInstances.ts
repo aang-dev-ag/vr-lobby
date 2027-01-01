@@ -2,8 +2,9 @@
  * What the other player does with their own instances on this computer (personas.ts). Only those that
  * were started at their asking are theirs, and what starts one is the same question as any other start.
  */
-import { MAX_GUEST_LINE, MAX_GUEST_LINES, type GuestFrame, type GuestLine, type GuestState, type HistoryMessage } from '../persona/guestInstances.ts';
-import type { PersonaV2, PutAway, StartWish } from '../persona/instances.ts';
+import type { GuestFrame, HistoryMessage } from '../persona/guestInstances.ts';
+import { type GuestLine, type GuestState, MAX_GUEST_LINE, MAX_GUEST_LINES, type Persona } from '../persona/messages.ts';
+import type { PutAway, StartWish } from '../persona/instances.ts';
 import type { ServiceStore } from '../services/store.ts';
 import type { Person } from '../world/linkFrames.ts';
 
@@ -20,7 +21,7 @@ export interface GuestDeps {
   stage: GuestStage | undefined;
   friend: () => Person | null;
   /** Asks for a start on the friend's behalf. */
-  ask: (persona: PersonaV2, wish: StartWish) => Promise<void>;
+  ask: (persona: Persona, wish: StartWish) => Promise<void>;
   /** Takes the instance out of the room. */
   takeOff: (convo: string) => void;
   tellState: () => void;

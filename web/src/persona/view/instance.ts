@@ -1,9 +1,9 @@
 /** One instance: whether its persona has changed since, and what it remembers. */
 import { Button, Card, Item, Text, Toggle, Window, type UiContent, type UiElement } from '../../ui/elements.ts';
-import type { PersonaV2 } from '../instances.ts';
+import type { Persona } from '../messages.ts';
 import { deleteConfirm, field, side, type PanelActions, type PanelModel, type Screen } from './model.ts';
 
-export function instance(m: PanelModel, a: PanelActions, p: PersonaV2, at: Extract<Screen, { at: 'instance' }>): UiContent | null {
+export function instance(m: PanelModel, a: PanelActions, p: Persona, at: Extract<Screen, { at: 'instance' }>): UiContent | null {
   const run = m.running.find((r) => r.id === p.id && r.convo === at.convo);
   const away = run ? undefined : m.putAway?.find((x) => x.instance === at.convo);
   const name = run?.name ?? away?.name;

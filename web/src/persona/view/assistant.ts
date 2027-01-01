@@ -5,7 +5,7 @@
  */
 import { Button, Card, Text, Window, ownerOnly, type BarButton, type UiContent, type UiElement } from '../../ui/elements.ts';
 import type { Grant } from '../../world/linkFrames.ts';
-import type { PersonaV2 } from '../instances.ts';
+import type { Persona } from '../messages.ts';
 import { chosen, grid, type PanelActions, type PanelModel, type Screen, type Tab } from './model.ts';
 import { permissionPicker } from './permissions.ts';
 import { allowed, room } from './persona.ts';
@@ -16,11 +16,11 @@ type Shown = Exclude<Tab, 'who'>;
  * Each choice is the owner's alone to press: it is kept in their browser, and their Assistant comes on it
  * without a question when they speak to an empty room.
  */
-function runsOn(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
+function runsOn(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
   const agents = m.mine?.agents ?? [];
   const agent = agents.find((o) => o.id === p.agent.offer);
   const { owner } = p.agent;
-  const on = (pick: Omit<PersonaV2['agent'], 'owner'>): void => a.edit({ ...p, agent: { owner, ...pick } });
+  const on = (pick: Omit<Persona['agent'], 'owner'>): void => a.edit({ ...p, agent: { owner, ...pick } });
   const out: UiElement[] = [
     Text('Kept in this browser. The next Assistant runs on what you choose; one in the room takes a new model or effort at once where its agent can.', 'muted'),
     Card('Agent', [
@@ -54,7 +54,7 @@ function runsOn(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
   return out;
 }
 
-export function assistantPage(m: PanelModel, a: PanelActions, p: PersonaV2, at: Extract<Screen, { at: 'edit' }>): UiContent {
+export function assistantPage(m: PanelModel, a: PanelActions, p: Persona, at: Extract<Screen, { at: 'edit' }>): UiContent {
   const tab: Shown = at.tab === 'allowed' || at.tab === 'room' ? at.tab : 'brain';
   const here = m.running.filter((r) => r.id === p.id).length;
   const chip = (id: Shown, label: string): BarButton => ({

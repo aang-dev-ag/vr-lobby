@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { PersonaV2 } from '../../persona/instances.ts';
+import type { Persona } from '../../persona/messages.ts';
 import { memoryBackend } from '../../store/db.ts';
 import { createStore } from '../../store/store.ts';
 import type { Manifest } from '../wire.ts';
 import { createAgentSetup } from './inspect.ts';
 import { closeSetup, launchSetup, openSetup, record, wire } from './setup.ts';
 
-const scout: PersonaV2 = { id: 'scout', rev: 2, name: 'Scout', instructions: 'Be curious.', agent: { owner: 'me', offer: 'claude' }, room_tools: ['world'], mcp: [] };
+const scout: Persona = { id: 'scout', rev: 2, name: 'Scout', instructions: 'Be curious.', agent: { owner: 'me', offer: 'claude' }, room_tools: ['world'], mcp: [] };
 const setupOf = (pageEnv: boolean) =>
   createAgentSetup({
     manifest: () => ({ executables: [{ id: 'claude', kind: 'stdio-lines', ...(pageEnv ? { page_env: true } : {}) }], endpoints: [], video: [] }) as unknown as Manifest,

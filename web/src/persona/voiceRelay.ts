@@ -10,7 +10,7 @@
  */
 import { CLIP_RATE } from '../audio/clip.ts';
 import type { TalkStream } from '../world/agentTalk.ts';
-import type { PeerMessage } from './types.ts';
+import type { PeerMessage } from './messages.ts';
 
 /** What one message between the pages can carry, with room to spare. It goes in paced pieces (paced.ts). */
 export const MAX_VOICE_SEC = 120;
@@ -224,13 +224,10 @@ export function createVoiceSender(send: (message: VoiceMessage, signal: AbortSig
         },
       };
     },
-    answered(message: HeardMessage): void {
+    answered({ t: _t, req, again, ...answer }: HeardMessage): void {
       // Its parts did not all get there: the whole of it goes.
-      if (message.again === true) return waiting.get(message.req)?.go();
-      waiting.get(message.req)?.done({
-        ...(typeof message.text === 'string' ? { text: message.text } : {}),
-        ...(typeof message.error === 'string' ? { error: message.error.slice(0, 200) } : {}),
-      });
+      if (again) return waiting.get(req)?.go();
+      waiting.get(req)?.done(answer);
     },
     /** Their page is there, new or again: it has nothing of what was on its way, so that goes again. */
     again(): void {
@@ -346,7 +343,6 @@ export function createVoiceHearer(opts: VoiceHearerOptions) {
       return spoken;
     },
     async hear({ req, id, body, audio }: VoiceMessage): Promise<void> {
-      if (typeof req !== 'string' || typeof id !== 'string' || typeof body !== 'string') return;
       const before = answered.get(req);
       if (before?.text !== undefined) return opts.answer(before);
       // The whole of one that came in parts: the parts are not needed, and it is written down once.
@@ -364,7 +360,6 @@ export function createVoiceHearer(opts: VoiceHearerOptions) {
     },
     /** A part of one that is being spoken. Nothing is given to the persona before the last, and only if none was missing. */
     part({ req, id, body, n, audio, end }: VoicePartMessage): void {
-      if (typeof req !== 'string' || typeof id !== 'string' || typeof body !== 'string' || !Number.isInteger(n) || n < 0) return;
       if (end === 'dropped') {
         close(req);
         return unwrite(req);

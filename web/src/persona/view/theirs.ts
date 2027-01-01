@@ -1,12 +1,11 @@
 /** One of this player's instances that runs on the other player's computer: what was said, and what to do with it. */
 import { Button, Text, Window, type UiContent, type UiElement } from '../../ui/elements.ts';
-import type { GuestState } from '../guestInstances.ts';
-import type { PersonaV2 } from '../instances.ts';
+import type { GuestState, Persona } from '../messages.ts';
 import { deleteConfirm, field, type PanelActions, type PanelModel, type Screen } from './model.ts';
 
 const DOING: Partial<Record<GuestState, string>> = { working: 'Working', starting: 'Starting', error: 'Stopped with a fault' };
 
-export function theirs(m: PanelModel, a: PanelActions, p: PersonaV2, at: Extract<Screen, { at: 'theirs' }>): UiContent | null {
+export function theirs(m: PanelModel, a: PanelActions, p: Persona, at: Extract<Screen, { at: 'theirs' }>): UiContent | null {
   const one = m.yours?.find((x) => x.id === p.id && x.convo === at.convo);
   if (!one || !m.friend) return null;
   const whose = m.friend.name;

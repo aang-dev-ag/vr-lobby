@@ -90,8 +90,10 @@ One control message, which builds without personas drop:
 ```
 
 `data` joined over the parts is one JSON message `m` (at most 8 MiB in all). This protocol has its own version,
-**1**, in the first message, `hello`; both sides use the lower one. Personas add nothing to the peer protocol's own
-version number.
+**2**, in the first message, `hello`; both sides use the lower one. To a page that speaks 1, a persona goes without
+`color` and `agent.effort`, and an offer without `efforts`. Personas add nothing to the peer protocol's own
+version number. Each message is described once, in [messages.ts](../web/src/persona/messages.ts), from which
+[persona-messages.schema.json](../protocol/persona-messages.schema.json) is generated.
 
 | `m.t` | Fields | Meaning |
 |---|---|---|

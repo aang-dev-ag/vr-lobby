@@ -1,18 +1,7 @@
 /** What the two pages say about services, and what a new persona starts with (docs/SERVICES.md). */
-import type { OffersV2 } from '../persona/instances.ts';
+import type { Offers } from '../persona/messages.ts';
 import type { BridgeConfig } from '../world/bridgeSettings.ts';
 import { offerId, serviceKey, services, type Default, type Named, type ServiceStore } from './store.ts';
-
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-/** The friend's speech to text, as their page said it: untrusted in shape, so read field by field. */
-export function readStt(value: unknown): Named[] {
-  return (Array.isArray(value) ? value : []).slice(0, 16).flatMap((o) =>
-    isObject(o) && typeof o.id === 'string' && /^[A-Za-z0-9_-]{1,24}$/.test(o.id) && typeof o.name === 'string'
-      ? [{ id: o.id, name: o.name.replace(/[\p{Cc}\s]+/gu, ' ').trim().slice(0, 80) }]
-      : [],
-  );
-}
 
 /** The options of a setting of the bridge client that stand for a service: `<protocol>:<source>`. */
 export function sourcesOf(config: BridgeConfig | null | undefined, key: 'stt' | 'tts'): Array<{ value: string; source: string }> {
@@ -29,9 +18,9 @@ export function sharedStt(config: BridgeConfig | null | undefined, store: Servic
 
 export interface PersonaSides {
   me: string | null;
-  mine: OffersV2 | null;
+  mine: Offers | null;
   friend: string | null;
-  theirs: OffersV2 | null;
+  theirs: Offers | null;
 }
 
 interface Pick {
@@ -43,7 +32,7 @@ interface Pick {
 
 /** The agent and voice a new persona starts with: this player's defaults where they are there now. */
 export function personaDefaults(sides: PersonaSides, store: ServiceStore = services): { agent: Pick | null; voice: Pick | null } {
-  const of = (chosen: Default): { owner: string; offers: OffersV2 } | null => {
+  const of = (chosen: Default): { owner: string; offers: Offers } | null => {
     const owner = chosen.side === 'mine' ? sides.me : sides.friend;
     const offers = chosen.side === 'mine' ? sides.mine : sides.theirs;
     return owner && offers ? { owner, offers } : null;

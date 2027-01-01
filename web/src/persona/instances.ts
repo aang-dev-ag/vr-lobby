@@ -3,7 +3,8 @@
  * (minimalBridge/personas.ts) says and takes, on top of the `persona.*` frames.
  */
 import type { PermissionChoice } from '../agentUi/permissionModes.ts';
-import type { AgentOffer, AgentPick, BridgeMessage, Offers, PageMessage, Persona } from '../world/linkFrames.ts';
+import type { BridgeMessage, PageMessage } from '../world/linkFrames.ts';
+import type { AgentPick, Persona } from './messages.ts';
 
 /** What a refreshed instance takes along from the one it replaces. */
 export interface Bring {
@@ -44,27 +45,6 @@ export interface StartWish {
   instead?: string[];
 }
 
-/**
- * Step 7 / persona protocol 2 extensions (`docs/AGENT-LAYERS.md` §8). Kept here, on top of the
- * `world/linkFrames.ts` types.
- */
-export interface AgentOfferExt {
-  efforts?: string[];
-}
-
-export interface AgentPickExt {
-  effort?: string;
-}
-
-export interface PersonaV2Fields {
-  color?: string;
-}
-
-export type AgentOfferV2 = AgentOffer & AgentOfferExt;
-export type AgentPickV2 = AgentPick & AgentPickExt;
-export type PersonaV2 = Omit<Persona, 'agent'> & { agent: AgentPickV2 } & PersonaV2Fields;
-export type OffersV2 = Omit<Offers, 'agents'> & { agents: AgentOfferV2[] };
-
 export interface ApprovalPromptExt {
   /** Whether the owner can choose a permission mode for it right in the approval window. */
   can_choose_mode?: true;
@@ -81,7 +61,7 @@ export interface ModeGrant {
 export interface PutAway {
   instance: string;
   /** As it was spawned, which is what comes back. */
-  persona: PersonaV2;
+  persona: Persona;
   name: string;
   /** What its conversation is about. */
   title: string;
@@ -100,7 +80,7 @@ export interface RenameFrame {
 /** Makes the conversations of no persona, which ran on `persona`'s offer, instances of it. */
 export interface AdoptFrame {
   type: 'persona.adopt';
-  persona: PersonaV2;
+  persona: Persona;
 }
 
 /** The notes one instance keeps, for its owner to read. */
@@ -114,7 +94,7 @@ export interface InstanceMemory {
 export interface InstanceState {
   put_away?: PutAway[];
   /** The default assistant as it would be started now; absent while there is no agent for it. */
-  assistant?: PersonaV2;
+  assistant?: Persona;
   /** The permission mode the owner allowed the Assistant, as it would be started now; without one it asks. */
   assistant_mode?: string;
   /** The permission modes of this player's agents, by offer, for the owner to choose among. */
@@ -178,7 +158,7 @@ export interface SetPermissionsFrame {
  */
 export interface AssistantFrame {
   type: 'persona.assistant';
-  agent: Omit<AgentPickV2, 'owner'>;
+  agent: Omit<AgentPick, 'owner'>;
 }
 
 /** "Scout", "Scout 2": instances of one persona are told apart by their number. */

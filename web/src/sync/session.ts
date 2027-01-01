@@ -5,28 +5,20 @@
  * changes that crossed on the way are settled without asking, the host's standing. Messages go over the
  * control channel as `sync`, in chunks. No DOM here.
  */
-import { PERSONA_CHUNK_CHARS } from '../protocol/controlMessages.ts';
+import { createJoiner, MAX_MESSAGE_CHARS, pieces, type Chunk } from '../protocol/chunks.ts';
 import type { Collection } from '../store/store.ts';
 import { bury, canonical, conflicts, merge, observe, pick, removed, same, valuesOf, type Entry, type Item } from './ledger.ts';
+import { readSyncMessage, type SyncMessage } from './messages.ts';
 import type { Source } from './sources.ts';
 
 /** Its own version number; the older side's is used (AGENTS.md). */
 export const SYNC_PROTOCOL = 1;
-const MAX_MESSAGE_CHARS = 8 * 1024 * 1024;
-const MAX_PARTS = Math.ceil(MAX_MESSAGE_CHARS / PERSONA_CHUNK_CHARS);
 const MAX_ENTRIES = 4096;
 const SEND_AFTER_MS = 500;
 
-export interface SyncChunk {
+export interface SyncChunk extends Chunk {
   type: 'sync';
-  id: number;
-  part: number;
-  parts: number;
-  data: string;
 }
-
-/** `again`: sent by a build that took over the page while the two were together, which is no new meeting. */
-type Message = { t: 'hello'; v: number; kinds: string[]; reply?: true; again?: true } | { t: 'state'; kind: string; entries: Record<string, Entry> };
 
 export interface Conflict {
   kind: string;
@@ -59,16 +51,6 @@ export interface SessionOptions {
   onConflicts?: (all: Conflict[]) => void;
 }
 
-const isVersion = (v: unknown): boolean => !!v && typeof v === 'object' && Object.values(v).every((n) => Number.isSafeInteger(n) && (n as number) >= 0);
-
-/** An entry of the friend's, or null. Its values are checked by whoever takes them. */
-function readRemote(value: unknown): Entry | null {
-  const e = value as Entry;
-  if (!e || typeof e.born !== 'string' || !Array.isArray(e.dead) || !e.dead.every((d) => typeof d === 'string') || !e.fields || typeof e.fields !== 'object') return null;
-  if (!Object.values(e.fields).every((f) => !!f && isVersion(f.v))) return null;
-  return { born: e.born, dead: e.dead, fields: Object.fromEntries(Object.entries(e.fields).map(([k, f]) => [k, { value: f.value, v: f.v }])) };
-}
-
 /** What goes over the wire: without the other side's values, which it has. */
 const bare = (entry: Entry): Entry => ({
   born: entry.born,
@@ -84,7 +66,7 @@ export function createSession(opts: SessionOptions) {
   /** The friend's page of the moment has been sent all of ours. */
   let sentAll = false;
   let serial = 0;
-  const pending = new Map<number, { parts: string[]; got: number; size: number }>();
+  const incoming = createJoiner();
   /** What the friend was last sent or said of each entry, so that only news goes. */
   const theirs = new Map<string, string>();
   const changedKinds = new Set<string>();
@@ -98,17 +80,15 @@ export function createSession(opts: SessionOptions) {
 
   const key = (kind: string, id: string): string => `${kind}/${id}`;
 
-  const send = (message: Message): void => {
+  const send = (message: SyncMessage): void => {
     const text = JSON.stringify(message);
     if (text.length > MAX_MESSAGE_CHARS) {
       console.warn('[sync] too much to send at once');
       return;
     }
     const id = ++serial;
-    const parts = Math.max(1, Math.ceil(text.length / PERSONA_CHUNK_CHARS));
-    for (let part = 0; part < parts; part++) {
-      opts.send({ type: 'sync', id, part, parts, data: text.slice(part * PERSONA_CHUNK_CHARS, (part + 1) * PERSONA_CHUNK_CHARS) });
-    }
+    const all = pieces(text);
+    all.forEach((data, part) => opts.send({ type: 'sync', id, part, parts: all.length, data }));
   };
 
   const sendState = (kind: string, entries: Array<[string, Entry]>): void => {
@@ -177,15 +157,14 @@ export function createSession(opts: SessionOptions) {
     }
   };
 
-  const take = (source: Source, heard: Record<string, unknown>): void => {
+  const take = (source: Source, heard: Record<string, Entry | null>): void => {
     const live = opts.stands && (together || compared.has(source.kind));
     const stands = live ? (opts.stands!() ? 'mine' : 'theirs') : undefined;
     compared.add(source.kind);
     refresh(source);
     const { items } = source.read();
     const answer: Array<[string, Entry]> = [];
-    for (const [id, raw] of Object.entries(heard).slice(0, MAX_ENTRIES)) {
-      const remote = readRemote(raw);
+    for (const [id, remote] of Object.entries(heard).slice(0, MAX_ENTRIES)) {
       if (!remote) continue;
       const before = opts.ledger.get(key(source.kind, id));
       const next = sound(source, id, merge(before, remote, stands));
@@ -204,9 +183,9 @@ export function createSession(opts: SessionOptions) {
   const hello = (reply?: true): void =>
     send({ t: 'hello', v: SYNC_PROTOCOL, kinds: [...sources.keys()], ...(reply ? { reply } : opts.together ? { again: true as const } : {}) });
 
-  const handle = (message: Message): void => {
+  const handle = (message: SyncMessage): void => {
     if (message.t === 'hello') {
-      if (!(message.v >= SYNC_PROTOCOL - 1) || !Array.isArray(message.kinds)) return;
+      if (message.v < SYNC_PROTOCOL - 1) return;
       open = true;
       // They may have come first, or renewed their page: then ours goes again, all of it.
       if (!message.reply) {
@@ -226,7 +205,7 @@ export function createSession(opts: SessionOptions) {
         const mine = entriesOf(source.kind);
         sendState(source.kind, mine);
       }
-    } else if (message.t === 'state' && message.entries && typeof message.entries === 'object') {
+    } else {
       const source = sources.get(message.kind);
       if (source) take(source, message.entries);
     }
@@ -261,16 +240,9 @@ export function createSession(opts: SessionOptions) {
       hello();
     },
     receive(chunk: SyncChunk): void {
-      if (chunk.parts > MAX_PARTS) return;
-      let message = pending.get(chunk.id);
-      if (!message) pending.set(chunk.id, (message = { parts: new Array<string>(chunk.parts).fill(''), got: 0, size: 0 }));
-      message.parts[chunk.part] = chunk.data;
-      message.size += chunk.data.length;
-      if (++message.got < chunk.parts && message.size <= MAX_MESSAGE_CHARS) return;
-      pending.delete(chunk.id);
-      if (message.got < chunk.parts) return;
+      const message = readSyncMessage(incoming.take(chunk));
       try {
-        handle(JSON.parse(message.parts.join('')) as Message);
+        if (message) handle(message);
       } catch (err) {
         console.warn('[sync] dropped a message from the friend:', err);
       }
@@ -295,7 +267,7 @@ export function createSession(opts: SessionOptions) {
     close(): void {
       for (const off of offs) off();
       clearTimeout(timer);
-      pending.clear();
+      incoming.clear();
       open = false;
     },
   };

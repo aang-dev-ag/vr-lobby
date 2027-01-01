@@ -1,24 +1,24 @@
 /** All personas: what each is, how many of it are in the room, and one press to add one more. */
 import { Button, Item, Label, Text, Window, type UiContent, type UiElement } from '../../ui/elements.ts';
 import { readInstructions, CHARACTER_PRESETS } from '../character.ts';
-import type { PersonaV2 } from '../instances.ts';
+import type { Persona } from '../messages.ts';
 import { ACTIVITY_PAGE } from './activity.ts';
 import { offered, side, type PanelActions, type PanelModel } from './model.ts';
 
-export function runsOn(m: PanelModel, p: PersonaV2): string {
+export function runsOn(m: PanelModel, p: Persona): string {
   const agent = offered(m, 'agents').find((o) => o.owner === p.agent.owner && o.offer.id === p.agent.offer);
   if (!agent) return 'what it runs on is not on offer here';
   return [agent.whose === 'yours' ? agent.offer.name : `${agent.offer.name} (${agent.whose})`, p.agent.model].filter(Boolean).join(' · ');
 }
 
-function counts(m: PanelModel, p: PersonaV2): string {
+function counts(m: PanelModel, p: Persona): string {
   const theirs = m.friend !== null && p.agent.owner === m.friend.key;
   const here = (theirs ? m.friendRunning : m.running).filter((r) => r.id === p.id).length;
   const away = m.putAway?.filter((x) => x.persona.id === p.id).length ?? 0;
   return [here > 0 ? `${here} in the room` : 'none in the room', ...(away > 0 ? [`${away} put away`] : [])].join(' · ');
 }
 
-function entry(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement {
+function entry(m: PanelModel, a: PanelActions, p: Persona): UiElement {
   const traits = CHARACTER_PRESETS.filter((c) => readInstructions(p.instructions).presets.includes(c.id)).map((c) => c.label.toLowerCase());
   const open = Item(p.name, `${[runsOn(m, p), ...traits].join(' · ')}\n${counts(m, p)}`, () => a.open({ at: 'edit', id: p.id }));
   // Only its agent's owner can add one; and a bridge that runs each persona once adds no second.

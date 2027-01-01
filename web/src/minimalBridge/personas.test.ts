@@ -1,6 +1,7 @@
 import { permissionChoice } from '../agentUi/permissionModes.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { BridgeMessage, LendCall, PageMessage, Persona } from '../world/linkFrames.ts';
+import type { BridgeMessage, PageMessage } from '../world/linkFrames.ts';
+import type { LendCall, Persona } from '../persona/messages.ts';
 import { settle } from './settle.testhelper.ts';
 import type { StartFrame, StartWish, StopFrame } from '../persona/instances.ts';
 import type { MinimalBridgePrefs, MinimalStorage } from './contracts.ts';

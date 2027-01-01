@@ -4,7 +4,7 @@
  * borrows no MCP tools here: the manifest does not say which endpoint speaks MCP, so none is offered.
  */
 import { ASSISTANT_ID } from '../persona/instances.ts';
-import type { OffersV2 } from '../persona/instances.ts';
+import type { Offers } from '../persona/messages.ts';
 import type { MinimalAcpHost } from './acp/slots.ts';
 import { ASSISTANT_GREETING } from './assistant/template.ts';
 import type { MinimalBridgePrefs, MinimalTransport } from './contracts.ts';
@@ -86,7 +86,7 @@ export function personaOffers(
   agents: readonly string[],
   prefs: MinimalBridgePrefs,
   catalog?: OfferCatalog,
-): Pick<OffersV2, 'agents' | 'voices' | 'mcp'> {
+): Pick<Offers, 'agents' | 'voices' | 'mcp'> {
   if (catalog) return catalog.offers(agents);
   const { tts, model, effort } = prefs;
   return {

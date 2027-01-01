@@ -3,13 +3,13 @@
  * open and clear one.
  */
 import { guestActing } from '../ui/guest.ts';
-import type { PageMessage, Persona } from '../world/linkFrames.ts';
+import type { PageMessage } from '../world/linkFrames.ts';
+import { block, line, MAX_INSTRUCTIONS, MAX_NAME, MAX_SAY, type Persona } from './messages.ts';
 import { agentSetup } from './agentSetup.ts';
 import { MAX_OWN_CHARACTER, readInstructions, writeInstructions, type Instructions } from './character.ts';
-import type { PersonaV2, RenameFrame } from './instances.ts';
+import type { RenameFrame } from './instances.ts';
 import type { PersonaOptions } from './options.ts';
 import type { PersonaStore } from './store.ts';
-import { block, line, MAX_INSTRUCTIONS, MAX_NAME, MAX_SAY } from './types.ts';
 import type { FieldId, PanelModel } from './view.ts';
 
 /** As long as a variable's value may be typed. */
@@ -38,7 +38,7 @@ export function createFields(deps: {
   model: PanelModel;
   store: PersonaStore;
   opts: PersonaOptions;
-  save: (persona: PersonaV2) => void;
+  save: (persona: Persona) => void;
   note: (text: string) => void;
   render: () => void;
 }) {

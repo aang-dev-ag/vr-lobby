@@ -2,9 +2,9 @@
 import type { PermissionChoice } from '../../agentUi/permissionModes.ts';
 import { Button, Field, Item, Label, type UiElement } from '../../ui/elements.ts';
 import type { Grant, RunningPersona } from '../../world/linkFrames.ts';
+import type { GuestChat, GuestInstance, Offers, Persona } from '../messages.ts';
 import type { ActivityLine, Inspection, WireLine } from '../agentSetup.ts';
-import type { GuestChat, GuestInstance } from '../guestInstances.ts';
-import type { Bring, InstanceMemory, OffersV2, PersonaV2, PutAway, StartWish } from '../instances.ts';
+import type { Bring, InstanceMemory, PutAway, StartWish } from '../instances.ts';
 
 /** The tabs of one persona: who it is, what it runs on, what it may do, and its instances. */
 export type Tab = 'who' | 'brain' | 'allowed' | 'room';
@@ -39,15 +39,15 @@ export interface PanelModel {
   friend: { key: string; name: string } | null;
   /** The bridge is connected and knows personas. */
   bridge: boolean;
-  mine: OffersV2 | null;
-  theirs: OffersV2 | null;
+  mine: Offers | null;
+  theirs: Offers | null;
   /** The default persona every player has; null where there is none. */
-  assistant: PersonaV2 | null;
+  assistant: Persona | null;
   /** The permission mode the owner allowed the Assistant, as it is now; null: it asks. */
   assistantMode: string | null;
   /** The permission modes of this player's agents, by offer. */
   modes: Readonly<Record<string, PermissionChoice[]>>;
-  personas: readonly PersonaV2[];
+  personas: readonly Persona[];
   /** The personas the own bridge runs, each with a body in the room; several where it knows of instances. */
   running: readonly RunningPersona[];
   /** The instances that can be brought back; null where the bridge runs each persona once. */
@@ -82,24 +82,24 @@ export interface PanelActions {
   create(): void;
   createGuppi(): void;
   updateFromGuppi(id: string): void;
-  edit(persona: PersonaV2): void;
+  edit(persona: Persona): void;
   /** Gives a persona a ready-made trait, or takes it away. */
   trait(id: string, preset: string, on: boolean): void;
   remove(id: string): void;
   field(id: FieldId, value: string, selection?: readonly [number, number]): void;
   clearField(id: FieldId): void;
   doneField(): void;
-  start(persona: PersonaV2, wish?: StartWish): void;
+  start(persona: Persona, wish?: StartWish): void;
   /** Puts away one instance by the key of its conversation, or all of the persona's. */
   stop(id: string, instance?: string): void;
   /** Lets the other player talk to it, or use what of ours it uses. */
-  allowFriend(persona: PersonaV2): void;
+  allowFriend(persona: Persona): void;
   /** Asks the other player for what of theirs it uses. */
-  askFriend(persona: PersonaV2): void;
+  askFriend(persona: Persona): void;
   /** `instance`: the one of this player's on the other's computer that hears it. */
-  send(persona: PersonaV2, instance?: string): void;
+  send(persona: Persona, instance?: string): void;
   /** Adds one of this player's on the other player's computer, or does something with one of them. */
-  theirs(op: 'add' | 'back' | 'away' | 'delete', of: PersonaV2 | string): void;
+  theirs(op: 'add' | 'back' | 'away' | 'delete', of: Persona | string): void;
   revoke(grant: Grant): void;
   /** Chooses a permission mode of the agent `offer` on an existing grant (Minimal Bridge); null: it asks again. */
   setPermissions(grant: Grant, mode: string | null, offer: string): void;
@@ -127,8 +127,8 @@ interface Owned<T> {
 }
 
 /** The offers of both players, each with whose it is. */
-export function offered<K extends 'agents' | 'voices' | 'mcp'>(m: PanelModel, kind: K): Array<Owned<OffersV2[K][number]>> {
-  const of = (offers: OffersV2 | null, owner: string | null, whose: string): Array<Owned<OffersV2[K][number]>> =>
+export function offered<K extends 'agents' | 'voices' | 'mcp'>(m: PanelModel, kind: K): Array<Owned<Offers[K][number]>> {
+  const of = (offers: Offers | null, owner: string | null, whose: string): Array<Owned<Offers[K][number]>> =>
     owner === null ? [] : (offers?.[kind] ?? []).map((offer) => ({ owner, whose, offer }));
   return [...of(m.mine, m.me, 'yours'), ...of(m.theirs, m.friend?.key ?? null, `${m.friend?.name ?? 'friend'}'s`)];
 }

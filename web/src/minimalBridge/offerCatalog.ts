@@ -4,9 +4,7 @@
  * - Multiple voice sources (`prefs.tts` + `prefs.voice_offers`) with Wyoming `describe` & HTTP `/voices` discovery.
  * - Opted-in HTTP MCP endpoints (`prefs.mcp_offers`) listed & invoked through `mcpClient.ts`.
  */
-import type { McpOffer, ToolOffer } from '../world/linkFrames.ts';
-import type { AgentOfferV2, OffersV2 } from '../persona/instances.ts';
-import { isEffort } from '../persona/types.ts';
+import { type AgentOffer, isEffort, type McpOffer, type Offers, type ToolOffer } from '../persona/messages.ts';
 import type { MinimalBridgePrefs, MinimalStorage, MinimalTransport, TextToSpeechPrefs } from './contracts.ts';
 import { ttsSources } from './bridgeConfigView.ts';
 import { createHttpMcpClient, type HttpMcpClient } from './mcpClient.ts';
@@ -74,7 +72,7 @@ export interface OfferCatalog {
   /** Re-probes configured voice sources and opted-in HTTP MCP endpoints. */
   refresh(sources?: { voices?: boolean; mcp?: boolean }): Promise<void>;
   /** Full offers for all agents, voice sources, and opted-in MCP servers. */
-  offers(agents: readonly string[]): Pick<OffersV2, 'agents' | 'voices' | 'mcp'>;
+  offers(agents: readonly string[]): Pick<Offers, 'agents' | 'voices' | 'mcp'>;
   /** Synthesis settings for any offered voice source id (hashed or raw). */
   /** Stops asking again. */
   dispose(): void;
@@ -253,7 +251,7 @@ export function createOfferCatalog(opts: OfferCatalogOptions): OfferCatalog {
     offers(agents) {
       loadSeed();
       const prefs = opts.prefs();
-      const agentOffers: AgentOfferV2[] = agents.map((id) => {
+      const agentOffers: AgentOffer[] = agents.map((id) => {
         const cached = agentCache.get(id);
         const fallbackModels = id === prefs.agent && prefs.model !== undefined ? [prefs.model] : [];
         const fallbackEfforts = id === prefs.agent && prefs.effort !== undefined && isEffort(prefs.effort) ? [prefs.effort] : [];

@@ -13,7 +13,7 @@ import {
   pickGuppiVoice,
   type GuppiSnark,
 } from './guppiTemplate.ts';
-import { MAX_INSTRUCTIONS, MAX_NAME, readPersona } from './types.ts';
+import { MAX_INSTRUCTIONS, MAX_NAME, readPersona } from './messages.ts';
 
 /** Matches `TAG` in `tools/voice-tts/server.py` line 62. */
 const TTS_TAG = /\[([A-Za-z][A-Za-z ,'-]{1,120})\]/g;

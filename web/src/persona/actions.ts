@@ -5,10 +5,11 @@ import type { createFields } from './fields.ts';
 import type { FriendLink } from './friendLink.ts';
 import { applyGuppiTemplate, createGuppiPersona, GUPPI_DEFAULT_ROOM_TOOLS, isGuppiPersona, pickGuppiVoice } from './guppiTemplate.ts';
 import { ASSISTANT_ID } from './instances.ts';
-import type { AssistantFrame, DeleteFrame, ForgetFrame, PersonaV2, ResetFrame, SetPermissionsFrame, StartFrame, StartWish, StopFrame } from './instances.ts';
+import type { AssistantFrame, DeleteFrame, ForgetFrame, ResetFrame, SetPermissionsFrame, StartFrame, StartWish, StopFrame } from './instances.ts';
+import type { Persona } from './messages.ts';
 import type { PersonaOptions } from './options.ts';
 import type { PersonaStore } from './store.ts';
-import type { Grant, PageMessage, Persona } from '../world/linkFrames.ts';
+import type { Grant, PageMessage } from '../world/linkFrames.ts';
 import { personaDefaults } from '../services/peer.ts';
 import { loadAssistantPage, type PanelActions, type PanelModel } from './view.ts';
 
@@ -20,12 +21,12 @@ export function createPanelActions(deps: {
   opts: PersonaOptions;
   fields: ReturnType<typeof createFields>;
   friend: FriendLink;
-  save: (persona: PersonaV2) => void;
+  save: (persona: Persona) => void;
   note: (text: string) => void;
   render: () => void;
   /** Reads what the screen now shows (inspection.ts). */
   read: () => void;
-  forBridge: (persona: PersonaV2) => Persona;
+  forBridge: (persona: Persona) => Persona;
 }): PanelActions {
   const { model, store, opts, fields, friend, save, note, render, read, forBridge } = deps;
   const { commitField, rewrite } = fields;
@@ -54,7 +55,7 @@ export function createPanelActions(deps: {
       if (store.full()) return note('There are as many personas as there can be. Delete one first.');
       const { agent, voice } = personaDefaults({ me: model.me, mine: model.mine, friend: model.friend?.key ?? null, theirs: model.theirs });
       if (!agent) return note('Nothing to run it on yet: turn AI personas on under All settings, Personas.');
-      const persona: PersonaV2 = {
+      const persona: Persona = {
         id: newId(),
         rev: 0,
         name: 'New persona',
@@ -81,7 +82,7 @@ export function createPanelActions(deps: {
     },
     updateFromGuppi(id) {
       commitField();
-      const existing = store.get(id) as PersonaV2 | null;
+      const existing = store.get(id);
       if (!existing) return;
       const { roomTools, voice } = guppiDefaults();
       const updated = applyGuppiTemplate(existing, { roomTools, ...(voice ? { voice } : {}) });
