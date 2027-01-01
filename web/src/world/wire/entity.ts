@@ -21,7 +21,7 @@ export function nidRange(peerId: number): [min: number, max: number] {
 }
 
 /** What the numbers of a shape's `size` are, in metres. */
-const SHAPE_SIZES = {
+export const SHAPE_SIZES = {
   /** Full extents. */
   box: ['x', 'y', 'z'],
   sphere: ['radius'],
@@ -34,6 +34,7 @@ const SHAPE_SIZES = {
   torus: ['radius', 'tube'],
 } as const;
 export type ShapeKind = keyof typeof SHAPE_SIZES;
+export const SHAPE_KINDS = Object.keys(SHAPE_SIZES) as ShapeKind[];
 
 function wrongSize({ kind, size }: { kind: ShapeKind; size: readonly number[] }): string | null {
   const names = SHAPE_SIZES[kind];
@@ -45,7 +46,7 @@ function wrongSize({ kind, size }: { kind: ShapeKind; size: readonly number[] })
 
 /** A primitive, centred on the entity's origin. */
 const shape = exactly({
-  kind: oneOf(Object.keys(SHAPE_SIZES) as ShapeKind[]),
+  kind: oneOf(SHAPE_KINDS),
   size: z.array(within(WORLD_MIN_SIZE_M, WORLD_MAX_SIZE_M), 'must be a list of sizes in metres'),
 }).check(z.refine((s) => wrongSize(s) === null, { path: ['size'], error: (issue) => wrongSize(issue.input as WorldShape) ?? '' }));
 export type WorldShape = z.infer<typeof shape>;
@@ -63,13 +64,14 @@ const material = exactly({
 });
 export type WorldMaterial = z.infer<typeof material>;
 
+export const BODY_TYPES = ['dynamic', 'fixed', 'kinematic'] as const;
 /**
  * Presence of `body` puts the entity into the physics world; its collider is its `shape`. Local
  * callers cannot make a body without a shape, but one side removing the shape while the other adds
  * a body does: such a body is stored, and is not simulated until the entity has a shape again.
  */
 const body = exactly({
-  type: oneOf(['dynamic', 'fixed', 'kinematic']),
+  type: oneOf(BODY_TYPES),
   /** kg, dynamic bodies only. Default 1. */
   mass: maybe(within(WORLD_MIN_MASS_KG, WORLD_MAX_MASS_KG)),
   /** Default 0.3. */

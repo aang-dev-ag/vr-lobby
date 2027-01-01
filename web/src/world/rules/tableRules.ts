@@ -3,6 +3,7 @@
  * with messages an agent can act on, and running it can fail only for reasons in the world (an
  * entity that is gone). Text in a rule is only ever text: `{name}` is replaced, nothing is evaluated.
  */
+import { show } from '../../protocol/parts.ts';
 import { utf8Length, validateEntitySpec, validateEvent, validatePatch, validatePhysicsConfig } from '../messages.ts';
 import { WORLD_ID_PATTERN, WORLD_PARAM_KEY_PATTERN, WorldError, type WorldEvent } from '../types.ts';
 import {
@@ -24,8 +25,8 @@ type Obj = Record<string, unknown>;
 /** Names with a fixed meaning. A rule set must not make them up: the friend's side acts on some. */
 const BUILT_IN_EVENTS = ['contact', 'enter', 'leave', 'grab', 'release', 'start', 'timer', 'tick', 'play', 'stop', RULES_EVENT];
 
-const OPS = ['==', '!=', '<', '<=', '>', '>='] as const;
-type Op = (typeof OPS)[number];
+export const RULE_OPERATORS = ['==', '!=', '<', '<=', '>', '>='] as const;
+type Op = (typeof RULE_OPERATORS)[number];
 
 export interface When {
   event: string;
@@ -71,12 +72,6 @@ export interface TableContext {
 
 function fail(path: string, problem: string): never {
   throw new WorldError('invalid', `${path}: ${problem}`);
-}
-
-function show(v: unknown): string {
-  if (typeof v === 'string') return JSON.stringify(v.length > 60 ? `${v.slice(0, 60)}…` : v);
-  if (Array.isArray(v)) return 'a list';
-  return typeof v === 'object' && v !== null ? 'an object' : String(v);
 }
 
 function asObject(v: unknown, path: string, keys?: readonly string[]): Obj {
@@ -170,7 +165,7 @@ function parseWhen(v: unknown, path: string): When {
 function parseCondition(v: unknown, path: string, vars: Vars): Condition {
   const o = asObject(v, path, ['var', 'op', 'value']);
   const name = declared(o.var, `${path}.var`, vars);
-  if (!OPS.includes(o.op as Op)) fail(`${path}.op`, `must be one of ${OPS.join(' ')}, got ${show(o.op)}`);
+  if (!RULE_OPERATORS.includes(o.op as Op)) fail(`${path}.op`, `must be one of ${RULE_OPERATORS.join(' ')}, got ${show(o.op)}`);
   const value = asScalar(o.value, `${path}.value`);
   if (o.op !== '==' && o.op !== '!=' && typeof value !== 'number') {
     fail(`${path}.value`, `must be a number for "${o.op as string}", got ${show(value)}`);
@@ -249,14 +244,14 @@ function checkFilled(value: unknown, root: string, vars: Vars, check: (filled: u
   }
 }
 
-const ACTIONS = ['set', 'add', 'update', 'spawn', 'remove', 'reset', 'physics', 'say', 'emit', 'play', 'stop'];
+export const RULE_ACTIONS = ['set', 'add', 'update', 'spawn', 'remove', 'reset', 'physics', 'say', 'emit', 'play', 'stop'];
 export const SAY_MAX_CHARS = 500;
 
 function parseAction(v: unknown, path: string, when: When, vars: Vars): Action {
   const o = asObject(v, path);
   const keys = Object.keys(o);
-  if (keys.length !== 1 || !ACTIONS.includes(keys[0])) {
-    fail(path, `must have exactly one of ${ACTIONS.join(', ')}, as in { "add": { "score": 1 } }; got ${keys.length > 0 ? keys.map(show).join(', ') : 'none'}`);
+  if (keys.length !== 1 || !RULE_ACTIONS.includes(keys[0])) {
+    fail(path, `must have exactly one of ${RULE_ACTIONS.join(', ')}, as in { "add": { "score": 1 } }; got ${keys.length > 0 ? keys.map(show).join(', ') : 'none'}`);
   }
   const kind = keys[0];
   const args = o[kind];
