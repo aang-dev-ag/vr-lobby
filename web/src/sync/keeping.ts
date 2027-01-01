@@ -10,7 +10,8 @@ import type { ScenePanel } from '../ui/scenePanel.ts';
 import type { Movable } from '../ui/movable.ts';
 import { diskStore } from '../store/records.ts';
 import { replicaId } from '../store/kept.ts';
-import { RoomKeeper } from '../world/savedRoom.ts';
+import { browserKeys } from '../store/kept.ts';
+import { RoomKeeper, readCurrentRoom } from '../world/savedRoom.ts';
 import { noteShell, roomHealth } from '../world/shell.ts';
 import { shares, type SharedKind } from '../store/sharing.ts';
 import type { WorldStore } from '../world/types.ts';
@@ -31,9 +32,15 @@ export interface KeepingPage {
   personas: () => { reload(): void; compare(on: boolean): void };
 }
 
+/** What the part that goes from room to room is told through here: the world channel is up, and each frame. */
+export interface RoomsPart {
+  peerOpened(): void;
+  update(nowMs: number): void;
+}
+
 export function createKeeping(page: KeepingPage) {
   const store = diskStore();
-  const room = store ? new RoomKeeper(store) : null;
+  const room = store ? new RoomKeeper(store, browserKeys) : null;
   // Before anything is put into the world.
   if (page.joined) room?.hold(true);
   let session: Promise<Session> | null = null;
@@ -49,6 +56,8 @@ export function createKeeping(page: KeepingPage) {
   let later = false;
   /** The friend was there when this build took over, and has not left since: no meeting to compare at. */
   let together = page.joined;
+  /** The part that goes from room to room (world/rooms/rooms.ts). */
+  let rooms: RoomsPart | null = null;
 
   const makeWindow = async () => {
     const { createConflictWindow } = await import('./conflictWindow.ts');
@@ -68,7 +77,7 @@ export function createKeeping(page: KeepingPage) {
       for (const name of ['persona', 'placement']) await db.collection(defineKind({ name }));
       const ledger = await db.collection(defineKind<Entry>({ name: 'ledger' }));
       const made = createSession({
-        sources: createSources({ store: db, isHost: page.isHost, world: page.world, placed: (items) => page.room.receive(items), personas: () => page.personas().reload() }).filter((s) => shares(s.kind as SharedKind)),
+        sources: createSources({ store: db, isHost: page.isHost, world: page.world, current: () => room!.room, placed: (items) => page.room.receive(items), personas: () => page.personas().reload() }).filter((s) => shares(s.kind as SharedKind)),
         ledger,
         replica: await replicaId(),
         send: page.send,
@@ -133,12 +142,23 @@ export function createKeeping(page: KeepingPage) {
     movables: (): Movable[] => window_?.movables() ?? [],
     groups: (): readonly THREE.Object3D[] => (window_ ? [window_.group] : []),
     assets: (): ReadonlySet<string> => room?.assets() ?? new Set(),
+    /** What keeps the rooms, for the part that goes from one to another (world/rooms/rooms.ts). Null without a database. */
+    keeper: room,
+    /** The room the live world shows. */
+    room: (): string => room?.room ?? readCurrentRoom(undefined),
     /** Each world of the room, before anything is put in it. */
     attach: (world: WorldStore): void => room?.attach(world),
     /** Into a world that nothing was handed to from the build before. */
     restore: (): void => room?.restore(),
     /** The world channel is up: what comes over it is not yet known to be ours to save. */
-    worldOpened: holdRoom,
+    worldOpened(): void {
+      holdRoom();
+      rooms?.peerOpened();
+    },
+    /** The part that goes from room to room takes its place; it says which room this is before the world says hello. */
+    join(part: RoomsPart): void {
+      rooms = part;
+    },
     /** The friend's page is there. */
     peerArrived(): void {
       if (!store) return page.room.sendAll();
@@ -176,6 +196,7 @@ export function createKeeping(page: KeepingPage) {
     update(nowMs: number, head: THREE.Vector3): void {
       room?.update(nowMs);
       window_?.update(head);
+      rooms?.update(nowMs);
     },
     /** As the page goes: the places of moving things. */
     save: (): void => room?.savePoses(),

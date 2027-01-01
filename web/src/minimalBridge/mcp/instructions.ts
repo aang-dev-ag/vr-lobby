@@ -13,7 +13,7 @@ export const OWNER =
   'One of the two is your owner, also called your player: you belong to them. The other player is their friend, and the two trust each other. Each request says which of them it is from. How you act on what the other player asks is yours to decide, by what you were set up to be and what your owner told you: do it, or say that you would rather your owner asked.';
 
 const BUILDING =
-  'Start with world_get to see what is there and where the players are. Build with world_spawn, change things with world_update. Tag everything that belongs together "g-<name>", so that players get one gizmo to move it all instead of one on every part.';
+  'Start with world_get to see what is there and where the players are. Build with world_spawn, change things with world_update. Tag everything that belongs together "g-<name>", so that players get one gizmo to move it all instead of one on every part. The players have more than one room, each with things, physics and games of its own, and portals between them; the world_ tools see and change the room both players are in now. room_list names the rooms, room_go takes both players to one or makes a new one, and world_build with a Portal gives them a ring to step through by themselves.';
 
 const QUICK_REACTION =
   "first, without thinking it over, call lobby_say with a quick reaction of a few words, such as 'Let me look into that.', so that the player knows you heard";

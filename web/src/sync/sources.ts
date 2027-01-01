@@ -9,6 +9,7 @@ import { ASSISTANT_ID } from '../persona/instances.ts';
 import type { Store } from '../store/store.ts';
 import { defineKind } from '../store/store.ts';
 import { validateEntitySpec, validatePhysicsConfig } from '../world/messages.ts';
+import { LOBBY, readKeptKey, roomNameOf } from '../world/rooms/roomIds.ts';
 import { PHYSICS_ID, newBorn, savedRoomKind, specOf, type SavedThing } from '../world/savedRoom.ts';
 import { isBare, isShell, noteShell } from '../world/shell.ts';
 import type { EntityPatch, EntitySpec, WorldStore } from '../world/types.ts';
@@ -43,6 +44,8 @@ export interface SourcePage {
   /** The host's world is the live room: what the comparison adds goes into it on this side only. */
   isHost: () => boolean;
   world: () => WorldStore;
+  /** The room the live world shows (world/rooms/roomIds.ts); the lobby where nothing is said. */
+  current?: () => string;
   /** Puts the furniture and other placed things where the entries say. */
   placed: (items: PlacementItem[]) => void;
   /** The personas changed underneath their windows. */
@@ -104,7 +107,11 @@ function personaSource({ store, personas }: SourcePage): Source {
 /** Where a simulated thing is follows the simulation, and is nothing to disagree about. */
 const moving = (spec: EntitySpec): boolean => spec.body?.type === 'dynamic';
 
-function roomSource({ store, isHost, world }: SourcePage): Source {
+/**
+ * The things of every room, by the keys they are kept under. Only those of the room the two are in stand in
+ * the live world; the others are compared and kept, and are there when somebody goes to their room.
+ */
+function roomSource({ store, isHost, world, current = () => LOBBY }: SourcePage): Source {
   const kept = store.opened(savedRoomKind);
   /** Into the live room, from where the world protocol takes it to the friend. */
   const live = (id: string, spec: EntitySpec | null, placed: boolean): void => {
@@ -136,9 +143,11 @@ function roomSource({ store, isHost, world }: SourcePage): Source {
       }
       return { items, removed };
     },
-    write(id, item, picked, together) {
-      const before = kept.get(id);
-      const apply = picked || isHost();
+    write(key, item, picked, together) {
+      const before = kept.get(key);
+      const { room, id } = readKeptKey(key);
+      const here = room === current();
+      const apply = here && (picked || isHost());
       // While the two are together a thing is where the live room has it: a saved place is older, and would pull
       // what is being carried back out of the hand.
       const placed = together === true && !picked;
@@ -146,36 +155,40 @@ function roomSource({ store, isHost, world }: SourcePage): Source {
         if (id === PHYSICS_ID) {
           if (!item) return;
           const physics = validatePhysicsConfig(item.fields);
-          kept.put(id, { born: '', physics });
+          kept.put(key, { born: '', physics });
           if (apply) world().setPhysics(physics);
           return;
         }
         let thing: SavedThing;
         if (item) {
-          const { pos, rot } = before?.entity ?? world().get(id) ?? {};
+          const { pos, rot } = before?.entity ?? (here ? world().get(id) : undefined) ?? {};
           const spec = validateEntitySpec({ ...(pos ? { pos } : {}), ...(rot ? { rot } : {}), ...item.fields, id });
           // Nothing but an id is no object: it would stand in the room as an empty thing, in place of the real
           // one. Nor is a place alone enough to make a thing that is not there, or to take one's fields away.
-          if (isShell(spec) || (isBare(spec) && !(before?.entity && isBare(before.entity)))) return noteShell('refused', id, 'what the friend keeps');
+          if (isShell(spec) || (isBare(spec) && !(before?.entity && isBare(before.entity)))) return noteShell('refused', key, 'what the friend keeps');
           thing = { born: item.born, entity: spec };
         } else {
           if (!before || before.gone) return;
           thing = { born: before.born, gone: true };
         }
-        kept.put(id, thing);
+        kept.put(key, thing);
         if (apply) live(id, thing.entity ?? null, placed);
       } catch (err) {
-        console.warn(`[sync] "${id}" could not be taken over:`, err);
+        console.warn(`[sync] "${key}" could not be taken over:`, err);
       }
     },
-    label: (id, fields) => (id === PHYSICS_ID ? 'The room’s physics' : `Object “${String((fields.label as { text?: string } | undefined)?.text ?? id)}”`),
+    label(key, fields) {
+      const { room, id } = readKeptKey(key);
+      const where = room === LOBBY ? '' : ` in ${roomNameOf(room)}`;
+      return id === PHYSICS_ID ? `The room’s physics${where}` : `Object “${String((fields.label as { text?: string } | undefined)?.text ?? id)}”${where}`;
+    },
     subscribe: (listener) => kept.subscribe(listener),
-    hollow: (id, fields) => id !== PHYSICS_ID && isShell(fields),
-    reborn(id) {
-      const thing = kept.get(id);
+    hollow: (key, fields) => readKeptKey(key).id !== PHYSICS_ID && isShell(fields),
+    reborn(key) {
+      const thing = kept.get(key);
       if (!thing?.entity || thing.gone) return null;
       const born = newBorn();
-      kept.put(id, { born, entity: thing.entity });
+      kept.put(key, { born, entity: thing.entity });
       const { id: _, pos, rot, ...rest } = thing.entity;
       return { born, fields: moving(thing.entity) ? rest : { pos, rot, ...rest } };
     },

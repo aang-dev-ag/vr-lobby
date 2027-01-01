@@ -161,6 +161,7 @@ is not a design concern, in code, docs, comments or tool texts.
 - Agent world (players' AI agents building in the room; assets, rule sets, speech, screenshots): design [docs/AGENT-WORLD.md](docs/AGENT-WORLD.md),
   use and examples [docs/AGENT-WORLD-GUIDE.md](docs/AGENT-WORLD-GUIDE.md), engines
   [docs/WORLD-PHYSICS.md](docs/WORLD-PHYSICS.md), wire format [protocol/world.md](protocol/world.md)
+- Rooms and portals (the lobby and other rooms, each with its own things, physics and games): [docs/ROOMS.md](docs/ROOMS.md)
 - Minimal Bridge (strict forwarder-only bridge, browser-owned product logic): [docs/MINIMAL-BRIDGE-PLAN.md](docs/MINIMAL-BRIDGE-PLAN.md)
 - Minimal Bridge protocol: [protocol/minimal-bridge-v1.md](protocol/minimal-bridge-v1.md), workspace
   [minimal-bridge/README.md](minimal-bridge/README.md), memory [agents/memory/minimal-bridge.md](agents/memory/minimal-bridge.md)

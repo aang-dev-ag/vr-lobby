@@ -20,6 +20,7 @@ to rediscover; it does not replace [NOTES.md](../../NOTES.md) (project history) 
 | [sharing-the-peer-connection.md](sharing-the-peer-connection.md) | Sending anything large from one page to the other |
 | [avatar-v2.md](avatar-v2.md) | Touching `web/src/avatar/`, the face model, the realistic head, or wanting what they cost |
 | [screen-sound.md](screen-sound.md) | Touching the sound of shared screens, or a player says they hear an echo or not the other's PC |
+| [rooms.md](rooms.md) | Touching `web/src/world/rooms/`, portals, `savedRoom.ts`, or anything that clears or refills the world |
 | [communicator.md](communicator.md) | Touching `communicator/`, or the Rust crates it takes from `crates/` |
 | [fireworks.md](fireworks.md) | Touching the fireworks show (`web/src/scene/fireworks/`), or adding another show in the sky |
 

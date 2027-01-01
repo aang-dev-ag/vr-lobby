@@ -27,6 +27,7 @@ export const sceneLibrary = createLibrary({
     define('Pins', 'Skittles in a triangle, to bowl at', z.object({ at, rows: z.number().optional(), color })),
     define('Lamp', 'A small glowing lamp', z.object({ at, color })),
     define('Sign', 'A post with words above it', z.object({ at, text: z.string(), color })),
+    define('Portal', 'A ring the players step through into another room, which has things, physics and games of its own', z.object({ at, to: z.string().describe('the name of the room it leads to, or "Lobby"; a new name makes a new, empty room'), color })),
   ],
 });
 
@@ -38,6 +39,7 @@ const RULES = [
   'A thing is named by its statement. Building a name that exists replaces that thing, which sets it up anew.',
   'The players move what is built by a gizmo, never its parts or pieces. Things that belong together (a game, a lane, a set table) need a set name, `Scene([...], "bowling")`, for one gizmo over all of them. Without it each thing has its own: use that only for things to be moved apart, in calls of their own.',
   'To stand something on a table, give it the table\'s x and z and y = 0.75.',
+  'A Portal leads to another room: the whole room changes around both players when one of them steps through, and the new room gets a portal back by itself. What you build is in the room the players are in now; room_list says which, room_go takes them to another.',
 ];
 
 const EXAMPLES = [
@@ -85,6 +87,11 @@ function specs(node: ElementNode): Thing['specs'] {
       return make.lamp(where, str(p.color));
     case 'Sign':
       return make.sign(where, str(p.text) ?? '', str(p.color));
+    case 'Portal': {
+      const made = make.portal(where, str(p.to) ?? '', str(p.color));
+      if (!made) throw new ProgramError('Portal: `to` is the name of a room, with a letter or a digit in it');
+      return made;
+    }
     default:
       throw new ProgramError(`${node.typeName} cannot be put into the room`);
   }

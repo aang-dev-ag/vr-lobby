@@ -160,6 +160,7 @@ import { encodeBodyStatePackets } from './world/stateCodec.ts';
 import { WorldError, type EntitySpec, type WorldActor, type WorldActorMessage, type WorldChange, type WorldStore } from './world/types.ts';
 import { frameSandboxes } from './world/rules/frameSandbox.ts';
 import { keepRules, readKeptRules } from './world/rules/keptRules.ts';
+import { createRooms } from './world/rooms/rooms.ts';
 import { createRulesHost } from './world/rules/rulesHost.ts';
 import { createReloadKept, type Shown } from './live/reloadKept.ts';
 import { browserKept, CHAT_WINDOWS_KEY, ROOM_WINDOWS_KEY } from './live/keptStore.ts';
@@ -1540,7 +1541,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (left) return;
     left = true;
     keeping.save();
-    keepRules(browserKeys, rulesHost);
+    keepRules(browserKeys, rulesHost, undefined, keeping.room());
     reloadKept.keepShown(shownNow());
   }
   /** What shows through the lobby bridge, for the tab's next page or the next build. */
@@ -1775,7 +1776,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   // --- Rule sets: what the player's agent loaded to run in this page (world/rules/) ---
 
   // A live update hands them over; a page that starts anew has what this browser kept (world/rules/keptRules.ts).
-  let rulesHost = createRules(handoff ? handoff.state.rules : readKeptRules(browserKeys), !handoff);
+  let rulesHost = createRules(handoff ? handoff.state.rules : readKeptRules(browserKeys, undefined, keeping.room()), !handoff);
 
   function createRules(saved?: RulesSnapshot, reloaded = false): RulesHost {
     const { store, runtime, media } = world;
@@ -1791,7 +1792,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       requireAssets: (change) => media.assets.requireKnown(change),
       peerReady: () => peerEngines(store) !== null,
       send: (msg) => peer?.sendWorld(msg),
-      onChange: () => { renderAiRules(host); keepRules(browserKeys, host); },
+      onChange: () => { renderAiRules(host); keepRules(browserKeys, host, undefined, keeping.room()); },
     });
     if (saved) host.restore(saved, { reloaded });
     renderAiRules(host);
@@ -1825,6 +1826,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   // --- End of rule sets ---
 
+  // Rooms and the portals between them (world/rooms/rooms.ts): each has its own things, physics and games.
+  const roomRules = { games: (): [typeof browserKeys, typeof rulesHost] => [browserKeys, rulesHost], arrive: (to: string) => void (rulesHost = createRules(readKeptRules(browserKeys, undefined, to), true)) };
+  const rooms = createRooms({ keeping, store: () => world.store, send: (msg) => peer?.sendWorld(msg), connected: () => peerEngines(world.store) !== null, head: () => lobbyScene.getListenerPose().pos, hands: () => [room.arranger, world.interact], rules: roomRules, quietly: (fill) => room.quietly(fill), say: showCaption });
   let aiLink = createAiLink();
 
   function createAiLink(): AgentLink {
@@ -1833,7 +1837,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       settings: settings.agents,
       getPlayers: describePlayers,
       listEngines: listPhysicsEngines,
-      asyncOps: { ...createAssetOps(world.store, world.media.assets), ...agentWindows.logged(puppets.ops, (args) => agentBodies.keyOf(bodyOf(args) ?? '')), ...roomVoices.ops, ...bodyOp(syncBodies, bodyOf, () => agentBodies), ...targetOp(puppetOf, { actors, bodies: agentBodies, front: frontKey }), ...roomUi.ops },
+      asyncOps: { ...createAssetOps(world.store, world.media.assets), ...agentWindows.logged(puppets.ops, (args) => agentBodies.keyOf(bodyOf(args) ?? '')), ...roomVoices.ops, ...bodyOp(syncBodies, bodyOf, () => agentBodies), ...targetOp(puppetOf, { actors, bodies: agentBodies, front: frontKey }), ...roomUi.ops, ...rooms.ops },
       onTrace: (convo, pieces, reset) => agentWindows.trace(convo, pieces, reset),
       requireAssets: (change) => world.media.assets.requireKnown(change),
       onSay: personas.hears(agentSays),
@@ -2930,13 +2934,14 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         },
         onWorldClose: () => {
           world.store.peerClosed();
+          rooms.peerClosed();
           actors.peerClosed();
           voiceShare.peerClosed();
         },
         onWorldMessage: (msg) => {
           const talk = msg as { type?: unknown; on?: unknown } | null;
           joinWatch.heard('message');
-          if (actors.handleMessage(msg) || voiceShare.handleMessage(msg)) return;
+          if (rooms.handleMessage(msg) || actors.handleMessage(msg) || voiceShare.handleMessage(msg)) return;
           if (talk?.type === 'world_talk') {
             // The friend began or stopped speaking to their agent: their chime, from where their voice
             // comes from. Before their voice is here it has no place, and plays a little softer.
@@ -3716,7 +3721,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     /** The world itself, for reading and driving it from automated tests. */
     worldStore: world.store,
     /** Its games, rule sets and gizmo, and what is kept of it, for the same (scripts/check-room-cycles.mjs). */
-    roomCheck: { games: savedGames, rules: () => rulesHost, arranger: room.arranger, keeping, media: () => world.media, fireworks },
+    roomCheck: { games: savedGames, rules: () => rulesHost, arranger: room.arranger, keeping, media: () => world.media, fireworks, rooms },
     /** Page coordinates of a cartridge (`owner:appId`) in the flatscreen view, for automated tests. */
     cartClientXY: (key: string) => {
       const cart = gameDesk.snapshot.find((c) => c.key === key);

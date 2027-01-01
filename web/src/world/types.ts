@@ -172,6 +172,14 @@ export type WorldBehaviorsMessage =
  */
 export type WorldTalkMessage = { type: 'world_talk'; on: boolean };
 
+/**
+ * Which room the world shows (world/rooms/). Without `go`: the room the sender is in, said when the channel
+ * opens and again while it lasts; a page that says it knows of rooms. `go: 'leave'`: the sender takes both
+ * players to `room`, and the `world_reset` and the spawns that follow are the journey, not a clear.
+ * `go: 'arrive'`: all of that room has been sent. `name` is what the players call the room.
+ */
+export type WorldRoomMessage = { type: 'world_room'; room: string; name?: string; go?: 'leave' | 'arrive' };
+
 /** How many puppets one side may have in the room. A receiver keeps no more of the sender's. */
 export const WORLD_MAX_ACTORS = 32;
 export const WORLD_MAX_ACTOR_NAME_CHARS = 80;
@@ -421,6 +429,7 @@ export type WorldMessage =
   | WorldScriptMessage
   | WorldBehaviorsMessage
   | WorldTalkMessage
+  | WorldRoomMessage
   | WorldActorMessage
   | WorldVoiceMessage;
 

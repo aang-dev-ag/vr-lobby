@@ -6,9 +6,16 @@
  * Only this page's own sets: the friend's names and the copies of their shared scripts come from the friend.
  * Free of the DOM: the storage is handed in.
  */
+import { LOBBY } from '../rooms/roomIds.ts';
 import { RULES_LIST_LOG_LINES, RULES_MAX_SETS, type RulesHost, type RulesSnapshot } from './types.ts';
 
 export const KEPT_RULES_KEY = 'vr-lobby.rule-sets.v1';
+
+/**
+ * Where the sets of `room` are kept: each room has its own games, which stop when the players leave it and
+ * are on again when they come back (rooms/rooms.ts). The lobby's are where they were before there were rooms.
+ */
+export const keptRulesKey = (room: string = LOBBY): string => (room === LOBBY ? KEPT_RULES_KEY : `${KEPT_RULES_KEY}@${room}`);
 
 type SnapshotSet = RulesSnapshot['sets'][number];
 /** A set as it is kept: when it was loaded instead of how long ago, so that it reads the same each time it is written. */
@@ -36,10 +43,10 @@ function isKeptSet(value: unknown): value is KeptSet {
 }
 
 /** What was kept, as the host's `restore` takes it; undefined where nothing was. */
-export function readKeptRules(storage: Pick<Storage, 'getItem'>, nowMs = Date.now()): RulesSnapshot | undefined {
+export function readKeptRules(storage: Pick<Storage, 'getItem'>, nowMs = Date.now(), room: string = LOBBY): RulesSnapshot | undefined {
   let stored: unknown;
   try {
-    stored = JSON.parse(storage.getItem(KEPT_RULES_KEY) ?? '[]');
+    stored = JSON.parse(storage.getItem(keptRulesKey(room)) ?? '[]');
   } catch {
     // Unreadable or unavailable storage: start with none.
     return undefined;
@@ -56,7 +63,7 @@ export function readKeptRules(storage: Pick<Storage, 'getItem'>, nowMs = Date.no
  * Keeps the sets as they are now. Never throws: a full or closed storage costs the next reload, not this frame.
  * A host that was disposed of has no sets, and keeping that would switch everything off: it is left alone.
  */
-export function keepRules(storage: Pick<Storage, 'setItem'>, host: Pick<RulesHost, 'snapshot' | 'disposed'>, nowMs = Date.now()): void {
+export function keepRules(storage: Pick<Storage, 'setItem'>, host: Pick<RulesHost, 'snapshot' | 'disposed'>, nowMs = Date.now(), room: string = LOBBY): void {
   if (host.disposed) return;
   const kept = host.snapshot().sets.map(({ age_ms, ...set }): KeptSet => ({
     ...set,
@@ -65,7 +72,7 @@ export function keepRules(storage: Pick<Storage, 'setItem'>, host: Pick<RulesHos
     loaded_at: Math.round((nowMs - age_ms) / 1000) * 1000,
   }));
   try {
-    storage.setItem(KEPT_RULES_KEY, JSON.stringify(kept));
+    storage.setItem(keptRulesKey(room), JSON.stringify(kept));
   } catch (err) {
     console.warn('[rules] The running rule sets could not be kept in this browser:', err);
   }

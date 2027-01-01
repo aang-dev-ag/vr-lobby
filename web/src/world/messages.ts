@@ -6,6 +6,7 @@
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
 import { MAX_VOLUME } from '../ui/soundOptions.ts';
 import { PUPPET_VOICES, type PuppetVoice } from './puppetSpeech.ts';
+import { ROOM_ID_PATTERN, ROOM_NAME_MAX_CHARS } from './rooms/roomIds.ts';
 import {
   WORLD_ASSET_PATTERN,
   WORLD_ASSET_TYPES,
@@ -66,6 +67,7 @@ import {
   type WorldScriptMessage,
   type WorldShape,
   type WorldSound,
+  type WorldRoomMessage,
   type WorldTalkMessage,
   type WorldVoiceMessage,
 } from './types.ts';
@@ -555,6 +557,14 @@ function parseTextPart(m: Obj): { part: number; parts: number; text: string } {
   return { part: parseInteger(m.part, 'part', 0, parts - 1), parts, text: m.text as string };
 }
 
+/** Which room the world shows, or the start or end of a journey to one (rooms/rooms.ts). */
+function parseWorldRoom(m: Obj): WorldRoomMessage {
+  if (typeof m.room !== 'string' || !ROOM_ID_PATTERN.test(m.room)) fail('room', `must be a room's id, got ${show(m.room)}`);
+  if (m.name !== undefined && (typeof m.name !== 'string' || m.name.length > ROOM_NAME_MAX_CHARS)) fail('name', `must be at most ${ROOM_NAME_MAX_CHARS} characters`);
+  if (m.go !== undefined && m.go !== 'leave' && m.go !== 'arrive') fail('go', `must be "leave" or "arrive", got ${show(m.go)}`);
+  return { type: 'world_room', room: m.room as string, ...(m.name === undefined ? {} : { name: m.name as string }), ...(m.go === undefined ? {} : { go: m.go as 'leave' | 'arrive' }) };
+}
+
 function parseMessageBody(m: Obj): WorldMessage {
   switch (m.type) {
     case 'world_engines':
@@ -628,6 +638,8 @@ function parseMessageBody(m: Obj): WorldMessage {
     case 'world_talk':
       if (typeof m.on !== 'boolean') fail('on', `must be true or false, got ${show(m.on)}`);
       return { type: 'world_talk', on: m.on as boolean };
+    case 'world_room':
+      return parseWorldRoom(m);
     case 'world_actor':
       return parseWorldActor(m);
     case 'world_actor_gone':
@@ -657,7 +669,7 @@ export function receiveWorldMessage<M extends WorldMessage = WorldMessage>(input
   }
 }
 
-type BesideWorld = WorldAssetMessage | WorldScriptMessage | WorldBehaviorsMessage | WorldTalkMessage | WorldActorMessage | WorldVoiceMessage;
+type BesideWorld = WorldAssetMessage | WorldScriptMessage | WorldBehaviorsMessage | WorldTalkMessage | WorldRoomMessage | WorldActorMessage | WorldVoiceMessage;
 
 const BESIDE_WORLD: Record<BesideWorld['type'], true> = {
   // assets/worldAssets.ts
@@ -672,6 +684,8 @@ const BESIDE_WORLD: Record<BesideWorld['type'], true> = {
   world_behaviors: true,
   // The page plays the friend's chime (main.ts).
   world_talk: true,
+  // Which room the world shows, and the journey to another (rooms/rooms.ts).
+  world_room: true,
   // Agents' bodies are kept beside the world (actors.ts), and their voices played by the page (voiceShare.ts).
   world_actor: true,
   world_actor_gone: true,

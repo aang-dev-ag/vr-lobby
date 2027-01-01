@@ -51,6 +51,9 @@ export interface PageOps {
   set_physics: { args: { physics: unknown }; result: { physics: PhysicsConfig } };
   /** `agent`: who says it. `convo`: of the hosted agent, the open conversation it is said in. */
   room_caption: { args: { text: string; agent?: AgentRef; convo?: string }; result: Record<string, never> };
+  // Rooms (world/rooms/rooms.ts, passed via `asyncOps`; docs/ROOMS.md).
+  room_list: { args: Record<string, never>; result: { current: string; rooms: Array<{ id: string; name: string; things: number; here: boolean }> } };
+  room_go: { args: { room: string }; result: { room: { id: string; name: string; things: number; here: boolean } } };
   // Assets: carried out by `asyncOps`, which main.ts fills from assets/assetOps.ts.
   asset_put: { args: { mime?: string; data_b64: string }; result: AssetInfo };
   asset_list: { args: Record<string, never>; result: AssetListing };

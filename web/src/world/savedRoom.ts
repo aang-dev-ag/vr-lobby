@@ -6,6 +6,7 @@
 import type { Collection, Store } from '../store/store.ts';
 import { defineKind } from '../store/store.ts';
 import { validateEntitySpec, validatePhysicsConfig } from './messages.ts';
+import { LOBBY, ROOM_ID_PATTERN, keptKey, readKeptKey } from './rooms/roomIds.ts';
 import { isShell, noteShell } from './shell.ts';
 import { DEFAULT_PHYSICS, type EntitySpec, type PhysicsConfig, type WorldChange, type WorldEntity, type WorldStore } from './types.ts';
 
@@ -24,6 +25,18 @@ export interface SavedThing {
 export const savedRoomKind = defineKind<SavedThing>({ name: 'room' });
 /** The id under which the physics are saved; no entity can have it. */
 export const PHYSICS_ID = '~physics';
+/** Where this browser keeps which room it is in, so that a reload comes back to it. */
+export const CURRENT_ROOM_KEY = 'vr-lobby.room';
+
+/** The room the page was last in; the lobby where nothing says so. */
+export function readCurrentRoom(keys: Pick<Storage, 'getItem'> | undefined): string {
+  try {
+    const room = keys?.getItem(CURRENT_ROOM_KEY);
+    return room && ROOM_ID_PATTERN.test(room) ? room : LOBBY;
+  } catch {
+    return LOBBY;
+  }
+}
 /** Removed things remembered, so that the friend's copy does not bring them back. */
 export const MAX_REMOVED = 1024;
 /** How often the places of moving things are written down. */
@@ -60,9 +73,69 @@ export class RoomKeeper {
    * would send each other the last hair of difference for ever.
    */
   follows = false;
+  /**
+   * The room the live world shows (rooms/roomIds.ts). Only its things are saved from the world and put back
+   * into it; those of the other rooms are kept as they were left, under keys of their own.
+   */
+  room: string;
+  /** The friend is taking both players to another room: what comes and goes meanwhile is the journey, not a change. */
+  away = false;
 
-  constructor(store: Store) {
+  constructor(
+    store: Store,
+    private readonly keys?: Pick<Storage, 'getItem' | 'setItem'>,
+  ) {
     this.saved = store.opened(savedRoomKind);
+    this.room = readCurrentRoom(keys);
+  }
+
+  private key(id: string): string {
+    return keptKey(this.room, id);
+  }
+
+  /** What is kept of the room the world shows, by the ids its things have there. */
+  private *here(): IterableIterator<[string, SavedThing]> {
+    for (const [key, thing] of this.saved.all()) {
+      const { room, id } = readKeptKey(key);
+      if (room === this.room) yield [id, thing];
+    }
+  }
+
+  /**
+   * The world shows `room` from now on, by somebody else's doing: the friend's page took both players there,
+   * or its world took this one's place. Where the things now stand in the room that is left is written down first.
+   */
+  enter(room: string): void {
+    if (room === this.room) return;
+    this.savePoses();
+    this.room = room;
+    try {
+      this.keys?.setItem(CURRENT_ROOM_KEY, room);
+    } catch {
+      // A full or closed storage costs the next reload its room, not this journey.
+    }
+  }
+
+  /**
+   * Takes the world to `room`: what stands in it goes, as it was saved, and what is kept of `room` comes.
+   * The friend's page hears of it as a clear and as things made, which it must know to be a journey.
+   */
+  moveTo(room: string): void {
+    const world = this.world;
+    this.enter(room);
+    if (!world) return;
+    const before = this.held;
+    this.held = true;
+    try {
+      world.clear();
+      // A room that keeps no physics has the usual ones, not those of the room that was left.
+      if (!this.saved.get(this.key(PHYSICS_ID))?.physics && !same(world.physics, DEFAULT_PHYSICS)) world.setPhysics(structuredClone(DEFAULT_PHYSICS));
+    } catch (err) {
+      console.warn('[world] The usual physics could not be set for the room:', err);
+    } finally {
+      this.held = before;
+    }
+    this.restore();
   }
 
   /** The world of the moment; a rejoin or a live update makes another. */
@@ -76,7 +149,7 @@ export class RoomKeeper {
   restore(): void {
     const world = this.world;
     if (!world || world.size > 0) return;
-    const physics = this.saved.get(PHYSICS_ID)?.physics;
+    const physics = this.saved.get(this.key(PHYSICS_ID))?.physics;
     // Held while restoring: what is put back is what is saved already.
     const before = this.held;
     this.held = true;
@@ -85,7 +158,7 @@ export class RoomKeeper {
     } catch (err) {
       console.warn('[world] The saved physics could not be restored:', err);
     }
-    for (const [id, thing] of this.saved.all()) {
+    for (const [id, thing] of [...this.here()]) {
       if (id === PHYSICS_ID || thing.gone || !thing.entity) continue;
       // Saved by a build before this one: it is no thing, and kept the real one from being made again.
       if (isShell(thing.entity)) {
@@ -122,7 +195,7 @@ export class RoomKeeper {
   compared(isHost: boolean): void {
     const world = this.world;
     if (isHost && world) {
-      for (const { id } of [...world.entities()]) if (this.saved.get(id)?.gone) world.remove(id);
+      for (const { id } of [...world.entities()]) if (this.saved.get(this.key(id))?.gone) world.remove(id);
     }
     this.held = false;
   }
@@ -131,6 +204,19 @@ export class RoomKeeper {
   keepAsItIs(): void {
     this.held = false;
     for (const entity of this.world?.entities() ?? []) this.save(entity);
+  }
+
+  /** Every room something is kept of, with its things as they were left. The room the world shows is among them. */
+  rooms(): Map<string, EntitySpec[]> {
+    const found = new Map<string, EntitySpec[]>([[this.room, []]]);
+    for (const [key, { entity, gone }] of this.saved.all()) {
+      const { room, id } = readKeptKey(key);
+      if (gone || !entity || id === PHYSICS_ID) continue;
+      const things = found.get(room) ?? [];
+      things.push(entity);
+      found.set(room, things);
+    }
+    return found;
   }
 
   /** The assets the saved things show or play, which must not be thrown away. */
@@ -148,12 +234,12 @@ export class RoomKeeper {
    * was saved where it stood before, unless something else changed it later, and a set came back in pieces.
    */
   savePoses(): void {
-    if (this.held || !this.world) return;
+    if (this.held || this.away || !this.world) return;
     for (const entity of this.world.entities()) {
-      if (this.skip.has(entity.id)) continue;
+      if (this.skip.has(this.key(entity.id))) continue;
       const simulated = entity.body?.type === 'dynamic';
       if (this.follows && !simulated) continue;
-      const before = this.saved.get(entity.id);
+      const before = this.saved.get(this.key(entity.id));
       // A thing that was never saved is not saved for having been carried: it is not ours to keep.
       if (before?.entity ? movedFrom(before.entity, entity) : simulated) this.save(entity);
     }
@@ -185,11 +271,11 @@ export class RoomKeeper {
   }
 
   private note(change: WorldChange): void {
-    if (this.held) return;
+    if (this.held || this.away) return;
     switch (change.kind) {
       case 'spawn':
       case 'update':
-        if (!this.skip.has(change.entity.id)) this.save(change.entity);
+        if (!this.skip.has(this.key(change.entity.id))) this.save(change.entity);
         break;
       case 'remove': {
         // Pushed out by an empty one of its id from the friend's page: the thing is not removed, and is given
@@ -201,13 +287,13 @@ export class RoomKeeper {
       }
       case 'reset':
         if (change.join) return;
-        for (const [id, thing] of this.saved.all()) if (id !== PHYSICS_ID && !thing.gone) this.bury(id);
+        for (const [id, thing] of [...this.here()]) if (id !== PHYSICS_ID && !thing.gone) this.bury(id);
         break;
       case 'physics': {
-        if (this.skip.has(PHYSICS_ID)) return;
+        if (this.skip.has(this.key(PHYSICS_ID))) return;
         // A world is made with these, and given them again when it is carried over to another: nothing a
         // player chose. Written down by a page that kept none, they stood against the friend's as a change.
-        if (!this.saved.get(PHYSICS_ID) && same(change.physics, DEFAULT_PHYSICS)) return;
+        if (!this.saved.get(this.key(PHYSICS_ID)) && same(change.physics, DEFAULT_PHYSICS)) return;
         const physics = structuredClone(change.physics);
         this.put(PHYSICS_ID, { born: '', physics });
         break;
@@ -216,12 +302,14 @@ export class RoomKeeper {
     }
   }
 
+  /** `id`: of a thing in the room the world shows. */
   private put(id: string, thing: SavedThing): void {
-    if (JSON.stringify(this.saved.get(id)) !== JSON.stringify(thing)) this.saved.put(id, thing);
+    const key = this.key(id);
+    if (JSON.stringify(this.saved.get(key)) !== JSON.stringify(thing)) this.saved.put(key, thing);
   }
 
   private save(entity: WorldEntity): void {
-    const before = this.saved.get(entity.id);
+    const before = this.saved.get(this.key(entity.id));
     // Never saved, and never in place of the thing itself: a reload would bring back the shell.
     if (isShell(entity)) return this.shell(entity, before);
     this.put(entity.id, { born: before && !before.gone ? before.born : newBorn(), entity: specOf(entity) });
@@ -244,9 +332,9 @@ export class RoomKeeper {
   }
 
   private bury(id: string): void {
-    const before = this.saved.get(id);
+    const before = this.saved.get(this.key(id));
     if (!before || before.gone) return;
-    this.saved.put(id, { born: before.born, gone: true });
+    this.saved.put(this.key(id), { born: before.born, gone: true });
     const gone = this.saved.all().filter(([, thing]) => thing.gone);
     for (const [old] of gone.slice(0, Math.max(0, gone.length - MAX_REMOVED))) this.saved.remove(old);
   }

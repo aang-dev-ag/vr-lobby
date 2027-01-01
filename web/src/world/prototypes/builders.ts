@@ -1,4 +1,5 @@
 import type { Vec3Tuple } from '../../protocol/packets.ts';
+import { LOBBY, PORTAL_TAG, PORTAL_TO_PREFIX, cleanRoomName, roomIdOf } from '../rooms/roomIds.ts';
 import type { EntitySpec } from '../types.ts';
 
 /**
@@ -126,6 +127,35 @@ export function sign(at: Vec3Tuple, text: string, color?: string): EntitySpec[] 
       material: { color: '#475569', roughness: 0.7 },
       body: { type: 'fixed' },
       label: { text: text.slice(0, 200) || 'Sign', size: 0.08, color: colour(color, '#eaf3fc') },
+    },
+  ];
+}
+
+/** Upright, facing along z: a ring and a disc lie flat as they are made. */
+const UPRIGHT: [number, number, number, number] = [Math.SQRT1_2, 0, 0, Math.SQRT1_2];
+/** The middle of a portal above the point it stands on, and how far from it a head is inside (rooms/roomsPage.ts). */
+export const PORTAL_CENTRE_M = 1.05;
+export const PORTAL_RADIUS_M = 0.8;
+
+/**
+ * A ring to step through into another room, with the room's name on it. `to` is the room's name, or "Lobby";
+ * a room that is not there yet is made by going. Null where the name has nothing to make a room's id of.
+ */
+export function portal(at: Vec3Tuple, to: string, color?: string): EntitySpec[] | null {
+  const room = /^lobby$/i.test(to.trim()) ? LOBBY : roomIdOf(to);
+  if (room === null) return null;
+  const glow = colour(color, '#7dd3fc');
+  const tags = [PORTAL_TAG, `${PORTAL_TO_PREFIX}${room}`];
+  const pos = above(at, 0, PORTAL_CENTRE_M, 0);
+  return [
+    { pos, rot: [...UPRIGHT], shape: { kind: 'torus', size: [PORTAL_RADIUS_M, 0.05] }, material: { color: glow, emissive: glow, roughness: 0.4 }, tags },
+    {
+      pos,
+      rot: [...UPRIGHT],
+      shape: { kind: 'cylinder', size: [PORTAL_RADIUS_M - 0.05, 0.01] },
+      material: { color: glow, emissive: glow, opacity: 0.3 },
+      label: { text: cleanRoomName(to, room), size: 0.12, color: '#eaf3fc' },
+      tags,
     },
   ];
 }

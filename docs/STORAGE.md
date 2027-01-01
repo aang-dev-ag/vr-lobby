@@ -170,6 +170,13 @@ error is started **once** more, because the error may have been that of a slow m
 stopped with its error, and no later reload starts it. They are not shared: the friend's page gets a shared script
 from its home when the two meet, as before.
 
+**Rooms** ([ROOMS.md](ROOMS.md)). The live world is one room at a time; the others are kept. The lobby's things are
+kept under their ids as before, those of another room under `@<room>/<id>` in the same kind `room`, its physics under
+`@<room>/~physics`, and its rule sets under the key `vr-lobby.rule-sets.v1@<room>`. Which room the page is in is the
+setting `vr-lobby.room`, so a reload comes back to it. All rooms are compared with the friend's copy as in §5; only
+what belongs to the room the two are in goes into the live world. A build from before there were rooms refuses the
+`@` keys as ids and leaves them alone.
+
 It is one room, stored twice. On joining, the world protocol starts from the host's as it does now; then the two
 saved copies are compared as in §5, and what is added or picked goes into the live room with ordinary world
 messages, so the world protocol needs no new version. With a friend whose page cannot compare, the host's room is

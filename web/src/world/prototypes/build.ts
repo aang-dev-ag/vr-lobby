@@ -53,7 +53,8 @@ export function buildThings(store: BuildStore, things: readonly Thing[], set?: s
     for (let n = 2; taken.has(name); n++) name = `${thingName(thing.name)}-${n}`;
     taken.add(name);
     const tags = [PROTOTYPE_TAG, nameTag(name), ...setOf(name)];
-    return { name, specs: thing.specs.map((spec) => validateEntitySpec({ ...spec, tags })) };
+    // What a prototype says of itself (a portal, where it leads) stays beside what building adds.
+    return { name, specs: thing.specs.map((spec) => validateEntitySpec({ ...spec, tags: [...tags, ...(spec.tags ?? [])] })) };
   });
   const replaced = new Set(planned.map((p) => nameTag(p.name)));
   const leaving = new Set(all.filter((e) => isBuilt(e) && e.tags!.some((t) => replaced.has(t))).map((e) => e.id));

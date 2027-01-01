@@ -201,7 +201,8 @@ the agent's panel ([panelContent.ts](../web/src/agentUi/panelContent.ts)), the s
 
 Ordinary world entities with sizes and weights that work: [builders.ts](../web/src/world/prototypes/builders.ts), and for
 agents `world_build` ([sceneLibrary.ts](../web/src/world/prototypes/sceneLibrary.ts)): `Table`, `Ball`, `Block`, `Tower`,
-`Dominoes`, `Pins`, `Lamp`, `Sign`.
+`Dominoes`, `Pins`, `Lamp`, `Sign`, and `Portal`, a ring the players step through into another room
+([ROOMS.md](ROOMS.md)).
 
 ### Not components yet
 
