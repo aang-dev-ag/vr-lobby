@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { HELP_TEXTS } from '../../minimalBridge/mcp/help.ts';
+import { HELP } from '../../minimalBridge/mcp/help.ts';
 import * as types from '../types.ts';
 import { createWorldStore } from '../worldStore.ts';
 import { createAssetCache, memoryStorage } from './assetCache.ts';
@@ -57,7 +57,7 @@ describe('asset ops', () => {
 
 describe('the room tools', () => {
   it('tell agents the same limits', () => {
-    const upload = HELP_TEXTS.things;
+    const upload = HELP.things.text;
     expect(upload).toContain(`most ${types.WORLD_MAX_MODEL_TRIANGLES} triangles and ${types.WORLD_MAX_MODEL_TEXTURES} `);
     expect(upload).toContain(`up to ${types.WORLD_MAX_SOUND_S} s.`);
   });

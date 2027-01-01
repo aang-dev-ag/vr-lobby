@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { UI_TOOLS } from '../agentUi/tools.ts';
 import { THREAD_TOOLS } from '../t3/tools.ts';
 import { jsonOf, setup, textOf } from './mcp.testhelper.ts';
-import { HELP_TOPICS } from './help.ts';
+import { HELP } from './help.ts';
 import { OLD_TOOLS, withCurrentTools } from './oldNames.ts';
 import { ROOM_TOOLS } from './tools.ts';
 import { DEBUG_TOOL } from './toolsDebug.ts';
@@ -53,7 +53,7 @@ describe('help_read, world_remove and voice_set', () => {
     const room = await setup();
     room.replies.window_help = { help: 'windows' };
     room.replies.world_build = { help: 'prototypes' };
-    for (const topic of HELP_TOPICS) expect(textOf(await room.call('help_read', { topic }))).toMatch(/\w{7}/);
+    for (const topic of Object.keys(HELP)) expect(textOf(await room.call('help_read', { topic }))).toMatch(/\w{7}/);
     expect((await room.call('help_read', { topic: 'cooking' })).isError).toBe(true);
     room.dispose();
   });

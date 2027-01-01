@@ -92,21 +92,18 @@ ART AND OTHER THINGS TO KEEP: a sculpture, a scene or an experiment is kept the 
 
 GAMES AS FILES: a game can also be a folder on your player's computer, games/<folder>/ inside a folder that the bridge may read, with game.json and its scripts. It is on their wrist menu by itself, with no call of yours, and each start reads the files anew. game.json: {"title":"Ring toss","name":"ringtoss","script":"main.js","shared":true,"tag":"g-ringtoss","in":"games","vars":{"score":0},"behaviors":[{"name":"ringtoss-thrower","about":"one line","vars":{},"script":"thrower.js"}]}; only title and script are needed, and name is the folder's unless given. "assets":["sounds/ding.wav"] names up to 8 model, picture and sound files of the folder (1 MiB each), which the page puts into the room before the script starts: the script uses each by its hash, as asset_upload gives it. If you can write files there and your player wants a game kept as files, write them instead of using "save". rules_list says what is wrong with a game that does not show.`;
 
-/** The topics whose text is written here. */
-export const HELP_TEXTS = {
-  things: THINGS,
-  puppets: PUPPETS,
-  agents: AGENTS,
-  rules: RULES,
-  scripts: SCRIPTS,
-  puppet_scripts: PUPPET_SCRIPTS,
-  shared_scripts: SHARED_SCRIPTS,
-  saving: SAVING,
-} as const;
+/** Where the manual of each topic is: here, or with the op of the page that writes it. In the order an agent is told of them. */
+export const HELP = {
+  things: { text: THINGS },
+  build: { op: 'world_build' },
+  windows: { op: 'window_help' },
+  rules: { text: RULES },
+  scripts: { text: SCRIPTS },
+  puppet_scripts: { text: PUPPET_SCRIPTS },
+  shared_scripts: { text: SHARED_SCRIPTS },
+  saving: { text: SAVING },
+  puppets: { text: PUPPETS },
+  agents: { text: AGENTS },
+} as const satisfies Record<string, { text: string } | { op: string }>;
 
-/** The topics the page writes, by the op that gives them. */
-export const HELP_OPS = { build: 'world_build', windows: 'window_help' } as const;
-
-export const HELP_TOPICS = ['things', 'build', 'windows', 'rules', 'scripts', 'puppet_scripts', 'shared_scripts', 'saving', 'puppets', 'agents'] as const satisfies ReadonlyArray<
-  keyof typeof HELP_TEXTS | keyof typeof HELP_OPS
->;
+export type HelpTopic = keyof typeof HELP;

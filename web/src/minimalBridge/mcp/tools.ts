@@ -19,7 +19,7 @@ import {
   PUT_TIMEOUT_MS,
 } from './limits.ts';
 import { THREAD_ID_RE } from './guests.ts';
-import { HELP_OPS, HELP_TEXTS, type HELP_TOPICS } from './help.ts';
+import { HELP, type HelpTopic } from './help.ts';
 import { ONLY_NEW } from './instructions.ts';
 import { encodeBase64, type PictureStore } from './pictures.ts';
 import type { Builtin, PageRun, RoomTool } from './schema.ts';
@@ -382,9 +382,9 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
   };
 
   const help = async (call: Call): Promise<McpToolResult> => {
-    const topic = call.args.topic as (typeof HELP_TOPICS)[number];
-    if (topic in HELP_TEXTS) return words(HELP_TEXTS[topic as keyof typeof HELP_TEXTS]);
-    const { help: manual, ...now } = (await op(call, HELP_OPS[topic as keyof typeof HELP_OPS], {})) as { help: string };
+    const source = HELP[call.args.topic as HelpTopic];
+    if ('text' in source) return words(source.text);
+    const { help: manual, ...now } = (await op(call, source.op, {})) as { help: string };
     return words(Object.keys(now).length > 0 ? `${manual}\n\nNow: ${JSON.stringify(now)}` : manual);
   };
 

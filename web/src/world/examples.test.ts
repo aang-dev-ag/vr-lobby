@@ -6,7 +6,7 @@ import { inspectAsset } from './assets/inspect.ts';
 import { assetRefs } from './assets/worldAssets.ts';
 import { validateEntitySpec, validatePatch, validatePhysicsConfig } from './messages.ts';
 import { BUILT_IN_BEHAVIORS } from '../minimalBridge/mcp/builtInBehaviors.ts';
-import { HELP_TEXTS } from '../minimalBridge/mcp/help.ts';
+import { HELP } from '../minimalBridge/mcp/help.ts';
 import { listPhysicsEngines } from './physics/registry.ts';
 import { createInlineSandbox } from './rules/fakeSandbox.testhelper.ts';
 import { createRulesHost } from './rules/rulesHost.ts';
@@ -398,7 +398,7 @@ describe('the examples with rule sets', () => {
   });
 
   it('those in the manuals of the tools load', async () => {
-    const quoted = [...`${HELP_TEXTS.rules}\n${HELP_TEXTS.scripts}`.matchAll(/^\{"name":.*\}$/gm)].map(([line]) => JSON.parse(line) as Step['args']);
+    const quoted = [...`${HELP.rules.text}\n${HELP.scripts.text}`.matchAll(/^\{"name":.*\}$/gm)].map(([line]) => JSON.parse(line) as Step['args']);
     expect(quoted).toHaveLength(4);
     const store = makeStore();
     for (const id of ['goal', 'score', 'ball', 'button', 'clock', 'lift', 'counter']) store.spawn({ id });

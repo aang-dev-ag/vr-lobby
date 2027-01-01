@@ -306,7 +306,7 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
     return { ...(await agentVoice.speak(convo, bytes)), shared };
   };
 
-  /** The `puppet_volume` tool: the caller's own voice, on top of what each player has it at. */
+  /** The volume of the tool `voice_set`: the caller's own voice, on top of what each player has it at. */
   const volumeOp = async (args: Record<string, unknown>): Promise<unknown> => {
     const caller = opts.callerOf(args);
     const key = ownVoiceKey(agentOf(opts.bodyOf(args), caller.convo ?? caller.by ?? ''));

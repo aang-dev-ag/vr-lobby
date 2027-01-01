@@ -1,6 +1,6 @@
 /** Help, talking with the players, an agent's voice, and who it is in the room (`toolsWorld.ts` says how these are written). */
 import { MAX_VOLUME } from '../../ui/soundOptions.ts';
-import { HELP_TOPICS } from './help.ts';
+import { HELP } from './help.ts';
 import { DEFAULT_WAIT_S, MAX_NOTE_CHARS, MAX_SAY_CHARS, MAX_WAIT_S } from './limits.ts';
 import { CHANGES, LOOKS, choice, flag, number, object, text } from './schema.ts';
 import type { RoomTool } from './schema.ts';
@@ -11,7 +11,7 @@ export const TALK_TOOLS: readonly RoomTool[] = [
     title: 'Read a manual',
     description: 'The manual of one topic. things: every field of an entity, gizmos, physics, files. build, windows: the parts there are and the language; read it before your first world_build or window_show. rules, scripts, puppet_scripts, shared_scripts: for rules_load. saving: games and art the player keeps. puppets. agents: sessions that lead or are tasks.',
     annotations: LOOKS,
-    inputSchema: object({ topic: choice(HELP_TOPICS) }, ['topic']),
+    inputSchema: object({ topic: choice(Object.keys(HELP)) }, ['topic']),
     run: { builtin: 'help_read' },
   },
   {
