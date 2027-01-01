@@ -1,11 +1,10 @@
-import { keyEvents, type KeyEvent, type KeyStroke } from '../protocol/keys.ts';
+import { keyEvents, type KeyStroke } from '../protocol/keys.ts';
+import { HELPER_SINCE, HELPER_VERSION, readHelperMessage, type CaptureSurface, type FromHelper, type FromHelperOf, type HelperAbility, type ToHelper } from './helperMessages.ts';
 
 export type ScreenInputAction = 'move' | 'down' | 'up' | 'scroll';
 export type ScreenInputButton = 'left' | 'right' | 'middle';
 
 export const DEFAULT_AGENT_URL = 'ws://localhost:47800';
-
-export type CaptureSurface = 'window' | 'monitor' | 'browser' | 'unknown';
 
 export interface CaptureTarget {
   surface: CaptureSurface;
@@ -24,53 +23,6 @@ export interface AgentInput {
 }
 
 export type AgentState = 'off' | 'connecting' | 'ready' | 'error';
-
-/**
- * First helper version the game shelf accepts: it lists only VR games and leaves out games
- * hidden in Steam. Version 2 listed every installed game, so the page does not use it.
- */
-export const AGENT_SHELF_VERSION = 3;
-
-/** First helper version that presses single keys. */
-export const AGENT_KEYS_VERSION = 10;
-
-/** The helper version published with this page: `$ProtocolVersion` in desktop-agent.ps1. */
-export const AGENT_LATEST_VERSION = 10;
-
-/** First helper version that types dictated text. An older one is never sent any. */
-export const AGENT_TEXT_VERSION = 8;
-
-/** First helper version that can keep programs other than Steam games. */
-export const AGENT_PROGRAMS_VERSION = 5;
-
-/** Game-shelf replies from the helper. */
-export type AgentShelfMessage =
-  /**
-   * `steam` is false when Steam is not installed on this PC. `games` is unvalidated.
-   * `hiddenUnknown`: the helper could not check which games are hidden in Steam and so sent
-   * none. `hiddenCount`: how many installed VR games it left out for being hidden.
-   * `programs`: what the player added by hand (unvalidated; sent whatever the state of Steam).
-   */
-  | { t: 'library'; steam: boolean; games: unknown; programs: unknown; hiddenUnknown: boolean; hiddenCount: number }
-  /**
-   * The added programs after a change. `added` is the id of the one just picked, or 0.
-   * `message` says why nothing was added ('' when the player simply cancelled).
-   */
-  | { t: 'programs'; programs: unknown; added: number; message: string }
-  /** A game's cover as a data: URL, or null when Steam has none cached. */
-  | { t: 'art'; id: number; dataUrl: string | null }
-  | { t: 'launched'; id: number; ok: boolean }
-  /**
-   * Running games that have used the microphone, i.e. have their own voice chat (unvalidated).
-   * Sent on connecting and on every change, by helper version 6 and later.
-   */
-  | { t: 'voice'; games: unknown };
-
-/** Answer to `requestUpdate`. When `ok`, the helper is restarting as the new version. */
-export interface AgentUpdateResult {
-  ok: boolean;
-  message: string;
-}
 
 /**
  * Describes what a getDisplayMedia() track captures so the desktop agent can map screen UVs to
@@ -105,17 +57,17 @@ function isMappableTarget(t: CaptureTarget): boolean {
   return t.surface === 'monitor' || t.surface === 'unknown' || (t.surface === 'window' && t.nativeId !== null);
 }
 
-/** Serialises one input event for the agent, clamping everything to safe ranges. */
-export function encodeAgentInput(input: AgentInput): string {
-  const base = { u: clamp01(input.u), v: clamp01(input.v) };
+/** One input event for the helper, with everything clamped to safe ranges. */
+export function agentInputMessage(input: AgentInput): ToHelper {
+  const place = { u: clamp01(input.u), v: clamp01(input.v) };
   switch (input.action) {
     case 'move':
-      return JSON.stringify({ t: 'move', ...base });
+      return { t: 'move', ...place };
     case 'down':
     case 'up':
-      return JSON.stringify({ t: 'button', ...base, button: input.button ?? 'left', down: input.action === 'down' });
+      return { t: 'button', ...place, button: input.button ?? 'left', down: input.action === 'down' };
     case 'scroll':
-      return JSON.stringify({ t: 'scroll', ...base, dy: Math.max(-10, Math.min(10, input.dy ?? 0)) });
+      return { t: 'scroll', ...place, dy: Math.max(-10, Math.min(10, input.dy ?? 0)) };
   }
 }
 
@@ -138,28 +90,32 @@ export class DesktopAgentClient {
 
   constructor(
     private readonly onState: (state: AgentState, detail: string) => void,
-    private readonly onShelf: (msg: AgentShelfMessage) => void = () => {},
-    private readonly onUpdated: (result: AgentUpdateResult) => void = () => {},
+    private readonly onShelf: (msg: FromHelper) => void = () => {},
+    private readonly onUpdated: (result: FromHelperOf<'updated'>) => void = () => {},
   ) {}
+
+  private can(ability: HelperAbility): boolean {
+    return this.version >= HELPER_SINCE[ability];
+  }
 
   /** The helper is connected and new enough for the game shelf. */
   get shelfReady(): boolean {
-    return this._state === 'ready' && this.version >= AGENT_SHELF_VERSION && this.ws?.readyState === WebSocket.OPEN;
+    return this._state === 'ready' && this.can('shelf') && this.ws?.readyState === WebSocket.OPEN;
   }
 
   /** The helper is connected but predates the game shelf: its setup has to be run again. */
   get shelfOutdated(): boolean {
-    return this._state === 'ready' && this.version < AGENT_SHELF_VERSION;
+    return this._state === 'ready' && !this.can('shelf');
   }
 
   /** The helper is connected and can keep programs other than Steam games. */
   get programsReady(): boolean {
-    return this.shelfReady && this.version >= AGENT_PROGRAMS_VERSION;
+    return this.shelfReady && this.can('programs');
   }
 
   /** The helper is connected but this page comes with a newer one. */
   get outdated(): boolean {
-    return this._state === 'ready' && this.version < AGENT_LATEST_VERSION;
+    return this._state === 'ready' && this.version < HELPER_VERSION;
   }
 
   /** The connected helper can replace itself; older ones need the setup to be run once more. */
@@ -169,9 +125,7 @@ export class DesktopAgentClient {
 
   /** Asks the helper to fetch its published version and restart; answered through `onUpdated`. */
   requestUpdate(): boolean {
-    if (!this.canUpdate || this.ws?.readyState !== WebSocket.OPEN) return false;
-    this.ws.send(JSON.stringify({ t: 'update' }));
-    return true;
+    return this.canUpdate && this.tell({ t: 'update' });
   }
 
   /** Asks for the installed Steam games; the answer arrives through `onShelf`. */
@@ -200,9 +154,13 @@ export class DesktopAgentClient {
     return this.programsReady && this.sendShelf({ t: 'program_remove', id });
   }
 
-  private sendShelf(msg: { t: string; id?: number }): boolean {
-    if (!this.shelfReady) return false;
-    this.ws!.send(JSON.stringify(msg));
+  private sendShelf(msg: ToHelper): boolean {
+    return this.shelfReady && this.tell(msg);
+  }
+
+  private tell(msg: ToHelper): boolean {
+    if (this.ws?.readyState !== WebSocket.OPEN) return false;
+    this.ws.send(JSON.stringify(msg));
     return true;
   }
 
@@ -222,14 +180,14 @@ export class DesktopAgentClient {
 
   /** Whether the connected helper version supports typing dictated or pasted text. */
   get textSupported(): boolean {
-    return this.version >= AGENT_TEXT_VERSION;
+    return this.can('text');
   }
 
   /** Whether `target` could be typed into if focused right now (pure, no side effects). */
   canType(target: CaptureTarget): boolean {
     return (
       this._state === 'ready' &&
-      this.version >= AGENT_TEXT_VERSION &&
+      this.can('text') &&
       this.ws?.readyState === WebSocket.OPEN &&
       isMappableTarget(target)
     );
@@ -257,18 +215,18 @@ export class DesktopAgentClient {
     if (this.retryTimer !== null) window.clearTimeout(this.retryTimer);
     this.retryTimer = null;
     const ws = this.ws;
-    this.ws = null;
     if (ws) {
       ws.onclose = null;
       ws.onerror = null;
       ws.onmessage = null;
       try {
-        if (quit && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'quit' }));
+        if (quit) this.tell({ t: 'quit' });
         ws.close();
       } catch {
         // already closed
       }
     }
+    this.ws = null;
     this.setState('off', '');
   }
 
@@ -280,13 +238,12 @@ export class DesktopAgentClient {
   }
 
   send(input: AgentInput): void {
-    if (!this.ready || this.ws?.readyState !== WebSocket.OPEN) return;
-    this.ws.send(encodeAgentInput(input));
+    if (this.ready) this.tell(agentInputMessage(input));
   }
 
   /** The helper can type into the shared window or monitor. */
   typeable(): boolean {
-    return this.ready && this.version >= AGENT_TEXT_VERSION && this.ws?.readyState === WebSocket.OPEN;
+    return this.ready && this.can('text') && this.ws?.readyState === WebSocket.OPEN;
   }
 
   type(text: string): boolean {
@@ -307,25 +264,16 @@ export class DesktopAgentClient {
 
   /** Why single keys cannot be pressed; null when they can. */
   pressNote(): string | null {
-    return this.version >= AGENT_KEYS_VERSION ? null : 'Update the PC helper to press this key';
+    return this.can('keys') ? null : 'Update the PC helper to press this key';
   }
 
-  private sendKeys(msg: { t: 'text'; text: string } | { t: 'erase'; count: number } | { t: 'clear' } | ({ t: 'key' } & KeyEvent)): boolean {
-    if (!this.typeable()) return false;
-    this.ws!.send(JSON.stringify(msg));
-    return true;
+  private sendKeys(msg: ToHelper): boolean {
+    return this.typeable() && this.tell(msg);
   }
 
   private sendTarget(): void {
-    if (this.ws?.readyState !== WebSocket.OPEN) return;
     const t = this.target;
-    this.ws.send(
-      JSON.stringify(
-        t
-          ? { t: 'target', surface: t.surface, id: t.nativeId, width: t.width, height: t.height }
-          : { t: 'target', surface: 'none' },
-      ),
-    );
+    this.tell(t ? { t: 'target', surface: t.surface, id: t.nativeId, width: t.width, height: t.height } : { t: 'target', surface: 'none' });
   }
 
   private open(): void {
@@ -340,62 +288,7 @@ export class DesktopAgentClient {
     }
     this.ws = ws;
     this.setState('connecting', '');
-    ws.onmessage = (ev) => {
-      if (typeof ev.data !== 'string') return;
-      try {
-        const msg = JSON.parse(ev.data) as {
-          t?: string;
-          message?: string;
-          version?: unknown;
-          canUpdate?: unknown;
-          steam?: unknown;
-          games?: unknown;
-          programs?: unknown;
-          added?: unknown;
-          problem?: unknown;
-          hidden?: unknown;
-          id?: unknown;
-          data?: unknown;
-          ok?: unknown;
-        };
-        if (msg.t === 'hello') {
-          this.version = typeof msg.version === 'number' ? msg.version : 1;
-          this.selfUpdate = msg.canUpdate === true;
-          this.setState('ready', '');
-          this.sendTarget();
-        } else if (msg.t === 'library') {
-          this.onShelf({
-            t: 'library',
-            steam: msg.steam !== false,
-            games: msg.problem === 'hidden' ? [] : msg.games,
-            programs: msg.programs,
-            hiddenUnknown: msg.problem === 'hidden',
-            hiddenCount: typeof msg.hidden === 'number' && msg.hidden > 0 ? Math.floor(msg.hidden) : 0,
-          });
-        } else if (msg.t === 'programs') {
-          this.onShelf({
-            t: 'programs',
-            programs: msg.programs,
-            added: typeof msg.added === 'number' ? msg.added : 0,
-            message: String(msg.message ?? ''),
-          });
-        } else if (msg.t === 'art' && typeof msg.id === 'number') {
-          const b64 = typeof msg.data === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(msg.data) ? msg.data : '';
-          this.onShelf({ t: 'art', id: msg.id, dataUrl: b64 ? `data:image/jpeg;base64,${b64}` : null });
-        } else if (msg.t === 'launched' && typeof msg.id === 'number') {
-          this.onShelf({ t: 'launched', id: msg.id, ok: msg.ok === true });
-        } else if (msg.t === 'voice') {
-          this.onShelf({ t: 'voice', games: msg.games });
-        } else if (msg.t === 'updated') {
-          this.onUpdated({ ok: msg.ok === true, message: String(msg.message ?? '') });
-        } else if (msg.t === 'error') {
-          this.detail = String(msg.message ?? 'agent error');
-          this.onState(this._state, this.detail);
-        }
-      } catch {
-        // ignore malformed agent message
-      }
-    };
+    ws.onmessage = (ev) => this.hear(readHelperMessage(ev.data));
     ws.onclose = () => {
       if (this.ws !== ws) return;
       this.ws = null;
@@ -407,6 +300,19 @@ export class DesktopAgentClient {
         }, 4000);
       }
     };
+  }
+
+  private hear(msg: FromHelper | null): void {
+    if (msg?.t === 'hello') {
+      this.version = msg.version;
+      this.selfUpdate = msg.canUpdate;
+      this.setState('ready', '');
+      this.sendTarget();
+    } else if (msg?.t === 'updated') {
+      this.onUpdated(msg);
+    } else if (msg) {
+      this.onShelf(msg);
+    }
   }
 
   private setState(state: AgentState, detail: string): void {

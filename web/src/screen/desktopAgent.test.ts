@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DesktopAgentClient, waitForHelper } from './desktopAgent';
+import { readHelperMessage } from './helperMessages';
 
 describe('waitForHelper', () => {
   beforeEach(() => void vi.useFakeTimers());
@@ -71,5 +72,19 @@ describe('typing through the helper', () => {
     expect(agent.typeable()).toBe(false);
     expect(agent.type('hi')).toBe(false);
     expect(sent).toEqual([]);
+  });
+});
+
+describe('what the helper says', () => {
+  it('is read with what an older one leaves out filled in', () => {
+    const read = (message: object) => readHelperMessage(JSON.stringify(message));
+    expect(read({ t: 'hello' })).toEqual({ t: 'hello', version: 1, canUpdate: false });
+    expect(read({ t: 'library', games: [{ id: 1, name: 'A' }] })).toEqual({ t: 'library', steam: true, games: [{ id: 1, name: 'A' }], problem: '', hidden: 0 });
+    expect(read({ t: 'updated', ok: true, version: 11 })).toEqual({ t: 'updated', ok: true, message: '' });
+  });
+
+  it('is nothing where it is not known, and no cover where it is not a picture', () => {
+    for (const data of ['{', '7', '{"t":"later"}', '{"t":"launched"}', new ArrayBuffer(2)]) expect(readHelperMessage(data)).toBeNull();
+    for (const data of [null, '', '"><script>']) expect(readHelperMessage(JSON.stringify({ t: 'art', id: 5, data }))).toEqual({ t: 'art', id: 5, data: '' });
   });
 });

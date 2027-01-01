@@ -181,7 +181,8 @@ any Windows virtual-key code going down or coming up. What is still held is let 
 ## What else it takes
 
 Helper version 10 also takes these. The page does not use all of them yet: they are there so that it
-can without the helper being set up again.
+can without the helper being set up again. What the page does use, and since which version, is in
+[helperMessages.ts](../../web/src/screen/helperMessages.ts).
 
 | Message | What it does |
 |---|---|
