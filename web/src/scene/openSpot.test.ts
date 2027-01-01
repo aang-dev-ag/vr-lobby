@@ -44,6 +44,31 @@ describe('openSpot', () => {
     expect(spot.distance).toBeCloseTo(0.88);
   });
 
+  it('counts a small overlap where the opening asks for that', () => {
+    const { self, put } = room();
+    put(0.3, 0.3, 0.3, 1.1, -0.97);
+    const editor: Opening = { ...opening, distance: 1, y: 1.5, width: 1.13, height: 0.746 };
+    expect(openSpot(self, editor)).toEqual({ turn: 0, distance: 1 });
+    expect(openSpot(self, { ...editor, covered: 0.01 })).not.toEqual({ turn: 0, distance: 1 });
+  });
+
+  it('comes in front of the nearest edge of a panel that is turned to a side', () => {
+    const { self, put } = room();
+    put(2.4, 1.4, 0, 1.4, -1.2).rotation.y = 0.3;
+    const spot = openSpot(self, opening);
+    expect(spot.turn).toBe(0);
+    // So wide, its edges are to the sides and further off than its middle.
+    expect(spot.distance).toBeCloseTo(1.08);
+    put(0.8, 1.4, 0, 1.4, -1.2).rotation.y = 1.2;
+    expect(openSpot(self, opening).distance).toBeLessThan(0.8);
+  });
+
+  it('looks around for what is not in the room yet, given the room itself', () => {
+    const { self, put } = room();
+    put(2.4, 1.4, 0, 1.4, -1);
+    expect(openSpot(self.parent!, opening).distance).toBeCloseTo(0.88);
+  });
+
   it('does not count itself, what is hidden, or what only passes by', () => {
     const { self, put } = room();
     self.add(put(1, 1, 0, 1.4, -1));
