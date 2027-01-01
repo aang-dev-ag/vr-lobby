@@ -9,7 +9,9 @@ import { createPersonaPeer } from './peer.ts';
 import { loadPersonKey } from './identity.ts';
 import type { StateMessage } from './instances.ts';
 import { CHARACTER_OPENING } from './character.ts';
-import { ARM_MS, createPersonas } from './controller.ts';
+import { friendPhotos, takePhotos, type Photo } from '../photos/channel.ts';
+import { createPersonas } from './controller.ts';
+import { ARM_MS } from './prompt.ts';
 import type { FieldInput, FieldOpenOptions } from './field.ts';
 
 /** The windows without their canvases: what each one holds, to be pressed by hand. */
@@ -385,6 +387,48 @@ describe('what is typed to the friend’s persona', () => {
     await settle();
 
     expect([said, lines]).toEqual([[['b7', 'Done.', 'Billy: Done.']], []]);
+  });
+});
+
+describe('a photo for the other player', () => {
+  it('reaches them, and a persona of theirs as a frame of their own page', async () => {
+    const wire: Array<() => Promise<void>> = [];
+    const prints = ['sha-256 aa:bb', 'sha-256 cc:dd'];
+    const pages: Array<Awaited<ReturnType<typeof page>>> = [];
+    const got: Photo[] = [];
+    takePhotos((photo) => got.push(photo));
+    for (const at of [0, 1]) {
+      let kept: CryptoKeyPair | undefined;
+      pages.push(await page({
+        key: loadPersonKey({ load: async () => kept, save: async (pair) => void (kept = pair) }),
+        sendPeer: (chunk) => wire.push(() => pages[1 - at]!.personas.receive(chunk)),
+        fingerprints: () => (at === 0 ? prints : [...prints].reverse()),
+      }));
+    }
+    const [host, other] = pages as [Awaited<ReturnType<typeof page>>, Awaited<ReturnType<typeof page>>];
+    const settle = async (): Promise<void> => {
+      for (let quiet = 0; quiet < 5; quiet++) {
+        while (wire.length > 0) {
+          await wire.shift()!();
+          quiet = 0;
+        }
+        await new Promise((done) => setTimeout(done, 5));
+      }
+    };
+    host.personas.peerArrived();
+    other.personas.peerArrived();
+    await settle();
+
+    // The page made last is the one whose way to the other is offered.
+    const there = friendPhotos()!;
+    expect(there.unavailable()).toBeNull();
+    const photo = { mime: 'image/jpeg', data_b64: 'aGVsbG8=', from: 'Scout', note: 'look' };
+    await there.send(photo);
+    await there.send(photo, 'abcd1234');
+    await settle();
+
+    expect(got).toEqual([photo]);
+    expect(host.sent.filter((f) => f.type === 'persona.photo')).toEqual([{ type: 'persona.photo', persona_id: 'abcd1234', photo }]);
   });
 });
 

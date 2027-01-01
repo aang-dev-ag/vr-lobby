@@ -4,6 +4,7 @@ import { BODY_BOTTOM, BODY_Y, GAP, INNER_W, MENU_H, MENU_W, PAD, PAGE_H, PAGE_Y,
 import { quickPage } from './quickPage.ts';
 import { settingsPage } from './settingsPage.ts';
 import { ROSTER_UI, rosterPage, type RosterUi } from './rosterPage.ts';
+import { unseenPictures } from './picturesList.ts';
 import { clipboardHint, clipboardPage, type ClipboardUi } from './clipboardPage.ts';
 import {
   TAB_PAGES,
@@ -118,7 +119,7 @@ function header(state: MenuState, ui: MenuUi, worn: boolean): Widget[] {
       kind: 'tab',
       rect: cell(i, TAB_PAGES.length, TABS_Y, TABS_H),
       target: `tab:${page}`,
-      label: titleOf(page, state),
+      label: page === 'clipboard' && unseenPictures(state) ? `${titleOf(page, state)} (${unseenPictures(state)} new)` : titleOf(page, state),
       icon: TAB_ICONS[page],
       active: ui.page === page,
     }),

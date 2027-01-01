@@ -190,7 +190,8 @@ describe('Bucket Blitz', () => {
     const chute = store.get('bb-chute')!.pos;
     for (let i = 0; i < 12; i++) expect(store.get(`bb-ball-${i}`)!.pos).toEqual(chute);
     host.dispose();
-  });
+    // A whole round is played out, which takes a slower computer 7 seconds.
+  }, 20_000);
 
   it('plays where the players have moved and turned it to', async () => {
     const game = await started('bucket-blitz', { balls: 1 });

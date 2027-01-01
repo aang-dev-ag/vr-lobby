@@ -28,6 +28,7 @@ export const sceneLibrary = createLibrary({
     define('Lamp', 'A small glowing lamp', z.object({ at, color })),
     define('Sign', 'A post with words above it', z.object({ at, text: z.string(), color })),
     define('Portal', 'A ring the players step through into another room, which has things, physics and games of its own', z.object({ at, to: z.string().describe('the name of the room it leads to, or "Lobby"; a new name makes a new, empty room'), color })),
+    define('Photo', 'A picture in a frame, hung in the air', z.object({ at, picture: z.string().describe('the hash of an image the room holds (world_assets)'), aspect: z.number().optional().describe('its width over its height'), width: z.number().optional().describe('metres, default 0.4'), caption: z.string().optional(), color, yaw: z.number().optional().describe('degrees it is turned; 0 faces the players') })),
   ],
 });
 
@@ -87,6 +88,8 @@ function specs(node: ElementNode): Thing['specs'] {
       return make.lamp(where, str(p.color));
     case 'Sign':
       return make.sign(where, str(p.text) ?? '', str(p.color));
+    case 'Photo':
+      return make.photo(where, str(p.picture) ?? '', num(p.aspect), num(p.width), str(p.caption), str(p.color), num(p.yaw));
     case 'Portal': {
       const made = make.portal(where, str(p.to) ?? '', str(p.color));
       if (!made) throw new ProgramError('Portal: `to` is the name of a room, with a letter or a digit in it');

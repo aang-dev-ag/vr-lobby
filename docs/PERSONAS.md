@@ -100,13 +100,14 @@ version number.
 | | | Everything below is ignored until the proof holds |
 | `offers` | `offers` | What the sender's bridge offers (null: none) |
 | `def` | `persona` | A persona, or its tombstone (`deleted`); the higher `rev` wins |
-| `state` | `running`, `granted`, `yours?`, `parts?` | What the sender's bridge runs, which `(persona, digest)` the receiver may use, and which instances there are the receiver's own. `parts`: the sender takes `voice-part` |
+| `state` | `running`, `granted`, `yours?`, `parts?`, `photos?` | What the sender's bridge runs, which `(persona, digest)` the receiver may use, and which instances there are the receiver's own. `parts`: the sender takes `voice-part`. `photos`: it takes `photo` |
 | `ask` | `persona` | "May I talk to this?" The receiver's bridge prompts its player |
 | `say` | `id`, `text`, `own?`, `instance?` | Words for a persona that runs on the receiver's bridge. They are the sender's, unless `own`: the receiver pressed **Send** themselves, on their picture of the sender's window. A build without it takes them for the sender's |
 | `voice` | `req`, `id`, `body`, `audio` | The same, spoken: 16 kHz mono 16-bit sound, base64, at most 2 minutes, said to the puppet `body` |
 | `voice-part` | `req`, `id`, `body`, `n`, `audio`, `end?` | The same while it is spoken: part `n` (from 0) of the recording `req`, a quarter of a second, one small message. `end`: `said` with the last part, which may be empty; `dropped` when the rest will not come. Sent only to a page whose `state` said `parts` |
 | `heard` | `req`, `text` or `error`, `again?` | What the receiver's bridge wrote it down as and gave to the persona, or why not. A `voice` that did not get there (the connection dropped, or a live update renewed the receiver's page) is sent again under the same `req` once the receiver's page is there again, for three minutes at most; a `req` that was answered with a text is answered the same again and not given to the persona twice. The receiver's page puts off a live update while a `voice` or the parts of one arrive or are written down. `again`: the parts did not all arrive, and the sender sends the whole as a `voice` under the same `req` |
 | `line` | `id`, `name`, `text` | An answer of the persona, for the other player |
+| `photo` | `mime`, `data`, `from`, `note?`, `persona?` | A picture one of the sender's agents sends: to the receiver, or to their persona `persona`. Paced like a recording. Sent only to a page whose `state` said `photos`, so the number stays |
 | `borrow` | `req`, `persona`, `call` | Use the receiver's voice or tool for one sentence or call |
 | `lent` | `req`, `ok`, `audio`, `mime`, `text`, `error` | The answer to `borrow`, sent in paced pieces |
 | `services` | `stt` | The speech to text the sender shares ([SERVICES.md](SERVICES.md)) |
@@ -169,6 +170,15 @@ ones; the code has more.
 | `persona.notice { text }` | Something refused or failed, in words for the player |
 
 ## 7. In the room
+
+**Sharing pictures.** An agent shares a picture it has (`lobby_screenshot`, or one a player sent it) by its id, so
+nothing is uploaded through the model. `photo_frame` hangs it in the room in a frame, for everybody. `photo_send`
+sends it privately: a player gets a caption and finds it under **Clipboard ▸ Pictures** on their wrist menu, marked
+new until they open it, kept in their browser with their own pictures; a persona gets it among its own pictures and
+is woken (at most 6 wakes a minute, against loops). Both come with the "Pictures of the room" tools of a persona.
+The owner is asked each time, as a picture may have a screen or window in it that only they see.
+The parts are in [web/src/photos/](../web/src/photos/channel.ts) and
+[photoShare.ts](../web/src/minimalBridge/photoShare.ts).
 
 The **Personas** window (wrist menu → Personas → **Edit**, or the AI Agent section of the page) is built from the
 [reusable components](UI-COMPONENTS.md). Text is typed with a keyboard or dictated: press a field, then type, or hold

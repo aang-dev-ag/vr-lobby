@@ -16,6 +16,8 @@ function browser(text = ''): KeptStore & { text(): string } {
 }
 
 const near = (numbers: readonly number[]): number[] => numbers.map((n) => Math.round(n * 1000) / 1000);
+/** A turned window's angle comes back off in its last digit on some computers. */
+const rounded = (pose: { pos: readonly number[]; yaw: number } | null) => pose && { pos: near(pose.pos), yaw: near([pose.yaw])[0] };
 const head = () => new THREE.Vector3(0, 1.6, 0);
 const forward = () => new THREE.Vector3(0, 0, -1);
 
@@ -74,7 +76,7 @@ describe('the conversations’ windows over a reload of the page', () => {
     expect([near(pose.pos), near([pose.yaw])]).toEqual([[2, 1.2, -3], [0.7]]);
     expect(after.showOf('c7')).toEqual({ thoughts: false, log: true });
     expect(after.sharedNow().map((w) => [w.title, w.size])).toEqual([['Ada', size]]);
-    expect(after.poseOf('c4')).toEqual(stood);
+    expect(rounded(after.poseOf('c4'))).toEqual(rounded(stood));
   });
 
   it('stay closed when the player closed them, and come back when only their conversation went for a while', () => {
@@ -91,7 +93,7 @@ describe('the conversations’ windows over a reload of the page', () => {
     expect(before.visible).toBe(false);
     before.set([view(), view({ key: 'c2', home: '0|convo:bo', title: 'Bo' })]);
     expect([before.isOpen('c1'), before.isOpen('c2')]).toEqual([false, true]);
-    expect(before.poseOf('c2')).toEqual(stood);
+    expect(rounded(before.poseOf('c2'))).toEqual(rounded(stood));
     before.dispose();
 
     const after = page(disk);

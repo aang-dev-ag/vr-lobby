@@ -24,13 +24,14 @@ import { encodeBase64, type PictureStore } from './pictures.ts';
 import type { PageRun, RoomTool } from './schema.ts';
 import type { Caller, Delivery, LobbyHub, TaskChange } from './sessions.ts';
 import { containsLink, fileText, isObject } from './text.ts';
+import { PHOTO_TOOLS } from './toolsPhotos.ts';
 import { PUPPET_TOOLS } from './toolsPuppets.ts';
 import { RULES_TOOLS } from './toolsRules.ts';
 import { WORLD_TOOLS } from './toolsWorld.ts';
 import { validate } from './validate.ts';
 import { playerName } from '../../ui/guest.ts';
 
-export const ROOM_TOOLS: readonly RoomTool[] = [...WORLD_TOOLS, ...PUPPET_TOOLS, ...RULES_TOOLS];
+export const ROOM_TOOLS: readonly RoomTool[] = [...WORLD_TOOLS, ...PHOTO_TOOLS, ...PUPPET_TOOLS, ...RULES_TOOLS];
 
 /** Descriptions that read differently to the hosted agent. */
 const HOSTED_DESCRIPTIONS: Record<string, string> = {
@@ -87,6 +88,8 @@ export interface RoomToolsOptions {
   pictures: PictureStore;
   /** A file of the bridge's computer, where its `file_read` is on. */
   readFile?: (session: McpSession, path: string) => Promise<Uint8Array>;
+  /** Sends a picture to players and agents (photoShare.ts). */
+  sharePhoto?: (from: Caller, to: string[], photo: { mime: string; data_b64: string; note?: string }) => Promise<unknown>;
   /** Says it in a voice, where there is one. */
   aloud?: (text: string, caller: Caller) => void;
   /** `lobby_voice`: the caller's voice and those there are, after choosing `voice` where one is given. */
@@ -353,6 +356,30 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
     return { content: [{ type: 'text', text: JSON.stringify(summary) }, { type: 'image', data, mimeType: found.summary.mime }] };
   };
 
+  /** The picture a photo tool means: the caller's own, by id or the latest. */
+  const ownPicture = async (call: Call): Promise<{ mime: string; data_b64: string }> => {
+    const id = str(call.args.picture);
+    const found = pictures.get(pictureOwner(call.session, call.caller), id);
+    if (!found) {
+      throw new WorldError('not_found', id !== undefined ? `no recent picture "${id}" of yours; lobby_get_picture with list: true lists them` : 'you have no recent picture; take one with lobby_screenshot');
+    }
+    return { mime: found.summary.mime, data_b64: encodeBase64(new Uint8Array(await found.data.arrayBuffer())) };
+  };
+
+  const framePhoto = async (call: Call): Promise<McpToolResult> => {
+    const { picture: _, ...placement } = call.args;
+    return json(await op(call, 'photo_frame', { ...placement, ...(await ownPicture(call)) }, PUT_TIMEOUT_MS));
+  };
+
+  const sendPhoto = async (call: Call): Promise<McpToolResult> => {
+    if (!options.sharePhoto) throw failure('unavailable', 'pictures cannot be sent here');
+    const note = str(call.args.note)?.replace(/[\p{Cc}\s]+/gu, ' ').trim();
+    const to = (call.args.to as string[]).map((t) => t.trim()).filter(Boolean);
+    if (!to.length) throw invalid('name someone to send it to');
+    const photo = { ...(await ownPicture(call)), ...(note ? { note } : {}) };
+    return json(await within(options.sharePhoto(call.caller, to, photo), PUT_TIMEOUT_MS, call.signal));
+  };
+
   /** `rules_load`, where a behavior's name stands for its script and first variables, and a path for the file's text. */
   const loadRules = async (call: Call): Promise<McpToolResult> => {
     const { behavior, path, ...given } = call.args;
@@ -390,6 +417,8 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
     world_upload_asset: upload,
     lobby_screenshot: screenshot,
     lobby_get_picture: getPicture,
+    photo_frame: framePhoto,
+    photo_send: sendPhoto,
     rules_load: loadRules,
     behavior_list: async (call) => {
       const name = str(call.args.name);

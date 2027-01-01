@@ -31,6 +31,7 @@ import { aboutWakes, createWakeTools, isWakeTool } from './mcp/toolsWakes.ts';
 import type { FiredWake } from './mcp/wakes.ts';
 import type { PlayerMessage, Wake } from './mcp/sessions.ts';
 import { pictureOwner } from './mcp/tools.ts';
+import { createPhotoShare } from './photoShare.ts';
 import { moverOf, type Mover, type MoveTarget } from './moveGate.ts';
 import type { PageOpsRunner } from './pageOps.ts';
 import { debugEvent } from '../diag/debugLog.ts';
@@ -256,6 +257,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       const who = mover({ by: caller.id, ...(caller.convo !== undefined ? { convo: caller.convo } : {}) });
       return who !== null && personas !== null && (await personas.moves.wait(who, target));
     },
+    sharePhoto: (from, to, photo) => photos.send(from, to, photo),
     spoke: (convo, text) => {
       const lines = [...(said.get(convo) ?? []), wordsOf(text)];
       said.set(convo, lines);
@@ -271,6 +273,8 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     onError: warn('the lobby could not keep something'),
   });
   const chat = mcp.hub.chat;
+  // All of it is read late: the agent host and the wakes are made below.
+  const photos = createPhotoShare({ acp: () => hosted, pictures: () => mcp.pictures, wakes: () => activeWakeHub, page: ops });
 
   const hostedRef = (convo: string): AgentRef => acp?.agentOf(convo) ?? { id: HOSTED_AGENT_ID, name: 'Persona' };
 
@@ -375,11 +379,13 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       voices.unhush(convo);
       if (phase === 'begin') {
         personas?.setTurnBy(convo, player);
+        photos.turn(convo, player);
         said.delete(convo);
         agentUi.beginTurn(convo);
       } else {
         greeting.delete(convo);
         personas?.setTurnBy(convo);
+        photos.turn(convo);
         agentUi.endTurn(convo);
       }
     },
@@ -414,6 +420,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
         text: wake.text,
         ...(wake.source === 'timer' ? { panel: true as const } : {}),
         ...(wake.source === 'external' ? { event: 'T3 Code' } : {}),
+        ...(wake.source === 'photo' ? { event: 'Photo' } : {}),
         agent: hostedRef(convo),
         convo,
       });
@@ -524,6 +531,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       memory: mcp.memory,
       // Whether the bridge is there is the adapter's to say.
       callbacks: { onPersona: page.onPersona },
+      photo: (persona, photo) => photos.arrived(persona, photo),
       assistant: (roomTools) => {
         const agent = hosted.providers.active;
         return agent === null ? null : assistantPersona(assistantPick(agent, prefs(), offers().agents), roomTools);
