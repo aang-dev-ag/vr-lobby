@@ -30,16 +30,25 @@ export interface KeptChatWindow extends WindowPose {
   private?: boolean;
 }
 
-/** A window put up with `window_show`, while it is open. */
+/**
+ * A window put up with `window_show`: while it is open, all of it; once it is closed, only where the player had put
+ * it, for when its game or agent shows it again.
+ */
 export interface KeptRoomWindow {
-  /** Its program as it is now, patches included. */
+  /** Its program as it is now, patches included; empty once it is closed. */
   code: string;
+  /** It is not open: it is not opened again by the page, and only its place is remembered. */
+  closed?: boolean;
   /** The agent it is of. */
   by?: string;
   /** The thing it stands on. */
   on?: string;
   billboard?: boolean;
-  /** Where the player put it; left out while it stands where it opened. */
+  /** Where it was last asked to open (`front`, `left`, `right`). */
+  place?: string;
+  /** The player put it where it stands: its game or agent showing it again as before leaves it there. */
+  placed?: boolean;
+  /** Where it stands; left out while it stands above `on` and goes with it. */
   pose?: WindowPose;
 }
 
@@ -53,8 +62,8 @@ export interface KeptRecords<T> {
 
 /** So many conversations' windows are remembered, the ones written last. */
 export const MAX_CHAT_WINDOWS = 60;
-/** As many as can be open (`MAX_WINDOWS` in ui/windows.ts). */
-export const MAX_ROOM_WINDOWS = 8;
+/** As many as can be open (`MAX_WINDOWS` in ui/windows.ts), and twice as many closed ones whose place is remembered. */
+export const MAX_ROOM_WINDOWS = 24;
 /** A program longer than this is not kept: what is stored stays small, and the window opens again when it is shown. */
 export const MAX_KEPT_CODE_CHARS = 40_000;
 const MAX_ID_CHARS = 200;
@@ -82,14 +91,20 @@ function readChatWindow(v: unknown): KeptChatWindow | null {
 }
 
 function readRoomWindow(v: unknown): KeptRoomWindow | null {
-  if (!isObject(v) || typeof v.code !== 'string' || v.code === '' || v.code.length > MAX_KEPT_CODE_CHARS) return null;
+  if (!isObject(v) || typeof v.code !== 'string' || v.code.length > MAX_KEPT_CODE_CHARS) return null;
   const short = (text: unknown): text is string => typeof text === 'string' && text !== '' && text.length <= MAX_ID_CHARS;
   const pose = readPose(v.pose);
+  const closed = v.closed === true;
+  // An open one needs its program, a closed one the place it is remembered for.
+  if (closed ? !pose || v.placed !== true : v.code === '') return null;
   return {
-    code: v.code,
+    code: closed ? '' : v.code,
+    ...(closed ? { closed } : {}),
     ...(short(v.by) ? { by: v.by } : {}),
     ...(short(v.on) ? { on: v.on } : {}),
     ...(typeof v.billboard === 'boolean' ? { billboard: v.billboard } : {}),
+    ...(short(v.place) ? { place: v.place } : {}),
+    ...(v.placed === true ? { placed: true } : {}),
     ...(pose ? { pose } : {}),
   };
 }

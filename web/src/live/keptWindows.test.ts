@@ -194,6 +194,52 @@ describe('the windows agents and games put up, over a reload of the page', () =>
     expect(poseOf(after.ui, 'window:timer')).toEqual([1, 1.3, -2, 0.4]);
   });
 
+  it('stay where the player put them when their game shows them again as before, also after they were closed in between', async () => {
+    const disk = browser();
+    const timer = 'root = Window("Countdown to midnight", [a])\na = Text("9:59")';
+    const carry = (ui: RoomUiImpl, to: THREE.Vector3, yaw: number): void => {
+      const moving = ui.movables().find((m) => m.key === 'window:midnight')!;
+      moving.grab!();
+      moving.moveTo(to, yaw);
+      moving.drop!();
+    };
+    const before = await page(disk);
+    // As a game's script does each time it starts: it names the place.
+    await before.ui.ops.window_show({ id: 'midnight', place: 'left', code: timer });
+    const opened = poseOf(before.ui, 'window:midnight');
+    carry(before.ui, new THREE.Vector3(1, 1.3, -2), 0.4);
+    before.ui.dispose();
+
+    // The page reloads, the window is back, and the script starts over and shows it as it did the first time.
+    const after = await page(disk);
+    await after.ui.ops.window_show({ id: 'midnight', place: 'left', code: timer });
+    expect(poseOf(after.ui, 'window:midnight')).toEqual([1, 1.3, -2, 0.4]);
+    // The game stops (an error, or taken off the shelf) and is started again: its window closes and is shown anew.
+    await after.ui.ops.window_close({ id: 'midnight' });
+    expect(keptRoomWindows(disk).get('midnight')).toEqual({ code: '', closed: true, placed: true, place: 'left', pose: { pos: [1, 1.3, -2], yaw: expect.closeTo(0.4, 6) as number } });
+    await after.ui.ops.window_show({ id: 'midnight', place: 'left', code: timer });
+    expect(poseOf(after.ui, 'window:midnight')).toEqual([1, 1.3, -2, 0.4]);
+    // Closed over a reload too, and a closed one is not opened by the page itself.
+    await after.ui.ops.window_close({ id: 'midnight' });
+    after.ui.dispose();
+    const later = await page(disk);
+    expect(later.ids).toEqual([]);
+    await later.ui.ops.window_show({ id: 'midnight', place: 'left', code: timer });
+    expect(poseOf(later.ui, 'window:midnight')).toEqual([1, 1.3, -2, 0.4]);
+    // Asked to stand elsewhere, it goes there, and that is its place from then on.
+    await later.ui.ops.window_show({ id: 'midnight', place: 'right', code: timer });
+    expect(poseOf(later.ui, 'window:midnight')).not.toEqual([1, 1.3, -2, 0.4]);
+    expect(poseOf(later.ui, 'window:midnight')).not.toEqual(opened);
+    expect(keptRoomWindows(disk).get('midnight')!.placed).toBeUndefined();
+    // One that was never carried anywhere opens where it is asked to, each time.
+    await later.ui.ops.window_show({ id: 'other', place: 'left', code: timer });
+    const fresh = poseOf(later.ui, 'window:other');
+    await later.ui.ops.window_close({ id: 'other' });
+    expect(keptRoomWindows(disk).get('other')).toBeUndefined();
+    await later.ui.ops.window_show({ id: 'other', place: 'left', code: timer });
+    expect(poseOf(later.ui, 'window:other')).toEqual(fresh);
+  });
+
   it('are gone for good once closed, and one that no longer reads is dropped', async () => {
     const disk = browser();
     const before = await page(disk);
