@@ -7,7 +7,7 @@ import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
 import type { HandPose } from './hands.ts';
 import { fullMenuState, menuState, settingsMenu } from './menu/menuState.testhelper.ts';
 import { INITIAL_UI, MENU_H, MENU_W, layoutMenu, viewRect, widgetAt, type MenuUi } from './menu/pages.ts';
-import { TAB_PAGES, type OwnMenu, type OwnPart, type MenuState, type MenuTarget, type MenuView } from './menu/types.ts';
+import { TAB_PAGES, type OwnMenu, type OwnPart, type OwnPlace, type MenuState, type MenuTarget, type MenuView } from './menu/types.ts';
 import { widgetKey, type Widget } from './menu/widgets.ts';
 import { menuPanel, migratePinnedViews, pressMenu, type MenuActions } from './menu/wiring.ts';
 import { WristMenu, backTurnedToFace } from './wristMenu.ts';
@@ -29,6 +29,12 @@ describe('backdrops', () => {
 /** The menu of a player who has every setting in it, on each kind of its Settings page. */
 const SETTINGS_STATES = (['first', 'tab', 'found', 'searching', 'nothing'] as const).map((where) => menuState({ settings: settingsMenu(where) }));
 
+const SUBS: readonly OwnPlace[] = [
+  { id: 's0', label: 'Find', parts: [{ id: 'sf', width: 'full', kind: 'find', label: 'Find' }] },
+  { id: 's1', label: 'Clips', parts: [{ id: 'sc', width: 'full', kind: 'page', page: 'clipboard', label: 'Clipboard' }] },
+  ...Array.from({ length: 4 }, (_, i) => ({ id: `s${i + 2}`, label: `Sub ${i}`, parts: [] })),
+];
+
 /** A menu of the player's own with every kind of thing on it, in every width, and one that is not there. */
 const OWN: OwnMenu = {
   tabs: [
@@ -46,7 +52,7 @@ const OWN: OwnMenu = {
       ],
     },
     { id: 't1', label: 'Clipboard', parts: [{ id: 'c', width: 'full', kind: 'page', page: 'clipboard', label: 'Clipboard' }] },
-    ...Array.from({ length: 5 }, (_, i) => ({ id: `e${i}`, label: `Empty ${i}`, parts: [] })),
+    ...Array.from({ length: 5 }, (_, i) => ({ id: `e${i}`, label: `Empty ${i}`, parts: [], ...(i === 1 ? { tabs: SUBS } : {}) })),
   ],
   dock: [
     { id: 'd0', width: 'half', kind: 'mic' },
@@ -78,6 +84,8 @@ function everyLayout(): Array<{ name: string; view: MenuView; widgets: Widget[] 
     { settingsPage: 3 },
     { ownTab: 1 },
     { ownTab: 2 },
+    { ownTab: 3 },
+    { ownTab: 3, ownSubs: { 3: 1 } },
     { ownSettings: true },
   ];
   for (const inside of insides) {
@@ -340,6 +348,19 @@ describe('a menu of the player’s own', () => {
   });
 });
 
+describe('a tab with sub tabs', () => {
+  it('has them in a line under the tabs, and what is on the open one under that', () => {
+    const own = menuState({ own: OWN });
+    const first = layout('menu', own, { ownTab: 3 });
+    expect(targets(first).filter((t) => t.startsWith('own_sub:'))).toHaveLength(6);
+    expect(targets(first)).toContain('config_search');
+    expect(first.find((w) => w.target === 'config_search')!.rect.y).toBeGreaterThan(first.find((w) => w.target === 'own_sub:0')!.rect.y);
+    // A page of the room's menu is whole on a sub tab as on a tab.
+    expect(targets(layout('menu', own, { ownTab: 3, ownSubs: { 3: 1 } }))).toContain('clipboard_tab:pictures');
+    expect(targets(layout('menu', own)).some((t) => t.startsWith('own_sub:'))).toBe(false);
+  });
+});
+
 describe('what a press on the menu does', () => {
   it('goes to the app by its kind', () => {
     const calls: string[] = [];
@@ -562,6 +583,16 @@ describe('wrist menu in use', () => {
     press('own_tab:1');
     expect(menu.targetPosition('slide:sound.v')).toBeNull();
     expect(pressed).toHaveLength(1);
+    menu.dispose();
+  });
+
+  it('comes back to the sub tab a tab was left on', () => {
+    const { menu, press } = open(menuState({ own: OWN }));
+    press('own_tab:3');
+    press('own_sub:1');
+    press('own_tab:0');
+    press('own_tab:3');
+    expect(menu.targetPosition('clipboard_tab:pictures')).not.toBeNull();
     menu.dispose();
   });
 

@@ -30,6 +30,8 @@ export type MenuNavTarget =
   | `tab:${MenuPage}`
   /** A tab of a menu of the player's own, by its place. */
   | `own_tab:${number}`
+  /** A sub tab of the one that is open. */
+  | `own_sub:${number}`
   /** All settings, on a page of the menu itself. */
   | 'own_settings'
   | `diag_tab:${DiagTab}`
@@ -119,9 +121,17 @@ export type OwnPart = { id: string; width: PartWidth } & (
   | { kind: 'missing'; label: string }
 );
 
+/** What is on a tab of the player's own menu, or on a sub tab of one. */
+export interface OwnPlace {
+  id: string;
+  label: string;
+  parts: readonly OwnPart[];
+}
+
 /** A menu of the player's own, as the wrist menu shows it in place of the room's (settings/profileView.ts). */
 export interface OwnMenu {
-  tabs: ReadonlyArray<{ id: string; label: string; parts: readonly OwnPart[] }>;
+  /** One that has sub tabs has everything on them. */
+  tabs: ReadonlyArray<OwnPlace & { tabs?: readonly OwnPlace[] }>;
   /** The bar at the bottom of every tab. */
   dock: readonly OwnPart[];
   /** Why the last change was not made. */

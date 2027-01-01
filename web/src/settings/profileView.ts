@@ -1,6 +1,6 @@
 /** A menu of the player's own (menuDocument.ts) with the settings that are on it as they stand now, for the wrist menu and the editor to draw. */
 import type { OwnMenu, OwnPart, SettingRow } from '../xr/menu/types.ts';
-import { isList, isPart, PARTS, type MenuItem, type PartUse, type Profile } from './menuDocument.ts';
+import { isList, isPart, PARTS, type MenuItem, type PartUse, type Place, type Profile } from './menuDocument.ts';
 import { named, wholeTab } from './menuLayout.ts';
 import type { ConfigModel } from './menuModel.ts';
 import { sectionLabel, type Setting } from './registry.ts';
@@ -65,8 +65,9 @@ export function profileView(profile: Profile, model: ConfigModel): OwnMenu {
     if (!setting || setting.hidden) return { ...at, kind: 'missing', label };
     return { ...at, kind: 'setting', row: { ...rowOf(setting, model), label } as SettingRow };
   };
+  const place = ({ id, name, items }: Place) => ({ id, label: name, parts: items.map(show) });
   return {
-    tabs: profile.tabs.map(({ id, name, items }) => ({ id, label: name, parts: items.map(show) })),
+    tabs: profile.tabs.map((tab) => ({ ...place(tab), ...(tab.tabs ? { tabs: tab.tabs.map(place) } : {}) })),
     dock: profile.dock.map(show),
     problem: model.problem || model.note,
   };

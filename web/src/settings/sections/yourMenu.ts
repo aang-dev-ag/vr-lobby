@@ -7,6 +7,7 @@ import type { Setting } from '../registry.ts';
 const FORMAT =
   'JSON on one line: {"name":"…","tabs":[{"name":"…","items":[…]}],"dock":[…]}. An item is {"use":"…","width":"full"|"half"|"third","name":"…"} (width and name optional), or only its "use". ' +
   `"use": a setting's key; "games.saved.*" for all that begin so; "@sound/Your voice" or "@sound/*" for a group or a whole tab of the settings; or ${Object.keys(PARTS).join(', ')}. ` +
+  `A tab can have up to ${PROFILE_LIMITS.subTabs} sub tabs in place of "items": {"name":"…","tabs":[{"name":"…","items":[…]}]}, one level deep. ` +
   `"dock" (optional) is the bar at the bottom of every tab, at most ${PROFILE_LIMITS.dock} items. ` +
   'Setting it changes the menu that is on the wrist, or makes a new one where that is Default, which never changes. The player edits the same menu in the menu editor.';
 

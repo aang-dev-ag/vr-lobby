@@ -91,6 +91,10 @@ builder made of settings (2026-12-31). What there is and the format: [docs/MENU-
 - `menu/ownPage.ts` draws it on the wrist and in the editor. The editor passes `handle`, so the two cannot drift apart.
 - The editor is a pinned panel (`menu_editor`), so it is moved, tilted and shared as a screen is. It is not put back
   after a reload: its chunk is loaded when it is opened.
+- Sub tabs (2027-01-01, player's request): one level, optional `tabs` of a tab in the document. A tab has things or sub
+  tabs, never both, so that there is one place for everything; `placesIn` (`menuDocument.ts`) gives those places. Their
+  line is where a page of the room's menu has its title, so such a page fits whole on a sub tab.
+- `saveProfile` refuses a menu longer than `PROFILE_LIMITS.chars`: it could not be read again and would be lost.
 - While something is dragged nothing is repainted but the mark, and that only when it moves. What follows the pointer
   is the light of the GPU (`lit`).
 - A press inside a pinned panel does not blur a field (`screen/screenLink.ts` returns before), so the editor may keep

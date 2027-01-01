@@ -73,6 +73,44 @@ describe('a menu as a document', () => {
   });
 });
 
+describe('sub tabs in a document', () => {
+  const doc = { name: 'M', tabs: [{ name: 'T', tabs: [{ name: 'A', items: ['sound.microphone'] }, { name: 'B', items: [] }] }, { name: 'U', items: ['a.a'], tabs: [] }] };
+  const read = (raw: unknown): Profile => {
+    const parsed = parseProfile(JSON.stringify(raw));
+    if ('error' in parsed) throw new Error(parsed.error);
+    return parsed.profile;
+  };
+
+  it('are read and kept, with the empty "items" that a page one version back asks for', () => {
+    const profile = read(doc);
+    expect(profile.tabs[0]).toMatchObject({ name: 'T', items: [], tabs: [{ name: 'A', items: [{ use: 'sound.microphone' }] }, { name: 'B' }] });
+    expect(profile.tabs[1]).not.toHaveProperty('tabs');
+    expect(read(profile)).toEqual(profile);
+  });
+
+  it('have ids of their own in a copy', () => {
+    saveProfile(read(doc));
+    const from = profiles().at(-1)!;
+    const copy = createProfile(from.id)!;
+    const ids = (p: Profile): string[] => p.tabs.flatMap((t) => [t.id, ...(t.tabs ?? []).flatMap((s) => [s.id, ...s.items.map((i) => i.id)])]);
+    expect(copy.tabs[0]!.tabs!.map((s) => s.name)).toEqual(['A', 'B']);
+    expect(ids(copy).filter((id) => ids(from).includes(id))).toEqual([]);
+  });
+
+  it('are refused two deep, beside things on the tab itself, and when there are too many', () => {
+    const tab = (more: object): unknown => ({ name: 'M', tabs: [{ name: 'T', ...more }] });
+    expect(error(tab({ tabs: [{ name: 'A', tabs: [], items: [] }] }))).toContain('tabs[0].tabs[0]');
+    expect(error(tab({ items: ['a.a'], tabs: [{ name: 'A', items: [] }] }))).toContain('put its "items" on one of them');
+    expect(error(tab({ tabs: Array.from({ length: PROFILE_LIMITS.subTabs + 1 }, () => ({ name: 'A', items: [] })) }))).toContain('at most 6');
+  });
+
+  it('do not let a menu grow past what can be read again', () => {
+    const profile = read(doc);
+    const items = Array.from({ length: 60 }, (_, i) => ({ id: `x${i}`, use: `a.${'b'.repeat(100)}`, width: 'full' as const }));
+    expect(saveProfile({ ...profile, tabs: profile.tabs.map((t) => ({ ...t, items: [], tabs: Array.from({ length: 6 }, (_, i) => ({ id: `${t.id}${i}`, name: 'S', items })) })) })).toBe(false);
+  });
+});
+
 describe('the steps of the editor', () => {
   const start = (): Profile => {
     const parsed = parseProfile(JSON.stringify({ name: 'M', tabs: [{ id: 't1', name: 'One', items: ['a.a', 'a.b', 'a.c'].map((use, i) => ({ id: `i${i}`, use })) }, { id: 't2', name: 'Two', items: [] }], dock: [] }));

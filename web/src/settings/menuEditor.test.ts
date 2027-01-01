@@ -85,6 +85,8 @@ function open(on: string | null = profiles()[0]!.id) {
   return { editor, press, drag, at, type, draw, close, changed, there: (target: string) => editor.at(target as MenuTarget) !== null };
 }
 
+/** The sub tabs of the `i`th tab, and what is on each. */
+const subs = (i: number): Array<[string, string[]]> => (currentProfile()!.tabs[i]!.tabs ?? []).map((s) => [s.name, s.items.map((it) => it.use)]);
 const tabs = (): string[][] => currentProfile()!.tabs.map((t) => t.items.map((i) => i.use));
 const idOf = (use: string): string => [...currentProfile()!.tabs.flatMap((t) => t.items), ...currentProfile()!.dock].find((i) => i.use === use)!.id;
 const px = (x: number, y: number) => ({ u: x / EDITOR_W, v: y / EDITOR_H });
@@ -138,6 +140,54 @@ describe('the menu editor', () => {
     expect(currentProfile()!.tabs.map((t) => t.name)).toEqual(['Personas', 'Home', 'Clipboard', 'Tab 4']);
     press('ed:remove');
     expect(currentProfile()!.tabs).toHaveLength(3);
+  });
+
+  it('makes sub tabs in a tab, keeps what was on it, and puts and moves things on them', () => {
+    const { press, drag, at, there, type } = open();
+    const before = tabs()[0]!;
+    press('ed:add_sub');
+    expect(subs(0)).toEqual([['Sub 1', before], ['Sub 2', []]]);
+    // The new one is open and chosen, to be named.
+    press('ed:rename');
+    type('Loud');
+    press('ed:unselect');
+    press('ed:section:sound');
+    press('ed:add:sound.microphone');
+    expect(subs(0)[1]).toEqual(['Loud', ['sound.microphone']]);
+    // By its handle onto the other sub tab, which opens.
+    drag(`ed:grab:${currentProfile()!.tabs[0]!.tabs![1]!.items[0]!.id}`, at('ed:sub:0'));
+    expect(subs(0)[1]![1]).toEqual([]);
+    expect(subs(0)[0]![1].at(-1)).toBe('sound.microphone');
+    expect(there('ed:add_sub')).toBe(true);
+    press('ed:undo');
+    press('ed:undo');
+    press('ed:undo');
+    press('ed:undo');
+    expect(tabs()[0]).toEqual(before);
+    expect(subs(0)).toEqual([]);
+  });
+
+  it('moves sub tabs by their handles and from tab to tab, and keeps what was on the last one', () => {
+    const { press, drag, at } = open();
+    press('ed:add_sub');
+    const [one, two] = currentProfile()!.tabs[0]!.tabs!.map((s) => s.id);
+    drag(`ed:grab:${two}`, at(`ed:grab:${one}`));
+    expect(subs(0).map(([name]) => name)).toEqual(['Sub 2', 'Sub 1']);
+    // Onto the tab Personas: what was there is its first sub tab.
+    drag(`ed:grab:${two}`, at('ed:tab:1'));
+    expect(subs(1)).toEqual([['Sub 1', ['part:agent']], ['Sub 2', []]]);
+    // It is still chosen.
+    press('ed:lift');
+    expect(currentProfile()!.tabs.map((t) => t.name)).toEqual(['Home', 'Personas', 'Sub 2', 'Clipboard']);
+    press('ed:tab:3');
+    press('ed:tab:3');
+    press(`ed:into:${currentProfile()!.tabs[1]!.id}`);
+    expect(subs(1).at(-1)).toEqual(['Clipboard', ['part:clipboard']]);
+    press('ed:tab:0');
+    press('ed:sub:0');
+    press('ed:remove');
+    expect(subs(0)).toEqual([]);
+    expect(tabs()[0]).toContain('part:settings');
   });
 
   it('renames what is chosen, by typing or dictating, and sets its width and place', () => {
@@ -213,19 +263,20 @@ describe('where its controls are', () => {
     const { editorLayout } = await import('../xr/menu/editorPage.ts');
     const { profileView } = await import('./profileView.ts');
     const { copyOfDefault } = await import('./menuDocument.ts');
-    const profile = { ...copyOfDefault('M'), tabs: Array.from({ length: 10 }, (_, i) => ({ id: `t${i}`, name: `Tab ${i}`, items: i === 0 ? copyOfDefault('M').tabs[0]!.items : [] })) };
+    const profile = { ...copyOfDefault('M'), tabs: Array.from({ length: 10 }, (_, i) => ({ id: `t${i}`, name: `Tab ${i}`, items: [], ...(i === 0 ? { tabs: Array.from({ length: 6 }, (_s, n) => ({ id: `s${n}`, name: `Sub ${n}`, items: copyOfDefault('M').tabs[0]!.items.map((it) => ({ ...it, id: `${n}${it.id}` })) })) } : {}) })) };
     const own = profileView(profile, model());
     const zones = [...profile.tabs.map((t) => ({ id: t.id, label: t.name, on: false })), { id: 'dock', label: 'Bottom bar', on: true }];
-    const base = { state: fullMenuState(), own, tab: 0, page: 0, defaultPage: 'quick' as const, selected: null, canAddMenu: true, canAddTab: true, canUndo: true, canRedo: true, said: '' };
+    const base = { state: fullMenuState(), own, at: { tab: 0, sub: 1 }, page: 0, defaultPage: 'quick' as const, selected: null, canAddMenu: true, canAddTab: true, canAddSub: true, canUndo: true, canRedo: true, said: '' };
     const panes = [
-      { kind: 'item' as const, name: 'X', typing: null, width: 'half' as const, zones, note: 'What it does' },
+      { kind: 'item' as const, name: 'X', typing: null, width: 'half' as const, zones, subs: zones.slice(0, 6), note: 'What it does' },
+      { kind: 'tab' as const, name: 'X', typing: null, removable: true, sub: true, into: zones.slice(1, 10), canLift: true, note: 'Why' },
       { kind: 'new' as const, from: Array.from({ length: 9 }, (_, i) => ({ id: `m${i}`, name: `Menu ${i}` })) },
       { kind: 'list' as const, query: '', searching: false, sections: Array.from({ length: 10 }, (_, i) => ({ id: `s${i}`, label: `Section ${i}` })), section: 's0', rows: Array.from({ length: 30 }, (_, i) => ({ use: `a.b${i}`, name: `Thing ${i}`, on: false })), page: 1 },
     ];
     for (const pane of panes) {
       for (const count of [1, 2, 10]) {
         const menus = Array.from({ length: count }, (_, i) => ({ id: `m${i}`, name: `Menu ${i}`, locked: i === 0, chosen: i === 1 }));
-        const layout: EditorLayout = editorLayout({ ...base, menus, pane, canAddTab: false });
+        const layout: EditorLayout = editorLayout({ ...base, menus, pane });
         const pressed = layout.widgets.filter((w) => w.target);
         expect(pressed.filter(outside).map((w) => w.target)).toEqual([]);
         expect(overlaps(pressed), pane.kind).toEqual([]);

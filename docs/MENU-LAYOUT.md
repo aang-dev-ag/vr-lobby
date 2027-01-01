@@ -26,7 +26,7 @@ A panel in front of the player, or beside or before what stands there, such as t
 
 | Where | What |
 |---|---|
-| Left | The menu, drawn by the code that draws it on the wrist, with a handle (dots) on each tab and thing. A tab that is pressed is gone into; pressed again, or its handle pressed, it is chosen itself. + adds a tab |
+| Left | The menu, drawn by the code that draws it on the wrist, with a handle (dots) on each tab, sub tab and thing. A tab that is pressed is gone into; pressed again, or its handle pressed, it is chosen itself. *+ Tab* adds a tab, *+ Sub tab* one inside the open tab |
 | Right | What there is to put on it: every setting by tab, whole groups, lists, and the parts of the menu itself, with a search. Pressed, a thing goes to the end of the open tab; by its handle it is dragged to its place. While something is chosen, its name, width, order, tab and *Take it off* are here instead |
 | Bottom right | The menus: pressed, one is on the wrist and edited (pressed again: renamed); × deletes it, once asked; + makes a new one |
 | Top | Undo and Redo (kept until the editor is closed), and *Done* |
@@ -34,6 +34,14 @@ A panel in front of the player, or beside or before what stands there, such as t
 What is held goes where the green line is when it is let go: before or after another thing, into the bar at the
 bottom, or onto a tab. Let go over the right half it is taken off. Held on ◀ or ▶ it turns the page. Everything a drag
 does can also be done with presses. Names and the search are typed, or dictated with Talk.
+
+### Sub tabs
+
+A tab can have up to 6 sub tabs, in a line under the tabs; they have none of their own. The first *+ Sub tab* in a tab
+with things on it makes two: *Sub 1* with those things, and an empty one. A sub tab is named, moved and taken off as a
+tab is. Dragged onto another tab it goes in there. While a tab or sub tab is chosen, it can also be put into another
+tab, and a sub tab can be made a tab of its own. Taking off the last sub tab leaves what was on it on the tab itself. On the
+wrist each tab is come back to on the sub tab it was left on.
 
 Code: [menuEditor.ts](../web/src/settings/menuEditor.ts) (what it does, a chunk of its own),
 [profileEdit.ts](../web/src/settings/profileEdit.ts) (the steps), [editorPage.ts](../web/src/xr/menu/editorPage.ts)
@@ -56,7 +64,10 @@ One JSON object, at most 40 000 characters:
       { "use": "sound.friend_volume", "name": "Friend" },
       "screens.show.*"
     ] },
-    { "name": "Sound", "items": ["@sound/What you hear"] }
+    { "name": "Sound", "tabs": [
+      { "name": "Hear", "items": ["@sound/What you hear"] },
+      { "name": "Voice", "items": ["@sound/Your voice"] }
+    ] }
   ],
   "dock": [{ "use": "part:mic", "width": "half" }, "part:talk"]
 }
@@ -65,7 +76,8 @@ One JSON object, at most 40 000 characters:
 | Field | Means |
 |---|---|
 | `name` | What the menu is called, at most 28 characters |
-| `tabs` | 1 to 10, each with a `name` and at most 60 `items` |
+| `tabs` | 1 to 10, each with a `name` and at most 60 `items`, or with sub tabs |
+| `tabs` of a tab | Optional. Its 1 to 6 sub tabs, each with a `name` and at most 60 `items`; one level deep. The tab's own `items` are then empty or left out. They are kept as an empty list, for a page one version back, which shows such a tab empty and drops its sub tabs if the menu is edited there |
 | `dock` | Optional. The bar at the bottom of every tab, at most 4 items, no lists. Without it: Mic and Talk |
 | `use` | The key of a setting; `screens.show.*` for all that begin so, as they come and go; `@sound/Your voice` for a group of the room's settings or `@sound/*` for a whole tab; or a part of the menu: `part:heading`, `space`, `mic`, `talk`, `settings`, `find`, `agent`, `clipboard`, `status` |
 | `width` | `full` (without it), `half` or `third` of a line. A list always takes the whole line |
