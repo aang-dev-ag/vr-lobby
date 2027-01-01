@@ -104,6 +104,10 @@ it says otherwise, a point was read from the code.
   met while writing one: a script's `setInterval` runs on real time, so drive anything a test must see from `tick`;
   a machine placed 1 m in front of a seat stands in the room's game table (top at 0.92 m), so build above that;
   seen in headless Chromium, not on a headset, and a hand on the button was only played by the unit test.
+  Since the same day a game as files brings sounds, pictures and models with `assets` in `game.json`
+  (`minimalBridge/games/gameFile.ts`; kept in the browser with the game, in base64, as the scripts are). The script
+  names each by its hash, which `shippedGames.test.ts` compares with the files; a page older than this ignores
+  `assets`, so a script should build without its sounds when a spawn with one is refused.
 - **The hosted agent (ACP) and its panel (2026-12-27)**, design and what is decided: `docs/ACP-AGENT-UI.md`.
   - `/mcp` takes loopback connections with a loopback `Host` (`protocol/minimal-bridge-v1.md`). The hosted agent's own
     session is told from others by `?tag=` in the address it is given. Only that session has `ui_*` panel tools

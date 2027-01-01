@@ -1,45 +1,62 @@
-// Bucket Blitz: an arcade machine for the room. Eight buckets go round on a turntable; each slap of
-// the red button lets one ball fall from the chute above them. Get all the balls into buckets before
-// the time is up. A ball that misses goes back into the chute.
+// Bucket Blitz: an arcade machine for the room. Six buckets go round on a turntable inside a glass case; each
+// slap of the red button lets one ball fall from the chute above them. Get all the balls into buckets before the
+// time is up. A bucket is just wide and slow enough for three quick balls as it passes. A ball that misses
+// bounces about in the case, falls past the table into the funnel below and comes back up the tube to the chute.
 //
-// world.vars: balls (how many to sink), seconds (the length of a round), speed (turns of the table
-// a second) and best (the best round so far).
+// world.vars: balls (how many to sink), seconds (the length of a round), speed (turns of the table a second) and
+// best (the best round so far).
 //
-// The balls are not bodies of the physics engine: the script lets them fall itself, so the game plays
-// the same under every engine, and a ball is caught by where the buckets were at the instant it
-// reached their rims, whatever the frame rate.
+// The balls are not bodies of the physics engine: the script lets them fall and bounce itself, in small steps, so
+// the game plays the same under every engine and at every frame rate.
 // The players can move and turn the machine: everything is worked out from where its base is now.
 
 const TAG = 'g-bucket-blitz';
-const BUCKETS = 8;
-const RING = 0.26; // from the middle of the table to the middle of a bucket
-const BUCKET_RADIUS = 0.055;
-const BUCKET_Y = 1.045; // the middle of a bucket, above the floor the machine stands on
-const RIM_Y = 1.09;
+// Of sounds/drop.wav and sounds/catch.wav, which game.json names as the game's assets.
+const DROP_SOUND = '901bc1cde88adbc6f99d46337a55fa8b77b3d701854eb8ce8f7baacb1ad1a018';
+const CATCH_SOUND = 'cc4d9330886dfd0ac4e5a5ff001e1b42c3ad72f362f24d438af6ca369e89ecf7';
+
+// The machine, in metres: x to its right, y above the floor it stands on, z towards the player.
+const BASE_HALF = 0.31; // half the height of the cabinet under the glass
+const CASE_RADIUS = 0.5;
+const CASE_TOP = 1.62;
+const FUNNEL_Y = 0.64; // its lowest point, in the middle
+const FUNNEL_SLOPE = 0.6; // how much it rises for each metre outwards
 const TABLE_Y = 1; // the top of the turntable: above the room's game table, should the machine stand in it
+const TABLE_RADIUS = 0.4;
+const BUCKETS = 6;
+const RING = 0.3; // from the middle of the table to the middle of a bucket
+const BUCKET_RADIUS = 0.085;
+const BUCKET_Y = 1.05; // the middle of a bucket
+const RIM_Y = 1.1;
 const BALL_RADIUS = 0.02;
-const CHUTE_Y = 1.57; // where a ball waits, out of sight inside the chute
-const MOUTH_Y = 1.47; // where it comes out
-const GRAVITY = 9.81;
-const FALL_S = Math.sqrt((2 * (MOUTH_Y - RIM_Y - BALL_RADIUS)) / GRAVITY);
-const POOL = 6; // balls that can be in the air at once
-const DROP_GAP_S = 0.1;
-const BUTTON_AT = [0, 0.985, 0.62];
+const CATCH_RADIUS = BUCKET_RADIUS - BALL_RADIUS * 0.5; // how far from a bucket's middle a ball still goes in
+const MOUTH_Y = 1.48; // where a ball comes out of the chute
+const CHUTE_Y = 1.58; // where it waits, out of sight inside the chute
+const TUBE_Z = -0.56; // the tube at the back that takes the balls up again
+const TUBE_TOP = 1.72;
+const BUTTON_AT = [0, 0.985, 0.74];
 const BUTTON_RADIUS = 0.07;
-const PRESS_DEPTH = 0.018;
+const PRESS_DEPTH = 0.022;
+
+const GRAVITY = 9.81;
+const STEP_S = 0.008; // the longest step a ball is moved by
+const POOL = 12; // balls that can be out of the chute at once
+const DROP_GAP_S = 0.08;
+const LOST_S = 7; // a ball that is still about after this long is taken back
+const LIFT_S = 0.9; // up the tube and along the arm
 const REST_S = 2; // after a round, so that the last slaps do not start the next one
-const BASE_HALF = 0.485;
-const COLORS = ['#f97316', '#22d3ee', '#a3e635', '#e879f9'];
+const COLORS = ['#f97316', '#22d3ee', '#a3e635', '#e879f9', '#facc15', '#fb7185'];
 
 const number = (value, fallback, min, max) => (typeof value === 'number' && value >= min && value <= max ? value : fallback);
 const BALLS = Math.round(number(world.vars.balls, 50, 1, 200));
 const SECONDS = number(world.vars.seconds, 30, 5, 300);
-const SPEED = number(world.vars.speed, 0.3, 0.05, 1);
+const SPEED = number(world.vars.speed, 0.22, 0.05, 1);
+const TURN = SPEED * 2 * Math.PI; // radians a second
 
-// Where the machine stands: one and a bit steps in front of the player who started it, turned to them.
+// Where the machine stands: a good step in front of the player who started it, turned to them.
 function firstPlace() {
   const head = world.players()?.local?.head;
-  if (!head) return { pos: [0, BASE_HALF, 0.9], rot: [0, 0, 0, 1] };
+  if (!head) return { pos: [0, BASE_HALF, 0.75], rot: [0, 0, 0, 1] };
   const [x, y, z, w] = head.rot;
   // The player looks along -Z turned by their head; only the turn about the vertical counts.
   const ahead = [-2 * (x * z + w * y), -(1 - 2 * (x * x + y * y))];
@@ -47,7 +64,7 @@ function firstPlace() {
   const dir = [ahead[0] / length, ahead[1] / length];
   const yaw = Math.atan2(-dir[0], -dir[1]); // the machine's +Z points back at the player
   return {
-    pos: [head.pos[0] + dir[0] * 1.05, BASE_HALF, head.pos[2] + dir[1] * 1.05],
+    pos: [head.pos[0] + dir[0] * 1.2, BASE_HALF, head.pos[2] + dir[1] * 1.2],
     rot: [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)],
   };
 }
@@ -55,35 +72,59 @@ function firstPlace() {
 const first = firstPlace();
 const firstYaw = 2 * Math.atan2(first.rot[1], first.rot[3]);
 const spin = (x, z, by) => [x * Math.cos(by) + z * Math.sin(by), z * Math.cos(by) - x * Math.sin(by)];
-/** A point of the machine (x to its right, y above its floor, z towards the player) in the room. */
+/** A point of the machine in the room. */
 const place = (base, yaw, [x, y, z]) => {
   const [dx, dz] = spin(x, z, yaw);
   return [base.pos[0] + dx, base.pos[1] - BASE_HALF + y, base.pos[2] + dz];
 };
-const part = (id, at, more) =>
-  world.spawn({ id, pos: place(first, firstYaw, at), rot: first.rot, tags: [TAG], ...more });
+const part = (id, at, more) => world.spawn({ id, pos: place(first, firstYaw, at), rot: first.rot, tags: [TAG], ...more });
+const cylinder = (radius, height) => ({ kind: 'cylinder', size: [radius, height] });
+const GLASS = { color: '#a5f3fc', opacity: 0.16, roughness: 0.1 };
+const DARK = { color: '#1e1b4b', roughness: 0.6 };
 
+/** The middle of bucket `i` when the table has turned by `phase`. */
 const bucketAt = (i, phase) => {
   const angle = phase + (i * 2 * Math.PI) / BUCKETS;
   return [RING * Math.sin(angle), RING * Math.cos(angle)];
 };
 
-// The machine. The base comes first: it is what everything else is placed by.
-await part('bb-base', [0, BASE_HALF, 0], { shape: { kind: 'cylinder', size: [0.36, 2 * BASE_HALF] }, material: { color: '#1e1b4b', roughness: 0.6 } });
+/** A part that makes a sound. A page that does not bring a game's sound files builds it silent. */
+async function sounding(id, at, more, asset) {
+  try {
+    return await part(id, at, { ...more, sound: { asset, volume: 0.8, ref_distance: 1.5 } });
+  } catch (err) {
+    world.log(`${id} has no sound: ${err.message}`);
+    return part(id, at, more);
+  }
+}
+
+// The base comes first: it is what everything else is placed by.
+await part('bb-base', [0, BASE_HALF, 0], { shape: cylinder(CASE_RADIUS + 0.02, 2 * BASE_HALF), material: DARK });
 await Promise.all([
-  part('bb-table', [0, TABLE_Y - 0.015, 0], { shape: { kind: 'cylinder', size: [0.34, 0.03] }, material: { color: '#312e81', emissive: '#1e1b4b' } }),
-  part('bb-post', [0, 0.89, -0.42], { shape: { kind: 'box', size: [0.06, 1.78, 0.06] }, material: { color: '#1e1b4b' } }),
-  part('bb-arm', [0, 1.69, -0.08], { shape: { kind: 'box', size: [0.05, 0.04, 0.74] }, material: { color: '#1e1b4b' } }),
-  part('bb-chute', [0, CHUTE_Y, RING], { shape: { kind: 'cylinder', size: [0.032, 0.2] }, material: { color: '#fde047', emissive: '#713f12' } }),
-  part('bb-top', [0, 1.78, -0.42], { shape: { kind: 'box', size: [0.1, 0.02, 0.1] }, material: { color: '#312e81' } }),
-  part('bb-stand', [0, 0.48, BUTTON_AT[2]], { shape: { kind: 'cylinder', size: [0.05, 0.96] }, material: { color: '#1e1b4b' } }),
-  part('bb-button', BUTTON_AT, { shape: { kind: 'cylinder', size: [BUTTON_RADIUS, 0.05] }, material: { color: '#ef4444', emissive: '#7f1d1d' } }),
+  part('bb-glass', [0, (2 * BASE_HALF + CASE_TOP) / 2, 0], { shape: cylinder(CASE_RADIUS, CASE_TOP - 2 * BASE_HALF), material: GLASS }),
+  part('bb-rim', [0, CASE_TOP, 0], { shape: { kind: 'torus', size: [CASE_RADIUS, 0.012] }, material: DARK }),
+  // The funnel: a cone on its point, so turned upside down.
+  world.spawn({
+    id: 'bb-funnel',
+    pos: place(first, firstYaw, [0, FUNNEL_Y + (FUNNEL_SLOPE * CASE_RADIUS) / 2, 0]),
+    rot: [Math.cos(firstYaw / 2), 0, -Math.sin(firstYaw / 2), 0],
+    shape: { kind: 'cone', size: [CASE_RADIUS - 0.005, FUNNEL_SLOPE * CASE_RADIUS] },
+    material: { color: '#818cf8', opacity: 0.45, roughness: 0.3 },
+    tags: [TAG],
+  }),
+  part('bb-spindle', [0, (2 * BASE_HALF + TABLE_Y) / 2, 0], { shape: cylinder(0.04, TABLE_Y - 2 * BASE_HALF), material: DARK }),
+  sounding('bb-table', [0, TABLE_Y - 0.015, 0], { shape: cylinder(TABLE_RADIUS, 0.03), material: { color: '#312e81', emissive: '#1e1b4b' } }, CATCH_SOUND),
+  part('bb-tube', [0, TUBE_TOP / 2, TUBE_Z], { shape: cylinder(0.035, TUBE_TOP), material: { ...GLASS, opacity: 0.3 } }),
+  part('bb-arm', [0, TUBE_TOP, (TUBE_Z + RING) / 2], { shape: { kind: 'box', size: [0.07, 0.07, RING - TUBE_Z + 0.07] }, material: { ...GLASS, opacity: 0.3 } }),
+  part('bb-chute', [0, CHUTE_Y, RING], { shape: cylinder(0.032, 0.2), material: { color: '#fde047', emissive: '#713f12' } }),
+  part('bb-top', [0, TUBE_TOP + 0.06, TUBE_Z], { shape: { kind: 'box', size: [0.1, 0.02, 0.1] }, material: { color: '#312e81' } }),
+  part('bb-stand', [0, 0.48, BUTTON_AT[2]], { shape: cylinder(0.05, 0.96), material: DARK }),
+  sounding('bb-button', BUTTON_AT, { shape: cylinder(BUTTON_RADIUS, 0.05), material: { color: '#ef4444', emissive: '#7f1d1d' } }, DROP_SOUND),
 ]);
 for (let i = 0; i < BUCKETS; i++) {
   const [x, z] = bucketAt(i, 0);
-  const color = COLORS[i % COLORS.length];
-  await part(`bb-bucket-${i}`, [x, BUCKET_Y, z], { shape: { kind: 'cylinder', size: [BUCKET_RADIUS, 0.09] }, material: { color, emissive: '#000000' } });
-  await part(`bb-mouth-${i}`, [x, RIM_Y, z], { shape: { kind: 'cylinder', size: [BUCKET_RADIUS - 0.008, 0.006] }, material: { color: '#0f172a' } });
+  await part(`bb-bucket-${i}`, [x, BUCKET_Y, z], { shape: cylinder(BUCKET_RADIUS, 2 * (RIM_Y - BUCKET_Y)), material: { color: COLORS[i % COLORS.length], emissive: '#000000' } });
+  await part(`bb-mouth-${i}`, [x, RIM_Y, z], { shape: cylinder(BUCKET_RADIUS - 0.008, 0.006), material: { color: '#0f172a' } });
 }
 for (let i = 0; i < POOL; i++) {
   await part(`bb-ball-${i}`, [0, CHUTE_Y, RING], { shape: { kind: 'sphere', size: [BALL_RADIUS] }, material: { color: '#fde047', emissive: '#a16207' } });
@@ -96,13 +137,20 @@ let left = SECONDS;
 let rest = 0;
 let phase = 0;
 let sinceDrop = 1;
-let pressed = false;
+let handOn = false;
+let pressedFor = 0; // seconds the button still stays down after a slap
 let jackpot = false;
-/** The balls in the air: `t` seconds since each left the chute; `bounce` once it has missed. */
+/**
+ * The balls that are out of the chute, by their number: `at` and `speed` in the machine, `age` in seconds,
+ * `under` once it is below the table, and `lift`, the seconds it has been on its way back up.
+ */
 const flying = new Map();
 const lit = new Map();
 
 const waiting = () => BALLS - sunk - flying.size;
+/** Balls that can still land in a bucket. */
+const inPlay = () => [...flying.values()].some((ball) => !ball.under && ball.lift === undefined);
+const sound = (id) => world.play(id).catch(() => undefined);
 
 function begin() {
   state = 'playing';
@@ -120,24 +168,30 @@ function finish() {
 }
 
 function drop() {
-  if (state !== 'playing' || left <= 0 || sinceDrop < DROP_GAP_S || waiting() <= 0) return;
+  if (left <= 0 || sinceDrop < DROP_GAP_S || waiting() <= 0) return false;
   for (let i = 0; i < POOL; i++) {
     if (flying.has(i)) continue;
-    flying.set(i, { t: 0, bounce: null });
+    flying.set(i, { at: [0, MOUTH_Y, RING], speed: [0, 0, 0], age: 0, under: false });
     sinceDrop = 0;
-    return;
+    return true;
   }
+  return false;
 }
 
-/** A slap of the button, by a hand or through the window. */
+/** A slap of the button, by a hand or through the window: the button goes down, and says so when it did something. */
 function slap() {
-  if (state === 'playing') drop();
-  else if (state === 'idle' || rest <= 0) begin();
+  pressedFor = 0.12;
+  if (state === 'playing') {
+    if (drop()) sound('bb-button');
+  } else if (state === 'idle' || rest <= 0) {
+    begin();
+    sound('bb-button');
+  }
 }
 
 world.on('bb-slap', slap);
 world.on('bb-restart', () => {
-  flying.clear();
+  for (const ball of flying.values()) ball.lift ??= 0;
   begin();
 });
 
@@ -158,46 +212,126 @@ function dim(dt) {
   }
 }
 
-/** The bucket that was under the chute when the table stood at `at`, if any. */
-function bucketUnder(at) {
+/** A ball meets the buckets as they stand at `turned`. Gives the bucket it went into, or -1. */
+function meetBuckets(ball, wasY, turned) {
+  const { at, speed } = ball;
   for (let i = 0; i < BUCKETS; i++) {
-    const [x, z] = bucketAt(i, at);
-    if (Math.hypot(x, z - RING) <= BUCKET_RADIUS - BALL_RADIUS * 0.5) return i;
+    const [cx, cz] = bucketAt(i, turned);
+    const [dx, dz] = [at[0] - cx, at[2] - cz];
+    const far = Math.hypot(dx, dz);
+    if (far >= BUCKET_RADIUS + BALL_RADIUS) continue;
+    // Down through the mouth.
+    if (far < CATCH_RADIUS && wasY >= RIM_Y && at[1] < RIM_Y) return i;
+    if (far < CATCH_RADIUS) continue;
+    const [nx, nz] = far > 1e-6 ? [dx / far, dz / far] : [0, 1];
+    // The bucket's own speed, as it goes round.
+    const [bx, bz] = [TURN * cz, -TURN * cx];
+    if (at[1] > RIM_Y - 0.02 && speed[1] < 0) {
+      // On the rim: up and off it, with some of the bucket's speed.
+      at[1] = RIM_Y + BALL_RADIUS;
+      speed[1] = Math.max(0.6, -0.45 * speed[1]);
+      speed[0] += 0.5 * nx + 0.5 * bx;
+      speed[2] += 0.5 * nz + 0.5 * bz;
+      continue;
+    }
+    // Against its side: off it, as seen from the bucket.
+    const towards = (speed[0] - bx) * nx + (speed[2] - bz) * nz;
+    if (towards < 0) {
+      speed[0] -= 1.5 * towards * nx;
+      speed[2] -= 1.5 * towards * nz;
+    }
+    at[0] = cx + nx * (BUCKET_RADIUS + BALL_RADIUS);
+    at[2] = cz + nz * (BUCKET_RADIUS + BALL_RADIUS);
   }
   return -1;
 }
 
-/** Moves one ball on by `dt`. Gives where it is in the machine, or null once it is back in the chute. */
-function fly(ball, dt) {
-  ball.t += dt;
-  if (!ball.bounce) {
-    if (ball.t < FALL_S) return [0, MOUTH_Y - 0.5 * GRAVITY * ball.t * ball.t, RING];
-    // It has reached the rims: what counts is where the buckets were at that instant.
-    const caught = bucketUnder(phase - SPEED * 2 * Math.PI * (ball.t - FALL_S));
-    if (caught >= 0) {
-      sunk++;
-      light(caught);
-      return null;
+/** The glass, the table and the funnel. */
+function meetCase(ball, wasY, h) {
+  const { at, speed } = ball;
+  const out = Math.hypot(at[0], at[2]);
+  const [nx, nz] = out > 1e-6 ? [at[0] / out, at[2] / out] : [0, 1];
+  if (out > CASE_RADIUS - BALL_RADIUS) {
+    const outwards = speed[0] * nx + speed[2] * nz;
+    if (outwards > 0) {
+      speed[0] -= 1.55 * outwards * nx;
+      speed[2] -= 1.55 * outwards * nz;
     }
-    ball.bounce = { t: ball.t - FALL_S, side: Math.random() < 0.5 ? -1 : 1 };
-  } else {
-    ball.bounce.t += dt;
+    at[0] = nx * (CASE_RADIUS - BALL_RADIUS);
+    at[2] = nz * (CASE_RADIUS - BALL_RADIUS);
   }
-  // A miss: off the table, over its edge and down, back to the chute.
-  const { t, side } = ball.bounce;
-  const y = RIM_Y + BALL_RADIUS + 0.9 * t - 0.5 * GRAVITY * t * t;
-  return y < TABLE_Y - 0.35 ? null : [side * 0.25 * t, y, RING + 0.55 * t];
+  if (at[1] > CASE_TOP - BALL_RADIUS && speed[1] > 0) speed[1] *= -0.3;
+  if (!ball.under && out < TABLE_RADIUS && speed[1] <= 0 && at[1] < TABLE_Y + BALL_RADIUS && wasY >= TABLE_Y) {
+    // On the table, which is a little higher in the middle: the ball is carried round and rolls off its edge.
+    at[1] = TABLE_Y + BALL_RADIUS;
+    speed[1] = speed[1] < -0.6 ? -0.4 * speed[1] : 0;
+    speed[0] += (TURN * at[2] - speed[0]) * 6 * h + nx * 2.5 * h;
+    speed[2] += (-TURN * at[0] - speed[2]) * 6 * h + nz * 2.5 * h;
+    return;
+  }
+  if (at[1] < TABLE_Y - 0.03) ball.under = true;
+  const floor = FUNNEL_Y + FUNNEL_SLOPE * out + BALL_RADIUS;
+  if (ball.under && at[1] < floor) {
+    // On the funnel: what it has of speed into the slope goes, and it rolls down towards the middle.
+    const long = Math.hypot(FUNNEL_SLOPE, 1);
+    const normal = [(-FUNNEL_SLOPE * nx) / long, 1 / long, (-FUNNEL_SLOPE * nz) / long];
+    const into = speed[0] * normal[0] + speed[1] * normal[1] + speed[2] * normal[2];
+    for (let k = 0; k < 3; k++) speed[k] = (speed[k] - (into < 0 ? 1.15 * into * normal[k] : 0)) * (1 - 1.2 * h);
+    at[1] = floor;
+  }
 }
 
-/** Whether a hand of either player is on the button. */
+/** The way back: down the drain, up the tube, along the arm and into the chute. */
+function lifted(t) {
+  const up = Math.min(1, t / (LIFT_S * 0.65));
+  const along = Math.max(0, Math.min(1, (t - LIFT_S * 0.65) / (LIFT_S * 0.35)));
+  return [0, 0.3 + (TUBE_TOP - 0.3) * up, TUBE_Z + (RING - TUBE_Z) * along];
+}
+
+/** Moves one ball on by `dt`. Gives where it is in the machine, or null once it is back in the chute. */
+function fly(ball, dt) {
+  if (ball.lift !== undefined) {
+    ball.lift += dt;
+    return ball.lift >= LIFT_S ? null : lifted(ball.lift);
+  }
+  const steps = Math.min(16, Math.max(1, Math.ceil(dt / STEP_S)));
+  const h = dt / steps;
+  for (let k = 0; k < steps; k++) {
+    const { at, speed } = ball;
+    const wasY = at[1];
+    speed[1] -= GRAVITY * h;
+    for (let axis = 0; axis < 3; axis++) at[axis] += speed[axis] * h;
+    ball.age += h;
+    if (!ball.under && at[1] < RIM_Y + BALL_RADIUS && wasY > TABLE_Y) {
+      // Where the buckets were at this instant of the tick, not at its end.
+      const caught = meetBuckets(ball, wasY, phase - TURN * (dt - (k + 1) * h));
+      if (caught >= 0) {
+        sunk++;
+        light(caught);
+        sound('bb-table');
+        return null;
+      }
+    }
+    meetCase(ball, wasY, h);
+    const drained = ball.under && Math.hypot(at[0], at[2]) < 0.09;
+    if (drained || ball.age > LOST_S || !at.every(Number.isFinite)) {
+      ball.lift = 0;
+      return lifted(0);
+    }
+  }
+  return [...ball.at];
+}
+
+/** Whether a hand of either player is on the button. It has to come up a little before it counts again. */
 function handOnButton(base, yaw) {
   const players = world.players();
   const button = place(base, yaw, BUTTON_AT);
+  const reach = handOn ? 0.085 : 0.07;
   for (const player of [players?.local, players?.remote]) {
     for (const hand of [player?.hands?.left, player?.hands?.right]) {
       if (!hand) continue;
       const [x, y, z] = hand.pos;
-      if (Math.hypot(x - button[0], z - button[2]) < BUTTON_RADIUS + 0.04 && y > button[1] - 0.12 && y < button[1] + 0.08) return true;
+      if (Math.hypot(x - button[0], z - button[2]) < BUTTON_RADIUS + 0.05 && y > button[1] - 0.15 && y < button[1] + reach) return true;
     }
   }
   return false;
@@ -205,7 +339,7 @@ function handOnButton(base, yaw) {
 
 // The board above the machine. It is written again only when what it says has changed.
 const hint = () => {
-  if (state === 'playing') return waiting() > 0 || flying.size > 0 ? 'Slap the red button as a bucket comes round.' : '';
+  if (state === 'playing') return waiting() > 0 || flying.size > 0 ? 'Slap the red button as a bucket comes round. Three fit in one.' : '';
   if (state === 'over') return jackpot ? 'Jackpot! Slap the button to play again.' : `${sunk} of ${BALLS}. Slap the button to play again.`;
   return `Sink ${BALLS} balls in ${SECONDS} seconds. Slap the red button to start.`;
 };
@@ -260,14 +394,15 @@ world.on('tick', ({ dt }) => {
   const yaw = 2 * Math.atan2(base.rot[1], base.rot[3]);
   const put = (id, at) => world.setPose(id, place(base, yaw, at), base.rot);
 
-  phase = (phase + SPEED * 2 * Math.PI * step) % (2 * Math.PI);
+  phase = (phase + TURN * step) % (2 * Math.PI);
   sinceDrop += step;
+  pressedFor -= step;
   if (state === 'over') rest -= step;
 
   const on = handOnButton(base, yaw);
-  if (on && !pressed) slap();
-  pressed = on;
-  put('bb-button', [BUTTON_AT[0], BUTTON_AT[1] - (pressed ? PRESS_DEPTH : 0), BUTTON_AT[2]]);
+  if (on && !handOn) slap();
+  handOn = on;
+  put('bb-button', [BUTTON_AT[0], BUTTON_AT[1] - (handOn || pressedFor > 0 ? PRESS_DEPTH : 0), BUTTON_AT[2]]);
 
   for (let i = 0; i < BUCKETS; i++) {
     const [x, z] = bucketAt(i, phase);
@@ -285,8 +420,8 @@ world.on('tick', ({ dt }) => {
 
   if (state === 'playing') {
     left = Math.max(0, left - step);
-    // The balls in the air at the buzzer still count.
-    if (sunk >= BALLS || (left <= 0 && flying.size === 0)) finish();
+    // The balls that can still go in at the buzzer count.
+    if (sunk >= BALLS || (left <= 0 && !inPlay())) finish();
   }
   writeBoard(step);
 });

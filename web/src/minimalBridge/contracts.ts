@@ -100,7 +100,10 @@ export interface StoredBehavior {
   updated_ms: number;
 }
 
-/** A folder of the games folder as it was last read: the texts of `game.json` and of its scripts, by path. */
+/**
+ * A folder of the games folder as it was last read: the texts of `game.json` and of its scripts, by path, and its
+ * models, pictures and sounds in base64.
+ */
 export interface StoredGameFolder {
   folder: string;
   files: Record<string, { text: string; stamp?: string }>;

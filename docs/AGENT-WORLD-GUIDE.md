@@ -781,6 +781,7 @@ games/<folder>/<script files>
 | `in` | Its folder of the Assets tab, such as `art`. Without it `games`; the player can file it elsewhere on the menu |
 | `tag` | Entities with it are removed when the game is stopped. A `g-` tag also gives the game [one gizmo](#gizmos-what-the-players-can-move) |
 | `vars` | First values, as for `rules_load` (at most 64) |
+| `assets` | At most 8 [models, pictures and sounds](#models-pictures-and-sounds) that come with the game: files in its folder or below it, each at most 1 MiB. The page puts them into the room before the script starts, so the script uses each by its hash (the SHA-256 of the file, which `world_upload_asset` also answers with). A file the room does not take leaves the game out |
 | `behaviors` | At most 8 [behaviors](#behaviors-scripts-kept-by-name) that come with the game: `name`, `about` (one line of at most 300 characters), `vars` (at most 16) and `script`, a file as above |
 
 ```text

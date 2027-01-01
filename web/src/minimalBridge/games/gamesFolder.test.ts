@@ -47,6 +47,7 @@ function menu(folder: Awaited<ReturnType<typeof page>>['games'], saved = '[]') {
   const sets = new Map<string, RulesLoadArgs>();
   const entities = new Map<string, Pick<WorldEntity, 'id' | 'tags'>>();
   const said: string[] = [];
+  const put: Uint8Array[] = [];
   const menuGames = createSavedGames({
     storage: { getItem: () => saved, setItem: (_key, text) => void (saved = text) },
     rules: () => ({
@@ -59,11 +60,11 @@ function menu(folder: Awaited<ReturnType<typeof page>>['games'], saved = '[]') {
       friendSets: () => [],
     }),
     store: { entities: () => entities.values() as Iterable<WorldEntity>, remove: (id) => entities.delete(id) },
-    assets: { put: async () => undefined, read: async () => null, meta: () => null },
+    assets: { put: async (bytes) => void put.push(bytes), read: async () => null, meta: () => null },
     folder,
     say: (text) => said.push(text),
   });
-  return { menu: menuGames, sets, entities, said };
+  return { menu: menuGames, sets, entities, said, put };
 }
 
 describe('reading the games folder', () => {
@@ -350,5 +351,52 @@ describe('the behaviors of the folder’s games', () => {
     await createBehaviorStore(mine).save('thrower', 'mine', '9;');
     expect(await friendStore.get('thrower')).toMatchObject({ about: 'mine', script: '9;' });
     expect((await friendStore.list()).filter((b) => b.name === 'thrower')).toHaveLength(1);
+  });
+
+});
+
+describe('a game with models, pictures or sounds as files', () => {
+  // The start of a WAV file is all the reader looks at; the room checks the rest when the game starts.
+  const WAV = new Uint8Array([...'RIFF\x24\x00\x00\x00WAVEfmt '].map((c) => c.charCodeAt(0)));
+  const CHIME = {
+    'games/chime/game.json': JSON.stringify({ title: 'Chime', script: 'main.js', assets: ['sounds/ding.wav'] }),
+    'games/chime/main.js': 'world.log("ding");',
+  };
+
+  it('puts them into the room before its script starts, also without the bridge', async () => {
+    const folder = fakeFolder(CHIME);
+    folder.write('games/chime/sounds/ding.wav', WAV);
+    const { games, storage } = await page(folder);
+    expect(games.problems).toEqual([]);
+    const { menu: list, sets, put } = menu(games);
+    await list.toggle('chime');
+    expect(put).toEqual([WAV]);
+    expect(sets.get('chime')).toMatchObject({ script: 'world.log("ding");' });
+    // The browser kept the file with the game.
+    const later = await page(null, storage);
+    const again = menu(later.games);
+    await again.menu.toggle('chime');
+    expect(again.put).toEqual([WAV]);
+  });
+
+  it('leaves out a game whose file is missing, is none the room takes, or is one of too many', async () => {
+    const folder = fakeFolder({
+      ...CHIME,
+      'games/text/game.json': JSON.stringify({ title: 'Text', script: 'main.js', assets: ['notes.txt'] }),
+      'games/text/main.js': '0;',
+      'games/text/notes.txt': 'not a sound at all',
+      'games/many/game.json': JSON.stringify({ title: 'Many', script: 'main.js', assets: Array.from({ length: 9 }, (_, i) => `${i}.wav`) }),
+      'games/many/main.js': '0;',
+      'games/out/game.json': JSON.stringify({ title: 'Out', script: 'main.js', assets: ['../chime/sounds/ding.wav'] }),
+      'games/out/main.js': '0;',
+    });
+    const { games } = await page(folder);
+    expect(names(games)).toEqual([]);
+    expect([...games.problems].sort()).toEqual([
+      'games/chime/game.json: sounds/ding.wav: not a file in the allowed folders',
+      'games/many/game.json: assets must be a list of at most 8 files',
+      'games/out/game.json: each of assets must name a file in the game\'s own folder, such as "main.js"',
+      'games/text/game.json: notes.txt is not a model (.glb), a picture or a sound that the room takes',
+    ]);
   });
 });

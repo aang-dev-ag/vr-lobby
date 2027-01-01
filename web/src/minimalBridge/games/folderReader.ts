@@ -8,7 +8,7 @@ import type { BridgeFiles, FolderBehavior, FolderEntry, FolderGame, GamesFolder 
 import { WorldError } from '../../world/types.ts';
 import type { MinimalStorage, StoredGameFolder } from '../contracts.ts';
 import { openMinimalStorage } from '../storage.ts';
-import { GAME_FILE, MAX_GAME_FILE_BYTES, parseGame, reasonOf, type ParsedGame } from './gameFile.ts';
+import { GAME_FILE, MAX_GAME_FILE_BYTES, parseGame, reasonOf, type GameFileReader, type ParsedGame } from './gameFile.ts';
 
 const ROOT = 'games';
 /** Between two looks that are only asked for. */
@@ -18,6 +18,8 @@ export const WAIT_MS = 2000;
 export const MAX_FOLDERS = 24;
 /** Four bytes for each of the most characters a script may have; its own limit is checked after. */
 const MAX_SCRIPT_FILE_BYTES = 4 * 65_536;
+/** Of a model, picture or sound that comes with a game. Kept in the browser with it, in base64. */
+export const MAX_ASSET_FILE_BYTES = 1024 * 1024;
 
 export interface FolderReaderOptions {
   /** The games, or what was left out, are not what they were. */
@@ -66,7 +68,7 @@ function know(folders: ReadonlyMap<string, Folder>, leftOver: number): Known {
 }
 
 /** `kept` made into a game, with its files as they are there or as `read` gives them. */
-async function parse(kept: StoredGameFolder, read: (path: string) => Promise<string>): Promise<Folder> {
+async function parse(kept: StoredGameFolder, read: GameFileReader): Promise<Folder> {
   try {
     return { kept, parsed: await parseGame(kept.folder, kept.files[GAME_FILE]!.text, read) };
   } catch (error) {
@@ -91,13 +93,14 @@ async function readFolder(files: BridgeFiles, folder: string, before: Folder | u
   if (!entries?.some((e) => e.name === GAME_FILE && !e.dir)) return null;
   const kept: StoredGameFolder = { folder, files: {} };
   let changed = false;
-  const read = async (name: string, maxBytes: number): Promise<string> => {
+  const read = async (name: string, maxBytes: number, as?: 'base64'): Promise<string> => {
     // Of the listing before the reading, so that a change in between is seen the next time.
     const stamp = entries.find((e) => e.name === name)?.stamp;
     const old = before?.kept.files[name];
     const same = old !== undefined && stamp !== undefined && old.stamp === stamp;
     changed ||= !same;
-    const text = same ? old.text : await files.text(`${path}/${name}`, maxBytes);
+    const at = `${path}/${name}`;
+    const text = same ? old.text : await (as ? files.base64(at, maxBytes) : files.text(at, maxBytes));
     kept.files[name] = { text, ...(stamp !== undefined ? { stamp } : {}) };
     return text;
   };
@@ -107,9 +110,9 @@ async function readFolder(files: BridgeFiles, folder: string, before: Folder | u
     if (!(error instanceof WorldError)) throw error;
     return { kept, parsed: null, wrong: reasonOf(error) };
   }
-  const found = await parse(kept, async (name) => {
+  const found = await parse(kept, async (name, as) => {
     try {
-      return await read(name, MAX_SCRIPT_FILE_BYTES);
+      return await read(name, as ? MAX_ASSET_FILE_BYTES : MAX_SCRIPT_FILE_BYTES, as);
     } catch (error) {
       throw error instanceof WorldError ? new WorldError(error.code, `${name}: ${error.message}`) : error;
     }
