@@ -1,7 +1,10 @@
 # Agent UI: the panel an agent writes for its player (v1)
 
-Normative. Design and reasons: [docs/ACP-AGENT-UI.md](../docs/ACP-AGENT-UI.md). Test vectors:
-[agent-ui-vectors.json](agent-ui-vectors.json), loaded by the tests of `web/src/agentUi/` and `web/src/minimalBridge/agentUi/`.
+Design and reasons: [docs/ACP-AGENT-UI.md](../docs/ACP-AGENT-UI.md). The two kinds of file are each one schema in
+[`web/src/agentUi/panelSchema.ts`](../web/src/agentUi/panelSchema.ts), which their types, their check, the defaults and
+[agent-ui.schema.json](agent-ui.schema.json) (generated, `pnpm protocol:schema`) come from. Examples of what passes, what
+does not and what is composed: [agent-ui-vectors.json](agent-ui-vectors.json), loaded by the tests beside it and in
+`web/src/minimalBridge/agentUi/`.
 
 The agent writes JSON documents with the `panel_*` MCP tools. The host, which is part of the player's own page
 (`web/src/minimalBridge/agentUi/`), checks them, composes one **panel document** and gives it to the view, which
@@ -17,7 +20,7 @@ widgets/<id>.json     one widget each; <id> matches ^[a-z][a-z0-9_-]{0,31}$
 ```
 
 The agent reads and writes them with `panel_get` (which has the state in it), `panel_set`, `panel_patch` and `panel_clear`, sets the state with
-and `panel_set_state`, and looks at the result with `panel_take_picture`. `panel_help` gives it the guide and worked examples.
+`panel_set_state`, and looks at the result with `panel_take_picture`. `panel_help` gives it the guide and worked examples.
 A document that is refused changes nothing. They are called files below.
 
 ### Widget file
@@ -28,7 +31,7 @@ A document that is refused changes nothing. They are called files below.
 
 - `root` (required): a node, see §3. `title` (optional, ≤ 60 characters).
 - `defaults` (optional): state keys with scalar values, set only where the key has no value yet.
-- Unknown properties anywhere are refused, naming the path (`widgets/timer.json: root.children[2].colour: unknown property`).
+- Unknown properties anywhere are refused, naming the path (`widgets/timer.json: root.children[2]: unknown field "colour"; allowed: …`).
 
 ### Layout file
 
@@ -47,16 +50,15 @@ A document that is refused changes nothing. They are called files below.
 
 ```json
 {
-  "version": 1,
   "revision": 12,
   "title": "my panel",
   "layout": { "gap": 16, "padding": 24, "rows": [["timer"]] },
-  "widgets": [{ "id": "timer", "title": "kitchen timer", "root": { "type": "column", "children": [] } }]
+  "widgets": [{ "id": "timer", "title": "kitchen timer", "root": { "type": "divider" } }]
 }
 ```
 
-`revision` grows by one whenever the document changes. State travels beside it (§5), not inside. With no valid
-widget, the panel is `null` and the client shows its own placeholder.
+The nodes are complete: what a file left out has its default in it. `revision` grows whenever the document changes. State travels beside it (§5), not inside. With no valid
+widget, the panel is `null` and the view shows its own placeholder.
 
 ## 3. Nodes
 
@@ -83,17 +85,16 @@ widget). The panel is 1024 logical pixels wide.
 - **Text** properties (`text`, `label`, `title`, `on_text`, `off_text`): strings of at most 500 characters unless
   said otherwise. The host removes control characters, zero-width characters and bidirectional controls
   (U+0000–U+001F except `\n` in `text` nodes, U+007F–U+009F, U+200B–U+200F, U+202A–U+202E, U+2060–U+2069, U+FEFF)
-  before sending. Clients draw them as plain text.
+  when it checks the file. The view draws them as plain text.
 - **`bind`:** a state key, `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){0,3}$`, at most 64 characters. State is a flat
   map from such keys to a number, a string or a boolean. A node may not have both `text` and `bind`.
 - **`format`:** `text` (default; a number is shown with at most 3 decimals), `integer` (rounded), `decimal1`,
   `percent` (0.42 → `42%`), `duration` (seconds, rounded up: `5:00`, `1:02:03`). A missing value, or a
   non-number under a numeric format, is shown as `—`.
-- `table`, `list`, `image`, `icon` and text input are reserved for later and refused in v1.
 
 ## 4. Actions
 
-An action is an object with `kind`. The client never sends one: it sends a node id, and the host runs the action
+An action is an object with `kind`. The view never sends one: it sends a node id, and the host runs the action
 that node declares in the current document.
 
 | `kind` | Properties | Effect |
@@ -128,7 +129,6 @@ timers). Scalars only; a string value is at most 500 characters.
 | Text in a widget, all nodes together | 2 000 characters |
 | Actions in the panel | 16 |
 | A widget or layout file | 64 KiB |
-| The composed document as JSON | 64 KiB |
 | State as JSON | 16 KiB, 256 keys |
 | Timers | 8 |
 
@@ -146,13 +146,14 @@ inbound `/mcp` calls.
   permission modes.
 - **View:** `web/src/agentUi/` draws the panel and the host chrome.
 - **Between them:** the `AgentLink` interface in `web/src/world/agentLink.ts`. The shapes below are its types
-  (`web/src/agentUi/types.ts`, `web/src/world/linkFrames.ts`), not a wire format, and they carry no version.
+  (`web/src/agentUi/panelSchema.ts`, `web/src/agentUi/types.ts`, `web/src/world/linkFrames.ts`), not a wire format: they
+  carry no version, and the view does not check again what the host checked.
 
 Host → view (callbacks of `AgentLinkOptions`):
 
 | Callback | Meaning |
 |---|---|
-| `onUi({ revision, panel?, state?, errors? })` | The panel of the conversation in front. Without `panel`: state alone changed. With `panel: null`: there is none. |
+| `onUi({ revision, panel?, state, errors? })` | The panel of the conversation in front. Without `panel`: state alone changed. With `panel: null`: there is none. |
 | `onHostedAgent(HostedAgent \| null)` | How the hosted agent is, at every change. |
 | `onAgentChange(Change \| null)` | The pending change of the panel, or none. |
 | `onAgentReply`, `onTrace`, `onSessions`, `onProviders` | What the agent is saying, what a conversation thought and did, its conversations, and the configured agents. |

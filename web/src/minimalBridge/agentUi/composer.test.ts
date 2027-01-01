@@ -14,17 +14,11 @@ const files = (record: Record<string, unknown>) => new Map(Object.entries(record
 describe('limits that the vectors cannot express', () => {
   const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'];
 
-  it('refuses files over 64 KiB and leaves out what does not fit the document', () => {
+  it('refuses files over 64 KiB', () => {
     expect(validateWidget('big', { root: column(ids.slice(0, 8).map(say)) }).ok).toBe(true);
     const tooBig = validateWidget('big', { root: column(ids.map(say)) });
-    expect(tooBig).toMatchObject({ ok: false, errors: [expect.stringContaining('a widget file may be at most 65536')] });
+    expect(tooBig).toMatchObject({ ok: false, errors: [expect.stringContaining('a file may be at most 65536')] });
     expect(validateLayout({ rows: [['a']], title: 'x'.repeat(70_000) }).ok).toBe(false);
-
-    const half = { root: column(ids.slice(0, 5).map(say)) };
-    const result = compose(files({ 'widgets/a.json': half, 'widgets/b.json': half, 'widgets/c.json': { root: { type: 'divider' } } }));
-    expect(result.widgets.map((w) => w.id)).toEqual(['a']);
-    expect(result.errors).toHaveLength(2);
-    expect([...result.actions.keys()]).toEqual(['a/a', 'a/b', 'a/c', 'a/d', 'a/e']);
   });
 
   it('does not throw on junk or deep nesting, and cuts a flood of errors short', () => {

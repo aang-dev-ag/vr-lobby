@@ -10,24 +10,8 @@
  * [`PanelStore.timerRecord`] when [`PanelStore.takeDirty`] says so, and carries out the [`Effect`] a
  * press asks for.
  */
-import type { PanelState, Scalar } from '../../agentUi/types.ts';
-import {
-  isId,
-  isObject,
-  isScalar,
-  isStateKey,
-  isTimerKey,
-  jsonBytes,
-  LIMITS,
-  prefix,
-  sanitizeText,
-  TIMER_FIELDS,
-  TIMER_WAKE_CHARS,
-  WORLD_OPS,
-  type ControlSpec,
-  type Json,
-  type WorldOp,
-} from './validator.ts';
+import { LIMITS, STATE_KEY_IS, type ControlNode, type PanelAction, type PanelState, type Scalar, type WorldOp } from '../../agentUi/panelSchema.ts';
+import { isObject, isScalar, isStateKey, isTimerKey, jsonBytes, prefix, sanitizeText, TIMER_FIELDS, type Json } from './validator.ts';
 import { actingPlayer, type PlayerSide } from '../../ui/guest.ts';
 
 export const PROMPT_INTERVAL_MS = 2000;
@@ -68,6 +52,9 @@ export interface Dispatch {
 export type TimerEntry = number | null | { deadline: number | null; wake?: string; player?: 'friend' };
 export type TimerRecord = Record<string, TimerEntry>;
 
+type TimerAction = Extract<PanelAction, { kind: `timer.${string}` }>;
+type StateAction = Extract<PanelAction, { kind: `state.${string}` }>;
+
 interface Ran {
   changed: boolean;
   effect?: Effect;
@@ -93,7 +80,7 @@ function parseTimerEntry(entry: unknown, latest: number): { deadline: number | n
   const raw = entry.deadline;
   const deadline = typeof raw === 'number' && Number.isFinite(raw) ? Math.min(raw, latest) : null;
   if (typeof entry.wake !== 'string') return { deadline };
-  const clean = prefix(sanitizeText(entry.wake), TIMER_WAKE_CHARS);
+  const clean = prefix(sanitizeText(entry.wake), LIMITS.wake_chars);
   if (!clean.trim()) return { deadline };
   return { deadline, wake: clean, ...(entry.player === 'friend' ? { player: 'friend' as const } : {}) };
 }
@@ -107,9 +94,9 @@ export class PanelStore {
   private readonly timers = new Map<string, number | null>();
   /** Optional wake text armed on `timer.start` for each timer key. */
   private readonly timerWakes = new Map<string, string>();
-  /** Timer wakes that fired since the caller last drained them. */
   /** The timers the friend started: what one wakes is signed by them. Every other one is the owner's. */
   private readonly friendTimers = new Set<string>();
+  /** Timer wakes that fired since the caller last drained them. */
   private readonly finishedWakes: Array<{ key: string; wake: string; player: PlayerSide }> = [];
   /** What the current panel uses. */
   private declaredKeys: ReadonlySet<string> = new Set();
@@ -234,7 +221,7 @@ export class PanelStore {
   setValues(entries: Readonly<Record<string, unknown>>): { error: string } | { changed: boolean } {
     const checked: Array<[string, Scalar]> = [];
     for (const [key, value] of Object.entries(entries)) {
-      if (!isStateKey(key)) return { error: `"${prefix(sanitizeText(key), 64)}" is not a state key: lower-case words of a-z, 0-9 and _ joined by dots, at most 4 words and ${LIMITS.key_chars} characters` };
+      if (!isStateKey(key)) return { error: `"${prefix(sanitizeText(key), 64)}" is not ${STATE_KEY_IS}` };
       const owner = this.owner(key);
       if (owner !== undefined) return { error: `"${key}" belongs to the timer "${owner}"; only timer actions change it` };
       if (!isScalar(value)) return { error: `${key}: must be a number, a text, true or false` };
@@ -345,7 +332,7 @@ export class PanelStore {
     this.declaredTimers = timers;
     let changed = false;
     for (const [key, value] of defaults) {
-      if (!isStateKey(key) || !isScalar(value) || this.values.has(key)) continue;
+      if (this.values.has(key)) continue;
       try {
         if (this.setDefault(key, value)) changed = true;
       } catch (error) {
@@ -357,13 +344,12 @@ export class PanelStore {
     return changed;
   }
 
-  private startTimer(key: string, action: Json, now: number): Ran {
+  private startTimer({ key, seconds, wake }: Extract<TimerAction, { kind: 'timer.start' }>, now: number): Ran {
     this.ensureTimer(key);
     if (this.timers.get(key) !== null) return { changed: false };
     let left = wholeSeconds(this.values.get(`${key}.remaining`));
     let total = wholeSeconds(this.values.get(`${key}.total`));
-    const seconds = wholeSeconds(action.seconds);
-    if (seconds && (left === undefined || left <= 0)) {
+    if (seconds !== undefined && (left === undefined || left <= 0)) {
       total = seconds;
       left = seconds;
     } else if (left === undefined && total) left = total;
@@ -373,13 +359,8 @@ export class PanelStore {
     // Timers are started by presses only, so who is acting now is who started it.
     if (actingPlayer() === 'friend') this.friendTimers.add(key);
     else this.friendTimers.delete(key);
-    if (typeof action.wake === 'string') {
-      const wake = prefix(sanitizeText(action.wake), TIMER_WAKE_CHARS);
-      if (wake.trim()) this.timerWakes.set(key, wake);
-      else this.timerWakes.delete(key);
-    } else {
-      this.timerWakes.delete(key);
-    }
+    if (wake === undefined) this.timerWakes.delete(key);
+    else this.timerWakes.set(key, wake);
     this.dirty = true;
     return { changed: true };
   }
@@ -401,9 +382,9 @@ export class PanelStore {
     return { changed: true };
   }
 
-  private resetTimer(key: string, action: Json): Ran {
+  private resetTimer(key: string, seconds: number | undefined): Ran {
     this.ensureTimer(key);
-    const total = wholeSeconds(action.seconds) || wholeSeconds(this.values.get(`${key}.total`)) || 0;
+    const total = seconds ?? wholeSeconds(this.values.get(`${key}.total`)) ?? 0;
     this.setTimer(key, false, total, total);
     this.timers.set(key, null);
     this.timerWakes.delete(key);
@@ -411,66 +392,44 @@ export class PanelStore {
     return { changed: true };
   }
 
-  private runTimer(action: Json, now: number): Ran {
-    const key = action.key;
-    if (typeof key !== 'string' || !isTimerKey(key)) throw new Refused('the action has no valid timer key');
-    if (action.kind === 'timer.start') return this.startTimer(key, action, now);
-    if (action.kind === 'timer.pause') return this.pauseTimer(key, now);
-    return this.resetTimer(key, action);
+  private runTimer(action: TimerAction, now: number): Ran {
+    if (action.kind === 'timer.start') return this.startTimer(action, now);
+    if (action.kind === 'timer.pause') return this.pauseTimer(action.key, now);
+    return this.resetTimer(action.key, action.seconds);
   }
 
-  private nextValue(action: Json, key: string): Scalar {
-    if (action.kind === 'state.toggle') return !truthy(this.values.get(key));
-    const value = action.value;
-    if (action.kind === 'state.set') {
-      if (!isScalar(value) || (typeof value === 'string' && value.length > LIMITS.state_string_chars)) {
-        throw new Refused('the value is not a number, a short text, true or false');
-      }
-      return value;
-    }
-    if (typeof value !== 'number') throw new Refused('the value to add is not a number');
-    const before = this.values.get(key);
-    let sum = (typeof before === 'number' ? before : 0) + value;
-    if (typeof action.max === 'number') sum = Math.min(sum, action.max);
-    if (typeof action.min === 'number') sum = Math.max(sum, action.min);
+  private nextValue(action: StateAction): Scalar {
+    const before = this.values.get(action.key);
+    if (action.kind === 'state.toggle') return !truthy(before);
+    if (action.kind === 'state.set') return action.value;
+    const { value, min = -Infinity, max = Infinity } = action;
+    const sum = Math.max(min, Math.min(max, (typeof before === 'number' ? before : 0) + value));
     if (!Number.isFinite(sum)) throw new Refused('the result is not a number that can be kept');
     return sum === 0 ? 0 : sum;
   }
 
-  private runState(action: Json): Ran {
-    const key = action.key;
-    if (typeof key !== 'string' || !isStateKey(key)) throw new Refused('the action has no valid state key');
-    const owner = this.owner(key);
+  private runState(action: StateAction): Ran {
+    const owner = this.owner(action.key);
     if (owner !== undefined) {
-      throw new Refused(`"${key}" belongs to the timer "${owner}"; only timer.start, timer.pause and timer.reset change it`);
+      throw new Refused(`"${action.key}" belongs to the timer "${owner}"; only timer.start, timer.pause and timer.reset change it`);
     }
-    return { changed: this.apply([[key, this.nextValue(action, key)]]) };
+    return { changed: this.apply([[action.key, this.nextValue(action)]]) };
   }
 
-  private askPrompt(action: Json, now: number): Ran {
-    const raw = typeof action.text === 'string' ? action.text : '';
-    const text = prefix(sanitizeText(raw, true), LIMITS.prompt_chars);
-    if (text.trim() === '') throw new Refused('the prompt has no text');
+  private askPrompt(text: string, now: number): Ran {
     if (this.lastPrompt !== null && now - this.lastPrompt < PROMPT_INTERVAL_MS) {
       throw new Refused('a prompt was sent less than 2 seconds ago; wait a moment');
     }
     return { changed: false, effect: { kind: 'prompt', text } };
   }
 
-  private askInvoke(action: Json): Ran {
-    const op = WORLD_OPS.find((o) => o === action.op);
-    if (!op) throw new Refused(`the op is not one of ${WORLD_OPS.join(', ')}`);
-    const args = action.args;
-    if (!isObject(args)) throw new Refused('the args are not an object');
-    if ((jsonBytes(args) ?? Infinity) > LIMITS.invoke_args_bytes) {
-      throw new Refused(`the args are more than ${LIMITS.invoke_args_bytes} bytes as JSON`);
-    }
+  private askInvoke(op: WorldOp, args: Json): Ran {
     if (this.invokes >= MAX_INVOKES_IN_FLIGHT) throw new Refused('too many actions are still waiting for the page; try again in a moment');
     this.invokes += 1;
     return { changed: false, effect: { kind: 'world.invoke', op, args: structuredClone(args) } };
   }
 
-  private run(action: Json, now: number): Ran {
+  private run(action: PanelAction, now: number): Ran {
     switch (action.kind) {
       case 'timer.start':
       case 'timer.pause':
@@ -481,27 +440,22 @@ export class PanelStore {
       case 'state.toggle':
         return this.runState(action);
       case 'prompt':
-        return this.askPrompt(action, now);
+        return this.askPrompt(action.text, now);
       case 'world.invoke':
-        return this.askInvoke(action);
+        return this.askInvoke(action.op, action.args);
       case 'agent.cancel':
         return { changed: false, effect: { kind: 'agent.cancel' } };
-      default:
-        throw new Refused('the action is of a kind this page does not know');
     }
   }
 
   /** What a toggle or a slider puts into the key it is bound to. */
-  private controlValue(spec: ControlSpec, value: unknown): Scalar {
+  private controlValue(spec: Exclude<ControlNode, { type: 'button' }>, value: unknown): Scalar {
     if (spec.type === 'toggle') {
       if (typeof value !== 'boolean') throw new Refused('a toggle takes true or false');
       return value;
     }
     if (typeof value !== 'number' || !Number.isFinite(value)) throw new Refused('a slider takes a number');
     const { min, max, step } = spec;
-    if (typeof min !== 'number' || typeof max !== 'number' || typeof step !== 'number' || !(step > 0 && min < max)) {
-      throw new Refused('the slider has no valid range');
-    }
     const clamped = Math.min(max, Math.max(min, value));
     const stepped = Math.min(max, min + Math.floor((clamped - min) / step + 0.5) * step);
     // Twelve significant digits, so that 0.1 + 0.2 reads 0.3.
@@ -509,42 +463,34 @@ export class PanelStore {
     return rounded === 0 ? 0 : rounded;
   }
 
-  private press(widget: string, node: string, value: unknown, actions: ReadonlyMap<string, ControlSpec>, now: number, out: Dispatch): void {
+  private press(widget: string, node: string, value: unknown, actions: ReadonlyMap<string, ControlNode>, now: number, out: Dispatch): void {
     this.inputTimes = this.inputTimes.filter((at) => now - at < 1000);
     if (this.inputTimes.length >= MAX_INPUTS_PER_SECOND) throw new Refused('too many inputs in one second; this one was ignored');
     this.inputTimes.push(now);
 
     const spec = actions.get(`${widget}/${node}`);
     if (!spec) throw new Refused(`there is no control "${node}" in widget "${widget}" of the current panel`);
-    if (spec.type === 'toggle' || spec.type === 'slider') {
+    if (spec.type !== 'button') {
       const next = this.controlValue(spec, value);
-      const bind = spec.bind;
-      if (typeof bind !== 'string' || !isStateKey(bind)) throw new Refused(`the ${spec.type} is bound to no valid state key`);
-      const owner = this.owner(bind);
-      if (owner !== undefined) throw new Refused(`"${bind}" belongs to the timer "${owner}"; a ${spec.type} cannot change it`);
-      out.changed = this.apply([[bind, next]]);
-    } else if (spec.type !== 'button') throw new Refused('that node is not a control');
-    if (!isObject(spec.action)) return;
+      const owner = this.owner(spec.bind);
+      if (owner !== undefined) throw new Refused(`"${spec.bind}" belongs to the timer "${owner}"; a ${spec.type} cannot change it`);
+      out.changed = this.apply([[spec.bind, next]]);
+    }
+    if (!spec.action) return;
     const ran = this.run(spec.action, now);
     out.changed ||= ran.changed;
     if (ran.effect) out.effect = { effect: ran.effect, origin: { widget, node, kind: ran.effect.kind } };
   }
 
   /** The press of a button, a toggle or a slider let go. */
-  dispatch(widget: string, node: string, value: unknown, actions: ReadonlyMap<string, ControlSpec>, now: number): Dispatch {
+  dispatch(widget: string, node: string, value: unknown, actions: ReadonlyMap<string, ControlNode>, now: number): Dispatch {
     const out: Dispatch = { error: null, changed: false };
-    if (!isId(widget) || !isId(node)) {
-      this.note({ at_ms: now, message: 'an input without a valid widget and node id was ignored' });
-      out.error = 'The input names no control.';
-      return out;
-    }
     try {
       this.press(widget, node, value, actions, now, out);
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
-      const action = actions.get(`${widget}/${node}`)?.action;
-      const kind = isObject(action) && typeof action.kind === 'string' ? { kind: action.kind } : {};
-      this.note({ at_ms: now, widget, node, ...kind, message: error.message });
+      const kind = actions.get(`${widget}/${node}`)?.action?.kind;
+      this.note({ at_ms: now, widget, node, ...(kind ? { kind } : {}), message: error.message });
       out.error = error.message;
     }
     return out;

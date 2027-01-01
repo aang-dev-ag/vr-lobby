@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanText, formatValue, readPanel } from '../../agentUi/types.ts';
+import { formatValue } from '../../agentUi/types.ts';
 import { compose } from './composer.ts';
 import { sanitizeText, validateLayout, validateWidget } from './validator.ts';
 
@@ -35,7 +35,7 @@ describe('protocol/agent-ui-vectors.json', () => {
       expect(result.errors.every((e) => e.startsWith('widgets/'))).toBe(true);
     } else if (v.normalized) {
       expect(result.value.widget).toEqual(v.normalized);
-      expect(Object.fromEntries(result.value.defaults)).toEqual(v.defaults);
+      expect(result.value.defaults).toEqual(v.defaults);
       // What was checked once stays valid and the same when checked again.
       const { id: _, ...again } = v.normalized as Record<string, unknown>;
       expect(validateWidget(v.id, again)).toMatchObject({ ok: true, value: { widget: v.normalized } });
@@ -54,8 +54,6 @@ describe('protocol/agent-ui-vectors.json', () => {
     expect(result.panel).toEqual(v.panel);
     expect(result.errors, result.errors.join('\n')).toHaveLength(v.error_count);
     expect(result.warnings, result.warnings.join('\n')).toHaveLength(v.warning_count);
-    // The page reads what the host composed.
-    if (result.panel) expect(readPanel({ ...result.panel, revision: 1 })).not.toBeNull();
   });
 
   it.each(vectors.formats)('format $format of $value', (v) => {
@@ -64,6 +62,5 @@ describe('protocol/agent-ui-vectors.json', () => {
 
   it.each(vectors.sanitize)('cleans $in', (v) => {
     expect(sanitizeText(v.in, v.keep_newlines === true)).toBe(v.out);
-    expect(cleanText(v.in, 500, v.keep_newlines === true)).toBe(v.out);
   });
 });

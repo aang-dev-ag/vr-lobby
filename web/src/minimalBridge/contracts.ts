@@ -8,7 +8,7 @@
  */
 import type { PermissionChoice } from '../agentUi/permissionModes.ts';
 import type { ListenStream } from '../audio/listenStream.ts';
-import type { PanelState } from '../agentUi/types.ts';
+import type { PanelState } from '../agentUi/panelSchema.ts';
 import type { AgentRef, ChatMessage } from '../world/agentChat.ts';
 import type { AgentLink, AgentLinkOptions, AgentLinkState, PageOps } from '../world/agentLink.ts';
 import type { BridgeVideo, BridgeVideoState } from '../world/bridgeVideo.ts';

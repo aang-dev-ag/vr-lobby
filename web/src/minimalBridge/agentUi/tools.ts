@@ -4,7 +4,8 @@ import type { UiScreenshot } from '../../world/agentLink.ts';
 import type { McpToolDefinition, McpToolResult } from '../contracts.ts';
 import { PanelError, type Panel } from './panel.ts';
 import { AGENT_UI_GUIDE, RECIPE_INDEX, RECIPES } from './recipes.ts';
-import { isObject, jsonBytes, LIMITS, prefix, type Json } from './validator.ts';
+import { LIMITS } from '../../agentUi/panelSchema.ts';
+import { isObject, jsonBytes, prefix, type Json } from './validator.ts';
 
 const MAX_STATE_CHARS = 2000;
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];

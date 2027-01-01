@@ -22,7 +22,7 @@ describe('GUPPI ops board recipe', () => {
       'next-item',
       'clear-done',
     ]);
-    expect(Object.fromEntries(result.value.defaults)).toEqual({
+    expect(result.value.defaults).toEqual({
       'ops.active': true,
       'ops.todo_count': 0,
       'ops.top': 'No active orders.',

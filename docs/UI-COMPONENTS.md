@@ -211,7 +211,7 @@ Every UI element in the room is now built from `src/ui/` — shared screens ([vi
 use `StatusScreen` for their waiting state and `Tag` for their hint strip, shared mark, and resize corner.
 [reuse.test.ts](../web/src/ui/reuse.test.ts) enforces that only world backdrops and scene capture draw canvases outside `ui/`.
 
-The agent panel (`panel_*`) has its own set of nodes, run by the bridge ([agent-ui.md](../protocol/agent-ui.md)). The page shows
+The agent panel (`panel_*`) has its own set of nodes, run by the page ([agent-ui.md](../protocol/agent-ui.md)). The page shows
 them with the elements above ([panelContent.ts](../web/src/agentUi/panelContent.ts)), in a window like any other.
 
 ## Adding a component

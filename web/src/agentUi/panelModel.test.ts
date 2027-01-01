@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PanelModel, REPLY_LINE_MAX } from './panelModel.ts';
 import { CHANGE, COUNTER_PANEL, COUNTER_STATE, LONG_PANEL, LONG_STATE, PERMISSION_AGENT, TIMER_PANEL, TIMER_STATE } from './samples.ts';
+import type { PanelDoc, PanelState } from './panelSchema.ts';
 import { harness, measure, panelOf } from './testHelpers.testhelper.ts';
-import { readAgent, readChange } from './types.ts';
 
 // The model and the window it fills, driven as a pointer drives them, and the model alone.
 
@@ -27,7 +27,7 @@ beforeEach(() => {
 });
 afterEach(() => void vi.restoreAllMocks());
 
-const setup = (panel: unknown = COUNTER_PANEL, state: unknown = COUNTER_STATE) => harness(panel, state);
+const setup = (panel: PanelDoc = COUNTER_PANEL, state: PanelState = COUNTER_STATE) => harness(panel, state);
 type Setup = Awaited<ReturnType<typeof setup>>;
 
 /** What the window holds: what is under the pointer and what is pressed. */
@@ -159,7 +159,7 @@ describe('pressing the agent panel', () => {
 
   it("lists the conversations under the agent's name, and opens the one that is pressed", async () => {
     const s = await setup();
-    s.model.setAgent(readAgent({ name: 'A', status: 'idle' }));
+    s.model.setAgent({ name: 'A', status: 'idle' });
     expect(s.keys()).not.toContain('host:sessions');
     s.model.setSessions({ items: [{ id: 's1', title: 'Red ball' }, { id: 's2', title: '' }], current: 's1' });
     expect(s.shown('Red ball ▾')).toBe(true);
@@ -215,17 +215,17 @@ describe('pressing the agent panel', () => {
     expect(s.keys()).toContain('host:session:s2');
     s.click('host:sessions:close');
     // While it works the player can go to another one, and sees what each is doing; a question takes the list's place.
-    s.model.setAgent(readAgent({ name: 'A', status: 'working' }));
+    s.model.setAgent({ name: 'A', status: 'working' });
     s.model.setSessions({ items: [{ id: 's1', title: 'Red ball', mark: 'working' }, { id: 's2', title: 'Blue', mark: 'asks you' }], current: 's1' });
     s.click('host:sessions');
     expect(s.shown('● Red ball')).toBe(true);
     expect(s.shown('Blue · asks you')).toBe(true);
     expect(s.keys()).toContain('host:session:s2');
-    s.model.setAgent(readAgent(PERMISSION_AGENT));
+    s.model.setAgent(PERMISSION_AGENT);
     expect(s.keys()).not.toContain('host:session:s2');
     expect(s.keys()).toContain('host:permission:allow');
     s.model.setSessions(null);
-    s.model.setAgent(readAgent({ name: 'A', status: 'idle' }));
+    s.model.setAgent({ name: 'A', status: 'idle' });
     expect(s.modal()).toBe(false);
     expect(s.shown('A')).toBe(true);
   });
@@ -233,7 +233,7 @@ describe('pressing the agent panel', () => {
   it('turns a mode on only through the question, whose buttons are guarded', async () => {
     const s = await setup();
     clock.ms = 1000;
-    s.model.setAgent(readAgent({ name: 'A', status: 'idle', confirm: { id: 'c1', kind: 'permission_mode', title: 'Turn it on?' } }));
+    s.model.setAgent({ name: 'A', status: 'idle', confirm: { id: 'c1', kind: 'permission_mode', title: 'Turn it on?' } });
     s.click('host:confirm:on');
     expect(s.calls.onPermissionMode).not.toHaveBeenCalled();
     clock.ms = 1500;
@@ -247,7 +247,7 @@ describe('pressing the agent panel', () => {
   it('chooses a permission mode from the list of the agent’s own', async () => {
     const s = await setup();
     const permissions = { current: 'default', options: [{ value: 'default', name: 'Manual' }, { value: 'auto', name: 'Auto' }] };
-    s.model.setAgent(readAgent({ name: 'A', status: 'working', permissions }));
+    s.model.setAgent({ name: 'A', status: 'working', permissions });
     clock.ms = 1000;
     expect(s.shown('Permissions: Manual')).toBe(true);
     s.click('host:pick:mode');
@@ -259,16 +259,16 @@ describe('pressing the agent panel', () => {
 
   it('guards the buttons again when a question comes in under the one about a mode, or is left of it', async () => {
     const s = await setup();
-    const confirm = { id: 'c1', kind: 'permission_mode' };
-    s.model.setAgent(readAgent({ name: 'A', status: 'working', confirm }));
+    const confirm = { id: 'c1', kind: 'permission_mode' as const };
+    s.model.setAgent({ name: 'A', status: 'working', confirm });
     clock.ms = 1000;
-    s.model.setAgent(readAgent({ ...PERMISSION_AGENT, confirm }));
+    s.model.setAgent({ ...PERMISSION_AGENT, confirm });
     s.click('host:confirm:on-waiting');
     expect(s.calls.onPermissionMode).not.toHaveBeenCalled();
     clock.ms = 2000;
     s.click('host:confirm:on-waiting');
     expect(s.calls.onPermissionMode).toHaveBeenLastCalledWith({ on: true, id: 'c1', permissionId: 'perm-1' });
-    s.model.setAgent(readAgent(PERMISSION_AGENT));
+    s.model.setAgent(PERMISSION_AGENT);
     s.click('host:permission:allow');
     expect(s.calls.onPermission).not.toHaveBeenCalled();
   });
@@ -276,7 +276,7 @@ describe('pressing the agent panel', () => {
   it('answers a permission question once', async () => {
     const s = await setup(TIMER_PANEL, TIMER_STATE);
     const below = s.uv('node:timer/start');
-    s.model.setAgent(readAgent(PERMISSION_AGENT));
+    s.model.setAgent(PERMISSION_AGENT);
     clock.ms += 400;
     s.click('host:permission:always');
     s.click('host:permission:allow');
@@ -288,18 +288,18 @@ describe('pressing the agent panel', () => {
     s.ui.release();
     expect(s.calls.onInput).not.toHaveBeenCalled();
     // The next question is a new one.
-    s.model.setAgent(readAgent({ ...PERMISSION_AGENT, permission: { ...PERMISSION_AGENT.permission, id: 'perm-2' } }));
+    s.model.setAgent({ ...PERMISSION_AGENT, permission: { ...PERMISSION_AGENT.permission, id: 'perm-2' } });
     clock.ms += 400;
     s.click('host:cancel-permission');
     expect(s.calls.onPermission.mock.calls[1]).toEqual(['perm-2', undefined]);
-    s.model.setAgent(readAgent({ name: 'Claude Code', status: 'working' }));
+    s.model.setAgent({ name: 'Claude Code', status: 'working' });
     expect(s.modal()).toBe(false);
   });
 
   it('does not let a press that began before a question answer it', async () => {
     const s = await setup(TIMER_PANEL, TIMER_STATE);
     s.down('node:timer/start');
-    s.model.setAgent(readAgent(PERMISSION_AGENT));
+    s.model.setAgent(PERMISSION_AGENT);
     s.ui.release();
     expect(s.calls.onInput).not.toHaveBeenCalled();
     expect(s.calls.onPermission).not.toHaveBeenCalled();
@@ -307,7 +307,7 @@ describe('pressing the agent panel', () => {
 
   it('ignores a press on a question that has only just appeared, also when it ends later', async () => {
     const s = await setup(TIMER_PANEL, TIMER_STATE);
-    s.model.setAgent(readAgent(PERMISSION_AGENT));
+    s.model.setAgent(PERMISSION_AGENT);
     clock.ms = 399;
     s.down('host:permission:allow');
     expect(pointer(s).pressed).toBeNull();
@@ -315,10 +315,10 @@ describe('pressing the agent panel', () => {
     s.ui.release();
     expect(s.calls.onPermission).not.toHaveBeenCalled();
     // More news about the same question does not start the wait again; another question does.
-    s.model.setAgent(readAgent(PERMISSION_AGENT));
+    s.model.setAgent(PERMISSION_AGENT);
     s.down('host:permission:allow');
     expect(pointer(s).pressed).not.toBeNull();
-    s.model.setAgent(readAgent({ ...PERMISSION_AGENT, permission: { ...PERMISSION_AGENT.permission, id: 'perm-2' } }));
+    s.model.setAgent({ ...PERMISSION_AGENT, permission: { ...PERMISSION_AGENT.permission, id: 'perm-2' } });
     s.ui.release();
     s.click('host:permission:allow');
     expect(s.calls.onPermission).not.toHaveBeenCalled();
@@ -334,16 +334,16 @@ describe('pressing the agent panel', () => {
 
   it('holds nothing else back after a question', async () => {
     const s = await setup();
-    s.model.setAgent(readAgent(PERMISSION_AGENT));
-    s.model.setAgent(readAgent({ name: 'A', status: 'working' }));
+    s.model.setAgent(PERMISSION_AGENT);
+    s.model.setAgent({ name: 'A', status: 'working' });
     s.click('node:score/plus');
     expect(s.calls.onInput).toHaveBeenCalledTimes(1);
   });
 
   it('keeps, undoes, stops and closes', async () => {
     const s = await setup();
-    s.model.setAgent(readAgent({ name: 'A', status: 'working' }));
-    s.model.setChange(readChange(CHANGE));
+    s.model.setAgent({ name: 'A', status: 'working' });
+    s.model.setChange(CHANGE);
     s.click('host:undo');
     s.click('host:keep');
     s.click('host:stop');
@@ -354,14 +354,14 @@ describe('pressing the agent panel', () => {
     expect(s.calls.onInput).not.toHaveBeenCalled();
     s.model.setChange(null);
     expect(s.keys()).not.toContain('host:keep');
-    s.model.setAgent(readAgent({ name: 'A', status: 'idle', paused: true }));
+    s.model.setAgent({ name: 'A', status: 'idle', paused: true });
     s.click('host:resume');
     expect(s.calls.onResume).toHaveBeenCalledTimes(1);
   });
 
   it('asks for a restart once, until the bridge has news of the agent', async () => {
     const s = await setup();
-    s.model.setAgent(readAgent({ name: 'A', status: 'error' }));
+    s.model.setAgent({ name: 'A', status: 'error' });
     const at = s.uv('host:restart');
     for (let i = 0; i < 3; i++) {
       s.move(...at);
@@ -369,13 +369,13 @@ describe('pressing the agent panel', () => {
       s.ui.release();
     }
     expect(s.calls.onRestart).toHaveBeenCalledTimes(1);
-    s.model.setAgent(readAgent({ name: 'A', status: 'starting' }));
+    s.model.setAgent({ name: 'A', status: 'starting' });
     expect(s.keys()).not.toContain('host:restart');
-    s.model.setAgent(readAgent({ name: 'A', status: 'stopped' }));
+    s.model.setAgent({ name: 'A', status: 'stopped' });
     s.click('host:restart');
     expect(s.calls.onRestart).toHaveBeenCalledTimes(2);
     // Pressed on the page instead.
-    s.model.setAgent(readAgent({ name: 'A', status: 'error' }));
+    s.model.setAgent({ name: 'A', status: 'error' });
     s.model.restartSent();
     s.move(...at);
     s.ui.press();
@@ -385,9 +385,9 @@ describe('pressing the agent panel', () => {
 
   it('does not take a press on Stop for one on the Restart that took its place', async () => {
     const s = await setup();
-    s.model.setAgent(readAgent({ name: 'A', status: 'working' }));
+    s.model.setAgent({ name: 'A', status: 'working' });
     s.down('host:stop');
-    s.model.setAgent(readAgent({ name: 'A', status: 'error' }));
+    s.model.setAgent({ name: 'A', status: 'error' });
     s.ui.release();
     expect(s.calls.onRestart).not.toHaveBeenCalled();
     expect(s.calls.onCancel).not.toHaveBeenCalled();
@@ -401,7 +401,7 @@ describe('pressing the agent panel', () => {
   });
 
   it('keeps a slider in the hand when the panel is written anew around it, and only then', async () => {
-    const next = (change: (doc: typeof COUNTER_PANEL) => void) => {
+    const next = (change: (doc: PanelDoc) => void) => {
       const doc = structuredClone(COUNTER_PANEL);
       doc.revision = 8;
       change(doc);
@@ -422,9 +422,9 @@ describe('pressing the agent panel', () => {
 
     // Another range, or another place: what the hand holds would mean something else.
     for (const change of [
-      (doc: typeof COUNTER_PANEL) => void Object.assign(findNode(doc, 'volume'), { max: 11 }),
-      (doc: typeof COUNTER_PANEL) => void (doc.layout.rows = [['score'], ['sound']]),
-      (doc: typeof COUNTER_PANEL) => void doc.widgets.pop(),
+      (doc: PanelDoc) => void Object.assign(findNode(doc, 'volume'), { max: 11 }),
+      (doc: PanelDoc) => void (doc.layout.rows = [['score'], ['sound']]),
+      (doc: PanelDoc) => void doc.widgets.pop(),
     ]) {
       const lost = await held();
       lost.model.applyUi(next(change));
@@ -472,12 +472,8 @@ describe('pressing the agent panel', () => {
     expect(s.model.content()).not.toBe(content);
   });
 
-  it('takes whatever a frame holds', async () => {
+  it('takes a pointer that is nowhere', async () => {
     const s = await setup();
-    for (const frame of [{}, { panel: 5 }, { state: 'x' }, { revision: 'no', panel: { version: 1, widgets: [{}] }, errors: 3 }, { panel: undefined, state: null }]) {
-      expect(() => s.model.applyUi(frame)).not.toThrow();
-      expect(() => s.ui.scroll(0)).not.toThrow();
-    }
     for (const n of [Number.NaN, Number.POSITIVE_INFINITY]) {
       s.move(n, n);
       s.ui.press();
@@ -491,7 +487,7 @@ describe('pressing the agent panel', () => {
   it('works without anyone listening', async () => {
     const s = await setup();
     const model = new PanelModel(measure);
-    model.applyUi({ panel: COUNTER_PANEL, state: COUNTER_STATE });
+    model.applyUi({ revision: 7, panel: COUNTER_PANEL, state: COUNTER_STATE });
     for (const child of model.content().children) expect(child).toBeDefined();
     expect(s.keys().length).toBeGreaterThan(1);
   });
@@ -515,13 +511,13 @@ describe('pressing the agent panel', () => {
       ],
     });
     s.model.setAgent(
-      readAgent({
+      {
         name: 'OpenCode',
         status: 'idle',
         provider_id: 'oc',
         model: { current: 'm1', options: [{ value: 'm1', name: 'M1' }, { value: 'm2', name: 'M2' }] },
         effort: { current: 'low', options: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }] },
-      }),
+      },
     );
     s.click('host:pick:provider');
     s.click('host:select:provider:pi');
@@ -537,14 +533,14 @@ describe('pressing the agent panel', () => {
 describe('PanelModel', () => {
   it('shows the newest of what the agent says under its name', () => {
     const model = new PanelModel(measure);
-    model.applyUi({ panel: COUNTER_PANEL, state: COUNTER_STATE });
+    model.applyUi({ revision: 7, panel: COUNTER_PANEL, state: COUNTER_STATE });
     const line = (): { text: string; dim: boolean } => {
       const head = model.content().header![0] as { text: string; tone?: string };
       return { text: head.text, dim: head.tone === 'muted' };
     };
     const title = { text: 'game night', dim: true };
     expect(line()).toEqual(title);
-    model.setAgent(readAgent({ name: 'A', status: 'working', activity: 'Reading the recipe' }));
+    model.setAgent({ name: 'A', status: 'working', activity: 'Reading the recipe' });
     expect(line()).toEqual({ text: 'Reading the recipe', dim: false });
     model.agentReply({ turn: 1, text: 'Hmm, a ', done: false, thought: true });
     model.agentReply({ turn: 1, text: 'timer.', done: false, thought: true });
@@ -552,11 +548,11 @@ describe('PanelModel', () => {
     model.agentReply({ turn: 1, text: 'I will\nadd ', done: false });
     model.agentReply({ turn: 1, text: 'one.', done: false });
     expect(line()).toEqual({ text: 'I will add one.', dim: false });
-    model.setAgent(readAgent({ name: 'A', status: 'working', activity: 'Writing ui/widgets/timer.json' }));
+    model.setAgent({ name: 'A', status: 'working', activity: 'Writing ui/widgets/timer.json' });
     expect(line()).toEqual({ text: 'Writing ui/widgets/timer.json', dim: false });
     // The same activity again does not push the answer away.
     model.agentReply({ turn: 1, text: ' Done', done: false });
-    model.setAgent(readAgent({ name: 'A', status: 'working', activity: 'Writing ui/widgets/timer.json' }));
+    model.setAgent({ name: 'A', status: 'working', activity: 'Writing ui/widgets/timer.json' });
     expect(line()).toEqual({ text: 'I will add one. Done', dim: false });
     model.agentReply({ turn: 1, text: 'Added a timer.', done: true });
     expect(line()).toEqual({ text: 'Added a timer.', dim: false });

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createHostedAgentPanel, type HostedLink } from './hostedAgentPanel.ts';
 import type { HostedSectionCallbacks } from './hostedSection.ts';
 import { COUNTER_PANEL, COUNTER_STATE, PERMISSION_AGENT } from './samples.ts';
-import { readAgent, type HostedAgent } from './types.ts';
+import type { HostedAgent } from './types.ts';
 import type { PanelPlace } from './agentPanel.ts';
 
 // Node has no canvas and no page: the drawer is a set of class names, and the panel stands where it is put.
@@ -60,15 +60,15 @@ function setup(before: PanelPlace | null = null) {
     renderAgent: calls.renderAgent,
     renderSessions: calls.renderSessions,
   });
-  const agentIs = (raw: unknown): void => {
-    link.hostedAgent = raw === null ? null : readAgent(raw);
+  const agentIs = (agent: HostedAgent | null): void => {
+    link.hostedAgent = agent;
     hosted.agentChanged();
   };
   return { hosted, link, page, section, room, calls, pressed, agentIs, drawerOpen: () => !classes.has('hidden') };
 }
 
-const RUNNING = { name: 'Claude Code', status: 'working' };
-const STOPPED = { name: 'Claude Code', status: 'stopped' };
+const RUNNING: HostedAgent = { name: 'Claude Code', status: 'working' };
+const STOPPED: HostedAgent = { name: 'Claude Code', status: 'stopped' };
 
 describe('the hosted agent\'s panel and its part of the drawer', () => {
   it('opens the drawer by itself for a new question on the page, and only once for the same question', () => {
@@ -179,9 +179,9 @@ describe('the hosted agent\'s panel and its part of the drawer', () => {
   it('marks a changed panel as news until the player has it before them', () => {
     const h = setup();
     h.agentIs(RUNNING);
-    h.hosted.ui({ revision: 1, panel: COUNTER_PANEL });
+    h.hosted.ui({ revision: 1, panel: COUNTER_PANEL, state: {} });
     expect(h.hosted.news.unread).toBe(false);
-    h.hosted.ui({ revision: 2, panel: { ...COUNTER_PANEL, title: 'Another' } });
+    h.hosted.ui({ revision: 2, panel: { ...COUNTER_PANEL, title: 'Another' }, state: {} });
     expect(h.hosted.news.unread).toBe(true);
     h.hosted.toggle();
     expect(h.hosted.news.unread).toBe(false);

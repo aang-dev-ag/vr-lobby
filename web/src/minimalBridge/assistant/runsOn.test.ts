@@ -1,6 +1,7 @@
 /** What the Assistant runs on: chosen on its page, kept by its own host, and taken by the one in the room. */
 import { permissionChoice } from '../../agentUi/permissionModes.ts';
 import { describe, expect, it } from 'vitest';
+import { settle } from '../settle.testhelper.ts';
 import { ASSISTANT_ID, type AssistantFrame, type PersonaV2, type SetPermissionsFrame, type StateMessage } from '../../persona/instances.ts';
 import type { BridgeMessage, PageMessage, Prompt } from '../../world/linkFrames.ts';
 import type { MinimalBridgePrefs, MinimalStorage } from '../contracts.ts';
@@ -19,8 +20,6 @@ const storage = (): MinimalStorage => {
     close: () => {},
   } as unknown as MinimalStorage;
 };
-
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 const OFFERS = [
   { id: 'claude', name: 'claude', models: ['opus', 'haiku'], efforts: ['low', 'high'] },

@@ -1,13 +1,32 @@
 /**
- * Panels and host states to look at and to test with: what a bridge would send, as plain data.
- * Used by the preview page and by the tests; nothing in the app loads this.
+ * Panels and host states to look at and to test with. Used by the preview page and by the tests; nothing in the
+ * app loads this.
  */
+import { widgetFile, type PanelDoc } from './panelSchema.ts';
+import type { Change, HostedAgent } from './types.ts';
 
-export const TIMER_PANEL = {
-  version: 1,
+/** The panel of these widgets, as an agent writes them; without `rows` each has a row of its own. */
+export function panelFrom({ revision = 1, title = 't', rows, widgets }: {
+  revision?: number;
+  title?: string;
+  rows?: string[][];
+  widgets: Array<{ id: string; title?: string; root: unknown }>;
+}): PanelDoc {
+  return {
+    revision,
+    title,
+    layout: { gap: 16, padding: 24, rows: rows ?? widgets.map(({ id }) => [id]) },
+    widgets: widgets.map(({ id, ...file }) => {
+      const { defaults: _, ...checked } = widgetFile.parse(file);
+      return { id, ...checked };
+    }),
+  };
+}
+
+export const TIMER_PANEL = panelFrom({
   revision: 3,
   title: 'kitchen',
-  layout: { gap: 16, padding: 24, rows: [['timer']] },
+  rows: [['timer']],
   widgets: [
     {
       id: 'timer',
@@ -39,14 +58,13 @@ export const TIMER_PANEL = {
       },
     },
   ],
-};
+});
 export const TIMER_STATE = { 'timer.running': true, 'timer.remaining': 187, 'timer.total': 300, 'timer.done': false };
 
-export const COUNTER_PANEL = {
-  version: 1,
+export const COUNTER_PANEL = panelFrom({
   revision: 7,
   title: 'game night',
-  layout: { gap: 16, padding: 24, rows: [['score', 'sound']] },
+  rows: [['score', 'sound']],
   widgets: [
     {
       id: 'score',
@@ -81,17 +99,16 @@ export const COUNTER_PANEL = {
       },
     },
   ],
-};
+});
 export const COUNTER_STATE = { 'score.count': 12, 'sound.muted': false, 'sound.volume': 0.65 };
 
 const LOREM =
   'A long note that the agent wrote for you, which goes on for rather longer than fits on a line or two and so has to be wrapped and, in the end, cut.';
 
-export const LONG_PANEL = {
-  version: 1,
+export const LONG_PANEL = panelFrom({
   revision: 21,
   title: 'everything',
-  layout: { gap: 16, padding: 24, rows: [['a', 'b'], ['c'], ['d', 'e', 'f'], ['g'], ['h']] },
+  rows: [['a', 'b'], ['c'], ['d', 'e', 'f'], ['g'], ['h']],
   widgets: [
     { id: 'a', title: 'Notes', root: { type: 'text', text: LOREM, lines: 4 } },
     {
@@ -134,12 +151,12 @@ export const LONG_PANEL = {
           {
             type: 'row',
             gap: 12,
-            children: ['Drum', 'Horn', 'Bell', 'Clap'].map((label, i) => ({ type: 'button', id: `s${i}`, label, grow: 1 })),
+            children: ['Drum', 'Horn', 'Bell', 'Clap'].map((label, i) => ({ type: 'button', id: `s${i}`, label, grow: 1, action: { kind: 'prompt', text: label } })),
           },
           {
             type: 'row',
             gap: 12,
-            children: ['Laugh', 'Boo', 'Cheer', 'Gong'].map((label, i) => ({ type: 'button', id: `t${i}`, label, grow: 1 })),
+            children: ['Laugh', 'Boo', 'Cheer', 'Gong'].map((label, i) => ({ type: 'button', id: `t${i}`, label, grow: 1, action: { kind: 'prompt', text: label } })),
           },
           { type: 'slider', id: 'pitch', bind: 'p.pitch', min: -12, max: 12, step: 1, label: 'Pitch' },
           { type: 'toggle', id: 'loop', bind: 'p.on', label: 'Loop the last sound' },
@@ -155,15 +172,15 @@ export const LONG_PANEL = {
           { type: 'text', text: LOREM, lines: 8 },
           { type: 'spacer', size: 24 },
           { type: 'text', text: `First line\nSecond line\n${LOREM}`, lines: 3, tone: 'muted' },
-          { type: 'row', justify: 'end', children: [{ type: 'button', id: 'done', label: 'Done', tone: 'primary', width: 220 }] },
+          { type: 'row', justify: 'end', children: [{ type: 'button', id: 'done', label: 'Done', tone: 'primary', width: 220, action: { kind: 'agent.cancel' } }] },
         ],
       },
     },
   ],
-};
+});
 export const LONG_STATE = { 'p.you': 3, 'p.friend': 5, 'p.share': 0.375, 'p.on': true, 'p.pitch': 2 };
 
-export const PERMISSION_AGENT = {
+export const PERMISSION_AGENT: HostedAgent & Required<Pick<HostedAgent, 'permission'>> = {
   name: 'Claude Code',
   status: 'waiting-permission',
   activity: 'Run a command',
@@ -180,4 +197,4 @@ export const PERMISSION_AGENT = {
   },
 };
 
-export const CHANGE = { label: 'Added the timer widget', changes: [{ kind: 'added', what: 'widget', id: 'timer' }] };
+export const CHANGE: Change = { label: 'Added the timer widget', changes: [{ kind: 'added', what: 'widget', id: 'timer' }] };
