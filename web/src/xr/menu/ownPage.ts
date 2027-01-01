@@ -3,9 +3,9 @@
  * that is open, and its bar at the bottom. The menu editor draws it with the same code (editorPage.ts), with room for a
  * handle before each thing. Pure functions over what the settings say is on it (settings/profileView.ts).
  */
-import { BODY_BOTTOM, DOCK_H, DOCK_Y, GAP, INNER_W, PAD, PAGE_Y, TABS_H, TABS_Y, button, cell, clampPage, note, pager } from './cells.ts';
+import { BODY_BOTTOM, BODY_Y, DOCK_H, DOCK_Y, GAP, INNER_W, PAD, PAGE_Y, TABS_H, TABS_Y, TITLE_H, button, cell, clampPage, note, pager } from './cells.ts';
 import { blocksOf, CELL_GAP, HEADING_H, PAGER_H, paged, ROW_H, type Block, type Span } from './settingsPage.ts';
-import type { MenuState, MenuTarget, OwnMenu, OwnPart, PartWidth } from './types.ts';
+import type { MenuState, MenuTarget, OwnMenu, OwnPart, OwnPlace, PartWidth } from './types.ts';
 import { micButton, talkButtons } from './voiceButtons.ts';
 import type { Rect, Widget } from './widgets.ts';
 
@@ -26,6 +26,8 @@ export interface Spot {
 export interface OwnLayout {
   widgets: Widget[];
   tabs: Spot[];
+  /** The sub tabs of the open tab. */
+  subs: Spot[];
   parts: Spot[];
   dock: Spot[];
   /** Which page of the tab is shown, of how many. */
@@ -38,13 +40,31 @@ export interface OwnOptions {
   handle: number;
 }
 
-/** The page a tab is, where that is all there is on it. */
-export function wholePage(own: OwnMenu, tab: number) {
-  const parts = own.tabs[tab]?.parts.filter((p) => p.kind !== 'missing') ?? [];
-  return parts.length === 1 && parts[0]!.kind === 'page' ? parts[0]!.page : null;
+/** Which tab is open, and which of its sub tabs where it has some. */
+export interface OwnAt {
+  tab: number;
+  sub: number;
 }
 
-export const clampTab = (own: OwnMenu, tab: number): number => Math.min(Math.max(0, tab), own.tabs.length - 1);
+const clamped = (wanted: number, count: number): number => Math.min(Math.max(0, wanted), count - 1);
+
+/** The nearest there is to what is asked for: tabs come and go as the menu is edited. */
+export function clampAt(own: OwnMenu, at: OwnAt): OwnAt {
+  const tab = clamped(at.tab, own.tabs.length);
+  return { tab, sub: clamped(at.sub, own.tabs[tab]?.tabs?.length ?? 1) };
+}
+
+/** What is open: a tab, or a sub tab of it. */
+export function openPlace(own: OwnMenu, { tab, sub }: OwnAt): OwnPlace | undefined {
+  const open = own.tabs[tab];
+  return open?.tabs ? open.tabs[sub] : open;
+}
+
+/** The page that is open, where that is all there is on its tab. */
+export function wholePage(own: OwnMenu, at: OwnAt) {
+  const parts = openPlace(own, at)?.parts.filter((p) => p.kind !== 'missing') ?? [];
+  return parts.length === 1 && parts[0]!.kind === 'page' ? parts[0]!.page : null;
+}
 
 /** What a part is made of, `span` across; the editor's `missing` too. */
 function blocksOfPart(part: OwnPart, span: Span, state: MenuState): Block[] {
@@ -163,6 +183,20 @@ function tabSpots(own: OwnMenu, handle: number): Spot[] {
   });
 }
 
+/** A tab, or a sub tab, with room for its handle. */
+const tabWidget = (target: MenuTarget, label: string, { rect, handle }: Spot, selected: boolean): Widget => ({ kind: 'choice', rect: { ...rect, x: rect.x + handle.w, w: rect.w - handle.w }, target, label, selected });
+
+/** The sub tabs of the open tab in a line above what is on them, where a page of the room's menu has its title. */
+export function ownSubs(own: OwnMenu, { tab, sub }: OwnAt, { handle }: OwnOptions): Pick<OwnLayout, 'widgets' | 'subs'> {
+  const all = own.tabs[tab]?.tabs ?? [];
+  const subs = all.map(({ id }, i) => {
+    // A few do not fill the line: they are not taken for the tabs over them.
+    const r = cell(i, Math.max(4, all.length), PAGE_Y, TITLE_H);
+    return spotAt(id, r.x, r.y, r.w, r.h, handle);
+  });
+  return { widgets: all.map(({ label }, i) => tabWidget(`own_sub:${i}`, label, subs[i]!, i === sub)), subs };
+}
+
 /** The bar fills its line, whatever is on it. */
 function dockSpots(parts: readonly OwnPart[], handle: number): Spot[] {
   const all = parts.reduce((sum, p) => sum + UNITS[p.width], 0);
@@ -193,10 +227,7 @@ export function ownFrame(own: OwnMenu, open: number | null, state: MenuState, { 
   const dock = dockSpots(shown, handle);
   return {
     widgets: [
-      ...own.tabs.map((tab, i): Widget => {
-        const { rect } = tabs[i]!;
-        return { kind: 'choice', rect: { ...rect, x: rect.x + handle, w: rect.w - handle }, target: `own_tab:${i}`, label: tab.label, selected: i === open };
-      }),
+      ...own.tabs.map((tab, i) => tabWidget(`own_tab:${i}`, tab.label, tabs[i]!, i === open)),
       ...shown.flatMap((part, i) => dockPart(part, dock[i]!, state)),
     ],
     tabs,
@@ -204,16 +235,16 @@ export function ownFrame(own: OwnMenu, open: number | null, state: MenuState, { 
   };
 }
 
-/** What is on the open tab, a page of it at a time. */
-export function ownBody(own: OwnMenu, tab: number, wanted: number, state: MenuState, { handle }: OwnOptions): Pick<OwnLayout, 'widgets' | 'parts' | 'page' | 'pages'> {
+/** What is on the open tab or sub tab, a page of it at a time. */
+export function ownBody(own: OwnMenu, at: OwnAt, wanted: number, state: MenuState, { handle }: OwnOptions): Pick<OwnLayout, 'widgets' | 'parts' | 'page' | 'pages'> {
   const widgets: Widget[] = [];
   const parts: Spot[] = [];
-  let y = PAGE_Y;
+  let y = own.tabs[at.tab]?.tabs ? BODY_Y : PAGE_Y;
   if (own.problem) {
     widgets.push(note(y, own.problem));
     y += 34 + CELL_GAP;
   }
-  const all = own.tabs[tab]?.parts ?? [];
+  const all = openPlace(own, at)?.parts ?? [];
   const lines = linesOf(handle > 0 ? all : all.filter((p) => p.kind !== 'missing'), state, handle);
   if (lines.length === 0) {
     widgets.push(note(y + 40, handle > 0 ? 'Nothing on this tab yet: press something in the list, or drag it here' : 'Nothing on this tab yet. Pull the menu off and open its handle to edit it'));

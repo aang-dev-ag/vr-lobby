@@ -272,6 +272,9 @@ export class WristMenu {
       ui.ownSettings = false;
       ui.ownTab = Number(value);
       this.entered();
+    } else if (kind === 'own_sub') {
+      ui.ownSubs = { ...ui.ownSubs, [ui.ownTab]: Number(value) };
+      this.entered();
     } else if (target === 'own_settings') {
       ui.page = 'quick';
       ui.ownSettings = true;

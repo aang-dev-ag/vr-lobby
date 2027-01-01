@@ -138,6 +138,27 @@ async function menuEditor(lab, report) {
     [EDITOR, HANDS.ordinary],
   );
   report.expect('a thing dragged by its dots goes where it is let go', drag.before > 0 && drag.after < 0, JSON.stringify(drag));
+
+  const subs = await page.evaluate(
+    async ([EDITOR, how]) => {
+      const P = window.__player;
+      P.seed(5);
+      P.steadiness(how);
+      const press = async (name, at) => {
+        await P.press('right', P.find(EDITOR, name, at));
+        await P.frames(4);
+      };
+      await press('+ Sub tab');
+      const made = P.textsOf(...EDITOR);
+      await press('Sub 1');
+      const back = P.textsOf(...EDITOR);
+      P.steadiness({ tremor: 0, jerk: 0 });
+      P.rest('right');
+      return { made: made.includes('Sub 1') && made.includes('Sub 2') && !made.includes('PC mouse control'), back: back.includes('PC mouse control') };
+    },
+    [EDITOR, HANDS.ordinary],
+  );
+  report.expect('a tab gets sub tabs, and what was on it is on the first', subs.made && subs.back, JSON.stringify(subs));
   await context.close();
 }
 

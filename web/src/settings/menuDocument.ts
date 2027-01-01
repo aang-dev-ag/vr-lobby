@@ -19,11 +19,23 @@ export interface MenuItem {
   name?: string;
 }
 
-export interface ProfileTab {
+/** Where things stand: a tab, or a sub tab of one. */
+export interface Place {
   id: string;
   name: string;
   items: readonly MenuItem[];
 }
+
+export interface ProfileTab extends Place {
+  /**
+   * Its sub tabs, one at least where it has any. What is on it is on them then, and its own `items` are empty: they
+   * stay there for a page one version back, which knows no sub tabs and would refuse a tab without.
+   */
+  tabs?: readonly Place[];
+}
+
+/** Where things can stand in a tab: its sub tabs, or the tab itself. */
+export const placesIn = (tab: ProfileTab): readonly Place[] => tab.tabs ?? [tab];
 
 export interface Profile {
   id: string;
@@ -37,7 +49,7 @@ export interface Profile {
 export const DEFAULT_PROFILE = 'default';
 
 /** So much may be kept: it is laid out again whenever the menu is looked over. */
-export const PROFILE_LIMITS = { profiles: 9, tabs: 10, items: 60, dock: 4, name: 28, use: 120, chars: 40000 } as const;
+export const PROFILE_LIMITS = { profiles: 9, tabs: 10, subTabs: 6, items: 60, dock: 4, name: 28, use: 120, chars: 40000 } as const;
 
 /** The parts of the menu that are no settings. `list`: it takes the whole width. */
 export const PARTS = {
@@ -97,11 +109,13 @@ export const copyOfDefault = (name: string): Profile => ({
 
 export const blankProfile = (name: string): Profile => ({ id: freshId(), name, tabs: [{ id: freshId(), name: 'Tab 1', items: [] }], dock: [] });
 
+const copyOfPlace = (place: Place): Place => ({ id: freshId(), name: place.name, items: place.items.map((i) => ({ ...i, id: freshId() })) });
+
 /** A menu with the same on it, which nothing done to the other changes. */
 export const copyOf = (profile: Profile, name: string): Profile => ({
   id: freshId(),
   name,
-  tabs: profile.tabs.map((tab) => ({ ...tab, id: freshId(), items: tab.items.map((i) => ({ ...i, id: freshId() })) })),
+  tabs: profile.tabs.map((tab) => ({ ...copyOfPlace(tab), ...(tab.tabs ? { tabs: tab.tabs.map(copyOfPlace) } : {}) })),
   dock: profile.dock.map((i) => ({ ...i, id: freshId() })),
 });
 
@@ -139,6 +153,26 @@ function idOf(id: unknown, ids: Set<string>): string {
   return own;
 }
 
+const placeOf = (raw: Record<string, unknown>, at: string, ids: Set<string>): Place => ({ id: idOf(raw.id, ids), name: nameOf(raw.name, `${at}.name`), items: itemsOf(raw.items, `${at}.items`, PROFILE_LIMITS.items, ids) });
+
+function tabOf(raw: unknown, at: string, ids: Set<string>): ProfileTab {
+  if (!isObject(raw)) throw new Wrong(`${at} must be an object with "name", and "items" or "tabs"`);
+  const { tabs } = raw;
+  if (tabs === undefined || (Array.isArray(tabs) && tabs.length === 0)) return placeOf(raw, at, ids);
+  if (!Array.isArray(tabs) || tabs.length > PROFILE_LIMITS.subTabs) throw new Wrong(`${at}.tabs must be a list of at most ${PROFILE_LIMITS.subTabs} sub tabs`);
+  const tab = placeOf({ ...raw, items: raw.items ?? [] }, at, ids);
+  if (tab.items.length > 0) throw new Wrong(`${at} has sub tabs: put its "items" on one of them`);
+  return {
+    ...tab,
+    tabs: tabs.map((one: unknown, i) => {
+      const where = `${at}.tabs[${i}]`;
+      if (!isObject(one)) throw new Wrong(`${where} must be an object with "name" and "items"`);
+      if (one.tabs !== undefined) throw new Wrong(`${where} is a sub tab: it cannot have "tabs" of its own`);
+      return placeOf(one, where, ids);
+    }),
+  };
+}
+
 function readProfile(raw: unknown): Profile {
   if (!isObject(raw)) throw new Wrong('it must be a JSON object');
   const ids = new Set<string>([DEFAULT_PROFILE]);
@@ -146,10 +180,7 @@ function readProfile(raw: unknown): Profile {
   return {
     id: idOf(raw.id, ids),
     name: nameOf(raw.name, '"name"'),
-    tabs: raw.tabs.map((tab: unknown, t) => {
-      if (!isObject(tab)) throw new Wrong(`tabs[${t}] must be an object with "name" and "items"`);
-      return { id: idOf(tab.id, ids), name: nameOf(tab.name, `tabs[${t}].name`), items: itemsOf(tab.items, `tabs[${t}].items`, PROFILE_LIMITS.items, ids) };
-    }),
+    tabs: raw.tabs.map((tab: unknown, t) => tabOf(tab, `tabs[${t}]`, ids)),
     dock: raw.dock === undefined ? dock() : dockOf(raw.dock, ids),
   };
 }

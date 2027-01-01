@@ -88,9 +88,11 @@ export const currentProfile = (): Profile | null => findProfile(chosenProfile())
 
 export const findProfile = (id: string): Profile | null => profiles().find((p) => p.id === id) ?? null;
 
-/** Keeps `profile` in place of the one with its id, or as a new one. False when there is no room for another. */
+/** Keeps `profile` in place of the one with its id, or as a new one. False when there is no room: for another, or for so much on one. */
 export function saveProfile(profile: Profile): boolean {
   const all = profiles();
+  // One that is longer could not be read again.
+  if (JSON.stringify(profile).length > PROFILE_LIMITS.chars) return false;
   if (all.some((p) => p.id === profile.id)) keep(all.map((p) => (p.id === profile.id ? profile : p)));
   else if (all.length >= PROFILE_LIMITS.profiles) return false;
   else keep([...all, profile]);

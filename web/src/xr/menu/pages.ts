@@ -3,7 +3,7 @@ import type { DiagTab } from '../../diag/diagnostics.ts';
 import { BODY_BOTTOM, BODY_Y, DOCK_H, DOCK_Y, GAP, INNER_W, MENU_H, MENU_W, PAD, PAGE_H, PAGE_Y, TABS_H, TABS_Y, TITLE_H, button, cell, note, pageCount, row } from './cells.ts';
 import { quickPage } from './quickPage.ts';
 import { settingsPage } from './settingsPage.ts';
-import { clampTab, ownBody, ownFrame, wholePage } from './ownPage.ts';
+import { clampAt, ownBody, ownFrame, ownSubs, wholePage, type OwnAt } from './ownPage.ts';
 import { micButton, talkButtons } from './voiceButtons.ts';
 import { ROSTER_UI, rosterPage, type RosterUi } from './rosterPage.ts';
 import { unseenPictures } from './picturesList.ts';
@@ -50,12 +50,14 @@ export interface MenuUi extends ClipboardUi {
   settingsPage: number;
   /** The open tab of a menu of the player's own, and whether All settings is open over it. */
   ownTab: number;
+  /** The open sub tab of each tab, by the tab's place: a tab is come back to as it was left. */
+  ownSubs: Readonly<Record<number, number>>;
   ownSettings: boolean;
   diagTab: DiagTab;
   roster: RosterUi;
 }
 
-export const INITIAL_UI: Readonly<MenuUi> = { page: 'quick', settingsPage: 0, ownTab: 0, ownSettings: false, diagTab: 'overview', roster: ROSTER_UI, clipboardTab: 'text', clipboardPage: 0, clipboardView: null, picturePage: 0, pictureView: null };
+export const INITIAL_UI: Readonly<MenuUi> = { page: 'quick', settingsPage: 0, ownTab: 0, ownSubs: {}, ownSettings: false, diagTab: 'overview', roster: ROSTER_UI, clipboardTab: 'text', clipboardPage: 0, clipboardView: null, picturePage: 0, pictureView: null };
 
 export interface LayoutOptions {
   /** Worn on the wrist: what can be pulled off has a grip. */
@@ -152,20 +154,27 @@ function openedPage(page: MenuPage, ui: MenuUi, state: MenuState, options: Layou
   ];
 }
 
+const ownAt = (own: OwnMenu, ui: MenuUi): OwnAt => clampAt(own, { tab: ui.ownTab, sub: ui.ownSubs[ui.ownTab] ?? 0 });
+
 /** The page of the room's menu that is shown whole now: opened, or alone on the open tab of the player's own menu. Null for none. */
 export function roomPage(ui: MenuUi, state: MenuState): MenuPage | null {
   if (!state.own || ui.page !== 'quick') return ui.page;
   if (ui.ownSettings && state.settings) return 'quick';
-  return wholePage(state.own, clampTab(state.own, ui.ownTab));
+  return wholePage(state.own, ownAt(state.own, ui));
 }
 
 function ownMenu(own: OwnMenu, ui: MenuUi, state: MenuState, options: LayoutOptions): Widget[] {
-  const tab = clampTab(own, ui.ownTab);
+  const at = ownAt(own, ui);
   const page = roomPage(ui, state);
   const opened = ui.page !== 'quick' || (ui.ownSettings && Boolean(state.settings));
-  const frame = ownFrame(own, opened ? null : tab, state, { handle: 0 });
-  const body = page === null ? ownBody(own, tab, ui.settingsPage, state, { handle: 0 }).widgets : opened ? openedPage(page, ui, state, options) : [titleStrip(page, ui, state, options), ...pageBody(page, ui, state, options)];
-  return [...statusLine(state, options.worn), ...frame.widgets, ...body];
+  const frame = ownFrame(own, opened ? null : at.tab, state, { handle: 0 });
+  const subs = opened ? [] : ownSubs(own, at, { handle: 0 }).widgets;
+  let body: Widget[];
+  if (page === null) body = ownBody(own, at, ui.settingsPage, state, { handle: 0 }).widgets;
+  else if (opened) body = openedPage(page, ui, state, options);
+  // On a sub tab the page has no title of its own: the sub tabs stand there, and say what it is.
+  else body = [...(subs.length > 0 ? [] : [titleStrip(page, ui, state, options)]), ...pageBody(page, ui, state, options)];
+  return [...statusLine(state, options.worn), ...frame.widgets, ...subs, ...body];
 }
 
 function titleStrip(page: MenuPage, ui: MenuUi, state: MenuState, options: LayoutOptions): Widget {

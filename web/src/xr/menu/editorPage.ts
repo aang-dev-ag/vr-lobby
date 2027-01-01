@@ -4,8 +4,8 @@
  * with the one that is chosen; and the player's menus at the bottom. Pure functions over what the editor
  * (settings/menuEditor.ts) says there is.
  */
-import { BODY_BOTTOM, DOCK_H, DOCK_Y, GAP, INNER_W, MENU_H, MENU_W, PAD, PAGE_Y, button, cell, clampPage, note, pager, row } from './cells.ts';
-import { ownBody, ownFrame, type Spot } from './ownPage.ts';
+import { BODY_BOTTOM, DOCK_H, DOCK_Y, GAP, INNER_W, MENU_H, MENU_W, PAD, PAGE_Y, TITLE_H, button, cell, clampPage, note, pager, row } from './cells.ts';
+import { ownBody, ownFrame, ownSubs, type OwnAt, type Spot } from './ownPage.ts';
 import { INITIAL_UI, layoutMenu } from './pages.ts';
 import { CELL_GAP, HEADING_H, PAGER_H, paged, ROW_H, type Block } from './settingsPage.ts';
 import type { MenuPage, MenuState, MenuTarget, OwnMenu, PartWidth } from './types.ts';
@@ -20,7 +20,8 @@ export const EDITOR_H = TOP + MENU_H;
 export const EDITOR_PANES: readonly Rect[] = [0, RIGHT].map((x) => ({ x, y: TOP, w: MENU_W, h: MENU_H }));
 
 const HANDLE_W = 46;
-const ADD_TAB_W = 72;
+const ADD_TAB_W = 140;
+const ADD_SUB_W = 190;
 const CROSS = 54;
 const MENUS_PER_LINE = 5;
 const MARK = 8;
@@ -28,11 +29,19 @@ const MARK = 8;
 /** One thing there is to put on a menu. */
 export type PaletteRow = { heading: string } | { use: string; name: string; on: boolean };
 
+/** A place to go to, and whether it is there now. */
+export interface ToZone {
+  id: string;
+  label: string;
+  on: boolean;
+}
+
 export type EditorPane =
   | { kind: 'list'; query: string; searching: boolean; sections: ReadonlyArray<{ id: string; label: string }>; section: string; rows: readonly PaletteRow[]; page: number }
-  /** `width` null: it always takes the whole line. `zones`: where else it can stand. */
-  | { kind: 'item'; name: string; typing: string | null; width: PartWidth | null; zones: ReadonlyArray<{ id: string; label: string; on: boolean }>; note: string }
-  | { kind: 'tab'; name: string; typing: string | null; removable: boolean }
+  /** `width` null: it always takes the whole line. `zones`: where else it can stand; `subs`: the sub tabs beside its own. */
+  | { kind: 'item'; name: string; typing: string | null; width: PartWidth | null; zones: readonly ToZone[]; subs: readonly ToZone[]; note: string }
+  /** `sub`: it is a sub tab. `into`: the tabs it can go into as one. `note`: why there are none. */
+  | { kind: 'tab'; name: string; typing: string | null; removable: boolean; sub: boolean; into: readonly ToZone[]; canLift: boolean; note: string }
   | { kind: 'menu'; name: string; typing: string | null }
   | { kind: 'new'; from: ReadonlyArray<{ id: string; name: string }> }
   | { kind: 'delete'; id: string; name: string }
@@ -43,7 +52,7 @@ export interface EditorView {
   state: MenuState;
   /** The menu that is edited; null: Default, which is only looked at. */
   own: OwnMenu | null;
-  tab: number;
+  at: OwnAt;
   /** Which page of the open tab. */
   page: number;
   /** The open page of Default. */
@@ -53,6 +62,7 @@ export interface EditorView {
   menus: ReadonlyArray<{ id: string; name: string; locked: boolean; chosen: boolean }>;
   canAddMenu: boolean;
   canAddTab: boolean;
+  canAddSub: boolean;
   canUndo: boolean;
   canRedo: boolean;
   /** What was done just now, or why not. */
@@ -63,6 +73,8 @@ export interface EditorView {
 export interface EditorLayout {
   widgets: Widget[];
   tabs: Spot[];
+  /** The sub tabs of the open tab. */
+  subs: Spot[];
   parts: Spot[];
   dock: Spot[];
   /** Which page of the open tab, and of the list, is shown. */
@@ -81,6 +93,7 @@ function still({ target, ...w }: Widget, to: (target: MenuTarget) => MenuTarget 
 
 const inEditor = (target: MenuTarget): MenuTarget | undefined => {
   if (target.startsWith('own_tab:')) return `ed:tab:${target.slice('own_tab:'.length)}`;
+  if (target.startsWith('own_sub:')) return `ed:sub:${target.slice('own_sub:'.length)}`;
   if (target.startsWith('cfg_page:')) return `ed:page:${target.slice('cfg_page:'.length)}`;
   return undefined;
 };
@@ -91,20 +104,21 @@ function menuHalf(view: EditorView): Omit<EditorLayout, 'listPage'> {
   if (!own) {
     const shown = layoutMenu('menu', { ...INITIAL_UI, page: view.defaultPage }, { ...state, own: null }, { worn: false, diagReady: false });
     const open = (target: MenuTarget): MenuTarget | undefined => (target.startsWith('tab:') ? `ed:default:${target.slice('tab:'.length)}` : undefined);
-    return { widgets: shown.map((w) => still(w, open)), tabs: [], parts: [], dock: [], page: 0 };
+    return { widgets: shown.map((w) => still(w, open)), tabs: [], subs: [], parts: [], dock: [], page: 0 };
   }
   const options = { handle: HANDLE_W };
-  const frame = ownFrame(own, view.tab, state, options);
-  const body = ownBody(own, view.tab, view.page, state, options);
-  const spots = [...frame.tabs, ...body.parts, ...frame.dock];
-  const widgets = [...frame.widgets, ...body.widgets].map((w) => still(w, inEditor));
-  widgets.push({ kind: 'text', style: 'label', text: 'The line on how the connection is doing', rect: { x: PAD, y: 36, w: 620, h: 32 } });
+  const frame = ownFrame(own, view.at.tab, state, options);
+  const line = ownSubs(own, view.at, options);
+  const body = ownBody(own, view.at, view.page, state, options);
+  const spots = [...frame.tabs, ...line.subs, ...body.parts, ...frame.dock];
+  const widgets = [...frame.widgets, ...line.widgets, ...body.widgets].map((w) => still(w, inEditor));
+  widgets.push({ kind: 'text', style: 'label', text: 'The line on how the connection is doing', rect: { x: PAD, y: 36, w: 540, h: 32 } });
   if (own.dock.length === 0) widgets.push(note(DOCK_Y + 38, 'The bottom bar: what you drop here is on every tab'));
   for (const { id, rect, handle } of spots) {
     widgets.push({ kind: 'handle', rect: handle, target: `ed:grab:${id}` });
     if (id === view.selected) widgets.push({ kind: 'outline', rect });
   }
-  return { widgets, tabs: frame.tabs, parts: body.parts, dock: frame.dock, page: body.page };
+  return { widgets, tabs: frame.tabs, subs: line.subs, parts: body.parts, dock: frame.dock, page: body.page };
 }
 
 function nameField(y: number, name: string, typing: string | null, label: string): Widget[] {
@@ -164,8 +178,10 @@ function choices(y: number, label: string, per: number, all: ReadonlyArray<{ tar
   return { widgets, y: y + 42 + Math.ceil(all.length / per) * 76 + 16 };
 }
 
+const zoneChoices = (zones: readonly ToZone[]) => zones.map((z) => ({ target: `ed:zone:${z.id}` as const, label: z.label, on: z.on }));
+
 function chosenPane(pane: Extract<EditorPane, { kind: 'item' | 'tab' }>): Widget[] {
-  const out: Widget[] = [DONE, ...nameField(116, pane.name, pane.typing, pane.kind === 'tab' ? 'Name of the tab' : 'Name on the menu')];
+  const out: Widget[] = [DONE, ...nameField(116, pane.name, pane.typing, pane.kind === 'item' ? 'Name on the menu' : pane.sub ? 'Name of the sub tab' : 'Name of the tab')];
   let y = 232;
   const add = (part: { widgets: Widget[]; y: number }): void => {
     out.push(...part.widgets);
@@ -174,14 +190,21 @@ function chosenPane(pane: Extract<EditorPane, { kind: 'item' | 'tab' }>): Widget
   if (pane.kind === 'item' && pane.width !== null) add(choices(y, 'How wide', 3, WIDTHS.map(([w, label]) => ({ target: `ed:width:${w}`, label, on: pane.width === w }))));
   add(choices(y, 'Move it', 2, [{ target: 'ed:earlier', label: '◀ Earlier', on: false }, { target: 'ed:later', label: 'Later ▶', on: false }]));
   if (pane.kind === 'item') {
-    add(choices(y, 'Put it on', 4, pane.zones.map((z) => ({ target: `ed:zone:${z.id}`, label: z.label, on: z.on }))));
-    if (pane.note) {
-      out.push(note(y, pane.note));
-      y += 50;
+    add(choices(y, 'Put it on', 5, zoneChoices(pane.zones)));
+    if (pane.subs.length > 0) add(choices(y, 'On its sub tab', 6, zoneChoices(pane.subs)));
+  } else {
+    if (pane.into.length > 0) add(choices(y, pane.sub ? 'It is a sub tab of' : 'Make it a sub tab of', 5, pane.into.map((z) => ({ target: `ed:into:${z.id}`, label: z.label, on: z.on }))));
+    if (pane.canLift) {
+      out.push(button(row(y, ROW_H), 'ed:lift', 'Make it a tab of its own', { center: true }));
+      y += ROW_H + 16;
     }
   }
+  if (pane.note) {
+    out.push(note(y, pane.note));
+    y += 50;
+  }
   const removable = pane.kind === 'item' || pane.removable;
-  out.push(button(row(y, ROW_H), removable ? 'ed:remove' : null, pane.kind === 'tab' ? 'Remove this tab' : 'Take it off', { tone: 'off', center: true, dim: !removable }));
+  out.push(button(row(y, ROW_H), removable ? 'ed:remove' : null, pane.kind === 'item' ? 'Take it off' : pane.sub ? 'Remove this sub tab' : 'Remove this tab', { tone: 'off', center: true, dim: !removable }));
   return out;
 }
 
@@ -250,14 +273,19 @@ function topLine(view: EditorView): Widget[] {
 export function editorLayout(view: EditorView): EditorLayout {
   const menu = menuHalf(view);
   const right = view.pane.kind === 'list' ? listPane(view.pane) : { widgets: paneWidgets(view.pane), page: 0 };
-  const addTab: Widget[] = view.own && view.canAddTab ? [button({ x: MENU_W - PAD - ADD_TAB_W, y: 16, w: ADD_TAB_W, h: 72 }, 'ed:add_tab', '+', { center: true }), { kind: 'text', style: 'label', text: 'New tab', rect: { x: MENU_W - PAD - ADD_TAB_W - 120, y: 36, w: 110, h: 32 } }] : [];
+  const tabX = MENU_W - PAD - ADD_TAB_W;
+  const adding: Widget[] = [
+    ...(view.canAddTab ? [button({ x: tabX, y: 16, w: ADD_TAB_W, h: 72 }, 'ed:add_tab', '+ Tab', { center: true })] : []),
+    ...(view.canAddSub ? [button({ x: tabX - GAP - ADD_SUB_W, y: 16, w: ADD_SUB_W, h: 72 }, 'ed:add_sub', '+ Sub tab', { center: true })] : []),
+  ];
   return {
     widgets: [
       ...topLine(view),
-      ...[...menu.widgets, ...addTab].map((w) => ({ ...w, rect: moved(w.rect, 0, TOP) })),
+      ...[...menu.widgets, ...adding].map((w) => ({ ...w, rect: moved(w.rect, 0, TOP) })),
       ...[...right.widgets, ...menusBar(view)].map((w) => ({ ...w, rect: moved(w.rect, RIGHT, TOP) })),
     ],
     tabs: movedSpots(menu.tabs),
+    subs: movedSpots(menu.subs),
     parts: movedSpots(menu.parts),
     dock: movedSpots(menu.dock),
     page: menu.page,
@@ -283,8 +311,8 @@ export function editorRect(layout: EditorLayout, target: MenuTarget): Rect | nul
 
 /** Where what is held would go if it were let go now. `before`: the thing it would stand before; null: last of those shown. */
 export type Drop =
-  | { to: 'tabs' | 'body' | 'dock'; before: string | null; mark: Rect }
-  /** On a tab: at the end of what is on it. */
+  | { to: 'tabs' | 'subs' | 'body' | 'dock'; before: string | null; mark: Rect }
+  /** On a tab or a sub tab: at the end of what is on it. */
   | { to: 'tab'; id: string; mark: Rect }
   /** Off the menu: taken off. */
   | { to: 'off' }
@@ -294,6 +322,7 @@ export type Drop =
 const LEFT_BODY: Rect = { x: 0, y: TOP + PAGE_Y - 12, w: MENU_W, h: BODY_BOTTOM - PAGE_Y + 12 };
 const LEFT_DOCK: Rect = { x: 0, y: TOP + BODY_BOTTOM, w: MENU_W, h: MENU_H - BODY_BOTTOM };
 const LEFT_TABS: Rect = { x: 0, y: TOP, w: MENU_W, h: PAGE_Y - 12 };
+const LEFT_SUBS: Rect = { x: 0, y: TOP + PAGE_Y - 12, w: MENU_W, h: TITLE_H + 24 };
 
 /** Between which two of `spots` a pointer is: they stand in lines. */
 function between(spots: readonly Spot[], x: number, y: number, empty: Rect): { before: string | null; mark: Rect } {
@@ -307,12 +336,14 @@ function between(spots: readonly Spot[], x: number, y: number, empty: Rect): { b
   return { before: next?.id ?? null, mark };
 }
 
-export function dropAt(layout: EditorLayout, held: 'tab' | 'part', x: number, y: number): Drop | null {
+export function dropAt(layout: EditorLayout, held: 'tab' | 'sub' | 'part', x: number, y: number): Drop | null {
   if (held === 'tab') return inside(x, y, LEFT_TABS) ? { to: 'tabs', ...between(layout.tabs, x, y, LEFT_TABS) } : null;
+  const tab = [...layout.tabs, ...layout.subs].find((t) => inside(x, y, t.rect));
+  const onTab: Drop | null = tab ? { to: 'tab', id: tab.id, mark: { ...tab.rect, y: tab.rect.y + tab.rect.h - MARK, h: MARK } } : null;
+  if (held === 'sub') return inside(x, y, LEFT_SUBS) ? { to: 'subs', ...between(layout.subs, x, y, LEFT_SUBS) } : onTab;
   const turn = layout.widgets.find((w) => w.target?.startsWith('ed:page:') && inside(x, y, w.rect))?.target;
   if (turn) return { to: 'page', way: turn === 'ed:page:next' ? 'next' : 'prev' };
-  const tab = layout.tabs.find((t) => inside(x, y, t.rect));
-  if (tab) return { to: 'tab', id: tab.id, mark: { ...tab.rect, y: tab.rect.y + tab.rect.h - MARK, h: MARK } };
+  if (onTab) return onTab;
   if (inside(x, y, LEFT_BODY)) return { to: 'body', ...between(layout.parts, x, y, LEFT_BODY) };
   if (inside(x, y, LEFT_DOCK)) return { to: 'dock', ...between(layout.dock, x, y, { ...LEFT_DOCK, y: LEFT_DOCK.y + 4 }) };
   return x >= RIGHT ? { to: 'off' } : null;
