@@ -1,0 +1,6 @@
+{
+  "title": "Bucket Blitz",
+  "script": "main.js",
+  "tag": "g-bucket-blitz",
+  "vars": { "balls": 50, "seconds": 30, "speed": 0.3, "best": 0 }
+}
