@@ -56,13 +56,18 @@ describe('the fireworks show', () => {
       event.fire(sink, seeded(event.seed));
       for (let i = before; i < sink.born.length; i++) firedAt.push(event.t);
     }
+    // Counted, and asserted once: an assertion for each of several hundred thousand sparks takes too long.
+    let early = 0;
+    let endless = 0;
+    let writtenOver = 0;
     for (let i = 0; i < sink.born.length; i++) {
-      expect(sink.born[i]).toBeGreaterThanOrEqual(firedAt[i]!);
-      expect(Number.isFinite(sink.gone[i])).toBe(true);
+      if (sink.born[i]! < firedAt[i]!) early += 1;
+      if (!Number.isFinite(sink.gone[i])) endless += 1;
       // The spark that takes this one's place in the pool is written when it has gone out.
       const over = i + POOL;
-      if (over < firedAt.length) expect(firedAt[over]).toBeGreaterThan(sink.gone[i]!);
+      if (over < firedAt.length && firedAt[over]! <= sink.gone[i]!) writtenOver += 1;
     }
+    expect({ early, endless, writtenOver }).toEqual({ early: 0, endless: 0, writtenOver: 0 });
     expect(sink.born.length).toBeGreaterThan(100_000);
   });
 
