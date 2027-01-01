@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIREWORKS_MS, NIGHT_SKY_AT_MS, untilNightSky } from './door.ts';
+import { FIREWORKS_MS, MIDNIGHT_MS, NEW_YEAR_SHOW_AT_MS, countdownText, untilNewYearShow } from './door.ts';
 import { ACTS, buildProgram } from './program.ts';
 import { placeAt, rocket, seeded, type SparkSink } from './shells.ts';
 import { POOL } from './sparks.ts';
@@ -75,13 +75,26 @@ describe('the fireworks show', () => {
     expect(at[1]).toBeCloseTo(100, 3);
   });
 
-  it('turns the sky to night at 23:51:40 in Chicago on New Year\'s Eve, for a page open within the day before', () => {
-    expect(new Date(NIGHT_SKY_AT_MS).toLocaleString('en-US', { timeZone: 'America/Chicago', hour12: false })).toBe('12/31/2026, 23:51:40');
-    expect(untilNightSky(NIGHT_SKY_AT_MS - 60_000)).toBe(60_000);
-    expect(untilNightSky(NIGHT_SKY_AT_MS)).toBeNull();
-    expect(untilNightSky(NIGHT_SKY_AT_MS + 1)).toBeNull();
-    expect(untilNightSky(NIGHT_SKY_AT_MS - 25 * 3600 * 1000)).toBeNull();
+  it('starts by itself at 23:51:40 in Chicago on New Year\'s Eve, and a page opened during the show joins in', () => {
+    const at = NEW_YEAR_SHOW_AT_MS;
+    expect(new Date(at).toLocaleString('en-US', { timeZone: 'America/Chicago', hour12: false })).toBe('12/31/2026, 23:51:40');
+    expect(untilNewYearShow(at - 60_000)).toBe(60_000);
+    expect(untilNewYearShow(at)).toBe(0);
+    expect(untilNewYearShow(at + 200_000)).toBe(0);
+    expect(untilNewYearShow(at + FIREWORKS_MS)).toBeNull();
+    expect(untilNewYearShow(at - 25 * 3600 * 1000)).toBeNull();
     // The "2027" of the show then comes at midnight there.
-    expect(NIGHT_SKY_AT_MS + 500_000).toBe(Date.UTC(2027, 0, 1, 6, 0, 0));
+    expect(at + ACTS.midnight * 1000).toBe(MIDNIGHT_MS);
+  });
+
+  it('counts the last thirty seconds down to midnight by the clock, and greets the new year', () => {
+    expect(countdownText(MIDNIGHT_MS - 30_001)).toBeNull();
+    expect(countdownText(MIDNIGHT_MS - 30_000)).toBe('Midnight in 30');
+    expect(countdownText(MIDNIGHT_MS - 29_999)).toBe('Midnight in 30');
+    expect(countdownText(MIDNIGHT_MS - 1_000)).toBe('Midnight in 1');
+    expect(countdownText(MIDNIGHT_MS - 1)).toBe('Midnight in 1');
+    expect(countdownText(MIDNIGHT_MS)).toBe('Happy New Year 2027!');
+    expect(countdownText(MIDNIGHT_MS + 999)).toBe('Happy New Year 2027!');
+    expect(countdownText(MIDNIGHT_MS + 1_001)).toBeNull();
   });
 });

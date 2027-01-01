@@ -16,6 +16,8 @@ Player's request on New Year's Eve: a show of 7 to 10 minutes that gets better t
 - The listener of the audio context follows the head only while a friend's voice or another placed sound needs it
   (`setExternalListenerNeed`), so alone in the room the booms come from where the head last was.
 - The show is seen best against `void` (Night Void, the darkest sky, and never baked). Every page shows it when the
-  show starts, each for itself (no message), and it stays afterwards. Player's request, 2026-12-31: the room also
-  turns to it by itself at 23:51:40 in Chicago that night (`NIGHT_SKY_AT_MS` in `door.ts`), a one-time moment that can
-  be taken out after it.
+  show starts, each for itself (no message), and it stays afterwards.
+- Player's requests, 2026-12-31: the show starts by itself at 23:51:40 in Chicago that night (`NEW_YEAR_SHOW_AT_MS`
+  in `door.ts`; a page opened during it joins in), and the last 30 seconds to midnight are counted down in a caption
+  by the computer's clock (`countdownText`), not by the show. Both are for that one night and can be taken out after it.
+- Switching the show on while it runs does nothing (a second press, an agent's timer): off and on again restarts it.
