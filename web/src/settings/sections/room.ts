@@ -47,7 +47,7 @@ export function roomSettings(page: RoomAccess): Setting[] {
       get: page.background,
       set: page.setBackground,
     },
-    { ...at('room.fireworks', 'Look', 'Fireworks show', 'firework new year eve celebrate celebration party rockets sky show finale midnight happy', 'Nine minutes in the sky ahead, for both of you'), kind: 'toggle', get: page.fireworks, set: page.setFireworks },
+    { ...at('room.fireworks', 'Look', 'Fireworks show', 'firework new year eve celebrate celebration party rockets sky show finale midnight happy', 'Five minutes in the sky ahead, for both of you'), kind: 'toggle', get: page.fireworks, set: page.setFireworks },
     ...SHARED_KINDS.map(
       (kind): Setting => ({
         ...at(`share.${kind}`, 'Shared with your friend', SHARED[kind][0], SHARED[kind][1], 'Combined with their copy when you meet'),

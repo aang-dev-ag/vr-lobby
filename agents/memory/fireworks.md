@@ -23,3 +23,14 @@ Player's request on New Year's Eve: a show of 7 to 10 minutes that gets better t
 - Switching the show on while it runs does nothing (a second press, an agent's timer): off and on again restarts it.
 - 2026-12-31, later: the friend lives an hour ahead, so there are two shows and two countdowns that night, one for
   each midnight (`MIDNIGHTS_MS`, fixed moments in UTC).
+- 2026-12-31, after the first show (nine minutes, seed 2027): the players found it good but its sound muted and far
+  away, and missed whistling, spinning rockets. The show is now a second one (`program.ts`, five minutes, "2027" at
+  280 s, so it starts by itself at 23:55:20 in Chicago): screamers that corkscrew up (`spinner`), wheels of fire
+  (`wheel`), spiders, dahlias, confetti, fish, horsetails and smileys. The first programme is in the git history.
+- Sound since then: three layers per burst (crack, body, rumble) and a thump, whistles with a warble, the delay a
+  third of the true one, and a limiter with a ceiling of 0.8 before the output. Measured in headless Chromium with an
+  analyser after the limiter: peaks 0.60 to 0.76 (before: 0.04 to 0.31). Not heard on a headset.
+- The show lights the room (`glow.ts`; the player asked for "global illumination"): the room's own two lights are
+  dimmed to night and coloured by what is bursting, from where the show is, and given back when it ends. No light
+  is added, so no shader is built anew. Seen on the floor in headless Chromium; not on a headset. The players' PCs
+  have an RTX 3090 and an RTX 5070 Ti (said 2026-12-31).

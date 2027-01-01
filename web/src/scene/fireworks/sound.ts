@@ -1,11 +1,14 @@
 import type { Cue } from './program.ts';
 
-/** How loud the whole show is. */
-const LEVEL = 0.55;
-/** Sound is this slow, so a burst is seen before it is heard, as outdoors. */
-const SPEED_OF_SOUND = 343;
+/** How loud the whole show is, before the limiter that keeps many at once from clipping. */
+const LEVEL = 1.5;
+/**
+ * A burst is heard a little after it is seen, as outdoors, but only a third as late as the distance would make it:
+ * at the true delay of half a second the show sounded far away (the players, after the first show).
+ */
+const SPEED_OF_SOUND = 343 * 3;
 /** More sounds than this at once are not told apart, and each costs the audio thread. */
-const MOST_AT_ONCE = 28;
+const MOST_AT_ONCE = 40;
 
 function noise(ctx: AudioContext, seconds: number, every: number): AudioBuffer {
   const buffer = ctx.createBuffer(1, Math.round(ctx.sampleRate * seconds), ctx.sampleRate);
@@ -28,7 +31,16 @@ export class ShowSound {
   constructor(private readonly ctx: AudioContext) {
     this.out = ctx.createGain();
     this.out.gain.value = LEVEL;
-    this.out.connect(ctx.destination);
+    // Loud, and never past full scale: what goes over is pressed down fast, as a limiter does.
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -9;
+    limiter.knee.value = 6;
+    limiter.ratio.value = 16;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.18;
+    const ceiling = ctx.createGain();
+    ceiling.gain.value = 0.8;
+    this.out.connect(limiter).connect(ceiling).connect(ctx.destination);
     this.hiss = noise(ctx, 2.5, 1);
     this.clicks = noise(ctx, 1.5, 260);
   }
@@ -40,19 +52,27 @@ export class ShowSound {
     const at = this.ctx.currentTime + Math.max(0, late);
     switch (cue.kind) {
       case 'boom':
-        this.burst(cue, at, 90 + 260 * (1 - cue.power), 0.5 + 0.5 * cue.power, 0.7 + cue.power * 1.1, 'lowpass');
-        if (cue.power > 0.45) this.thump(cue, at, 0.5 * cue.power);
+        // The crack of the shell breaking, its body, and the rumble after it.
+        this.burst(cue, at, 3200, 0.55 + 0.3 * cue.power, 0.09, 'bandpass');
+        this.burst(cue, at, 500 + 700 * (1 - cue.power), 0.8 + 0.4 * cue.power, 0.6 + cue.power * 0.9, 'lowpass');
+        this.burst(cue, at + 0.05, 140, 0.7 * cue.power, 1.2 + cue.power * 1.2, 'lowpass');
+        this.thump(cue, at, 0.5 + 0.5 * cue.power);
         break;
       case 'salute':
-        this.burst(cue, at, 1400, 0.9, 0.5, 'lowpass');
-        this.thump(cue, at, 0.5);
+        this.burst(cue, at, 4000, 1.1, 0.07, 'bandpass');
+        this.burst(cue, at, 2200, 1.2, 0.45, 'lowpass');
+        this.thump(cue, at, 0.8);
         break;
       case 'launch':
-        this.burst(cue, at, 420, 0.1 * cue.power, 0.3, 'bandpass');
+        this.burst(cue, at, 300, 0.5 * cue.power, 0.22, 'lowpass');
+        this.burst(cue, at, 900, 0.16 * cue.power, 0.5, 'bandpass');
+        break;
+      case 'whistle':
+        this.whistle(cue, at, cue.seconds ?? 2);
         break;
       case 'crackle':
         this.voice(cue, this.clicks, at, 1.4, 2600, 'highpass', (gain) => {
-          gain.setValueAtTime(0.5, at);
+          gain.setValueAtTime(0.9, at);
           gain.linearRampToValueAtTime(0, at + 1.4);
         });
         break;
@@ -60,8 +80,8 @@ export class ShowSound {
         const seconds = cue.seconds ?? 4;
         this.voice(cue, this.hiss, at, seconds, 5200, 'highpass', (gain) => {
           gain.setValueAtTime(0, at);
-          gain.linearRampToValueAtTime(0.035, at + 0.6);
-          gain.setValueAtTime(0.035, at + seconds - 0.8);
+          gain.linearRampToValueAtTime(0.09, at + 0.6);
+          gain.setValueAtTime(0.09, at + seconds - 0.8);
           gain.linearRampToValueAtTime(0, at + seconds);
         }, true);
         break;
@@ -108,6 +128,37 @@ export class ShowSound {
     this.place(gain, cue, osc);
     osc.start(at);
     osc.stop(at + 0.5);
+  }
+
+  /**
+   * The scream of a whistling rocket on its way up: a piercing tone that slides, rising or falling, and
+   * warbles faster and faster as the rocket spins.
+   */
+  private whistle(cue: Cue, at: number, seconds: number): void {
+    const rising = Math.random() < 0.5;
+    const from = rising ? 1500 + Math.random() * 500 : 3300 + Math.random() * 600;
+    const to = rising ? 3400 + Math.random() * 700 : 1500 + Math.random() * 400;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(from, at);
+    osc.frequency.exponentialRampToValueAtTime(to, at + seconds);
+    const warble = this.ctx.createOscillator();
+    warble.frequency.setValueAtTime(9, at);
+    warble.frequency.linearRampToValueAtTime(34, at + seconds);
+    const depth = this.ctx.createGain();
+    depth.gain.value = 180;
+    warble.connect(depth).connect(osc.frequency);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0, at);
+    gain.gain.linearRampToValueAtTime(0.16 * cue.power, at + 0.12);
+    gain.gain.setValueAtTime(0.16 * cue.power, at + seconds * 0.8);
+    gain.gain.linearRampToValueAtTime(0, at + seconds);
+    osc.connect(gain);
+    this.place(gain, cue, osc);
+    warble.start(at);
+    warble.stop(at + seconds);
+    osc.start(at);
+    osc.stop(at + seconds);
   }
 
   /** Puts a sound where its shell is: it is heard from that side, and no quieter for being far. */
