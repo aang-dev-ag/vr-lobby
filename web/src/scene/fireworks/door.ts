@@ -5,14 +5,20 @@ import type { FireworksShow } from './show.ts';
 export const FIREWORKS_MS = 526_000;
 
 /**
- * When the show of New Year's Eve 2026 starts by itself: 23:51:40 where the player who asked for it lives
- * (Chicago), so that the show's "2027" comes at their midnight. Every page open at that moment starts it, and
- * a page opened during it joins in where the show is by then. After that night this does nothing more.
+ * The midnights of New Year's Eve 2026 that the two players see in: the friend's, an hour ahead, and then that of
+ * the player who asked for the shows (Chicago). They are moments, the same on both computers whatever their time
+ * zones. After that night none of this does anything more.
  */
-export const NEW_YEAR_SHOW_AT_MS = Date.UTC(2027, 0, 1, 5, 51, 40);
+export const MIDNIGHTS_MS: readonly number[] = [Date.UTC(2027, 0, 1, 5, 0, 0), Date.UTC(2027, 0, 1, 6, 0, 0)];
 
-/** Their midnight, which the last seconds are counted down to. */
-export const MIDNIGHT_MS = Date.UTC(2027, 0, 1, 6, 0, 0);
+/** The show's "2027" comes this long after its start, and is to come at midnight. */
+const TO_MIDNIGHT_MS = 500_000;
+
+/**
+ * When the shows start by themselves, one for each midnight. Every page open at such a moment starts the show,
+ * and a page opened during one joins in where the show is by then.
+ */
+export const NEW_YEAR_SHOWS_AT_MS: readonly number[] = MIDNIGHTS_MS.map((midnight) => midnight - TO_MIDNIGHT_MS);
 
 /** The countdown is this long. */
 const COUNTDOWN_SEC = 30;
@@ -21,22 +27,25 @@ const COUNTDOWN_SEC = 30;
 const WAITS_AT_MOST_MS = 24 * 3600 * 1000;
 
 /**
- * How long it is until the show starts by itself: 0 during it, and null for a page at `nowMs` that does not
- * wait for it (too early, or the show is over).
+ * How long it is until the show that starts at `atMs` does: 0 during it, and null for a page at `nowMs` that
+ * does not wait for it (too early, or that show is over).
  */
-export function untilNewYearShow(nowMs: number): number | null {
-  const ms = NEW_YEAR_SHOW_AT_MS - nowMs;
+export function untilNewYearShow(nowMs: number, atMs: number): number | null {
+  const ms = atMs - nowMs;
   return ms > -FIREWORKS_MS && ms <= WAITS_AT_MOST_MS ? Math.max(0, ms) : null;
 }
 
 /**
- * What the countdown says at `nowMs`: the seconds left in the last half minute before midnight, a greeting in
+ * What the countdown says at `nowMs`: the seconds left in the last half minute before a midnight, a greeting in
  * the second after it, and null at any other time. It goes by the clock of the computer, not by the show.
  */
 export function countdownText(nowMs: number): string | null {
-  const left = Math.ceil((MIDNIGHT_MS - nowMs) / 1000);
-  if (left > COUNTDOWN_SEC || left < 0) return null;
-  return left > 0 ? `Midnight in ${left}` : 'Happy New Year 2027!';
+  for (const midnight of MIDNIGHTS_MS) {
+    const left = Math.ceil((midnight - nowMs) / 1000);
+    if (left > COUNTDOWN_SEC || left < 0) continue;
+    return left > 0 ? `Midnight in ${left}` : 'Happy New Year 2027!';
+  }
+  return null;
 }
 
 export interface Fireworks {
@@ -73,17 +82,19 @@ export function createFireworks(scene: THREE.Scene, audio: () => AudioContext | 
     show?.start(now - startedAt, now);
   };
   let said: string | null = null;
-  const wait = untilNewYearShow(Date.now());
-  if (wait !== null)
+  for (const at of NEW_YEAR_SHOWS_AT_MS) {
+    const wait = untilNewYearShow(Date.now(), at);
+    if (wait === null) continue;
     setTimeout(() => {
       // Started already, by a player, an agent or the friend's page: that show goes on.
       if (startedAt !== null) return;
-      const elapsedMs = Math.max(0, Date.now() - NEW_YEAR_SHOW_AT_MS);
+      const elapsedMs = Math.max(0, Date.now() - at);
       fireworks.set(true, elapsedMs);
       // The friend's page starts it too; should it not have this, it is told.
       tell(true, Math.round(elapsedMs));
       changed();
     }, wait);
+  }
   const fireworks: Fireworks = {
     get on() {
       return startedAt !== null;

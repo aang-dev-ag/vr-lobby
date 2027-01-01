@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIREWORKS_MS, MIDNIGHT_MS, NEW_YEAR_SHOW_AT_MS, countdownText, untilNewYearShow } from './door.ts';
+import { FIREWORKS_MS, MIDNIGHTS_MS, NEW_YEAR_SHOWS_AT_MS, countdownText, untilNewYearShow } from './door.ts';
 import { ACTS, buildProgram } from './program.ts';
 import { placeAt, rocket, seeded, type SparkSink } from './shells.ts';
 import { POOL } from './sparks.ts';
@@ -75,26 +75,31 @@ describe('the fireworks show', () => {
     expect(at[1]).toBeCloseTo(100, 3);
   });
 
-  it('starts by itself at 23:51:40 in Chicago on New Year\'s Eve, and a page opened during the show joins in', () => {
-    const at = NEW_YEAR_SHOW_AT_MS;
-    expect(new Date(at).toLocaleString('en-US', { timeZone: 'America/Chicago', hour12: false })).toBe('12/31/2026, 23:51:40');
-    expect(untilNewYearShow(at - 60_000)).toBe(60_000);
-    expect(untilNewYearShow(at)).toBe(0);
-    expect(untilNewYearShow(at + 200_000)).toBe(0);
-    expect(untilNewYearShow(at + FIREWORKS_MS)).toBeNull();
-    expect(untilNewYearShow(at - 25 * 3600 * 1000)).toBeNull();
-    // The "2027" of the show then comes at midnight there.
-    expect(at + ACTS.midnight * 1000).toBe(MIDNIGHT_MS);
+  it('starts by itself for each of the two midnights, and a page opened during a show joins in', () => {
+    const chicago = (ms: number): string => new Date(ms).toLocaleString('en-US', { timeZone: 'America/Chicago', hour12: false });
+    expect(NEW_YEAR_SHOWS_AT_MS.map(chicago)).toEqual(['12/31/2026, 22:51:40', '12/31/2026, 23:51:40']);
+    expect(chicago(MIDNIGHTS_MS[0]!)).toBe('12/31/2026, 23:00:00');
+    NEW_YEAR_SHOWS_AT_MS.forEach((at, i) => {
+      expect(untilNewYearShow(at - 60_000, at)).toBe(60_000);
+      expect(untilNewYearShow(at, at)).toBe(0);
+      expect(untilNewYearShow(at + 200_000, at)).toBe(0);
+      expect(untilNewYearShow(at + FIREWORKS_MS, at)).toBeNull();
+      expect(untilNewYearShow(at - 25 * 3600 * 1000, at)).toBeNull();
+      // The "2027" of the show comes at that midnight.
+      expect(at + ACTS.midnight * 1000).toBe(MIDNIGHTS_MS[i]);
+    });
+    // The first show is over before the second starts, so the second is not held back by it.
+    expect(NEW_YEAR_SHOWS_AT_MS[0]! + FIREWORKS_MS).toBeLessThan(NEW_YEAR_SHOWS_AT_MS[1]!);
   });
 
-  it('counts the last thirty seconds down to midnight by the clock, and greets the new year', () => {
-    expect(countdownText(MIDNIGHT_MS - 30_001)).toBeNull();
-    expect(countdownText(MIDNIGHT_MS - 30_000)).toBe('Midnight in 30');
-    expect(countdownText(MIDNIGHT_MS - 29_999)).toBe('Midnight in 30');
-    expect(countdownText(MIDNIGHT_MS - 1_000)).toBe('Midnight in 1');
-    expect(countdownText(MIDNIGHT_MS - 1)).toBe('Midnight in 1');
-    expect(countdownText(MIDNIGHT_MS)).toBe('Happy New Year 2027!');
-    expect(countdownText(MIDNIGHT_MS + 999)).toBe('Happy New Year 2027!');
-    expect(countdownText(MIDNIGHT_MS + 1_001)).toBeNull();
+  it('counts the last thirty seconds down to each midnight by the clock, and greets the new year', () => {
+    for (const midnight of MIDNIGHTS_MS) {
+      expect(countdownText(midnight - 30_001)).toBeNull();
+      expect(countdownText(midnight - 30_000)).toBe('Midnight in 30');
+      expect(countdownText(midnight - 1)).toBe('Midnight in 1');
+      expect(countdownText(midnight)).toBe('Happy New Year 2027!');
+      expect(countdownText(midnight + 999)).toBe('Happy New Year 2027!');
+      expect(countdownText(midnight + 1_001)).toBeNull();
+    }
   });
 });

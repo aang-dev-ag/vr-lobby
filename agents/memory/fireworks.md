@@ -21,3 +21,5 @@ Player's request on New Year's Eve: a show of 7 to 10 minutes that gets better t
   in `door.ts`; a page opened during it joins in), and the last 30 seconds to midnight are counted down in a caption
   by the computer's clock (`countdownText`), not by the show. Both are for that one night and can be taken out after it.
 - Switching the show on while it runs does nothing (a second press, an agent's timer): off and on again restarts it.
+- 2026-12-31, later: the friend lives an hour ahead, so there are two shows and two countdowns that night, one for
+  each midnight (`MIDNIGHTS_MS`, fixed moments in UTC).
