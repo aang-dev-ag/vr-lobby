@@ -73,6 +73,7 @@ extern "C" {
     fn alSourceUnqueueBuffers(source: c_uint, nb: c_int, buffers: *mut c_uint);
     fn alSourcePlay(source: c_uint);
     fn alSourceStop(source: c_uint);
+    fn alSourceRewind(source: c_uint);
     fn alBufferData(
         buffer: c_uint,
         format: c_int,
@@ -353,6 +354,14 @@ impl SpatialPlayback {
                 self.free_buffers.push_back(bid);
                 processed -= 1;
             }
+            let mut state: c_int = 0;
+            alGetSourcei(self.source, AL_SOURCE_STATE, &mut state);
+            if state == AL_STOPPED {
+                // It ran dry. On a stopped source every queued buffer counts as played, so each new one would be
+                // taken off again before a second could join it, and it would never start again.
+                alSourceRewind(self.source);
+                log::info!("voice: playback ran dry, starting again");
+            }
             let Some(bid) = self.free_buffers.pop_front() else {
                 // Queue full: drop oldest frame to keep latency bounded.
                 return;
@@ -366,7 +375,6 @@ impl SpatialPlayback {
                 48_000,
             );
             alSourceQueueBuffers(self.source, 1, &bid);
-            let mut state: c_int = 0;
             let mut queued: c_int = 0;
             alGetSourcei(self.source, AL_SOURCE_STATE, &mut state);
             alGetSourcei(self.source, AL_BUFFERS_QUEUED, &mut queued);
@@ -728,6 +736,28 @@ mod tests {
             .windows(2)
             .filter(|w| (w[0] < 0 && w[1] >= 0) || (w[0] >= 0 && w[1] < 0))
             .count()
+    }
+
+    /// Needs OpenAL but no sound card: its silent output stands in.
+    #[test]
+    fn the_voice_plays_again_after_running_dry() {
+        std::env::set_var("ALSOFT_DRIVERS", "null");
+        let mut playback = SpatialPlayback::open().expect("OpenAL's silent output");
+        let frame = [0i16; 960];
+        let state = |playback: &SpatialPlayback| {
+            let mut state: c_int = 0;
+            unsafe { alGetSourcei(playback.source, AL_SOURCE_STATE, &mut state) };
+            state
+        };
+        playback.push_pcm_i16(&frame);
+        playback.push_pcm_i16(&frame);
+        assert_eq!(state(&playback), AL_PLAYING);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert_eq!(state(&playback), AL_STOPPED);
+        playback.push_pcm_i16(&frame);
+        assert_eq!(playback.queued_frames(), 1);
+        playback.push_pcm_i16(&frame);
+        assert_eq!(state(&playback), AL_PLAYING);
     }
 
     #[test]

@@ -49,6 +49,10 @@ jobs:
       - name: Test
         run: communicator/build.sh test --locked
 
+      # Not a member of the communicator's workspace, so the line above does not run its tests.
+      - name: Test the voice crate
+        run: communicator/build.sh test --locked -p vr-lobby-voice
+
       - name: Package
         run: communicator/package.sh
 
