@@ -67,6 +67,14 @@ vr-lobby/
     └── updater/               # Signed self-update
 ```
 
+### The Page: a List of Features
+
+`web/src/main.ts` makes the page's features, passes on what happens and keeps nothing of theirs. It is being brought to
+that one feature at a time (2027-01-01). Each has the shape in [`app/feature.ts`](../web/src/app/feature.ts): what to do
+when the friend arrives or leaves, which of their messages are its own, each frame, whether a live update has to wait for
+it, what the next build takes over, and the end. It is told of the players and the connection through `Session`, and
+finds its own buttons. The first is [`games/games.ts`](../web/src/games/games.ts). A new feature starts as such a module.
+
 ### Native Build & Link Strategy (Verified Against Device & Mac Toolchain)
 
 *Written for the removed native client. Kept for what it says about building for the Steam Frame.*
