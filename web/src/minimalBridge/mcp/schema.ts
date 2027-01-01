@@ -49,6 +49,8 @@ export type Builtin =
   | 'world_upload_asset'
   | 'lobby_screenshot'
   | 'lobby_get_picture'
+  | 'photo_frame'
+  | 'photo_send'
   | 'rules_load'
   | 'behavior_list'
   | 'behavior_save'

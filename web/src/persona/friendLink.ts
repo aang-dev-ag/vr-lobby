@@ -4,6 +4,7 @@
  */
 import { shares } from '../store/sharing.ts';
 import { readStt } from '../services/peer.ts';
+import { friendPhotos, givePlayer, MAX_NOTE_CHARS, offerFriendPhotos, type Photo } from '../photos/channel.ts';
 import { services, sharedOffers, type Named } from '../services/store.ts';
 import { guestActing } from '../ui/guest.ts';
 import type { PageMessage, Persona } from '../world/linkFrames.ts';
@@ -20,6 +21,9 @@ import { block, downgradeOffersV1, downgradePersonaV1, line, MAX_NAME, MAX_SAY, 
 import type { PanelModel } from './view.ts';
 
 const MAX_LINES = 6;
+/** Of a photo as base64: the room takes no picture over 4 MiB. */
+const MAX_PHOTO_CHARS = 6 * 1024 * 1024;
+const PHOTO_MIMES = ['image/png', 'image/jpeg', 'image/webp'];
 /** More than a bridge runs at once, for the list the other player's page sends. */
 const MAX_THEIR_RUNNING = 24;
 
@@ -106,6 +110,7 @@ export function createFriendLink(deps: {
         .concat(threads.granted),
       ...yoursThere(),
       parts: true,
+      photos: true,
     });
   };
 
@@ -133,6 +138,29 @@ export function createFriendLink(deps: {
     for (const entry of shares('persona') ? store.all() : []) peer?.send({ t: 'def', persona: 'deleted' in entry ? entry : forPeer(entry) });
     tellFriendState();
   };
+
+  /** Their page takes photos; one from before says nothing of it. */
+  let theyTakePhotos = false;
+
+  /** What was sent to this player, or to a persona of theirs. */
+  const takePhoto = (message: Extract<PeerMessage, { t: 'photo' }>): void => {
+    const { mime, data, from, note, persona } = message;
+    if (typeof data !== 'string' || data.length > MAX_PHOTO_CHARS || !PHOTO_MIMES.includes(mime)) return;
+    const photo: Photo = { mime, data_b64: data, from: line(String(from), MAX_NAME * 2) || 'Your friend', ...(typeof note === 'string' && note ? { note: line(note, MAX_NOTE_CHARS) } : {}) };
+    if (typeof persona === 'string') opts.sendBridge({ type: 'persona.photo', persona_id: persona.slice(0, 24), photo });
+    else givePlayer(photo);
+  };
+
+  /** What this player's agents send them. */
+  const photosThere = {
+    personas: () => model.friendRunning,
+    unavailable: () => (!model.friend ? 'the other player is not here' : theyTakePhotos ? null : "the other player's page is older and takes no photos; they have to reload it"),
+    async send({ mime, data_b64, from, note }: Photo, persona?: string): Promise<void> {
+      if (!peer) throw new Error('the other player is not here');
+      await peer.sendLarge({ t: 'photo', mime, data: data_b64, from, ...(note ? { note } : {}), ...(persona ? { persona } : {}) });
+    },
+  };
+  offerFriendPhotos(photosThere);
 
   /** Keeps the last few lines of each persona. */
   const addLine = (id: string, text: string): void => {
@@ -190,7 +218,10 @@ export function createFriendLink(deps: {
           : [];
         guests.listed(message.yours);
         voice.takesParts(message.parts === true);
+        theyTakePhotos = message.photos === true;
         break;
+      case 'photo':
+        return takePhoto(message);
       case 'instance':
         return guests.wished(message);
       case 'chat':
@@ -239,6 +270,7 @@ export function createFriendLink(deps: {
 
   const friendGone = (): void => {
     peer = null;
+    theyTakePhotos = false;
     voice.gone();
     services.setBorrow(null);
     theirStt = [];
@@ -267,6 +299,7 @@ export function createFriendLink(deps: {
         // Their page is new, or was renewed: what was said to their persona and did not get there goes again,
         // and what its old one was saying to a persona here will not be ended.
         voice.renewed();
+        theyTakePhotos = false;
         tellServices();
         sendEverything();
         deps.render();
@@ -361,6 +394,7 @@ export function createFriendLink(deps: {
     },
     dispose(): void {
       unshare();
+      if (friendPhotos() === photosThere) offerFriendPhotos(null);
       services.setBorrow(null);
       services.setFriend(null);
       // A recording still going out is given up with it.

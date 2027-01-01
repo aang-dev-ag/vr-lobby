@@ -14,6 +14,7 @@ import type { AgentLink } from './agentLink.ts';
 import { blobToBase64 } from './base64.ts';
 import type { Picture } from './linkFrames.ts';
 import { PictureHistory } from './pictureHistory.ts';
+import { takePhotos } from '../photos/channel.ts';
 import { asOwnWords } from '../ui/guest.ts';
 import type { WorldView } from './worldView.ts';
 
@@ -44,7 +45,17 @@ export class RequestPicture {
   private serial = 0;
   private taking = false;
 
-  constructor(private readonly opts: RequestPictureOptions) {}
+  constructor(private readonly opts: RequestPictureOptions) {
+    takePhotos(({ mime, data_b64, from, note }) => {
+      opts.history.add({ mime, data_b64 }, Date.now(), { from, ...(note ? { note } : {}), unseen: true });
+      opts.say(`New photo from ${from}. Wrist menu, Clipboard, Pictures.`);
+    });
+  }
+
+  /** The player opened it. */
+  seen(id: string): void {
+    this.opts.history.seen(id);
+  }
 
   /** The button: takes a picture, or drops what is on its way or attached. */
   press(): void {
@@ -102,7 +113,15 @@ export class RequestPicture {
   /** What the wrist menu says of it. */
   menu(): Pick<MenuState, 'pictureLabel' | 'pictureStatus' | 'pictures'> {
     const [pictureLabel, pictureStatus] = this.button();
-    const pictures = this.opts.history.entries.map(({ id, at, preview }) => ({ id, at: formatClock(new Date(at)), image: preview, attached: this.attached.includes(id) }));
+    const pictures = this.opts.history.entries.map(({ id, at, preview, from, note, unseen }) => ({
+      id,
+      at: formatClock(new Date(at)),
+      image: preview,
+      attached: this.attached.includes(id),
+      ...(from ? { from } : {}),
+      ...(note ? { note } : {}),
+      ...(unseen ? { unseen } : {}),
+    }));
     return { pictureLabel, pictureStatus, pictures };
   }
 
@@ -169,6 +188,7 @@ export function pictureActions(of: () => RequestPicture) {
     agent_picture: () => of().press(),
     picture_attach: (id: string) => of().attach(id),
     picture_delete: (id: string) => of().forget(id),
+    picture_seen: (id: string) => of().seen(id),
     picture_clear: () => of().forgetAll(),
   };
 }

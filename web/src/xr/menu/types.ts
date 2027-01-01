@@ -70,6 +70,7 @@ export type MenuTarget =
   | 'clipboard_clear'
   | `picture_attach:${string}`
   | `picture_delete:${string}`
+  | `picture_seen:${string}`
   | 'picture_clear'
   // Status
   | 'diag_report'
@@ -196,6 +197,11 @@ export interface PictureEntry {
   readonly image?: { readonly width: number; readonly height: number } | undefined;
   /** It goes with what the player says or types next. */
   readonly attached: boolean;
+  /** Who sent it, for a photo an agent shared; with what it wrote. */
+  readonly from?: string;
+  readonly note?: string;
+  /** Not looked at yet. */
+  readonly unseen?: boolean;
 }
 
 /** What the Clipboard page knows about the active paste destination and saved history. */

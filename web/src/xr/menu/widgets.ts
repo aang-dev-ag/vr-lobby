@@ -57,7 +57,7 @@ export function widgetKey(w: Widget): string {
     case 'chip':
       return `${at},${w.label},${w.detail},${w.level}`;
     case 'shot':
-      return `${at},${w.label},${w.shot.id},${w.shot.image ? 1 : 0},${w.shot.attached ? 1 : 0}`;
+      return `${at},${w.label},${w.shot.id},${w.shot.image ? 1 : 0},${w.shot.attached ? 1 : 0},${w.shot.unseen ? 1 : 0}`;
     case 'grip':
       return `${at},${w.label},${w.hint ?? ''},${w.target ?? ''}`;
     case 'text':

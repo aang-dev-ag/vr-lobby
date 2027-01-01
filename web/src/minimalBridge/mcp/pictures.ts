@@ -9,7 +9,7 @@ export const MAX_PICTURES_BYTES = 16 * 1024 * 1024;
 export const MAX_PICTURE_BYTES = 4 * 1024 * 1024;
 export const PICTURE_TTL_MS = 15 * 60_000;
 
-export type PictureSource = 'player' | 'room' | 'panel';
+export type PictureSource = 'player' | 'room' | 'panel' | 'shared';
 
 /** As it is kept: whose it is and what it shows go with it. */
 interface Kept extends StoredPicture {

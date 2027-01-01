@@ -18,7 +18,7 @@ import { createLobbyHub, type LobbyHub, type LobbyHubOptions } from './sessions.
 import { createRoomTools, pictureOwner, type RoomToolsOptions } from './tools.ts';
 
 export interface RoomMcpOptions
-  extends Pick<RoomToolsOptions, 'page' | 'readFile' | 'aloud' | 'voice' | 'spoke' | 'mayMove'>,
+  extends Pick<RoomToolsOptions, 'page' | 'readFile' | 'aloud' | 'voice' | 'spoke' | 'mayMove' | 'sharePhoto'>,
     Pick<LobbyHubOptions, 'hosted' | 'control' | 'guests' | 'names' | 'now'>,
     Pick<McpIngressOptions, 'send' | 'allows' | 'serverVersion'> {
   storage: MinimalStorage;
@@ -122,6 +122,7 @@ export async function createRoomMcp(options: RoomMcpOptions): Promise<RoomMcp> {
       ...(options.voice ? { voice: options.voice } : {}),
       ...(options.spoke ? { spoke: options.spoke } : {}),
       ...(options.mayMove ? { mayMove: options.mayMove } : {}),
+      ...(options.sharePhoto ? { sharePhoto: options.sharePhoto } : {}),
     }),
   );
   return {

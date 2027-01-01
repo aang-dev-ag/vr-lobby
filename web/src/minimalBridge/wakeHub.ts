@@ -9,7 +9,7 @@ export const MAX_PROACTIVE_WAKES_PER_MIN = 6;
 export const WAKE_WINDOW_MS = 60_000;
 export const MAX_DROPPED_LOG = 50;
 
-export type WakeSource = 'schedule' | 'timer' | 'external';
+export type WakeSource = 'schedule' | 'timer' | 'external' | 'photo';
 
 export interface ProactiveWake {
   source: WakeSource;

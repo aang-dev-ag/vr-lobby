@@ -34,7 +34,7 @@ export type PeerMessage =
    * `parts`: the sender takes what is said to its personas while it is spoken (`voice-part`); a build that says
    * nothing of it takes a recording only whole (`voice`).
    */
-  | { t: 'state'; running: Array<{ id: string; name: string; rev: number; bodies?: string[] }>; granted: Array<{ id: string; rev: number }>; yours?: GuestInstance[]; parts?: true }
+  | { t: 'state'; running: Array<{ id: string; name: string; rev: number; bodies?: string[] }>; granted: Array<{ id: string; rev: number }>; yours?: GuestInstance[]; parts?: true; photos?: true }
   /** What the sender wants done with their instances on the receiver's computer. */
   | { t: 'instance'; op: GuestOp; persona?: PersonaV2; convo?: string }
   | ({ t: 'chat' } & GuestChat)
@@ -52,6 +52,11 @@ export type PeerMessage =
   /** What it was written down as, or why not. `again`: its parts did not all arrive, and it is wanted whole. */
   | { t: 'heard'; req: string; text?: string; error?: string; again?: true }
   | { t: 'line'; id: string; name: string; text: string }
+  /**
+   * A picture one of the sender's agents sends: to the receiver, or with `persona` to a persona that runs on their
+   * computer. Sent only to a page whose `state` said `photos`.
+   */
+  | { t: 'photo'; mime: string; data: string; from: string; note?: string; persona?: string }
   | { t: 'borrow'; req: string; persona: PersonaV2; call: LendCall }
   | ({ t: 'lent' } & Lent);
 

@@ -159,3 +159,34 @@ export function portal(at: Vec3Tuple, to: string, color?: string): EntitySpec[] 
     },
   ];
 }
+
+/** What the frames are tagged with, so that the next one is hung beside those there are. */
+export const PHOTO_TAG = 'photo';
+const PHOTO_W_M = 0.4;
+const FRAME_M = 0.02;
+
+/**
+ * A picture in a frame, hung in the air: `picture` is the hash of an image the room holds, `aspect` its width
+ * over its height, `yaw` which way it faces in degrees (0: towards +z, where the players start).
+ */
+export function photo(at: Vec3Tuple, picture: string, aspect?: number, width?: number, caption?: string, color?: string, yaw?: number): EntitySpec[] {
+  const ratio = clamp(aspect, 4 / 3, 0.2, 5);
+  const w = clamp(width, PHOTO_W_M, 0.1, 2);
+  const h = w / ratio;
+  const turn = (clamp(yaw, 0, -360, 360) * Math.PI) / 180;
+  const rot: [number, number, number, number] = [0, Math.sin(turn / 2), 0, Math.cos(turn / 2)];
+  /** In front of the backing, along the way it faces. */
+  const out = (d: number): Vec3Tuple => above(at, Math.sin(turn) * d, h / 2 + FRAME_M, Math.cos(turn) * d);
+  const words = caption?.trim().slice(0, 120);
+  return [
+    {
+      pos: out(0),
+      rot,
+      shape: { kind: 'box', size: [w + 2 * FRAME_M, h + 2 * FRAME_M, 0.02] },
+      material: { color: colour(color, '#1f2937'), roughness: 0.6 },
+      ...(words ? { label: { text: words, size: 0.035, color: '#eaf3fc' } } : {}),
+      tags: [PHOTO_TAG],
+    },
+    { pos: out(0.013), rot, shape: { kind: 'box', size: [w, h, 0.006] }, material: { texture: picture, roughness: 1 }, tags: [PHOTO_TAG] },
+  ];
+}

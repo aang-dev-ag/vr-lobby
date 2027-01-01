@@ -38,6 +38,7 @@ import { services, type ServiceStore } from '../services/store.ts';
 import { normalizePersonaColor } from '../persona/colors.ts';
 import { isEffort, line, MAX_INSTRUCTIONS, MAX_NAME } from '../persona/types.ts';
 import type { BridgeMessage, Grant, LendCall, Lent, PageMessage, Persona, Person, Prompt, ToolGroup, ToolOffer } from '../world/linkFrames.ts';
+import type { Photo } from '../photos/channel.ts';
 import type { McpToolDefinition, McpToolResult, MinimalStorage, PersonaCallbacks, PersonaHost, StoredApproval } from './contracts.ts';
 import { COMEBACK_WAIT_MS } from './acp/comeback.ts';
 import type { MemoryStore } from './mcp/memory.ts';
@@ -65,7 +66,7 @@ const GROUPS: ReadonlyArray<ToolGroup & { prefixes: readonly string[] }> = [
   { id: 'windows', label: 'Windows', prefixes: ['window_'] },
   { id: 'puppets', label: 'Puppets', prefixes: ['puppet_'] },
   { id: 'panel', label: 'Its panel', prefixes: ['ui_'] },
-  { id: 'screenshot', label: 'See the room', prefixes: ['lobby_screenshot', 'lobby_get_picture'] },
+  { id: 'screenshot', label: 'Pictures of the room', prefixes: ['lobby_screenshot', 'lobby_get_picture', 'photo_'] },
 ];
 
 export const roomToolGroups = (): ToolGroup[] => GROUPS.map(({ id, label }) => ({ id, label }));
@@ -216,6 +217,8 @@ export interface PersonaHostOptions {
   setAssistant?: (pick: AssistantFrame['agent']) => Promise<void>;
   stage?: PersonaStage;
   lender?: PersonaLender;
+  /** A photo of the friend's for a persona that runs here (photoShare.ts). */
+  photo?: (persona: string, photo: Photo) => void;
   /** The notes of the instances, for their owner to read and delete. */
   memory?: Pick<MemoryStore, 'all' | 'remove' | 'onChange'>;
   /** What the player shares (services/store.ts). */
@@ -1035,7 +1038,9 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
   return {
     sendPersona(frame) {
       if (disposed || !frame.type.startsWith('persona.')) return false;
-      queue = queue.then(() => handle(frame)).catch((err: unknown) => console.warn('[vr-lobby] a persona frame failed:', err));
+      // A photo waits for nothing that is under way.
+      if (frame.type === 'persona.photo') opts.photo?.(frame.persona_id, frame.photo);
+      else queue = queue.then(() => handle(frame)).catch((err: unknown) => console.warn('[vr-lobby] a persona frame failed:', err));
       return true;
     },
 
