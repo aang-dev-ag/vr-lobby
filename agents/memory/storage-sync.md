@@ -29,3 +29,25 @@ Design: [docs/STORAGE.md](../../docs/STORAGE.md). Built 2026-12-29.
   save what they see would send each other the last hair of difference for ever; and while the two are together a
   saved place never moves a thing in the live room (`together` in `Source.write`), since it is older than the hand
   that carries the thing. A set saved in pieces before this stays in pieces until it is put together by hand once.
+- **What a reload must not do a second time** (2026-12-31, "the room does not come back as it was"). Four causes,
+  none of them in what is stored about a thing's fields: (1) a script set started again after a reload, a live
+  update or the move to the guest's world spawned its things, which were there, failed with `exists` and left the
+  game in `error`; now such a spawn gives back the standing thing (`standing` in `rules/resumed.ts`, ids kept as
+  `made` in the set's record). (2) The saved place of a driven part is a moment of its swing, which the restarted
+  script took as its base; the place before the first drive is kept (`rest`) and put back before the script starts.
+  (3) `room.watch` gave the players' placement again to everything spawned by this page, also what `restore`, the
+  handoff and `rebuildWorld` put into a new world: a thing turned where it stands, or put back by an agent, turned
+  or jumped with every reload. It now ignores what fills a world in the turn it is made, and remote spawns. (4) A
+  fresh page wrote the default physics down as a change of its own, which stood against the host's at the first
+  meeting, and while any conflict was open the host did not save that thing at all (`skip`); now default physics
+  are not written down where none are kept, and only the guest leaves conflicted things unsaved (`differ`).
+- **An entity with nothing but its id** (`world/shell.ts`) is never made, saved or handed on: `RoomKeeper.restore`
+  drops stored ones, `save` repairs a live one from the full copy kept here or refuses it, the room source refuses
+  to write one, the session buries ledger entries that are alive with no fields (and tells the friend), a thing
+  filled by hand under such an entry gets a new `born` (`reborn`), and a spawn replaces one instead of failing.
+  Counted in `roomHealth()`: `lobby_debug` view `room`, events `room.shell`.
+- **Testing two pages in one browser** (`web/scripts/check-room-cycles.mjs`): tabs of one origin share IndexedDB
+  and the store's BroadcastChannel (`vr-lobby.store`), so each adopts what the other writes unless both are made
+  separate per role in an init script. Under `transport=local` a guest must dial again after the host reloads
+  (`redial`, and the repeated `join` in `localSignaling.ts`). A friend's live view of a carried thing is the
+  quantized pose (about a millimetre) until its next join; its kept copy has the host's exact numbers.

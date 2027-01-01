@@ -162,7 +162,10 @@ those places down and the guest takes them from there, and a saved place never m
 **Rule sets** (games and scripts that are on) are kept by the page that runs them, one `ruleSet` record a set
 (`web/src/world/rules/keptRules.ts`), written when a set comes, goes or stops and when the page is left. A page
 that starts anew runs them again: a table goes on with its variables, a script starts from its source and is told
-`resumed`, as after a live update. One the player stopped comes back stopped. A script that had stopped with an
+`resumed`, as after a live update. With the set are kept the ids of what its script made (`made`) and where what it
+drives stood before it was first driven (`rest`): the script's spawns of things that are still there give those back
+instead of failing, and driven parts start from their place of rest, not from where the swing happened to be when
+the page went (`web/src/world/rules/resumed.ts`). One the player stopped comes back stopped. A script that had stopped with an
 error is started **once** more, because the error may have been that of a slow moment; if it stops again it stays
 stopped with its error, and no later reload starts it. They are not shared: the friend's page gets a shared script
 from its home when the two meet, as before.

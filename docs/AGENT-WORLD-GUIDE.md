@@ -974,7 +974,7 @@ rejection that nobody catches is logged and counts as an error. There is no `res
 | Other | |
 |---|---|
 | `world.on(event, fn)` | Calls `fn({ name, id, other, peer_id, data })` for each such event. Returns a function that ends it. Throws a `TypeError` if `fn` is not a function |
-| `world.on('start', fn)` | `fn({ resumed })`: `resumed` is `true` when the page has updated itself and the script starts over |
+| `world.on('start', fn)` | `fn({ resumed })`: `resumed` is `true` when the page has updated itself or was reloaded and the script starts over. What the script spawned before is still in the room as it was left: a `world.spawn` of such an id then gives back the thing that is there instead of failing with `exists`, so a script that builds its game at the start needs nothing special; it makes only what is missing. A part it moved with `world.drive` is back where it stood before it was first driven |
 | `world.on('tick', fn)` | `fn({ dt, time })`: real seconds since the last tick, and since the script started. Not affected by `time_scale` |
 | `world.vars` | The variables of `vars`, to read, set and delete: `world.vars.score++`. **Only these survive an update of the page**, and `rules_list` shows them. Setting something other than a number, `true`/`false` or text of up to 200 characters throws |
 | `world.log(…)` | A line in the log, up to 500 characters. `console.log` does the same |
@@ -1189,7 +1189,7 @@ change.
 |---|---|---|
 | `invalid` | A field is missing, unknown or out of range, the engine is not there, a script does not start, or a file is not what it should be | Correct what the message names |
 | `limit` | A limit is reached: 256 entities, 16 KiB per message, 4 MiB per file, 64 files or 48 MiB, 16 rule sets, 3 pictures a second | The message says which |
-| `exists` | The id is taken | Update that entity, or choose another id |
+| `exists` | The id is taken | Update that entity, or choose another id. Not for a script that starts over and spawns what it made before: it is given that thing |
 | `not_found` | No entity, asset, rule set or file of that name | `world_get`, `world_assets` or `rules_list`. A player may have removed the entity |
 | `no_page` | No lobby page is connected | Ask the player to turn the agent on, then try again |
 | `page_gone` | The page closed or reloaded before it answered | `world_get`, then decide whether to repeat |
