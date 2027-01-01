@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { parseGame } from '../minimalBridge/games/gameFile.ts';
+import { hashAsset } from './assets/chunkCodec.ts';
+import { inspectAsset } from './assets/inspect.ts';
+import { assetRefs } from './assets/worldAssets.ts';
 import { Program } from '../ui/openui/program.ts';
 import { windowLibrary } from '../ui/openui/windowLibrary.ts';
 import { listPhysicsEngines } from './physics/registry.ts';
@@ -13,12 +16,15 @@ import { createWorldStore } from './worldStore.ts';
 const gameFiles = import.meta.glob<string>('../../../games/*/game.json', { eager: true, import: 'default', query: '?raw' });
 const scripts = import.meta.glob<string>('../../../games/*/*.js', { eager: true, import: 'default', query: '?raw' });
 const folders = Object.keys(gameFiles).map((path) => path.split('/').at(-2)!).sort();
+/** The models, pictures and sounds that games bring, as `data:` addresses. */
+const assetFiles = import.meta.glob<string>('../../../games/*/**/*.{glb,png,jpg,wav,ogg,mp3}', { eager: true, import: 'default', query: '?inline' });
 const open = (folder: string) =>
-  parseGame(folder, gameFiles[`../../../games/${folder}/game.json`]!, async (path) => {
-    const text = scripts[`../../../games/${folder}/${path}`];
-    if (text === undefined) throw new Error(`${folder} has no ${path}`);
-    return text;
+  parseGame(folder, gameFiles[`../../../games/${folder}/game.json`]!, async (path, as) => {
+    const file = (as ? assetFiles : scripts)[`../../../games/${folder}/${path}`];
+    if (file === undefined) throw new Error(`${folder} has no ${path}`);
+    return as ? file.slice(file.indexOf(',') + 1) : file;
   });
+const bytesOf = (data_b64: string): Uint8Array => Uint8Array.from(atob(data_b64), (c) => c.charCodeAt(0));
 
 const FRAME_MS = 1000 / 72;
 type Hand = { pos: [number, number, number]; rot: [number, number, number, number] };
@@ -30,6 +36,11 @@ async function started(folder: string, vars: Record<string, number> = {}) {
   const said: string[] = [];
   const windows: Array<[string, Record<string, unknown>]> = [];
   const hand: { right: Hand | null } = { right: null };
+  /** The entities whose sound was started, in order. */
+  const played: string[] = [];
+  store.subscribe((change) => {
+    if (change.kind === 'event' && change.event.name === 'play') played.push(change.event.id!);
+  });
   let now = 0;
   const host: RulesHost = createRulesHost({
     store,
@@ -49,7 +60,7 @@ async function started(folder: string, vars: Record<string, number> = {}) {
   };
   const loaded = await host.load({ name: game.name, script: game.script, vars: { ...game.vars, ...vars } });
   await frames(12);
-  return { game, store, host, said, windows, hand, frames, loaded };
+  return { game, store, host, said, windows, hand, played, frames, loaded };
 }
 
 describe('the games in games/', () => {
@@ -60,6 +71,16 @@ describe('the games in games/', () => {
     expect(problems).toEqual([]);
     expect(game.tag).toMatch(/^g-/);
     expect(new TextEncoder().encode(game.script).length).toBeLessThanOrEqual(RULES_MAX_SOURCE_BYTES);
+  });
+
+  it.each(folders)('%s brings every asset its things use, as a file the room takes', async (folder) => {
+    const { game, store, host } = await started(folder);
+    const brought = new Map<string, string>();
+    for (const { data_b64 } of game.assets ?? []) brought.set(await hashAsset(bytesOf(data_b64)), inspectAsset(bytesOf(data_b64)).kind);
+    const used = [...store.entities()].flatMap((entity) => [...assetRefs(entity)]);
+    for (const [hash, kind] of used) expect(brought.get(hash), `${hash} (${kind})`).toBe(kind);
+    expect(new Set(used.map(([hash]) => hash)).size).toBe(brought.size);
+    host.dispose();
   });
 
   it.each(folders)('%s builds itself in an empty room, all of it under its tag, and runs without an error', async (folder) => {
@@ -79,9 +100,10 @@ describe('the games in games/', () => {
 });
 
 describe('Bucket Blitz', () => {
-  const RING = 0.26;
-  const SPEED = 0.3;
-  const FALL_S = Math.sqrt((2 * (1.47 - 1.09 - 0.02)) / 9.81);
+  const RING = 0.3;
+  const SPEED = 0.22;
+  const BUCKETS = 6;
+  const FALL_S = Math.sqrt((2 * (1.48 - 1.1)) / 9.81);
   const turn = (rot: readonly number[]) => 2 * Math.atan2(rot[1]!, rot[3]!);
 
   /** How far round the table a bucket is from the chute, seen in the machine's own frame. */
@@ -94,7 +116,7 @@ describe('Bucket Blitz', () => {
   }
   /** Whether a ball let go now would meet a bucket. */
   const bucketComing = (store: Awaited<ReturnType<typeof started>>['store']) =>
-    Array.from({ length: 8 }, (_, i) => angleOf(store, i) + SPEED * 2 * Math.PI * FALL_S).some((a) => Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 0.05);
+    Array.from({ length: BUCKETS }, (_, i) => angleOf(store, i) + SPEED * 2 * Math.PI * FALL_S).some((a) => Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 0.05);
   const onButton = (store: Awaited<ReturnType<typeof started>>['store']): Hand => ({ pos: [...store.get('bb-button')!.pos] as Hand['pos'], rot: [0, 0, 0, 1] });
   const board = (windows: Array<[string, Record<string, unknown>]>) => windows.map(([, args]) => String(args.code)).join('\n');
 
@@ -109,7 +131,7 @@ describe('Bucket Blitz', () => {
     const { store, frames, host } = await started('bucket-blitz');
     const base = store.get('bb-base')!.pos;
     expect(base[0]).toBeCloseTo(0, 2);
-    expect(base[2]).toBeCloseTo(0.9, 2);
+    expect(base[2]).toBeCloseTo(0.75, 2);
     const button = store.get('bb-button')!.pos;
     expect(Math.hypot(button[0], button[2] - 1.95)).toBeLessThan(0.6);
     const before = angleOf(store, 0);
@@ -134,6 +156,9 @@ describe('Bucket Blitz', () => {
     await frames(30);
     expect(said.at(-1)).toMatch(/^Jackpot! All 3 balls/);
     expect(board(windows)).toContain('"3 / 3"');
+    // The button is heard for the start and for each ball, the table for each catch.
+    expect(game.played.filter((id) => id === 'bb-button')).toHaveLength(4);
+    expect(game.played.filter((id) => id === 'bb-table')).toHaveLength(3);
     expect(host.list()[0]).toMatchObject({ state: 'running', vars: { best: 3 }, log: [] });
     host.dispose();
   });
@@ -144,14 +169,26 @@ describe('Bucket Blitz', () => {
     await slap(game);
     // Half a bucket's spacing after one is due, none is.
     for (let i = 0; i < 400 && !bucketComing(store); i++) await frames(1);
-    await frames(Math.round((1 / (8 * SPEED) / 2) * 72));
+    await frames(Math.round((1 / (BUCKETS * SPEED) / 2) * 72));
     await slap(game);
-    await frames(72 * 6);
+    // It bounces on the table, rolls off its edge into the funnel, inside the glass, and is taken up the tube again.
+    const base = store.get('bb-base')!.pos;
+    let lowest = Infinity;
+    let farthest = 0;
+    for (let i = 0; i < 72 * 8; i++) {
+      await frames(1);
+      const at = store.get('bb-ball-0')!.pos;
+      lowest = Math.min(lowest, at[1]);
+      // While it is in the case and not yet in the tube behind it.
+      if (at[2] - base[2] > -0.5) farthest = Math.max(farthest, Math.hypot(at[0] - base[0], at[2] - base[2]));
+    }
+    expect(lowest).toBeLessThan(0.75);
+    expect(farthest).toBeLessThanOrEqual(0.5);
     expect(said.at(-1)).toBe('Time is up: 0 of 3 in the buckets.');
     expect(board(windows)).toContain('0 of 3. Slap the button to play again.');
     // Every ball is back in the chute.
     const chute = store.get('bb-chute')!.pos;
-    for (let i = 0; i < 6; i++) expect(store.get(`bb-ball-${i}`)!.pos).toEqual(chute);
+    for (let i = 0; i < 12; i++) expect(store.get(`bb-ball-${i}`)!.pos).toEqual(chute);
     host.dispose();
   });
 
@@ -175,10 +212,11 @@ describe('Bucket Blitz', () => {
   });
 
   it('the buttons of its board do what the red button does', async () => {
-    const { store, host, windows, frames } = await started('bucket-blitz', { balls: 2 });
+    const { store, host, windows, played, frames } = await started('bucket-blitz', { balls: 2 });
     store.emit({ name: 'bb-slap', peer_id: 1 });
     await frames(30);
     expect(board(windows)).toContain('Slap the red button as a bucket comes round.');
+    expect(played).toEqual(['bb-button']);
     store.emit({ name: 'bb-slap', peer_id: 1 });
     await frames(6);
     const chute = store.get('bb-chute')!.pos;

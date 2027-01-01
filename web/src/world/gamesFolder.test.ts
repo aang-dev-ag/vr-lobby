@@ -6,6 +6,7 @@ import type { BridgeFiles } from './gamesFolderTypes.ts';
 const files: BridgeFiles = {
   list: async (path) => (path === 'games' ? [{ name: 'toss', dir: true }] : [{ name: 'game.json', dir: false }, { name: 'a.js', dir: false }]),
   text: async (path) => (path.endsWith('game.json') ? '{"title":"Ring toss","script":"a.js"}' : '1;'),
+  base64: async () => '',
 };
 
 describe('the door to the games folder', () => {

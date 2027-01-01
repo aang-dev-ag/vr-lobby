@@ -237,6 +237,8 @@ export function createSavedGames(opts: SavedGamesOptions): SavedGames {
 
   const startFromFolder = async (name: string): Promise<void> => {
     const game = await opts.folder!.open(name);
+    // Its files say what they are; the room checks them as it does an upload.
+    for (const { data_b64 } of game.assets ?? []) await opts.assets.put(fromBase64(data_b64));
     await start({ ...game, assets: [] });
     started.set(name, game);
   };
