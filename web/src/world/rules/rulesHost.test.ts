@@ -471,7 +471,7 @@ describe('scripts, with their real program and no sandbox', () => {
     expect(+n).toBeLessThanOrEqual(61);
     expect(+sum).toBeCloseTo(2, 1);
     expect(driven.length).toBeGreaterThan(55);
-    expect(driven.at(-1)).toEqual(['moon', [expect.any(Number), 1, 0], [0, 0, 0, 1]]);
+    expect(driven.at(-1)).toEqual(['moon', [expect.any(Number), 1, 0], [0, 0, 0, 1], 0]);
   });
 
   it('read back the pose they set, until something else moves the thing', async () => {

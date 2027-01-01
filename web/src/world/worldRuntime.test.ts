@@ -4,7 +4,8 @@ import { createFakeStore, decodeFake, encodeFake, type FakeStore } from './fakeS
 import { makeBodyPose } from './physics/noneBackend.ts';
 import { createPhysicsBackend } from './physics/registry.ts';
 import type { BodyStatePacket, EntitySpec, PhysicsBackend, PhysicsConfig, WorldBody } from './types.ts';
-import { PoseBuffer, createWorldRuntime, type WorldRuntime, type WorldRuntimeStatus } from './worldRuntime.ts';
+import { PoseBuffer } from './playback.ts';
+import { createWorldRuntime, type WorldRuntime, type WorldRuntimeStatus } from './worldRuntime.ts';
 
 const FRAME_MS = 1000 / 72;
 const EARTH: PhysicsConfig = { engine: 'simple', gravity: [0, -9.81, 0] };
@@ -390,7 +391,7 @@ describe('world runtime, two sides', () => {
     b.runtime.applyRemoteStates(packet(10, 1, 0), now);
     b.runtime.applyRemoteStates(packet(9, 2, 0), now);
     a.runtime.applyRemoteStates(packet(11, 3, 1), now);
-    run(0.5, [a, b]);
+    run(1, [a, b]);
     expect(b.store.get('ball')!.pos[0]).toBe(1);
     expect(ball.pos[0]).toBe(0);
   });
@@ -542,16 +543,21 @@ describe('prediction', () => {
     const [a, b] = makePair();
     const ball = a.store.spawn({ id: 'ball', pos: [0, 1, 0], shape: BALL.shape, body: FLOATING });
     await settled(a, b);
-    const at = (): number => b.store.get('ball')!.pos[0];
+    // Where the engine has it. What is shown gets there without a jump.
+    const at = (): number => velocity(b, 'ball').pos[0];
+    const shownAt = (): number => b.store.get('ball')!.pos[0];
     b.runtime.applyRemoteStates(packet(ball.nid, [0.4, 1, 0], [1, 0, 0]), now);
     run(FRAME_MS / 1000, [b]);
+    expect(shownAt()).toBeLessThan(0.03);
     expect(at()).toBeGreaterThan(0.09);
     expect(at()).toBeLessThan(0.13);
     const from = at();
     run(0.5, [b]);
     expect(at() - from).toBeCloseTo(0.5, 1);
+    expect(shownAt()).toBeCloseTo(at(), 1);
     b.runtime.applyRemoteStates(packet(ball.nid, [3, 1, 0]), now);
     run(FRAME_MS / 1000, [b]);
+    expect(shownAt()).toBeCloseTo(3, 2);
     expect(at()).toBeCloseTo(3, 2);
     // A packet older than the last one changes nothing.
     b.runtime.applyRemoteStates({ ...packet(ball.nid, [-3, 1, 0]), seq: 50 }, now);
@@ -609,12 +615,12 @@ describe('prediction', () => {
     run(0.3, [b]);
     expect(height(b, 'ball')).toBeLessThan(2.8);
     b.runtime.applyRemoteStates(packet(ball.nid, [0, 2, 0], [0, 0, 0], true), now);
-    run(0.5, [b]);
+    run(1, [b]);
     expect(b.store.get('ball')!.pos).toEqual([0, 2, 0]);
     expect(velocity(b, 'ball').pos[1]).toBeCloseTo(2, 2);
     b.runtime.applyRemoteStates(packet(ball.nid, [0.2, 2, 0], [1, -1, 0]), now);
     run(FRAME_MS / 1000, [b]);
-    expect(b.store.get('ball')!.pos[0]).toBeCloseTo(0.064, 2);
+    expect(velocity(b, 'ball').pos[0]).toBeCloseTo(0.064, 2);
     expect(velocity(b, 'ball').linvel[0]).toBeCloseTo(1, 1);
     a.runtime.dispose();
     b.runtime.dispose();
@@ -624,6 +630,8 @@ describe('prediction', () => {
     const [a, b] = makePair();
     a.store.spawn({ id: 'ball', pos: [0, 1, 0], shape: BALL.shape, body: FLOATING });
     await settled(a, b);
+    // What was sent while the engines loaded would come in one burst.
+    a.sent.length = 0;
     a.store.update('ball', { linvel: [3, 0, 0] });
     const d: number[] = [];
     run(1, [a, b], () => {
@@ -631,8 +639,11 @@ describe('prediction', () => {
       d.push(Math.abs(a.store.get('ball')!.pos[0] - b.store.get('ball')!.pos[0]));
     });
     expect(a.store.get('ball')!.pos[0]).toBeGreaterThan(2.5);
-    // A correction must not cost the body a part of a step: at 3 m/s that showed as 7 cm.
-    expect(Math.max(...d.slice(-36))).toBeLessThan(0.01);
+    // A correction must not cost the body a part of a step: at 3 m/s that showed as 7 cm. It follows by half a
+    // frame, as packets are for the moment they were due and not for the frame they went out with.
+    const late = d.slice(-36);
+    expect(Math.max(...late)).toBeLessThan(0.025);
+    expect(Math.max(...late) - Math.min(...late)).toBeLessThan(0.01);
   });
 
   it('a thrown ball takes over the moving one it hits, which goes on as the engine left it', async () => {

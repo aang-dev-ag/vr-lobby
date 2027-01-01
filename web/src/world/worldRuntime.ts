@@ -10,13 +10,15 @@
  */
 import { isNewerSeq, type QuatTuple, type Vec3Tuple } from '../protocol/packets.ts';
 import { DRIVE_DELAY_SEC, DrivePath } from './drivePath.ts';
+import { Easing } from './easing.ts';
+import { FrameClock } from './frameClock.ts';
 import { createNoneBackend, makeBodyPose } from './physics/noneBackend.ts';
 import { createPhysicsBackend } from './physics/registry.ts';
+import { PLAYBACK_DELAY_MS, PacketTimeline, PoseBuffer, SNAP_M, STATE_INTERVAL_MS } from './playback.ts';
 import { shapeBoundingRadius } from './shapeMath.ts';
+import { WORLD_STATE_MAX_BODIES } from './stateCodec.ts';
 import {
   WORLD_BOUNDS_M,
-  WORLD_STATE_HZ,
-  type BodyPose,
   type BodyState,
   type BodyStatePacket,
   type PhysicsBackend,
@@ -30,13 +32,6 @@ import {
   type WorldStore,
 } from './types.ts';
 
-/** The other side's bodies are shown this far in the past, so there is usually a next pose to move to. */
-export const PLAYBACK_DELAY_MS = 100;
-/** How long a body keeps going by its last velocity when packets stop. */
-const EXTRAPOLATE_MS = 100;
-/** Moving further than this beyond what its speed explains is a teleport, not motion. */
-const SNAP_M = 1;
-const STATE_INTERVAL_MS = 1000 / WORLD_STATE_HZ;
 /** The packet that says a body came to rest may get lost, so it is repeated. */
 const FINAL_SENDS = 3;
 /** Without packets for this long, a body of the other side counts as resting. */
@@ -46,6 +41,8 @@ const SEQ_RESET_MS = 1000;
 /** After an engine swap, touching pairs are found again for this long and not reported anew. */
 const SETTLE_SEC = 0.25;
 const MAX_STEP_SEC = 0.1;
+/** A body at rest that moved no further than this in a frame may have been pushed; more is a teleport. */
+const BACKDATE_SLACK_M = 0.02;
 const LOWEST_Y = -5;
 /** Contact events sent to the friend per second at most; a collapsing pile makes hundreds. */
 const MAX_FORWARDED_CONTACTS = 60;
@@ -61,114 +58,18 @@ const DRIVE_YIELD_MS = 250;
 const DRIVE_REST_SEC = 0.15;
 /** A predicted body further than this from its owner's pose is put there at once. */
 const PREDICT_SNAP_M = 0.75;
-/** Otherwise it moves this part of the way with each packet. */
+/** Otherwise it moves this part of the way with each packet. What is shown hides the steps (`Easing`). */
 const PREDICT_BLEND = 0.25;
+/** Two rotations of its owner's this close in time tell how fast it turns, which is not on the wire. */
+const SPIN_WITHIN_MS = 150;
+/** Faster than this, two rotations no longer say which way it turned. */
+const SPIN_MAX_RPS = 60;
 /** A predicted body that rests for its owner is put back when it has moved this far here. */
 const PIN_M = 0.01;
 /** The same for turning: the dot product of the two rotations, about 5 degrees. */
 const PIN_ROT_DOT = 0.999;
 /** What the other side took from this side is not taken back by a touch for this long. */
 const CLAIM_BACK_MS = 300;
-
-interface Sample {
-  timeMs: number;
-  pos: Vec3Tuple;
-  rot: QuatTuple;
-  linvel: Vec3Tuple;
-  sleeping: boolean;
-}
-
-const BUFFER_SIZE = 16;
-
-/** Recent poses of one body the other side simulates. Allocates only when created. */
-export class PoseBuffer {
-  private readonly samples: Sample[] = Array.from({ length: BUFFER_SIZE }, () => ({
-    timeMs: 0,
-    pos: [0, 0, 0],
-    rot: [0, 0, 0, 1],
-    linvel: [0, 0, 0],
-    sleeping: false,
-  }));
-  private head = 0;
-  private count = 0;
-
-  get size(): number {
-    return this.count;
-  }
-
-  private at(i: number): Sample {
-    return this.samples[(this.head - this.count + i + BUFFER_SIZE) % BUFFER_SIZE];
-  }
-
-  clear(): void {
-    this.count = 0;
-  }
-
-  push(timeMs: number, state: Pick<BodyState, 'pos' | 'rot' | 'linvel' | 'sleeping'>): void {
-    let time = timeMs;
-    if (this.count > 0) {
-      const last = this.at(this.count - 1);
-      // It was resting until now: start moving from there now, not since the last packet.
-      if (time - last.timeMs > PLAYBACK_DELAY_MS * 1.5) last.timeMs = time - STATE_INTERVAL_MS;
-      time = Math.max(time, last.timeMs + 1);
-    }
-    const s = this.samples[this.head];
-    this.head = (this.head + 1) % BUFFER_SIZE;
-    this.count = Math.min(BUFFER_SIZE, this.count + 1);
-    s.timeMs = time;
-    for (let i = 0; i < 3; i++) {
-      s.pos[i] = state.pos[i];
-      s.linvel[i] = state.linvel[i];
-    }
-    for (let i = 0; i < 4; i++) s.rot[i] = state.rot[i];
-    s.sleeping = state.sleeping;
-  }
-
-  /** Writes the pose at `timeMs` into `out`; true once there is nothing further to play. */
-  sample(timeMs: number, out: BodyPose): boolean {
-    if (this.count === 0) return true;
-    let i = this.count - 1;
-    while (i > 0 && this.at(i).timeMs > timeMs) i--;
-    const a = this.at(i);
-    const b = i + 1 < this.count ? this.at(i + 1) : null;
-    if (!b || timeMs <= a.timeMs) {
-      const past = a.sleeping ? 0 : Math.max(0, timeMs - a.timeMs);
-      const ahead = Math.min(past, EXTRAPOLATE_MS) / 1000;
-      for (let k = 0; k < 3; k++) {
-        out.pos[k] = a.pos[k] + a.linvel[k] * ahead;
-        out.linvel[k] = past > EXTRAPOLATE_MS ? 0 : a.linvel[k];
-      }
-      for (let k = 0; k < 4; k++) out.rot[k] = a.rot[k];
-      out.sleeping = a.sleeping;
-      return !b && timeMs >= a.timeMs && (a.sleeping || past > EXTRAPOLATE_MS);
-    }
-    const span = b.timeMs - a.timeMs;
-    const dx = b.pos[0] - a.pos[0];
-    const dy = b.pos[1] - a.pos[1];
-    const dz = b.pos[2] - a.pos[2];
-    const speed = Math.max(
-      Math.hypot(a.linvel[0], a.linvel[1], a.linvel[2]),
-      Math.hypot(b.linvel[0], b.linvel[1], b.linvel[2]),
-    );
-    const t = Math.hypot(dx, dy, dz) > SNAP_M + (speed * 2 * span) / 1000 ? 1 : (timeMs - a.timeMs) / span;
-    const s = 1 - t;
-    for (let k = 0; k < 3; k++) {
-      out.pos[k] = a.pos[k] * s + b.pos[k] * t;
-      out.linvel[k] = a.linvel[k] * s + b.linvel[k] * t;
-    }
-    const same = a.rot[0] * b.rot[0] + a.rot[1] * b.rot[1] + a.rot[2] * b.rot[2] + a.rot[3] * b.rot[3];
-    const u = same < 0 ? -t : t;
-    let len = 0;
-    for (let k = 0; k < 4; k++) {
-      out.rot[k] = a.rot[k] * s + b.rot[k] * u;
-      len += out.rot[k] * out.rot[k];
-    }
-    len = Math.sqrt(len) || 1;
-    for (let k = 0; k < 4; k++) out.rot[k] /= len;
-    out.sleeping = false;
-    return false;
-  }
-}
 
 /** The part of the view the runtime drives. */
 export interface RuntimeView {
@@ -209,6 +110,8 @@ export interface WorldRuntimeSnapshot {
 }
 
 export interface WorldRuntime {
+  /** The time of the last frame stepped, in the page's clock without its jitter: what moves per frame goes by this. */
+  readonly timeMs: number;
   /** Engine running right now (`none` while the first one loads or when the room's is unavailable). */
   readonly engine: string;
   step(dtSec: number, nowMs: number): void;
@@ -230,8 +133,9 @@ export interface WorldRuntime {
    * The body glides to the pose, pushes what it meets, and rests when no further call comes. Takes
    * it over from the friend's side if need be. False, and nothing happens, for an unknown id, a
    * `dynamic` or `fixed` body, while either player holds it, and just after the friend's side moved it.
+   * `agoMs`: for how long the pose has been due, if what made it took its time.
    */
-  drive(id: string, pos: Readonly<Vec3Tuple>, rot: Readonly<QuatTuple>): boolean;
+  drive(id: string, pos: Readonly<Vec3Tuple>, rot: Readonly<QuatTuple>, agoMs?: number): boolean;
 
   /** For a live update: hand the result to `restore` on the next build's runtime. */
   snapshot(): WorldRuntimeSnapshot;
@@ -244,6 +148,12 @@ class Tracked {
   /** The last pose shown, or read from the engine. */
   readonly pose = makeBodyPose();
   readonly buffer = new PoseBuffer();
+  /** What is shown of it is this far from `pose`, after a correction. */
+  readonly easing = new Easing();
+  /** `pose` one frame earlier, for this side's packets. */
+  readonly before: { pos: Vec3Tuple; rot: QuatTuple } = { pos: [0, 0, 0], rot: [0, 0, 0, 1] };
+  /** The last rotation its owner sent, and when, to tell its spin. */
+  readonly turned: { rot: QuatTuple; atMs: number } = { rot: [0, 0, 0, 1], atMs: -Infinity };
   inBackend = false;
   held = false;
   /** Has poses from the other side left to play. */
@@ -271,6 +181,7 @@ class Tracked {
   constructor(public entity: WorldEntity) {
     this.owner = entity.owner;
     this.readPose();
+    this.notePose();
   }
 
   get dynamic(): boolean {
@@ -284,6 +195,11 @@ class Tracked {
   readPose(): void {
     for (let i = 0; i < 3; i++) this.pose.pos[i] = this.entity.pos[i];
     for (let i = 0; i < 4; i++) this.pose.rot[i] = this.entity.rot[i];
+  }
+
+  notePose(): void {
+    for (let i = 0; i < 3; i++) this.before.pos[i] = this.pose.pos[i];
+    for (let i = 0; i < 4; i++) this.before.rot[i] = this.pose.rot[i];
   }
 
   /** Look at it again: it may have started moving. */
@@ -301,6 +217,41 @@ function setVec(out: Vec3Tuple, x: number, y: number, z: number): void {
 
 function copyInto(from: Readonly<ArrayLike<number>>, to: number[]): void {
   for (let i = 0; i < to.length; i++) to[i] = from[i];
+}
+
+/** From one rotation to another `sec` later, as an angular velocity. */
+function spinBetween(a: Readonly<QuatTuple>, b: Readonly<QuatTuple>, sec: number, out: Vec3Tuple): void {
+  const w = b[3] * a[3] + b[0] * a[0] + b[1] * a[1] + b[2] * a[2];
+  const x = b[0] * a[3] - b[3] * a[0] - b[1] * a[2] + b[2] * a[1];
+  const y = b[1] * a[3] - b[3] * a[1] - b[2] * a[0] + b[0] * a[2];
+  const z = b[2] * a[3] - b[3] * a[2] - b[0] * a[1] + b[1] * a[0];
+  const s = Math.hypot(x, y, z);
+  const k = s > 1e-9 ? ((w < 0 ? -2 : 2) * Math.atan2(s, Math.abs(w))) / (s * sec) : 0;
+  setVec(out, x * k, y * k, z * k);
+}
+
+/**
+ * Packets go out with a frame, up to one frame after they are due, and two and three frames apart
+ * in turn. This takes a moving body back to where it was when the packet was due, `part` of a frame
+ * ago, so that the other side can play them back at an even rate.
+ */
+function backdate(t: Tracked, part: number, state: BodyState): void {
+  const { before, pose } = t;
+  const way = Math.hypot(pose.pos[0] - before.pos[0], pose.pos[1] - before.pos[1], pose.pos[2] - before.pos[2]);
+  const speed = Math.hypot(pose.linvel[0], pose.linvel[1], pose.linvel[2]);
+  // It was put elsewhere, not moved there: there is nothing in between.
+  if (part <= 0 || way > BACKDATE_SLACK_M + speed * 2 * MAX_STEP_SEC) return;
+  const { rot } = before;
+  const same = rot[0] * pose.rot[0] + rot[1] * pose.rot[1] + rot[2] * pose.rot[2] + rot[3] * pose.rot[3];
+  const u = same < 0 ? -part : part;
+  for (let i = 0; i < 3; i++) state.pos[i] += (before.pos[i] - pose.pos[i]) * part;
+  let len = 0;
+  for (let i = 0; i < 4; i++) {
+    state.rot[i] = pose.rot[i] * (1 - part) + rot[i] * u;
+    len += state.rot[i] * state.rot[i];
+  }
+  len = Math.sqrt(len) || 1;
+  for (let i = 0; i < 4; i++) state.rot[i] /= len;
 }
 
 export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
@@ -326,6 +277,8 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
   let unconfirmed = new Set<string>();
   let settleSec = 0;
 
+  const frameClock = new FrameClock();
+  const timeline = new PacketTimeline();
   let clockMs = 0;
   let nextSendMs = 0;
   let seq = 0;
@@ -336,6 +289,8 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
   const packet: BodyStatePacket = { peer_id: localPeerId, seq: 0, bodies: [] };
   const statePool: BodyState[] = [];
   const scratch = makeBodyPose();
+  const corrected = makeBodyPose();
+  const shown = makeBodyPose();
   const velocity: Vec3Tuple = [0, 0, 0];
 
   /** This side decides where the body is. */
@@ -365,6 +320,9 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
       t.remoteAsleep = false;
       t.playing = false;
       t.buffer.clear();
+      // What its owner said of its spin before is not to be compared with what comes next.
+      t.turned.atMs = -Infinity;
+      if (!predicted) t.easing.settle(t.pose);
       // Played back from now on: go on from where it is when the first packet comes.
       if (!predicted && t.owner !== localPeerId) t.buffer.push(clockMs, t.pose);
     }
@@ -459,6 +417,7 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
     if (had === has) return;
     t.playing = false;
     t.peerHeld = false;
+    t.turned.atMs = -Infinity;
     t.buffer.clear();
     t.lastSeq = -1;
     t.lastHeardMs = -Infinity;
@@ -485,6 +444,7 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
         t.predicted = true;
         return;
       }
+      t.easing.settle(t.pose);
       // Play on from where it is when the first packet comes.
       t.buffer.push(clockMs, t.pose);
     }
@@ -541,6 +501,7 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
     if (moved) {
       if (patch.pos) copyInto(t.entity.pos, t.pose.pos);
       if (patch.rot) copyInto(t.entity.rot, t.pose.rot);
+      t.easing.clear();
       t.buffer.clear();
       t.playing = false;
       t.driven = false;
@@ -568,6 +529,7 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
       return;
     }
     if (passive) return;
+    if (!t.predicted && predictable(t)) catchUp(t);
     const { vx, vy, vz } = event.data ?? {};
     if (typeof vx === 'number' && typeof vy === 'number' && typeof vz === 'number') {
       setVec(t.pose.linvel, vx, vy, vz);
@@ -576,10 +538,21 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
       // They let go of something their side cannot simulate: carry the throw on here.
       take(t);
     } else if (!t.predicted && predictable(t)) {
-      // Thrown: simulate it here from where it is shown, until their packets say otherwise.
+      // Thrown: simulate it here, until their packets say otherwise.
       setVec(t.pose.angvel, 0, 0, 0);
       sync(t);
     }
+  }
+
+  /**
+   * The friend let go of what was played back here, which is some way behind: it goes on from where
+   * their last packet has it, and what is shown catches up in flight instead of at the next packet.
+   */
+  function catchUp(t: Tracked): void {
+    copyInto(t.pose.pos, scratch.pos);
+    copyInto(t.pose.rot, scratch.rot);
+    copyInto(t.pose.linvel, scratch.linvel);
+    if (t.buffer.latest(clockMs, t.pose)) t.easing.shift(scratch, t.pose);
   }
 
   // --- Swapping the engine ---
@@ -753,8 +726,13 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
   // --- Per frame ---
 
   function show(t: Tracked): void {
-    store.setPose(t.entity.id, t.pose.pos, t.pose.rot);
-    view?.setPose(t.entity.id, t.pose.pos, t.pose.rot);
+    let { pos, rot } = t.pose;
+    if (t.easing.active) {
+      t.easing.apply(t.pose, shown.pos, shown.rot);
+      ({ pos, rot } = shown);
+    }
+    store.setPose(t.entity.id, pos, rot);
+    view?.setPose(t.entity.id, pos, rot);
   }
 
   function playBack(t: Tracked, nowMs: number): void {
@@ -804,6 +782,8 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
     if (t.inBackend) backend.setPose(t.entity.id, pose.pos, rot);
     if (goal.idleSec <= DRIVE_REST_SEC) return;
     t.driven = false;
+    copyInto(goal.pos, pos);
+    copyInto(goal.rot, rot);
     setVec(pose.linvel, 0, 0, 0);
     // The last poses go out marked as resting.
     t.asleep = true;
@@ -859,9 +839,10 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
 
   /**
    * The owner's word on a body this side predicts. Its state is one latency old, and so is the body
-   * here once it has been set to it: both engines then make the same motion, so no time is estimated.
+   * here once it has been set to it: both engines then make the same motion, so the latency is not
+   * estimated. `stampMs` only evens out that some packets take longer than others.
    */
-  function reconcile(t: Tracked, state: BodyState): void {
+  function reconcile(t: Tracked, state: BodyState, stampMs: number): void {
     const { id } = t.entity;
     if (state.sleeping) {
       const { pos, rot } = t.rest;
@@ -870,6 +851,8 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
         pos[0] === state.pos[0] && pos[1] === state.pos[1] && pos[2] === state.pos[2] &&
         rot[0] === state.rot[0] && rot[1] === state.rot[1] && rot[2] === state.rot[2] && rot[3] === state.rot[3];
       if (known) return;
+      if (!backend.readBody(id, scratch)) return;
+      if (!t.remoteAsleep) t.easing.shift(scratch, state);
       copyInto(state.pos, pos);
       copyInto(state.rot, rot);
       t.remoteAsleep = true;
@@ -880,27 +863,49 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
     t.remoteAsleep = false;
     if (!backend.readBody(id, scratch)) return;
     const { pos, rot } = scratch;
-    const dx = state.pos[0] - pos[0];
-    const dy = state.pos[1] - pos[1];
-    const dz = state.pos[2] - pos[2];
+    const sinceSec = (clockMs - stampMs) / 1000;
+    const dx = state.pos[0] + state.linvel[0] * sinceSec - pos[0];
+    const dy = state.pos[1] + state.linvel[1] * sinceSec - pos[1];
+    const dz = state.pos[2] + state.linvel[2] * sinceSec - pos[2];
     const k = Math.hypot(dx, dy, dz) > PREDICT_SNAP_M ? 1 : PREDICT_BLEND;
-    setVec(pos, pos[0] + dx * k, pos[1] + dy * k, pos[2] + dz * k);
+    setVec(corrected.pos, pos[0] + dx * k, pos[1] + dy * k, pos[2] + dz * k);
     const same = rot[0] * state.rot[0] + rot[1] * state.rot[1] + rot[2] * state.rot[2] + rot[3] * state.rot[3];
     const u = same < 0 ? -k : k;
     let len = 0;
     for (let i = 0; i < 4; i++) {
-      rot[i] = rot[i] * (1 - k) + state.rot[i] * u;
-      len += rot[i] * rot[i];
+      corrected.rot[i] = rot[i] * (1 - k) + state.rot[i] * u;
+      len += corrected.rot[i] * corrected.rot[i];
     }
     len = Math.sqrt(len) || 1;
-    for (let i = 0; i < 4; i++) rot[i] /= len;
-    // Neither call may stop it: the pose keeps both velocities, and the spin is not on the wire.
-    backend.setVelocity(id, state.linvel, scratch.angvel);
-    backend.setPose(id, pos, rot);
+    for (let i = 0; i < 4; i++) corrected.rot[i] /= len;
+    const { angvel } = scratch;
+    followSpin(t, state.rot, stampMs, angvel);
+    // Neither call may stop it: the pose keeps both velocities.
+    backend.setVelocity(id, state.linvel, angvel);
+    backend.setPose(id, corrected.pos, corrected.rot);
+    copyInto(state.linvel, corrected.linvel);
+    t.easing.shift(scratch, corrected);
   }
 
-  function sendStates(nowMs: number): void {
+  /** The spin is not on the wire, but two rotations in a row tell it. Without them `angvel` stays what it is here. */
+  function followSpin(t: Tracked, rot: Readonly<QuatTuple>, stampMs: number, angvel: Vec3Tuple): void {
+    const { turned } = t;
+    const passedMs = stampMs - turned.atMs;
+    if (passedMs > STATE_INTERVAL_MS / 2 && passedMs <= SPIN_WITHIN_MS) {
+      spinBetween(turned.rot, rot, passedMs / 1000, velocity);
+      if (Math.hypot(velocity[0], velocity[1], velocity[2]) <= SPIN_MAX_RPS) {
+        for (let i = 0; i < 3; i++) angvel[i] += (velocity[i] - angvel[i]) / 2;
+      }
+    }
+    copyInto(rot, turned.rot);
+    turned.atMs = stampMs;
+  }
+
+  function sendStates(nowMs: number, dt: number): void {
     if (nowMs < nextSendMs) return;
+    const late = nowMs - nextSendMs;
+    // After a pause the packet is due now.
+    const part = late < dt * 1000 ? late / (dt * 1000) : 0;
     // Keep to the rate on average, without bursts after a pause.
     nextSendMs = Math.max(nextSendMs + STATE_INTERVAL_MS, nowMs);
     if (options.canSend && !options.canSend()) return;
@@ -923,6 +928,7 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
       copyInto(t.pose.rot, state.rot);
       if (still) setVec(state.linvel, 0, 0, 0);
       else copyInto(t.pose.linvel, state.linvel);
+      if (!still) backdate(t, part, state);
       state.sleeping = still;
       bodies.push(state);
     }
@@ -935,7 +941,8 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
 
   function step(dtSec: number, nowMs: number): void {
     if (disposed) return;
-    clockMs = nowMs;
+    const frameMs = frameClock.advance(dtSec, nowMs);
+    clockMs = frameMs;
     const dt = Math.min(MAX_STEP_SEC, Math.max(0, dtSec));
     finishSwap();
     notePeerEngines();
@@ -958,7 +965,7 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
       } else if (t.driven) {
         glide(t, dt);
       } else if (t.playing && !t.predicted && !simulates(t)) {
-        playBack(t, nowMs);
+        playBack(t, frameMs);
       }
     }
 
@@ -970,14 +977,20 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
       if (settleSec <= 0) endSettling();
     }
     for (const t of list) {
+      const eased = t.easing.active;
+      if (eased) t.easing.step(dt);
       if (simulates(t)) readBack(t);
       else if (t.predicted) readPredicted(t);
+      // Also while the body itself rests.
+      if (eased) show(t);
     }
-    sendStates(nowMs);
+    sendStates(frameMs, dt);
+    for (const t of list) if (!t.asleep && simulates(t)) t.notePose();
   }
 
   function applyRemoteStates(incoming: BodyStatePacket, nowMs: number): void {
     if (disposed || incoming.peer_id === localPeerId) return;
+    const stampMs = timeline.stamp(incoming.seq, nowMs, incoming.bodies.length >= WORLD_STATE_MAX_BODIES);
     for (const state of incoming.bodies) {
       const entity = store.getByNid(state.nid);
       const t = entity && byId.get(entity.id);
@@ -986,12 +999,12 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
       t.lastSeq = incoming.seq;
       t.lastHeardMs = nowMs;
       if (t.predicted) {
-        reconcile(t, state);
+        reconcile(t, state, stampMs);
         continue;
       }
       // First packet for a body that was resting here: move there from where it is shown.
-      if (t.buffer.size === 0) t.buffer.push(nowMs - STATE_INTERVAL_MS, t.pose);
-      t.buffer.push(nowMs, state);
+      if (t.buffer.size === 0) t.buffer.push(stampMs - STATE_INTERVAL_MS, t.pose);
+      t.buffer.push(stampMs, state);
       t.playing = true;
     }
   }
@@ -1004,6 +1017,9 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
     get engine() {
       return backend.engine;
     },
+    get timeMs() {
+      return clockMs;
+    },
     step,
     applyRemoteStates,
     grab(id) {
@@ -1011,6 +1027,7 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
       if (!t) return false;
       if (t.held) return true;
       if (!take(t)) return false;
+      t.easing.settle(t.pose);
       t.held = true;
       t.driven = false;
       setVec(t.pose.linvel, 0, 0, 0);
@@ -1041,7 +1058,7 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
     },
     isHeld: (id) => byId.get(id)?.held === true,
     isPeerHeld: (id) => byId.get(id)?.peerHeld === true,
-    drive(id, pos, rot) {
+    drive(id, pos, rot, agoMs = 0) {
       const t = byId.get(id);
       if (!t || t.held || t.peerHeld) return false;
       const type = t.entity.body?.type;
@@ -1064,7 +1081,7 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
         setVec(t.pose.linvel, 0, 0, 0);
         goal.path.reset(goal.pos, goal.rot);
       } else {
-        goal.path.push(goal.pos, goal.rot, t.pose.pos, t.pose.rot);
+        goal.path.push(goal.pos, goal.rot, t.pose.pos, t.pose.rot, agoMs / 1000);
       }
       goal.idleSec = 0;
       t.driven = true;

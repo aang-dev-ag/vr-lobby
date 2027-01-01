@@ -548,8 +548,8 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
         home: set.home,
         createSandbox: options.createSandbox,
         players: options.players,
-        drive: (id, pos, rot) => {
-          const moved = options.drive(id, pos, rot);
+        drive: (id, pos, rot, agoMs) => {
+          const moved = options.drive(id, pos, rot, agoMs);
           // Shown a little behind: it still stands where it stood before this first move.
           // Written down at once, once for each thing: a page that goes without saying so (the browser closed, the
           // headset asleep) leaves the thing in the middle of its way, and its script would start from there.
@@ -852,7 +852,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
         sinceTickMs = 0;
       }
       for (const set of all()) {
-        if (set.state === 'running') set.script?.flush(tickSec);
+        if (set.state === 'running') set.script?.flush(tickSec, nowMs);
         if (set.dropped > 0 && now() - set.windowMs >= 1000) noteDropped(set);
       }
     },

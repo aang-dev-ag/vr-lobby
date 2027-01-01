@@ -15,6 +15,7 @@ import {
   RULES_WATCHDOG_MS,
   WINDOW_OPS,
   type PuppetOp,
+  type RulesHostOptions,
   type Sandbox,
   type SandboxFactory,
   type Vars,
@@ -52,7 +53,7 @@ export interface ScriptSetOptions {
   home: boolean;
   createSandbox: SandboxFactory;
   players: () => unknown;
-  drive: (id: string, pos: Readonly<Vec3Tuple>, rot: Readonly<QuatTuple>) => boolean;
+  drive: RulesHostOptions['drive'];
   /** Carries out a call. Throws `WorldError`. */
   act: (op: ScriptOp, args: Record<string, unknown>) => unknown;
   log: (line: string) => void;
@@ -88,6 +89,9 @@ export class ScriptSet {
   private wantsPlayers = false;
   private sent = 0;
   private done = 0;
+  /** The time of the last frame, and of the frames the last batches went out in, by number modulo `MAX_IN_FLIGHT`. */
+  private frameMs = 0;
+  private readonly sentAtMs: number[] = Array.from({ length: MAX_IN_FLIGHT }, () => 0);
   private tickSec = 0;
   /** The script has a handler for "tick". Without one, nothing is sent while nothing happens. */
   private wantsTick = false;
@@ -163,7 +167,8 @@ export class ScriptSet {
    * a change of the entities, their poses or the physics. Its `world.players()` is then only as fresh
    * as the last event.
    */
-  flush(tickSec: number): void {
+  flush(tickSec: number, nowMs: number): void {
+    this.frameMs = nowMs;
     if (this.state !== 'ready') return;
     this.tickSec += tickSec;
     const due = this.tickSec > 0;
@@ -185,6 +190,7 @@ export class ScriptSet {
     const poses = scan ? this.changedPoses() : [];
     this.lastPoseRev = poseRev ?? -1;
     if (idle && up.length === 0 && gone.length === 0 && poses.length === 0) return this.skip();
+    this.sentAtMs[(this.sent + 1) % MAX_IN_FLIGHT] = nowMs;
     const hears = (due && this.wantsTick) || this.events.length > 0;
     this.post({
       t: 'batch',
@@ -367,10 +373,12 @@ export class ScriptSet {
       }
     }
     if (isObject(m.poses)) {
+      // They are for the time of the batch it is at work on, however long that took.
+      const agoMs = this.sent > this.done ? this.frameMs - this.sentAtMs[(this.done + 1) % MAX_IN_FLIGHT] : 0;
       for (const [id, p] of Object.entries(m.poses).slice(0, MAX_POSES)) {
         if (!Array.isArray(p) || p.length !== 7 || !p.every((v) => typeof v === 'number')) continue;
         if (this.done < (this.movedAt.get(id) ?? 0)) continue;
-        if (opts.drive(id, p.slice(0, 3) as Vec3Tuple, p.slice(3) as QuatTuple)) {
+        if (opts.drive(id, p.slice(0, 3) as Vec3Tuple, p.slice(3) as QuatTuple, agoMs)) {
           this.driving.set(id, { pose: p as number[], batch: this.done + 1 });
         } else {
           // It is somewhere else than the script thinks, in a hand perhaps: say where.
