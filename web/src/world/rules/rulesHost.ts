@@ -551,7 +551,9 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
         drive: (id, pos, rot, agoMs) => {
           const moved = options.drive(id, pos, rot, agoMs);
           // Shown a little behind: it still stands where it stood before this first move.
-          if (moved) noteRest(set, id, store);
+          // Written down at once, once for each thing: a page that goes without saying so (the browser closed, the
+          // headset asleep) leaves the thing in the middle of its way, and its script would start from there.
+          if (moved && noteRest(set, id, store)) changed();
           return moved;
         },
         act: (op, args) => {

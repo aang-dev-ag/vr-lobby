@@ -41,11 +41,12 @@ export function standing(set: Resumable, spec: unknown, store: Entities): WorldE
   return there;
 }
 
-/** The script moves `id` for the first time: where it stands now is where it rests. */
-export function noteRest(set: Resumable, id: string, store: Entities): void {
-  if (set.rest.has(id) || set.rest.size >= MAX_REST) return;
+/** The script moves `id` for the first time: where it stands now is where it rests. True when that was noted now. */
+export function noteRest(set: Resumable, id: string, store: Entities): boolean {
+  if (set.rest.has(id) || set.rest.size >= MAX_REST) return false;
   const entity = store.get(id);
   if (entity) set.rest.set(id, poseOf(entity, store));
+  return entity !== undefined;
 }
 
 const apart = (a: readonly number[], b: readonly number[]): number => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
