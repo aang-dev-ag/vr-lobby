@@ -208,6 +208,15 @@ export type ControlMessage =
       backdrop: string;
     }
   | {
+      /**
+       * The fireworks show in the sky, for both: started (`on`, and how far into it the sender is) or ended.
+       * A build without it drops the message.
+       */
+      type: 'fireworks';
+      on: boolean;
+      at_ms: number;
+    }
+  | {
       type: 'screen_state';
       peer_id: number;
       sharing: boolean;
@@ -753,6 +762,20 @@ function isPersonaChunk(v: Record<string, unknown>): boolean {
   );
 }
 
+/** What says how the room as a whole is, or what goes on in its sky. */
+function isRoomLook(v: Record<string, unknown>): boolean {
+  switch (v.type) {
+    case 'layout_change':
+      return v.layout === 'co-watch' || v.layout === 'conversational';
+    case 'backdrop_change':
+      return typeof v.backdrop === 'string' && /^[a-z0-9-]{1,32}$/.test(v.backdrop);
+    case 'fireworks':
+      return typeof v.on === 'boolean' && typeof v.at_ms === 'number' && v.at_ms >= 0 && v.at_ms <= 3_600_000;
+    default:
+      return false;
+  }
+}
+
 export function isControlMessage(value: unknown): value is ControlMessage {
   if (!value || typeof value !== 'object') return false;
   const v = value as Record<string, unknown>;
@@ -767,9 +790,9 @@ export function isControlMessage(value: unknown): value is ControlMessage {
         (v.platform === 'web' || v.platform === 'steam-frame')
       );
     case 'layout_change':
-      return v.layout === 'co-watch' || v.layout === 'conversational';
     case 'backdrop_change':
-      return typeof v.backdrop === 'string' && /^[a-z0-9-]{1,32}$/.test(v.backdrop);
+    case 'fireworks':
+      return isRoomLook(v);
     case 'screen_state':
       return (
         typeof v.peer_id === 'number' &&

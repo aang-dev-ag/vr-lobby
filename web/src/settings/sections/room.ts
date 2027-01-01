@@ -9,6 +9,8 @@ export interface RoomAccess {
   background: () => string;
   thumbnails: ReadonlyMap<string, HTMLCanvasElement>;
   setBackground: (id: string) => void;
+  fireworks: () => boolean;
+  setFireworks: (on: boolean) => void;
   /** Opens the ideas repository; null without a bridge that reads it. */
   ideas: () => (() => void) | null;
   inVR: () => boolean;
@@ -45,6 +47,7 @@ export function roomSettings(page: RoomAccess): Setting[] {
       get: page.background,
       set: page.setBackground,
     },
+    { ...at('room.fireworks', 'Look', 'Fireworks show', 'firework new year eve celebrate celebration party rockets sky show finale midnight happy', 'Nine minutes in the sky ahead, for both of you'), kind: 'toggle', get: page.fireworks, set: page.setFireworks },
     ...SHARED_KINDS.map(
       (kind): Setting => ({
         ...at(`share.${kind}`, 'Shared with your friend', SHARED[kind][0], SHARED[kind][1], 'Combined with their copy when you meet'),

@@ -83,6 +83,7 @@ import { LobbyScene, type SceneHandoff } from './scene/lobbyScene.ts';
 import { DISPLAY_SETTINGS_KEY, displaySettingsStore, shareTierFor, type DisplaySettings } from './scene/displaySettings.ts';
 import { ShareGovernor } from './screen/shareQuality.ts';
 import { BACKDROPS, DEFAULT_BACKDROP_ID } from './scene/backdrops.ts';
+import { createFireworks } from './scene/fireworks/door.ts';
 import { handPoseToWire, type HandPose, type Handedness } from './xr/hands.ts';
 import { FriendLog } from './diag/friendLog.ts';
 import { ConnectionLog } from './diag/connectionLog.ts';
@@ -1040,6 +1041,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   });
 
   // Every setting of this player (docs/CONFIG.md): the wrist menu, the config menu and their agents read it.
+  /** The fireworks show in the sky, which either player starts for both. */
+  const fireworks = createFireworks(lobbyScene.scene, () => (void voiceEngine.ensureContext(), voiceEngine.audioContext), (on, at_ms) => peer?.sendControl({ type: 'fireworks', on, at_ms }), () => menuSync.poke());
   const settings = createSettings({
     stage: lobbyScene,
     ask: (question) => questions.askSetting(question),
@@ -1050,6 +1053,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     background: () => lobbyScene.backdropId,
     thumbnails: lobbyScene.thumbnails,
     setBackground: (id) => changeBackdrop(id),
+    fireworks: () => fireworks.on,
+    setFireworks: (on) => fireworks.choose(on),
     gameTable: () => gameTableOn,
     shelf: () => gamesWanted,
     shelfText: () => gamesMenuText(),
@@ -2599,6 +2604,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
     // The clock that arriving body states are stamped with, which a headset's frame time may not be.
     const worldMs = performance.now();
+    fireworks.update(worldMs);
     room.arranger.update(worldMs);
     world.interact.update(dtSec, worldMs);
     // Puppets' hands move what they hold, as the player's just did: before the step.
@@ -2796,6 +2802,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         sendScreenLimits();
         // Each side remembers its own last background; the host's wins when they meet.
         if (role === 'host') peer?.sendControl({ type: 'backdrop_change', backdrop: lobbyScene.backdropId });
+        // A friend who comes in during the show sees the rest of it, from the same moment.
+        fireworks.greet();
         sendVoiceState();
         // Game shelf: our games, their covers, and what is already in the console (not a launch).
         if (localGames) sendLibrary();
@@ -2827,6 +2835,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         break;
       case 'backdrop_change':
         showBackdrop(msg.backdrop);
+        break;
+      case 'fireworks':
+        fireworks.receive(msg.on, msg.at_ms);
         break;
       case 'chat_window':
         if (msg.peer_id !== localPeerId) friendChats.apply(msg, remoteDisplayName);
@@ -3720,7 +3731,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     /** The world itself, for reading and driving it from automated tests. */
     worldStore: world.store,
     /** Its games, rule sets and gizmo, and what is kept of it, for the same (scripts/check-room-cycles.mjs). */
-    roomCheck: { games: savedGames, rules: () => rulesHost, arranger: room.arranger, keeping, media: () => world.media },
+    roomCheck: { games: savedGames, rules: () => rulesHost, arranger: room.arranger, keeping, media: () => world.media, fireworks },
     /** Page coordinates of a cartridge (`owner:appId`) in the flatscreen view, for automated tests. */
     cartClientXY: (key: string) => {
       const cart = gameDesk.snapshot.find((c) => c.key === key);

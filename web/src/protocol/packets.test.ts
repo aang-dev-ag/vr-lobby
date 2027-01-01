@@ -246,6 +246,17 @@ describe('protocol v1 test vectors', () => {
   });
 });
 
+describe('fireworks', () => {
+  it('takes a start with how far in it is, and an end', () => {
+    expect(isControlMessage({ type: 'fireworks', on: true, at_ms: 0 })).toBe(true);
+    expect(isControlMessage({ type: 'fireworks', on: false, at_ms: 0 })).toBe(true);
+    expect(isControlMessage({ type: 'fireworks', on: true, at_ms: 250_000 })).toBe(true);
+    for (const bad of [{ on: 'yes', at_ms: 0 }, { on: true }, { on: true, at_ms: -1 }, { on: true, at_ms: Number.NaN }, { on: true, at_ms: 1e9 }]) {
+      expect(isControlMessage({ type: 'fireworks', ...bad })).toBe(false);
+    }
+  });
+});
+
 describe('backdrop_change', () => {
   it('accepts a backdrop id and rejects anything else', () => {
     expect(isControlMessage({ type: 'backdrop_change', backdrop: 'ink-mountains' })).toBe(true);
