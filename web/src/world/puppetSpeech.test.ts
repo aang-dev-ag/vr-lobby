@@ -12,10 +12,9 @@ import {
   puppetVoiceFields,
   readingMs,
   wavSeconds,
-  type PuppetVoice,
   type Sounding,
 } from './puppetSpeech.ts';
-import type { WorldVoiceMessage } from './types.ts';
+import type { PuppetVoice, WorldVoiceMessage } from './types.ts';
 
 /** A page's sound and puppets, as the test sets them: agent `a1` has the body `p1`, `a2` has `p2`. */
 function page() {

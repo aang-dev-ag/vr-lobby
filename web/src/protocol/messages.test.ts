@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import * as z from 'zod/mini';
 import { CONTROL_SCHEMAS, isControlMessage } from './controlMessages.ts';
+import { schemaFile } from './schemaFile.testhelper.ts';
 import { isSignalingMessage, SIGNALING_SCHEMAS } from './signalingMessages.ts';
 
 const sdp = { type: 'sdp', sdp_type: 'offer', sdp: 'v=0' };
@@ -87,22 +87,14 @@ describe('the messages of the two pages', () => {
 
 describe('protocol/peer-messages.schema.json', () => {
   it('is what the messages are checked with (`pnpm protocol:schema` writes it)', async () => {
-    const described = (schema: z.core.$ZodType): object => {
-      const { $schema: _, ...rest } = z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' });
-      return rest;
-    };
-    const oneOf = (names: object): object => ({ oneOf: Object.keys(names).map((name) => ({ $ref: `#/$defs/${name}` })) });
-    const file = {
-      $schema: 'https://json-schema.org/draft/2020-12/schema',
-      $id: 'https://vr-lobby.local/protocol/peer-messages.schema.json',
-      title: 'vr-lobby: what the two players\' pages say to each other',
-      description: 'Generated from web/src/protocol/signalingMessages.ts and controlMessages.ts; do not edit. What a receiver takes: fields not named here are ignored. README.md says what each means.',
-      $defs: {
-        SignalingMessage: oneOf(SIGNALING_SCHEMAS),
-        ControlMessage: oneOf(CONTROL_SCHEMAS),
-        ...Object.fromEntries(Object.entries({ ...SIGNALING_SCHEMAS, ...CONTROL_SCHEMAS }).map(([name, schema]) => [name, described(schema)])),
+    const file = schemaFile(
+      {
+        id: 'peer-messages.schema.json',
+        title: "vr-lobby: what the two players' pages say to each other",
+        description: 'Generated from web/src/protocol/signalingMessages.ts and controlMessages.ts; do not edit. What a receiver takes: fields not named here are ignored. README.md says what each means.',
       },
-    };
-    await expect(`${JSON.stringify(file, null, 2)}\n`).toMatchFileSnapshot('../../../protocol/peer-messages.schema.json');
+      { SignalingMessage: SIGNALING_SCHEMAS, ControlMessage: CONTROL_SCHEMAS },
+    );
+    await expect(file).toMatchFileSnapshot('../../../protocol/peer-messages.schema.json');
   });
 });

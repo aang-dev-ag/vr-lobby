@@ -4,7 +4,7 @@
  */
 import * as z from 'zod/mini';
 import { panelEditMessage, panelInputMessage } from './panel.ts';
-import { matching, maybe, peerId, platform, pointWithin, screenId, textUpTo, wholeWithin, within } from './parts.ts';
+import { matching, maybe, oneOfParts, peerId, platform, screenId, textUpTo, vec3, wholeWithin, within } from './parts.ts';
 import { ice, sdp } from './signalingMessages.ts';
 
 // --- The players and their room.
@@ -46,11 +46,11 @@ const placementItem = z.object({
   /** When it was put there, ms since 1970: of two entries the later counts. */
   at: z.int().check(z.gte(0)),
   /** The point it stands on, in the room; null: back where it was built. */
-  pos: z.nullable(pointWithin(1000)),
+  pos: z.nullable(vec3(1000)),
   /** Radians about the vertical: its facing, or for a `world:` key how far it was turned. */
   yaw: within(-1000, 1000),
   /** `world:` only: where it stood when it was made. */
-  from: maybe(pointWithin(1000)),
+  from: maybe(vec3(1000)),
 });
 export type PlacementItem = z.infer<typeof placementItem>;
 
@@ -72,7 +72,7 @@ export const MAX_BUILD_CHARS = 64;
 /** Where a screen stands in the room. */
 const standing = {
   /** Centre of the picture, in the room, metres. */
-  pos: pointWithin(100),
+  pos: vec3(100),
   /** Radians: turned about the vertical, then tilted (positive: the face looks down). */
   yaw: within(-100, 100),
   pitch: within(-100, 100),
@@ -232,7 +232,7 @@ const chatShown = z.object({
   open: z.literal(true),
   title: textUpTo(CHAT_WINDOW_MAX_NAME),
   /** In the room's frame, metres; `yaw` in radians about the vertical. */
-  pos: pointWithin(1000),
+  pos: vec3(1000),
   yaw: within(-1000, 1000),
   /** Oldest first; left out when only the place changed. Without `older` they are the newest there are. */
   lines: maybe(
@@ -263,7 +263,6 @@ export const PERSONA_CHUNK_CHARS = 32 * 1024;
 export const CONTROL_LOW_WATER_BYTES = 24 * 1024;
 
 const chunk = { id: z.int(), part: z.int().check(z.gte(0)), parts: z.int().check(z.gte(1)), data: textUpTo(PERSONA_CHUNK_CHARS) };
-const oneOfParts = z.refine<{ part: number; parts: number }>(({ part, parts }) => part < parts);
 
 /** A build without personas drops it. */
 const persona = z.object({ type: z.literal('persona'), ...chunk }).check(oneOfParts);

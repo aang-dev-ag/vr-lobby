@@ -5,8 +5,8 @@
  */
 import { buildThings } from '../prototypes/build.ts';
 import { PORTAL_CENTRE_M, portal } from '../prototypes/builders.ts';
-import { WorldError, type EntitySpec, type WorldEntity } from '../types.ts';
-import { LOBBY, MAX_ROOMS, ROOM_ID_PATTERN, cleanRoomName, portalTarget, roomIdOf } from './roomIds.ts';
+import { LOBBY, MAX_ROOMS, cleanRoomName, portalTarget, roomIdOf } from './roomIds.ts';
+import { WorldError, ROOM_ID_PATTERN, type EntitySpec, type WorldEntity } from '../types.ts';
 import type { Going, Portals, RoomInfo, Via } from './roomTypes.ts';
 
 /** How near the middle of a portal a head is inside it, across the floor and up or down. */

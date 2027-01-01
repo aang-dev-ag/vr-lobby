@@ -6,9 +6,9 @@
 import { HAND_REACH_M, shoulders, type Actors, type PuppetSpec } from './actors.ts';
 import type { AgentBodies } from './agentBodies.ts';
 import type { PuppetOp } from './rules/scriptSet.ts';
-import { puppetVoiceFields, type PuppetVoice } from './puppetSpeech.ts';
+import { puppetVoiceFields } from './puppetSpeech.ts';
 import { facing, radiusOf, sight, type SensedThing, type SenseQuestion, type Senses, type Sight } from './senses.ts';
-import { WorldError, type WorldActor } from './types.ts';
+import { WorldError, type PuppetVoice, type WorldActor } from './types.ts';
 
 /** A player's pose as the agent sees it: room frame, metres, +Y up, `rot` as `[x, y, z, w]`. */
 export interface AgentPose {

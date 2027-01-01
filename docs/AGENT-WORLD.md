@@ -50,7 +50,7 @@ Inside `web/src/world/`:
 | Module | Job |
 |---|---|
 | `types.ts` | The contract: entities, messages, limits, the interfaces of the store and of a physics engine |
-| `messages.ts`, `stateCodec.ts` | Validation; the binary packets |
+| `wire/`, `messages.ts`, `stateCodec.ts` | Each message and part of an entity as one schema; checking with them; the binary packets |
 | `worldStore.ts` | The entities, the replication rules, joining |
 | `physics/` | The engines and their registry |
 | `worldRuntime.ts` | Ties store, engine, view and network together, once per frame; swaps engines; reports contacts |

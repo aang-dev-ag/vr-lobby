@@ -2,9 +2,9 @@
 
 The wire format of the **agent world**: a replicated set of entities that the players' AI agents build
 in the room, on three data channels next to `control` and `avatar`. What it is for:
-[docs/AGENT-WORLD.md](../docs/AGENT-WORLD.md). It adds to the frozen [v1 protocol](README.md) and changes
-nothing in it. JSON Schema: `WorldMessage`, `WorldStatePacket` and `WorldAssetChunk` in
-[schema.json](schema.json);
+[docs/AGENT-WORLD.md](../docs/AGENT-WORLD.md). It adds to [what the pages say to each other](README.md) and changes
+nothing in it. JSON Schema: [world-messages.schema.json](world-messages.schema.json), generated from the code that checks
+the messages (`web/src/world/wire/`), and `WorldStatePacket` and `WorldAssetChunk` in [schema.json](schema.json);
 byte-exact packets: `world_state_packets` and `world_asset_chunks` in [test-vectors.json](test-vectors.json).
 
 | Channel | Opened by | Options | Carries |
@@ -44,7 +44,7 @@ agent or its own rules; everything else arrives as a message.
 | `world_behaviors` | `req`, `part` (`0..parts-1`), `parts` (`1..64`), `text` | One part of the answer to that `req` (§8) |
 | `world_talk` | `on` (`true` or `false`) | The sender's player began, or stopped, speaking to their agent: play the chime that player hears. Optional; changes nothing in the world |
 | `world_room` | `room` (a room's id: `lobby`, or 1–40 of `a-z`, `0-9`, `_`, `-`), optionally `name` (at most 80 characters) and `go` (`leave` or `arrive`) | Which room the world shows (§8, Rooms). Optional; a side that never sends it knows of no rooms |
-| `world_actor` | `id`, `name` (1–80 characters), `pos`, `rot`, `state` (`idle`, `working`, `asking` or `looking`), optionally `agent` (`true`), `busy` (`true`) and `hands` (two positions) | The sender has this puppet in the room, or it changed: whole each time (§8). Optional; changes nothing in the world |
+| `world_actor` | `id`, `name` (1–80 characters), `pos`, `rot`, `state` (`idle`, `working`, `asking` or `looking`), optionally `agent` (`true`), `busy` (`true`), `color` (`#rrggbb`) and `hands` (two positions) | The sender has this puppet in the room, or it changed: whole each time (§8). Optional; changes nothing in the world |
 | `world_actor_gone` | `id` | The sender no longer has it. Optional |
 | `world_voice_hears` | `on` (`true` or `false`) | Whether the sender's player listens to puppets' voices (§8). Optional |
 | `world_voice` | `actor`, `say` (`0..4294967295`), `part` (`0..parts-1`), `parts` (`1..234`), `data` (base64, at most 12000 characters), optionally `volume` (`0..2`) | One part of the sound of what the sender's puppet `actor` just said (§8). Optional |
@@ -59,8 +59,10 @@ agent or its own rules; everything else arrives as a message.
 Receivers validate every message against the limits below and **drop it whole** if anything is out of
 range; nothing is clamped. Unknown fields inside `entity`, `patch`, `physics` and `event`, and inside the
 objects they hold, are out of range too. An unknown field next to `type` is ignored and an unknown `type`
-is dropped, so that a later version can add either; a v1 sender sends neither (the schema, which describes
-what a sender may produce, forbids them). A `world_hello` whose `v` is not `1` is dropped, which leaves the
+is dropped, so that a later build can add either. To add a field or a message, follow
+[README.md, Adding to it](README.md#adding-to-it): a new field next to `type` needs nothing more, but **one inside an
+entity, a patch, a physics setting or an event makes the build before drop the whole message**, so it is sent only to a
+side that said in `peer_info` that it knows it. A `world_hello` whose `v` is not `1` is dropped, which leaves the
 two sides without a shared world. Applying a message never sends one.
 
 One of each, as sent:
@@ -660,7 +662,7 @@ None of that changes §3 to §5: the journey is a `world_reset`, a `world_physic
 ## 9. Writing another client
 
 This document, §3 of [README.md](README.md) (the quaternion encoding and `seq` comparison) and
-[schema.json](schema.json) are meant to be enough. No other client exists yet, so expect to find gaps, and
+[world-messages.schema.json](world-messages.schema.json) are meant to be enough. No other client exists yet, so expect to find gaps, and
 correct them here. The web client's modules are free of the DOM and three.js and can be read as a reference:
 
 | Part | Reference | Check yours against |

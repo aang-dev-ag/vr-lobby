@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { SPEAKING_SETTLE_MS, type PuppetVoice } from './puppetSpeech.ts';
+import { SPEAKING_SETTLE_MS } from './puppetSpeech.ts';
 import { createRoomVoices, type RoomVoicesOptions } from './roomVoices.ts';
 import { roomPlaying } from '../ui/roomPlaying.ts';
-import type { WorldVoiceMessage } from './types.ts';
+import type { PuppetVoice, WorldVoiceMessage } from './types.ts';
 import { TALK_HOLD_MAX_MS, TURN_LINGER_MS, TALK_RELEASE_MS, VOICE_FADE } from './voiceFloor.ts';
 import { PAUSE_GONE_MS, PAUSE_REPEAT_MS, PAUSE_TIMEOUT_MS } from './voicePause.ts';
 import { SPEAKING_REPEAT_MS, SPEAKING_TIMEOUT_MS } from './voiceShare.ts';

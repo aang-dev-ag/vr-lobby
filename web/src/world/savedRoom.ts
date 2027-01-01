@@ -6,9 +6,9 @@
 import type { Collection, Store } from '../store/store.ts';
 import { defineKind } from '../store/store.ts';
 import { validateEntitySpec, validatePhysicsConfig } from './messages.ts';
-import { LOBBY, ROOM_ID_PATTERN, keptKey, readKeptKey } from './rooms/roomIds.ts';
+import { LOBBY, keptKey, readKeptKey } from './rooms/roomIds.ts';
 import { isShell, noteShell } from './shell.ts';
-import { DEFAULT_PHYSICS, type EntitySpec, type PhysicsConfig, type WorldChange, type WorldEntity, type WorldStore } from './types.ts';
+import { ROOM_ID_PATTERN, DEFAULT_PHYSICS, type EntitySpec, type PhysicsConfig, type WorldChange, type WorldEntity, type WorldStore } from './types.ts';
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 

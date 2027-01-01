@@ -51,7 +51,7 @@ the code unless it says otherwise.
   `Actors`. A new ability has to be added to the first two, to `PUPPET_OPS` in `scriptSet.ts`, to `world.puppet` in
   `workerShim.js`, to the tools in `web/src/minimalBridge/mcp/toolsPuppets.ts` and to the guide.
 - **Limits and names exist twice**: `WORLD_MAX_ACTORS`, the name length and the states in `web/src/world/types.ts` and
-  `protocol/schema.json` (compared by `messages.test.ts`); speed and the 32 in `actors.ts` vs. `web/src/minimalBridge/mcp/toolsPuppets.ts`
+  `protocol/world-messages.schema.json` (generated); speed and the 32 in `actors.ts` vs. `web/src/minimalBridge/mcp/toolsPuppets.ts`
   (while `minimalBridge/mcp/schema.test.ts` checks `captureTypes.ts` views against the tool schema).
 - **`puppet_move`, `puppet_grab` and `puppet_release` may take 12 s**; the page's MCP server gives those ops 15 s where the
   default is 5. A longer wait in `actors.ts` needs a longer `MOVE_TIMEOUT_MS` in `web/src/minimalBridge/mcp/limits.ts`.

@@ -17,10 +17,14 @@ it says otherwise, a point was read from the code.
   | Defined in | Repeated in | Compared by |
   |---|---|---|
   | Limits of entities, assets and screenshots, `web/src/world/types.ts`, `scene/captureTypes.ts` | The tool schemas, `web/src/minimalBridge/mcp/tools*.ts` (most import them) | `minimalBridge/mcp/schema.test.ts` |
-  | All of `types.ts` that is on the wire | `protocol/schema.json` | `messages.test.ts` |
+  | The world's constants, `web/src/world/wire/limits.ts`, and its binary packets | `protocol/schema.json` | `messages.test.ts` |
   | Limits of rule sets, `web/src/world/rules/types.ts` | `web/src/minimalBridge/mcp/toolsRules.ts`, in the schema and in prose | Only that its four examples load, by `examples.test.ts` |
   | Bridge protocol, `minimal-bridge/crates/minimal-bridge-proto` | `web/src/minimalBridge/wire.ts` (generated: `export_schema`) | `export_schema --check` in CI, `tsc` |
   | Panel format, its limits and `formatValue`, `web/src/minimalBridge/agentUi/validator.ts` (strict) | `web/src/agentUi/types.ts` (tolerant) | `protocol/agent-ui-vectors.json`, loaded by the tests of both |
+- **A world message or a part of an entity is one schema in `web/src/world/wire/`** (2027-01-01): type, check, error text and
+  `protocol/world-messages.schema.json` come from it (`pnpm protocol:schema` writes the file). The same for the two pages'
+  other messages in `web/src/protocol/`. How a field is added: `protocol/README.md`. A new field inside an entity makes
+  the build before drop the message; one beside `type` does not.
 - **Before changing `worldStore.ts`**, know that `random changes on both sides` in `worldStore.test.ts` (seeded) is what
   guards that both sides end up equal. Run `pnpm exec vitest run src/world` in `web/`. A changed rule has to change
   `protocol/world.md` §4–§5 as well: it is normative.
