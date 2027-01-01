@@ -3,10 +3,12 @@ import { EMPTY_VIEW } from '../diag/diagnostics.ts';
 import { paintPanel } from '../ui/paint.ts';
 import { PALETTE } from '../ui/theme.ts';
 import type { HandPose, Handedness } from './hands.ts';
+import type { Aim, Grip } from '../ui/flatPanel.ts';
 import { Face, WristAnchor } from './wrist.ts';
 import { MENU_H, MENU_W } from './menu/cells.ts';
 import { navigateClipboard } from './menu/clipboardPage.ts';
-import { INITIAL_UI, layoutMenu, viewRect, widgetAt, type MenuUi } from './menu/pages.ts';
+import { INITIAL_UI, layoutMenu, roomPage, viewRect, widgetAt, type MenuUi } from './menu/pages.ts';
+import { valueAt } from './menu/slider.ts';
 import { navigateRoster, ROSTER_UI } from './menu/rosterPage.ts';
 import type { MenuPage, MenuState, MenuTarget, MenuView } from './menu/types.ts';
 import { paintWidgets, radiusOf, widgetKey, type Painters, type Widget } from './menu/widgets.ts';
@@ -78,7 +80,8 @@ export class WristMenu {
       at: (x, y) => widgetAt(this.widgets(this.view), x / MENU_W, y / MENU_H)?.target ?? null,
       does: (target) => this.act(target),
       // A panel is pulled off as the trigger goes down, so that the same hold carries it away.
-      grabs: (target) => {
+      grabs: (target, at) => {
+        if (target.startsWith('slide:')) return this.slide(target, at);
         if (target.startsWith('pull:')) {
           this.face.cancel();
           this.act(target);
@@ -213,6 +216,39 @@ export class WristMenu {
     if (side === undefined || side !== this.side) this.face.release();
   }
 
+  /** A slider is held: its setting follows the pointer, a step at a time. */
+  private slide(target: MenuTarget, from: Aim): Grip<MenuTarget> {
+    let dist = from.dist;
+    let sent: number | null = null;
+    const move = (at: Aim | null): number => {
+      const w = at && this.widgets(this.view).find((one) => one.target === target);
+      if (!at || w?.kind !== 'slider') return dist;
+      dist = at.dist;
+      const value = valueAt(at.x, w.rect, w.range);
+      if (value !== (sent ?? w.range.value)) {
+        sent = value;
+        this.onPress(`set:${target.slice('slide:'.length)}=${value}`);
+      }
+      return dist;
+    };
+    move(from);
+    return { move };
+  }
+
+  /** Another page is before the player. */
+  private entered(): void {
+    const { ui } = this;
+    ui.settingsPage = 0;
+    ui.roster = { ...ROSTER_UI };
+    ui.clipboardView = null;
+    ui.clipboardPage = 0;
+    ui.pictureView = null;
+    ui.picturePage = 0;
+    // A photo that waits is what the page is opened for.
+    if (roomPage(ui, this.state) === 'clipboard' && this.state.pictures.some((p) => p.unseen)) ui.clipboardTab = 'pictures';
+    this.loadDiag('menu');
+  }
+
   /** What only changes what the menu shows stays inside it. */
   private act(target: MenuTarget): void {
     const own = this.navigate(target);
@@ -229,22 +265,29 @@ export class WristMenu {
     const ui = this.ui;
     if (kind === 'tab') {
       ui.page = value as MenuPage;
-      ui.settingsPage = 0;
-      ui.roster = { ...ROSTER_UI };
-      ui.clipboardView = null;
-      ui.clipboardPage = 0;
-      ui.pictureView = null;
-      ui.picturePage = 0;
-      // A photo that waits is what the page is opened for.
-      if (ui.page === 'clipboard' && this.state.pictures.some((p) => p.unseen)) ui.clipboardTab = 'pictures';
-      this.loadDiag('menu');
+      ui.ownSettings = false;
+      this.entered();
+    } else if (kind === 'own_tab') {
+      ui.page = 'quick';
+      ui.ownSettings = false;
+      ui.ownTab = Number(value);
+      this.entered();
+    } else if (target === 'own_settings') {
+      ui.page = 'quick';
+      ui.ownSettings = true;
+      this.entered();
     } else if (kind === 'diag_tab') {
       ui.diagTab = value as MenuUi['diagTab'];
     } else if (kind === 'cfg_page') {
       ui.settingsPage = Math.max(0, ui.settingsPage + (value === 'next' ? 1 : -1));
     } else if (kind === 'cfg' || target === 'config_search') {
+      // What it finds shows on the page of all settings, where that is in this menu.
+      if (target === 'config_search' && this.state.own) {
+        ui.page = 'quick';
+        ui.ownSettings = Boolean(this.state.settings);
+      }
       // Another page of the settings begins at its top; the press itself is the settings' business.
-      ui.settingsPage = 0;
+      if (value !== 'edit' && value !== 'done') ui.settingsPage = 0;
       return false;
     } else {
       return navigateRoster(target, ui.roster, this.state) || navigateClipboard(target, ui, this.state);
@@ -261,7 +304,7 @@ export class WristMenu {
 
   /** The status page's drawing is fetched when the page is first shown; until then it has its tabs only. */
   private loadDiag(view: MenuView): void {
-    if (this.painters.diag || (view === 'menu' ? this.ui.page : view) !== 'status') return;
+    if (this.painters.diag || (view === 'menu' ? roomPage(this.ui, this.state) : view) !== 'status') return;
     void import('./diagDraw.ts').then(
       (module) => {
         this.painters.diag = module.drawDiagnosticsBody;

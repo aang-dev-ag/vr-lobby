@@ -43,7 +43,8 @@ export interface PinnedPanelsDeps {
 }
 
 /** How wide a panel is when it is pulled off: the wrist menu and its pages keep one size of text. */
-export const panelWidth = (view: PanelView): number => (view === 'hosted' ? 0.8 : 0.56);
+const WIDTHS: Readonly<Record<string, number>> = { hosted: 0.8, menu_editor: 1.13 };
+export const panelWidth = (view: PanelView): number => WIDTHS[view] ?? 0.56;
 
 export const panelScreenId = (view: PanelView): string => `w-${view}`;
 
@@ -135,9 +136,11 @@ export function createPinnedPanels(deps: PinnedPanelsDeps) {
     button(id: string, u: number, v: number, down: boolean): void {
       const source = of(id)?.source;
       if (!source) return;
-      source.point({ u, v });
-      if (down) source.down();
-      else source.up();
+      // Let go off the panel, `u`,`v` is where it was pressed: what was held stays where it was carried to.
+      if (down) {
+        source.point({ u, v });
+        source.down();
+      } else source.up();
     },
     scroll(id: string, dy: number): void {
       of(id)?.source.scroll?.(dy);

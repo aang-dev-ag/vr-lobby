@@ -62,6 +62,8 @@ export interface LocalScreenControlsOptions {
   soundChanged?: () => void;
   /** The bridge, as far as screens go. */
   bridge: Omit<ForwardedScreensOptions, 'onChoose' | 'onMouseChange'>;
+  /** What a panel of the wrist menu has in its gizmo's menu besides what every screen has. */
+  panelOptions?: (id: string) => readonly ThingOption[];
   /** What else the friend is to see: elements of the room their player shares (ui/share.ts). */
   elements: () => readonly SharedElement[];
   /** Why clicks need the helper to be set up first; false when it has not been. */
@@ -324,7 +326,7 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
       press: () => settled(id, opts.scene.screens.tilt(id, up)),
     });
     const sound = sounds?.hears('local', id) ? soundLevels.options(`screen:${id}`) : [];
-    return [...sound, tilt(true), tilt(false), { kind: 'button', id: 'close', label: 'Close', style: 'danger', press: () => control(id, 'close') }];
+    return [...(opts.panelOptions?.(id) ?? []), ...sound, tilt(true), tilt(false), { kind: 'button', id: 'close', label: 'Close', style: 'danger', press: () => control(id, 'close') }];
   }
 
   const moving = new Map<string, Movable>();

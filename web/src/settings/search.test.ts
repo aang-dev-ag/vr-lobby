@@ -62,12 +62,12 @@ function settings(): Setting[] {
     paired: () => true,
     helper: { menuText: () => ({ helperLabel: 'Update helper', helperStatus: 'Up to date' }), update: () => Promise.resolve() },
   } as unknown as PageAccess;
-  return createPageSettings(page).list();
+  return createPageSettings(page, () => {}).list();
 }
 
 const searched = (list: readonly Setting[]): Array<Searched & { setting: Setting }> =>
   inMenuOrder(list)
-    .filter((s) => !s.hidden && !s.listed)
+    .filter((s) => !s.hidden)
     .map((setting) => ({ setting, key: setting.key, label: setting.label, help: setting.help, group: setting.group, section: sectionWords(setting.section), keywords: setting.keywords, options: setting.kind === 'choice' ? setting.options().map((o) => o.name) : undefined }));
 
 describe('the config map as the menu shows it', () => {
@@ -87,7 +87,7 @@ describe('the config map as the menu shows it', () => {
   });
 
   it('has a tab for every section, each a single word', () => {
-    expect(SECTIONS.map((s) => s.label)).toEqual(['Sound', 'Screens', 'Personas', 'Assets', 'Moving', 'Graphics', 'Room', 'Setup', 'Network', 'Layout']);
+    expect(SECTIONS.map((s) => s.label)).toEqual(['Sound', 'Screens', 'Personas', 'Assets', 'Moving', 'Graphics', 'Room', 'Setup', 'Network']);
     for (const { id } of SECTIONS) expect(list.some((s) => s.section === id && !s.hidden), id).toBe(true);
   });
 });
@@ -113,9 +113,10 @@ describe('searching for a setting', () => {
   it.each([
     // By their names.
     ['game table', 'room.game_table'],
-    ['menu arrangement', 'menu.arrangement'],
-    ['I want my settings in one place', 'menu.arrangement'],
-    ['wrist menu layout', 'menu.arrangement'],
+    ['menu arrangement', 'menu.profile'],
+    ['I want my settings in one place', 'layout.wrist'],
+    ['wrist menu layout', 'menu.profile'],
+    ['open the menu editor', 'menu.edit'],
     ['recentre', 'comfort.recentre'],
     ['screen sound', 'screens.sound'],
     ['graphics quality', 'display.preset'],

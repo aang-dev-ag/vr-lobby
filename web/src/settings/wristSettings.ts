@@ -18,7 +18,7 @@ function stepped(setting: Extract<Setting, { kind: 'number' }>, by: number): str
 const besideOf = (setting: Setting, model: ConfigModel): Setting[] => model.settings.filter((other) => other.beside === setting.key && !other.hidden);
 
 /** One setting as a row. `note`: where it is in the menu, for one that a search found. */
-function rowOf(setting: Setting, model: ConfigModel, note?: string): SettingRow {
+export function rowOf(setting: Setting, model: ConfigModel, note?: string): SettingRow {
   const at = { key: setting.key, label: setting.label, ...(note ? { note } : {}) };
   switch (setting.kind) {
     case 'toggle':
@@ -26,7 +26,7 @@ function rowOf(setting: Setting, model: ConfigModel, note?: string): SettingRow 
     case 'choice':
       return { ...at, kind: 'choice', value: setting.get(), options: setting.options().map(({ value, name }) => ({ value, name })) };
     case 'number':
-      return { ...at, kind: 'number', shown: `${setting.get()} ${setting.unit}`, down: stepped(setting, -1), up: stepped(setting, 1) };
+      return { ...at, kind: 'number', shown: `${setting.get()} ${setting.unit}`, down: stepped(setting, -1), up: stepped(setting, 1), range: { value: setting.get(), min: setting.min, max: setting.max, step: setting.step } };
     case 'text': {
       const editing = model.editing?.key === setting.key ? model.editing : null;
       const value = editing ? editing.value : readSetting(setting);
@@ -54,7 +54,7 @@ export function wristSettings(model: ConfigModel, tab: string | null): SettingsM
     const rows = model.query.trim() === '' ? [] : found(model).map(({ setting, where }) => rowOf(setting, model, where));
     return { ...base, tab: null, rows };
   }
-  if (tab === null) return { ...base, tab: null, rows: atHand(model.settings, model.layout).map((s) => rowOf(s, model)) };
+  if (tab === null) return { ...base, tab: null, rows: atHand(model.settings).map((s) => rowOf(s, model)) };
   const rows: SettingRow[] = [];
   const { subs, sub: picked } = menu.shown;
   for (const [group, settings] of menu.shown.groups) {

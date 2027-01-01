@@ -28,6 +28,10 @@ export const VIEW_TITLES: Readonly<Record<MenuView, string>> = {
 /** Presses the menu answers itself: they only change what it shows. */
 export type MenuNavTarget =
   | `tab:${MenuPage}`
+  /** A tab of a menu of the player's own, by its place. */
+  | `own_tab:${number}`
+  /** All settings, on a page of the menu itself. */
+  | 'own_settings'
   | `diag_tab:${DiagTab}`
   | `clipboard_tab:${ClipboardTab}`
   | `picture_view:${string}`
@@ -56,6 +60,8 @@ export type MenuTarget =
   | 'config'
   | 'config_search'
   | `set:${string}`
+  /** A number of the config map, held and pulled along: the menu makes `set:` of it. */
+  | `slide:${string}`
   /** The Settings page: `tab:<id>`, `back`, `edit:<key>`, `done`, passed on to the settings (settings/configDoor.ts). */
   | `cfg:${string}`
   // Personas
@@ -64,6 +70,8 @@ export type MenuTarget =
   | `roster:${string}`
   /** What only the page itself shows: its tab, its ticks, its question. */
   | `roster_ui:${string}`
+  /** In the menu editor (editorPage.ts), which handles them itself. */
+  | `ed:${string}`
   // Clipboard
   | `clipboard_paste:${string}`
   | `clipboard_delete:${string}`
@@ -84,6 +92,42 @@ export type QuickSetting = { key: string; label: string } & (
   | { kind: 'action' }
 );
 
+/** Where a number stands between its ends, for a slider. */
+export interface NumberRange {
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+}
+
+/** How much of a line a thing takes. */
+export type PartWidth = 'full' | 'half' | 'third';
+
+/** One thing on a menu of the player's own. `id`: for the menu editor. */
+export type OwnPart = { id: string; width: PartWidth } & (
+  | { kind: 'heading'; text: string }
+  | { kind: 'space' }
+  | { kind: 'mic' }
+  | { kind: 'talk' }
+  /** All settings, or the search over them. */
+  | { kind: 'settings' | 'find'; label: string }
+  /** A page of the room's menu: whole where it is alone on a tab, else a button that opens it. */
+  | { kind: 'page'; page: Exclude<MenuPage, 'quick'>; label: string }
+  | { kind: 'setting'; row: SettingRow }
+  | { kind: 'list'; label: string; rows: readonly SettingRow[] }
+  /** What it stands for is not there now, such as a screen that is off. Only the editor shows it. */
+  | { kind: 'missing'; label: string }
+);
+
+/** A menu of the player's own, as the wrist menu shows it in place of the room's (settings/profileView.ts). */
+export interface OwnMenu {
+  tabs: ReadonlyArray<{ id: string; label: string; parts: readonly OwnPart[] }>;
+  /** The bar at the bottom of every tab. */
+  dock: readonly OwnPart[];
+  /** Why the last change was not made. */
+  problem: string;
+}
+
 /** A setting as the Settings page shows it: every kind there is. `note`: where a found one is in the menu. */
 export type SettingRow =
   | { kind: 'heading'; text: string }
@@ -91,7 +135,7 @@ export type SettingRow =
       | { kind: 'toggle'; on: boolean }
       | { kind: 'choice'; value: string; options: ReadonlyArray<{ value: string; name: string }> }
       /** `down`, `up`: what it becomes a step further; null where it ends. */
-      | { kind: 'number'; shown: string; down: string | null; up: string | null }
+      | { kind: 'number'; shown: string; down: string | null; up: string | null; range: NumberRange }
       /** `typing`: it is being typed or dictated into. */
       | { kind: 'text'; value: string; typing: boolean }
       | { kind: 'action'; button: string }
@@ -223,6 +267,8 @@ export interface MenuState {
    * Settings, with all of them in its own pages, and there is no other window for them.
    */
   settings?: SettingsMenu | null;
+  /** The menu the player made themselves, where that is the one on their wrist. */
+  own?: OwnMenu | null;
   talkLabel: string;
   talkStatus: string;
   /** The talk control is held: the player is being listened to. */

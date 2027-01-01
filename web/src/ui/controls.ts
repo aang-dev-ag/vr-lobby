@@ -2,7 +2,7 @@
  * Controls that are made of the painters of paint.ts, for what draws its own panel: a row with a switch, a
  * line that says how something stands, a tile with a picture, a strip with a title, and lines of text.
  */
-import { paintFace, paintLabel, paintToggle, roundRect, type ControlState, type Ctx2D, type Rect } from './paint.ts';
+import { paintFace, paintLabel, paintSlider, paintToggle, roundRect, type ControlState, type Ctx2D, type Rect } from './paint.ts';
 import { DENSE_TYPE, PALETTE, SPACE } from './theme.ts';
 
 type Pointed = Pick<ControlState, 'hover' | 'pressed'>;
@@ -95,6 +95,49 @@ export function paintPicture(ctx: Ctx2D, r: Rect, picture: { width: number; heig
     ctx.drawImage(picture as CanvasImageSource, r.x + (r.w - w) / 2, r.y + (r.h - h) / 2, w, h);
   }
   ctx.restore();
+}
+
+/** How far a slider's track keeps from the sides of its card. */
+export const SLIDER_INSET = 34;
+
+/** A card with a name, its value in words, and a slider under them; `frac`: how far along it stands. */
+export function paintSliderRow(ctx: Ctx2D, r: Rect, label: string, shown: string, frac: number, look: Pointed = {}): void {
+  paintFace(ctx, r, SPACE.radius, PALETTE.card, look);
+  const line = { x: r.x + 20, y: r.y + 4, w: r.w - 40, h: DENSE_TYPE.small.line };
+  paintLabel(ctx, label, DENSE_TYPE.small, PALETTE.ink, { ...line, w: line.w * 0.7 }, 'left');
+  paintLabel(ctx, shown, DENSE_TYPE.small, PALETTE.muted, { ...line, x: line.x + line.w * 0.7, w: line.w * 0.3 }, 'right');
+  paintSlider(ctx, r.x + SLIDER_INSET, r.y + r.h - 24, r.w - 2 * SLIDER_INSET, Math.min(1, Math.max(0, frac)), 17);
+}
+
+/** What a thing is taken hold of by: two rows of dots. */
+export function paintHandle(ctx: Ctx2D, r: Rect, look: Pointed = {}): void {
+  paintFace(ctx, r, 10, PALETTE.card, look);
+  ctx.fillStyle = PALETTE.accent;
+  ctx.beginPath();
+  for (const dx of [-7, 7]) {
+    for (const dy of [-14, 0, 14]) {
+      const x = r.x + r.w / 2 + dx;
+      const y = r.y + r.h / 2 + dy;
+      ctx.moveTo(x + 4, y);
+      ctx.arc(x, y, 4, 0, Math.PI * 2);
+    }
+  }
+  ctx.fill();
+}
+
+/** A line round the one that is chosen. */
+export function paintOutline(ctx: Ctx2D, r: Rect): void {
+  roundRect(ctx, r.x, r.y, r.w, r.h, SPACE.radius);
+  ctx.strokeStyle = PALETTE.outline;
+  ctx.lineWidth = 5;
+  ctx.stroke();
+}
+
+/** Where what is held would go. */
+export function paintDropMark(ctx: Ctx2D, r: Rect): void {
+  roundRect(ctx, r.x, r.y, r.w, r.h, Math.min(r.w, r.h) / 2);
+  ctx.fillStyle = PALETTE.good;
+  ctx.fill();
 }
 
 /** The strip with a panel's or a page's title; `grip`: it is taken hold of by it, which the dots show. */

@@ -70,7 +70,7 @@ const ROWS: readonly SettingRow[] = [
   { kind: 'choice', key: 'speech.stt.language', label: 'Language you speak', value: 'en', options: ['English', 'Deutsch', 'Français', 'Español', 'Italiano', 'Nederlands'].map((name) => ({ value: name.slice(0, 2).toLowerCase(), name })) },
   { kind: 'heading', text: 'What you hear' },
   { kind: 'choice', key: 'sound.friend_volume', label: 'Your friend’s volume', value: '100', options: ['50', '100', '150'].map((v) => ({ value: v, name: `${v}%` })) },
-  { kind: 'number', key: 'comfort.height_cm', label: 'Your height', shown: '170 cm', down: '169', up: null },
+  { kind: 'number', key: 'comfort.height_cm', label: 'Your height', shown: '170 cm', down: '169', up: null, range: { value: 170, min: 100, max: 170, step: 1 } },
   { kind: 'text', key: 'profile.name', label: 'Your name', value: 'Alex', typing: false },
   { kind: 'text', key: 'pc.helper_address', label: 'Helper address', value: 'ws://localhost:1', typing: true },
   { kind: 'action', key: 'sound.restart', label: 'Restart sound', button: 'Restart' },

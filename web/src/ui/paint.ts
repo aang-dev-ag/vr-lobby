@@ -181,7 +181,8 @@ export function paintToggle(ctx: Ctx2D, r: Rect, on: boolean): void {
 }
 
 /** The track of a slider about the height `y`, and its knob at `frac` of the way. */
-export function paintSlider(ctx: Ctx2D, x: number, y: number, w: number, frac: number): void {
+/** `radius`: of its knob. */
+export function paintSlider(ctx: Ctx2D, x: number, y: number, w: number, frac: number, radius = 24): void {
   const knob = x + w * frac;
   roundRect(ctx, x - 6, y - 7, w + 12, 14, 7);
   ctx.fillStyle = PALETTE.track;
@@ -190,7 +191,7 @@ export function paintSlider(ctx: Ctx2D, x: number, y: number, w: number, frac: n
   ctx.fillStyle = PALETTE.accent;
   ctx.fill();
   ctx.beginPath();
-  ctx.arc(knob, y, 24, 0, Math.PI * 2);
+  ctx.arc(knob, y, radius, 0, Math.PI * 2);
   ctx.fillStyle = PALETTE.outline;
   ctx.fill();
 }
