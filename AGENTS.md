@@ -182,9 +182,8 @@ is not a design concern, in code, docs, comments or tool texts.
 Before pushing changes to `main`: run `node scripts/check-hygiene.mjs` from the repo root.
 Before pushing changes to `web/`: `pnpm test && pnpm typecheck && pnpm lint && pnpm check:deps && pnpm build && pnpm check:perf` (run in `web/`).
 Two joined pages, this build against the one before, rooms, reloads, screen sound, the emulated headset and the page
-against the real bridge
-are checked by [`check-two-pages.yml`](.github/workflows/check-two-pages.yml) on every pull request and push; each
-script in `web/scripts/` says at its top how to run it here. The text agents are sent may not grow past
+against the real bridge are checked by [`check-two-pages.yml`](.github/workflows/check-two-pages.yml) on every pull
+request and push; each script in `web/scripts/` says at its top how to run it here. The text agents are sent may not grow past
 [`web/tool-budgets.json`](web/tool-budgets.json): shorten it, or put the manual behind a tool that is asked for it.
 Before pushing changes to `minimal-bridge/`: `cargo clippy --locked --all-targets -- -D warnings && cargo nextest run
 --locked && cargo deny check` (in `minimal-bridge/`; without cargo-nextest, `cargo test --locked`), `node

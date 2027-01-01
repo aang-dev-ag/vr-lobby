@@ -289,10 +289,13 @@ function compare(step, where, was, now) {
   return bad;
 }
 
-/** The middle of the way a driven thing goes, over a little more than one swing. */
-async function middle(page, id) {
+/**
+ * The middle of the way a driven thing goes, over a little more than one swing. A busy machine shows it in few
+ * places: it is looked at for longer where the way is shorter than `known`.
+ */
+async function middle(page, id, known = 0) {
   let [low, high] = [Infinity, -Infinity];
-  for (let i = 0; i < 24; i++) {
+  for (let i = 0; i < 24 || (high - low < known && i < 120); i++) {
     const pos = await call(page, 'pose', id);
     if (!pos) return null;
     const v = pos[DRIVEN[id]];
@@ -385,9 +388,7 @@ async function check(step, was) {
     if (role !== 'host') continue;
     for (const id of Object.keys(DRIVEN)) {
       const before = was.middles[id];
-      let after = await middle(page, id);
-      // A machine that is busy for a moment shows too little of the way: it is looked at once more.
-      if (after && after.swing < before.swing * 0.9) after = await middle(page, id);
+      const after = await middle(page, id, before.swing * 0.9);
       if (!after || Math.abs(after.at - before.at) > 0.03 || after.swing < before.swing / 2) {
         bad++;
         fail(step, `host: "${id}" swings about ${after?.at.toFixed(3)} by ${after?.swing.toFixed(3)}, was about ${before.at.toFixed(3)} by ${before.swing.toFixed(3)}`);
