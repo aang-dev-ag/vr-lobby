@@ -73,7 +73,7 @@ the lobby's records of the new page.
 ## Not done
 
 - A way for a player to make a portal without an agent (a button in the menu's Assets tab).
-- Renaming or deleting a room; a room is emptied with `world_clear` in it.
+- Renaming or deleting a room; a room is emptied with `world_remove` (`all: true`) in it.
 - A backdrop per room, and screens that stay in a room.
 - Players in different rooms at the same time.
 - A fade while the room changes.

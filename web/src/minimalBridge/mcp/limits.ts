@@ -3,7 +3,7 @@
  * Those of the room come from where the page does (world/types.ts and others).
  */
 
-/** UTF-16 code units in one `lobby_say`, as `MAX_SAY_CHARS` of world/agentLink.ts (schema.test.ts holds them equal). */
+/** UTF-16 code units in one `chat_say`, as `MAX_SAY_CHARS` of world/agentLink.ts (schema.test.ts holds them equal). */
 export const MAX_SAY_CHARS = 500;
 /** As `MAX_REQUEST_CHARS` of world/agentLink.ts. */
 export const MAX_REQUEST_CHARS = 100_000;
@@ -11,10 +11,10 @@ export const MAX_REQUEST_CHARS = 100_000;
 export const MAX_MORE_PICTURES = 3;
 /** Player requests that wait for an agent, at most. */
 export const MAX_QUEUED_REQUESTS = 50;
-/** World notices that wait for `world_events`, at most. */
+/** World notices that wait for `world_get_events`, at most. */
 export const MAX_EVENTS = 500;
 export const DEFAULT_EVENTS = 100;
-/** `lobby_next_request` waits this long, in seconds. */
+/** `chat_next` waits this long, in seconds. */
 export const MAX_WAIT_S = 300;
 export const DEFAULT_WAIT_S = 60;
 
@@ -31,12 +31,12 @@ export const AGENT_QUIET_MS = 5 * 60_000;
 export const AGENT_SILENT_MS = 60_000;
 export const RECOUNT_MS = 30_000;
 
-/** How long a task may answer after its player spoke to it, where other agents lead (`lobby_lead`). */
+/** How long a task may answer after its player spoke to it, where other agents lead (`agent_set_lead`). */
 export const REPLY_FOR_MS = 5 * 60_000;
 /** What was said to an agent that has not taken it by then goes to the agents that lead. */
 export const HAND_OVER_AFTER_MS = 60_000;
 export const HAND_OVER_CHECK_MS = 5000;
-/** A note of `lobby_task` is as long as a line of the conversation gets on the page. */
+/** A note of `agent_set_task` is as long as a line of the conversation gets on the page. */
 export const MAX_NOTE_CHARS = 4000;
 export const MAX_THREAD_CHARS = 80;
 

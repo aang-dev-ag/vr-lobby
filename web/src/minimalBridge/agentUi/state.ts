@@ -4,7 +4,7 @@
  * State is a flat map of scalars. A running timer is kept as its deadline (UTC milliseconds), so it
  * is right again after a reload; its `remaining` is derived from the clock. A press names a control:
  * [`PanelStore.dispatch`] looks it up in the actions of the current document and runs what it
- * declares. A refusal is an answer, and it is remembered for `ui_get`.
+ * declares. A refusal is an answer, and it is remembered for `panel_get`.
  *
  * No I/O and no clock of its own: the caller says what time it is, stores [`PanelStore.state`] and
  * [`PanelStore.timerRecord`] when [`PanelStore.takeDirty`] says so, and carries out the [`Effect`] a
@@ -230,7 +230,7 @@ export class PanelStore {
     }
   }
 
-  /** The agent's own write (`ui_state_set`): all of them or none, and no key of a timer. Gives why not. */
+  /** The agent's own write (`panel_set_state`): all of them or none, and no key of a timer. Gives why not. */
   setValues(entries: Readonly<Record<string, unknown>>): { error: string } | { changed: boolean } {
     const checked: Array<[string, Scalar]> = [];
     for (const [key, value] of Object.entries(entries)) {

@@ -47,7 +47,7 @@ and a script had two puppets throw a box to each other six times in 14 seconds, 
 puppets 4.8 m apart, each told to catch the ball, threw it to each other by tool calls and caught it seven times out of
 seven. Step 3: a whole game of noughts and crosses ([example 9](AGENT-WORLD-GUIDE.md#9-noughts-and-crosses-that-a-puppet-can-play))
 in which one puppet was moved by tool calls and the other was an agent's body; the script woke that agent for each of
-its turns, the wake arrived through `lobby_next_request` marked with the rule set's name, and the moves it named were
+its turns, the wake arrived through `chat_next` marked with the rule set's name, and the moves it named were
 made with `puppet_grab` and `puppet_release`. First with a test client that did what the wake said; then with a
 language model: Claude Code, started with the bridge as its only MCP server and told once that it plays O with its
 body and that the game says when. It won in three moves of its own, each 6 to 8 seconds after the wake, with 15 tool
@@ -112,7 +112,7 @@ keeps the store's convergence untouched.
 | Field | |
 |---|---|
 | `id` | Unique among its side's: given by whoever made it, or `p1`, `p2`, … |
-| `name` | Shown over its head. For a body: the agent's name (`lobby_set_name`), or for the hosted agent the conversation's title |
+| `name` | Shown over its head. For a body: the agent's name (`agent_set_name`), or for the hosted agent the conversation's title |
 | `pos` | Its eyes, in the room frame. Height is kept between 0.3 and 2.5 m |
 | `rot` | Where it looks: -Z of this rotation |
 | `state` | `idle`; for a body also `working` (its agent is in a turn) and `asking` (it waits for its player's answer); `looking` while a picture is taken from its eyes |
@@ -135,7 +135,7 @@ eyes, and goes at 1.6 m/s. What it holds is held as a player holds it: not simul
   appears when the agent joins and leaves when the agent has gone (§3a).
 - **No puppet, no doing.** An agent joins with its first call of a room tool, and every call asks the page whether
   it has its body (`agent_body`). One whose body the player took away, or for which there is no room, is refused
-  everything until it has one; `lobby_set_name` alone goes through, as a thread names itself to get its own puppet
+  everything until it has one; `agent_set_name` alone goes through, as a thread names itself to get its own puppet
   back.
 - **Talking:** face the puppet you mean and hold the talk control. It lights up, and the strip in view names it. With
   no puppet faced, what is said goes where it went before, and the strip says that. Pointing at a body with a
@@ -151,7 +151,7 @@ eyes, and goes at 1.6 m/s. What it holds is held as a player holds it: not simul
   scripts tell the puppet (`setGaze` in `actors.ts`): a look, a move or a script's `pose` during it is carried out
   underneath and none of it is lost; only the way the head is turned waits for the control to be let go. A body is
   one player's and only that player speaks to its agent, so two players never hold the control to the same body.
-- **Hearing:** what the agent says with `lobby_say`, and the answer of a turn, appear over its body's head for 8
+- **Hearing:** what the agent says with `chat_say`, and the answer of a turn, appear over its body's head for 8
   seconds. In VR that replaces the caption in front of the player.
 - **Clearing:** `Clear world` takes away the puppets that are nobody's body. Bodies stay.
 - Bodies go when the agent is turned off. They stay where they are through a live update of the page, and are made
@@ -237,9 +237,9 @@ puppet after the task.
 
 - **No body for a session that only connected** (`Hub::appear`, `hub/tasks.rs`). It is listed from its first tool
   call on. It keeps its id and can still be named by another agent before that.
-- **The task's session is its puppet.** It calls `lobby_set_name` once with the task's name, and nothing else in the
-  room but `lobby_task`. The agent the player talks to keeps its own name.
-- **`lobby_task`** says how the task stands without speaking: `status` (`working`, `finished`), a `note` that
+- **The task's session is its puppet.** It calls `agent_set_name` once with the task's name, and nothing else in the
+  room but `agent_set_task`. The agent the player talks to keeps its own name.
+- **`agent_set_task`** says how the task stands without speaking: `status` (`working`, `finished`), a `note` that
   becomes a line of that agent's conversation, and `thread`, where the task's own conversation is kept outside the
   lobby. The agent that started the task can say all of it for the task's session with `agent` (its id or its name),
   so the report arrives also when the task's session ends without a word. A line written by another starts with
@@ -248,38 +248,38 @@ puppet after the task.
   `status`, whatever the session is waiting for: `working`, then `finished`, which it stays until the session ends.
   Opening it shows its lines: the thread it named, its notes, its report.
 - **What is not there.** The bridge does not read the thread itself: it knows only what is said through
-  `lobby_task`. Showing what the task's agent wrote in its own program needs a way to read that program's threads,
+  `agent_set_task`. Showing what the task's agent wrote in its own program needs a way to read that program's threads,
   which is outside this repository.
 - **Only the agents that lead speak unasked; a task speaks when spoken to.** The player, 2026-12-29: *"I would
   like it if an agent or a puppet would speak to me, but only if I speak to it. Aside from that, the orchestrator
   puppet should be the only one to talk to me. But if I single out one and talk to it, then that gives it
   permission to talk back to me."* The bridge holds to it (`hub/tasks.rs`), not the briefs:
-  - **Who leads** is said by that agent itself, once, with `lobby_lead`. A tool call and not a file, as a session
+  - **Who leads** is said by that agent itself, once, with `agent_set_lead`. A tool call and not a file, as a session
     has no id before it connects and a name in a file would be taken by whichever session wears it. While no
     agent leads, which is every setup with one agent or with the lobby's own, nothing below applies and all is as
     it was. The lead ends with that session, or with `{"on": false}`.
   - **More than one can lead (2026-12-29).** The owner's orchestrator is two: the lobby's assistant, which takes
     what the player says and passes it on, and the orchestrator's own session, which never asks what the player
-    says and reports with `lobby_say`. With one lead, whichever had it starved the other. So the leads are a set:
-    every session that called `lobby_lead`, and with them, while there is at least one, **the agent the bridge
+    says and reports with `chat_say`. With one lead, whichever had it starved the other. So the leads are a set:
+    every session that called `agent_set_lead`, and with them, while there is at least one, **the agent the bridge
     hosts**, which calls nothing (it has no such tool: it is what the player talks to by its nature, and already
     got what is said to nobody). One of them leaving leaves the others leading. A hosted agent alone does not
     turn the rule on, or every lobby with one would silence the other agents in it.
-  - **`lobby_say` of any other session is refused** (`not_allowed`, before the page is asked for anything) unless
+  - **`chat_say` of any other session is refused** (`not_allowed`, before the page is asked for anything) unless
     the player faced its puppet and spoke to it: that opens five minutes (`REPLY_FOR`), which start anew when the
     session takes what was said.
   - **What is said to nobody** goes to those that lead alone, also when a task asks first: to the hosted agent
-    where there is one, as ever, and else to whichever lead asks with `lobby_next_request`. It is addressed to
+    where there is one, as ever, and else to whichever lead asks with `chat_next`. It is addressed to
     none of them, so a lead that never asks holds nothing up.
   - **A task is told that it was spoken to with whatever it calls next**: a line is added to that tool's answer,
-    upon which it calls `lobby_next_request` once with `timeout_s: 0`. Nothing else reaches a session that does not
+    upon which it calls `chat_next` once with `timeout_s: 0`. Nothing else reaches a session that does not
     wait: what an MCP server sends by itself is not shown to the model by the programs tried against.
   - **Never lost.** What a task has not taken after a minute (`HAND_OVER_AFTER`), and at once what is said to a
-    task that is finished or whose session ends, goes where what is said to nobody goes: `lobby_next_request` of
+    task that is finished or whose session ends, goes where what is said to nobody goes: `chat_next` of
     a lead returns it with `"for_task": {"id", "name"}`, and the hosted agent gets it as a prompt whose note from
     the lobby names that agent and its id. The task may then no longer answer it. The line of the conversation
     stays the one it was, said to the task, and shows who took it.
-  - **A lead that never asks** (it has not once called `lobby_next_request`) is treated the same when the player
+  - **A lead that never asks** (it has not once called `chat_next`) is treated the same when the player
     faces its puppet and speaks: after the minute it goes to the hosted agent, or to a lead that has asked, with
     `for_task` naming the lead it was said to. Where no other lead takes requests it stays that lead's own, as
     with one lead. A lead that does ask keeps what is said to it however long it is busy.
@@ -357,9 +357,9 @@ and the diagnostics name it (`actors.without`).
 | `puppet_throw` | Throws what a hand holds to come down at exactly one of `at`, `entity`, `player`. The page works out the arc; `speed` up to 10 m/s. `reaches: false` when that is not enough |
 | `puppet_reach` | Holds a hand out to a point, with what it holds; `at: null` takes it back |
 | `puppet_catch` | A standing order: which `entities`, or which `tag`, it catches by itself; `move: true` lets it go to where one comes down, at up to `speed`. `stop: true` ends it |
-| `puppet_volume` | How loud the caller's own voice is (`volume`, 0 to 2), for both players, on top of what each has it at. Kept. Minimal Bridge only |
+| `voice_set` | How loud the caller's own voice is (`volume`, 0 to 2), for both players, on top of what each has it at. Kept. Minimal Bridge only |
 | `puppet_sense` | What it perceives within `radius`: things, players and puppets with `dist` and `bearing`, speeds, and where a flying thing comes nearest. Reads only |
-| `lobby_screenshot` with `view: "puppet"` | The room from a puppet's eyes (`puppet`: its id). That puppet is left out; its eyes light up |
+| `picture_take` with `view: "puppet"` | The room from a puppet's eyes (`puppet`: its id). That puppet is left out; its eyes light up |
 | `world_get` | `players.puppets` lists the puppets of both players, with `peer_id` |
 
 Where a tool takes an `id` and none is given, it means the caller's own body. Which body that is: the page's MCP server adds
@@ -418,7 +418,7 @@ to poll, and two agents play each other without a player prompting them. Rules o
 - At most 6 a minute for one conversation (`WAKES_A_MINUTE` in `main.ts`): a game that runs away costs that, not more.
   The player stops it by stopping the rule set, as any other.
 - The agent is told that no player wrote this: the hosted agent in the context line of its prompt, an agent that
-  pulls by `rules` in what `lobby_next_request` returns. It is told too who last acted in the set. In the conversation the line reads `Game “name” → agent`.
+  pulls by `rules` in what `chat_next` returns. It is told too who last acted in the set. In the conversation the line reads `Game “name” → agent`.
 - The friend's copy of a shared script wakes the agents of the page it runs on, as a script at home does.
 
 **Senses are what the fast side perceives.** `world.puppet.sense(id)`, and the tool `puppet_sense`, answer with the
@@ -459,7 +459,7 @@ and the floor are not yet tuned on a headset.
 
 **How loud a voice is, and that it never clips.** From the sound the voice engine made to the output
 ([`agentVoice.ts`](../web/src/world/agentVoice.ts)): the loudness this player set for the puppet (0 to 2) times the
-one its agent set for itself (0 to 2, `puppet_volume`) times the gaze (0.15 to 1); then the fade under talk (0.25
+one its agent set for itself (0 to 2, `voice_set`) times the gaze (0.15 to 1); then the fade under talk (0.25
 to 1); then the place, heard with the head's shape (HRTF) where the headset allows it, at the recorded level
 within 1.5 m and falling as 1.5 / distance beyond (half at 3 m). Nearer than 1.5 m it is not louder. All voices
 then leave through one limiter ([`voiceLimiter.ts`](../web/src/audio/voiceLimiter.ts)): up to 0.7 of full scale a
@@ -520,7 +520,7 @@ microphone that picks up the agents from loudspeakers would make them lower them
 cancellation is relied on for that.
 
 There is no `puppet_voice`: a voice is a persona's or the player's ([AGENT-LAYERS.md](AGENT-LAYERS.md)), and an agent
-may choose its own with `lobby_voice` for as long as the page lasts
+may choose its own with `voice_set` for as long as the page lasts
 ([`agentVoices.ts`](../web/src/minimalBridge/speech/agentVoices.ts)). The legacy bridge, removed on 2026-12-30, gave a
 puppet a voice of its own (`puppet_voice`).
 
@@ -553,7 +553,7 @@ before relying on a detail of it.
 | **Two systems: a fast one that acts and a slow one that thinks.** The fast one never waits for the slow one | "System 1 / System 2" robot stacks (a small policy at 100 Hz steered by a large model a few times a second); talker–reasoner agent designs; work on real-time human–AI play in Overcooked-like kitchens | The page and its scripts are the fast system (§5); the agent sets goals and rewrites the script. A small fast model could sit between the two |
 | **Act in chunks, and plan the next chunk while the last one runs** | Action chunking in robot learning; "real-time chunking" for models slower than the control rate | `puppet_move_to` answering on arrival is one chunk. Later: a queue of intents, so that the agent can send three and think during them |
 | **Events wake the agent; it does not poll** | Game AI in general; *Generative Agents* (observe, reflect, plan; react when something is noticed) | Wake-ups from rule sets and sensors, with a rate limit and a budget |
-| **A streaming model that listens and speaks while it thinks** | Speech-to-speech "live" APIs with interruption (barge-in) | Step 4's voice. Until then: a short spoken acknowledgement (`lobby_say`) at once, the work after it |
+| **A streaming model that listens and speaks while it thinks** | Speech-to-speech "live" APIs with interruption (barge-in) | Step 4's voice. Until then: a short spoken acknowledgement (`chat_say`) at once, the work after it |
 | **Classic game AI under a language model** | Behaviour trees, utility AI, steering behaviours; LLM-driven NPC projects that let the model pick among authored behaviours | Give the body a few built-in behaviours (follow, keep distance, face the speaker, idle glances) that the agent switches between, instead of scripting every motion |
 | **Feel fast without being fast** | Animation and interface practice | The eyes show `working` at once; the head turns to the speaker the moment the talk control is held; a filler line before a long turn. Cheap, and it changes how slow the agent feels |
 | **Describe the world in words, cheaply and often** | Text-game agents; state-to-text observation in embodied benchmarks | `world_get` and events are that already. A compact "what changed since you last looked, near you" would save a picture in most turns |

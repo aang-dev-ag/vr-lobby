@@ -26,7 +26,7 @@ export interface Talkable {
   home?: string;
   /** Optional `#rrggbb` shell colour for its puppet. */
   color?: string;
-  /** It said that the task it was there for is done (`lobby_task`): its puppet stays until its session ends. */
+  /** It said that the task it was there for is done (`agent_set_task`): its puppet stays until its session ends. */
   finished?: true;
   /** The puppet of a T3 Code thread. */
   thread?: true;

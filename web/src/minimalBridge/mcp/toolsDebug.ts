@@ -1,5 +1,5 @@
 /**
- * `lobby_debug`: how the page is now and what happened in it lately (diag/debugLog.ts), for a coding agent that
+ * `debug_get`: how the page is now and what happened in it lately (diag/debugLog.ts), for a coding agent that
  * looks into a surprise. Only an agent that connected by itself is offered it: a session with a `?tag=` is one
  * the page started, the hosted agent's or a persona's, which is there to play and not to debug the page.
  *
@@ -20,17 +20,16 @@ const MAX_RECORDS = 60;
 const MAX_FORGOTTEN = 100;
 
 export const DEBUG_TOOL: McpToolDefinition = {
-  name: 'lobby_debug',
+  name: 'debug_get',
   description:
-    'For a coding agent that looks into how the lobby page behaves; it changes nothing and puts no puppet of you into the room. Gives a snapshot (build, open and kept conversations, agents, puppets and which agent each is the body of, and under room how many entities were found with nothing but an id since the page loaded: refused, dropped, repaired, replaced and the latest of them, all zero when the room is kept as it should be) and the latest events (bodies and puppets made, waiting and removed with the reason, conversations opened and closed, agent processes, persona delete and reset, room.shell for each such entity). Holds ids, names and states only, never what was said.',
+    'For a coding agent that looks into how the lobby page behaves: a snapshot (build, conversations, agents, bodies, puppets, entities that were found broken) and the latest events. Ids, names and states only; it changes nothing.',
   inputSchema: {
     type: 'object',
     properties: {
-      since: { type: 'integer', minimum: 0, description: 'The "next" of an earlier answer: only events after it, oldest first. Left out: the newest.' },
-      limit: { type: 'integer', minimum: 1, maximum: MAX_EVENTS, description: `How many events at most; ${DEFAULT_EVENTS} when left out.` },
-      snapshot: { type: 'boolean', description: 'false: events only.' },
+      since: { type: 'integer', minimum: 0, description: 'The "next" of an earlier answer' },
+      limit: { type: 'integer', minimum: 1, maximum: MAX_EVENTS, default: DEFAULT_EVENTS },
+      snapshot: { type: 'boolean', default: true },
     },
-    additionalProperties: false,
   },
 };
 

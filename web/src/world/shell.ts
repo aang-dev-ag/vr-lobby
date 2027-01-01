@@ -7,7 +7,7 @@
  * it came back with every reload, on either page. Nothing makes one any more; this is for those that are
  * stored already, for a friend's page from before, and so that a new way to make one is seen at once.
  *
- * Every find is counted and logged here, where `lobby_debug` reads it (diag/debugLog.ts, view `room`).
+ * Every find is counted and logged here, where `debug_get` reads it (diag/debugLog.ts, view `room`).
  */
 import { debugEvent, provideDebugView } from '../diag/debugLog.ts';
 import type { WorldEntity } from './types.ts';

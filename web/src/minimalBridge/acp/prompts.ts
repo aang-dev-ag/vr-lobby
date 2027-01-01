@@ -4,6 +4,7 @@
  * tells what was said before.
  */
 import type { McpIngressManifest } from '../wire.ts';
+import { withCurrentTools } from '../mcp/oldNames.ts';
 import { HOSTED_TURN, OWNER, PANEL, REUSE } from '../mcp/instructions.ts';
 import { ROOM_SERVER } from './permissions.ts';
 import { playerName, playerTitle, type PlayerSide } from '../../ui/guest.ts';
@@ -14,7 +15,7 @@ const OPENING = 'You are hosted in a VR lobby: a small room two people share.';
 export const FIRST_PROMPT_END = "The player's first request:";
 
 const FIRST_PROMPT = `${OWNER} This directory is your workspace.
-You change the room itself with the tools of the MCP server ${ROOM_SERVER} (world_*, rules_*, lobby_*). ${PANEL}
+You change the room itself with the tools of the MCP server ${ROOM_SERVER} (world_*, window_*, rules_*, puppet_*, picture_*, chat_say; help_read has their manuals). ${PANEL}
 ${REUSE}
 ${HOSTED_TURN}`;
 
@@ -44,7 +45,8 @@ export function alsoTold(introduction: string, more: string): string {
  */
 export function introductionOf(persona: { name: string; instructions: string } | undefined, told: string): string | undefined {
   const own = persona ? personaPrompt(persona.name, persona.instructions) : undefined;
-  return told === '' ? own : alsoTold(own ?? firstPrompt(), told);
+  const said = told === '' ? own : alsoTold(own ?? firstPrompt(), told);
+  return said === undefined ? undefined : withCurrentTools(said);
 }
 
 export interface WakeContext {
@@ -115,7 +117,7 @@ export function withContext(text: string, context: string): string {
   return context ? `${text}\n\n${context}` : text;
 }
 
-/** For what the player said to the puppet of another agent, which is handed to the hosted one as one that leads (`lobby_lead`). */
+/** For what the player said to the puppet of another agent, which is handed to the hosted one as one that leads (`agent_set_lead`). */
 export function handedOverNote(from: { id: string; name: string }): string {
   return `This was said facing the puppet of the agent "${from.name}" (id ${from.id}), and it is handed to you instead: that agent does not listen for what the players say, has finished or has ended. Deal with it as the one that leads: answer whoever said it, or pass it on to that agent or to whoever runs it.`;
 }

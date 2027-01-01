@@ -2,7 +2,7 @@
  * What an agent is sent before it does anything: every tool's name, description and schema, and the room's
  * instructions. It is paid for in each conversation, so `web/tool-budgets.json` holds the most it may be.
  * Lower a number when the text gets shorter. A manual belongs behind a tool that is asked for it, as
- * `window_help` and `ui_recipes` do, not in a description.
+ * `help_read` and `panel_help` do, not in a description.
  */
 import { describe, expect, it } from 'vitest';
 import budget from '../../../tool-budgets.json';
@@ -26,8 +26,7 @@ const ALL: readonly McpToolDefinition[] = [
   ...SETTINGS_TOOLS,
   DEBUG_TOOL,
 ];
-const chars = (tool: McpToolDefinition): number => JSON.stringify(tool).length;
-const over: Record<string, number> = budget.overToolMax;
+const chars = ({ name, description, inputSchema }: McpToolDefinition): number => JSON.stringify({ name, description, inputSchema }).length;
 
 describe('the text agents are sent', () => {
   it('has no two tools of one name', () => {
@@ -38,15 +37,8 @@ describe('the text agents are sent', () => {
     expect(ALL.reduce((sum, tool) => sum + chars(tool), 0)).toBeLessThanOrEqual(budget.allToolsCharsMax);
   });
 
-  it.each(ALL.map((tool) => [tool.name, tool] as const))('%s stays within the budget for one tool', (name, tool) => {
-    expect(chars(tool)).toBeLessThanOrEqual(over[name] ?? budget.toolCharsMax);
-  });
-
-  it('lists as over the limit only tools that are', () => {
-    for (const name of Object.keys(over)) {
-      const tool = ALL.find((t) => t.name === name);
-      expect(tool && chars(tool) > budget.toolCharsMax, name).toBe(true);
-    }
+  it.each(ALL.map((tool) => [tool.name, tool] as const))('%s stays within the budget for one tool', (_, tool) => {
+    expect(chars(tool)).toBeLessThanOrEqual(budget.toolCharsMax);
   });
 
   it('keeps the instructions within the budget', () => {

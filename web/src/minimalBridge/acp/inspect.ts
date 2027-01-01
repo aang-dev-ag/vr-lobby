@@ -27,7 +27,7 @@ export interface AgentSetupOptions {
 
 const roomNames = (): string[] => [
   ...new Set([
-    ...ROOM_TOOLS.map((t) => t.name).filter((n) => n !== 'lobby_next_request' && !NOT_HOSTED.includes(n)),
+    ...ROOM_TOOLS.map((t) => t.name).filter((n) => !NOT_HOSTED.includes(n)),
     ...UI_TOOLS.map((t) => t.name),
     ...memoryToolNames(),
     ...wakeToolNames(),

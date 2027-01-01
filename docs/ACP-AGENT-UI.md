@@ -4,7 +4,7 @@
 > planned was first built in a bridge (the Node `tools/lobby-bridge/`, then the Rust `bridge/`; both are removed).
 > Now the page is the host: `web/src/minimalBridge/acp/` runs the agent over ACP through the
 > [Minimal Bridge](MINIMAL-BRIDGE-PLAN.md), which only starts the program and forwards its lines, and
-> `web/src/minimalBridge/agentUi/` keeps the panel, which the agent writes with `ui_*` tools instead of files.
+> `web/src/minimalBridge/agentUi/` keeps the panel, which the agent writes with `panel_*` tools instead of files.
 > So "the bridge" below, as ACP host and as host of the panel, is now the page. The handoff to Claude Desktop is
 > gone, and so is the native Frame client that M4 was for. Contract: [protocol/agent-ui.md](../protocol/agent-ui.md).
 > Setting it up: [minimal-bridge/README.md](../minimal-bridge/README.md).
@@ -28,12 +28,12 @@ Decisions taken since:
 - **A busy agent makes requests wait.** What the player types or says meanwhile is kept (at most 20) and becomes a turn of its own, in order, when the agent is idle; Stop ends the running turn only (§6.3). Until 2026-12-27 such a request was refused and marked `undelivered`, which lost spoken commands. A `prompt` button of the panel is still refused while busy.
 - **A new prompt keeps a pending change.** Prompts are never blocked by one. Undo restores files, not state (§7.6).
 - **`action` objects stay in the panel document** the client gets; it ignores them and sends node ids. The bridge runs only what its own copy declares.
-- **The panel is private** to its player, and so is `ui_screenshot`: an MCP tool, not an op of `/api/`.
-- **The agent keeps the name it was started with**: its own MCP session has no `lobby_set_name`, as the name stands in the host's part of the panel. That session is known by a random value in the `/mcp` address it is given, and does not count as a second agent.
-- **`ui_check` and `ui_screenshot` exist only in the hosted agent's own MCP session**, as `/mcp` is open to every local program. The random value is not on a command line: the stdio shim gets it in its environment.
+- **The panel is private** to its player, and so is `panel_take_picture`: an MCP tool, not an op of `/api/`.
+- **The agent keeps the name it was started with**: its own MCP session has no `agent_set_name`, as the name stands in the host's part of the panel. That session is known by a random value in the `/mcp` address it is given, and does not count as a second agent.
+- **`ui_check` and `panel_take_picture` exist only in the hosted agent's own MCP session**, as `/mcp` is open to every local program. The random value is not on a command line: the stdio shim gets it in its environment.
 - **The permission classifier fails closed** (§6.4): edits in `ui/` and reads in the workspace are allowed without asking only if every field of the call is on a short list in `src/acp/permissions.js`.
 - **`fs/write_text_file` writes only below `ui/`** (§6.5), only during a turn that was not stopped, and up to 2 MiB in all. A coding CLI may load settings from other files of its working directory.
-- **An answer becomes a caption** unless the agent called `lobby_say` in that turn, was stopped or failed.
+- **An answer becomes a caption** unless the agent called `chat_say` in that turn, was stopped or failed.
 - **The session is loaded again** (§6.2) if the agent advertises `loadSession`: its id is kept in `.session.json` in the workspace, from the first prompt that was answered. One attempt per start, 30 s at most, then a fresh session; what the agent replays is dropped. If the agent dies of it, it is started once more without. `session/resume` is not used.
 - **An agent that ended comes back only by the player** (§6.6): `agent_restart`, or a request, which becomes the first prompt. After two failed restarts within a minute, only `agent_restart`.
 - **The agent is kept in a mode that asks** (§6.4), by the owner's decision: `src/acp/modes.js` tells asking modes from others and fails closed, `host.js` sets one after `session/new` and `session/load` and whenever the agent reports another, and gives the agent up if it cannot. Both forms of ACP v1 are used, `modes` and the config option of the category `mode`. `plan` counts as neither, since an agent in it cannot build.
@@ -87,7 +87,7 @@ The design steals the *principles* of [kunchenguid/baby-menu](https://github.com
 ## 1. Recommendation (short version)
 
 - **Put the ACP client in `tools/lobby-bridge/`** (the existing Node program on the player's PC). The bridge already owns the PC-side session, the pairing token, speech transcription and the MCP tool server. It launches the agent subprocess, runs `initialize → session/new → session/prompt`, streams `session/update` back to the page, and answers `session/request_permission` and `fs/*`. VR clients stay thin WebSocket clients of the bridge; they never speak ACP themselves.
-- **Keep MCP for what it already does.** `session/new` takes `mcpServers`; the bridge attaches its own MCP server so the ACP agent automatically gets `world_spawn`, `world_update`, `rules_load`, `lobby_screenshot`, speech, etc. ACP carries the conversation and authority; MCP carries the room tools.
+- **Keep MCP for what it already does.** `session/new` takes `mcpServers`; the bridge attaches its own MCP server so the ACP agent automatically gets `world_spawn`, `world_update`, `rules_load`, `picture_take`, speech, etc. ACP carries the conversation and authority; MCP carries the room tools.
 - **The agent's UI is data, not code.** The agent edits JSON files in a small workspace (`ui/layout.json`, `ui/widgets/<id>.json`) plus reads bundled recipes. The bridge validates and composes them into one `PanelDoc`, then pushes it to the player's client. The web client renders it on a `Canvas2D` texture (Three.js mesh in VR); the native client renders the same document with the existing `vr-lobby-ui` canvas (`tiny-skia` + `fontdue`) and `LobbyDrawer`-style quad. No agent JavaScript runs in either renderer, and nothing new crosses the peer-to-peer wire in v1.
 - **Borrow baby-menu's whole loop:** workspace-owned edits → live hot-mount → per-turn snapshot → **diff-derived Keep / Undo** in host-owned chrome → host-owned state, timers and capabilities → recipes as specs → the agent verifies its work by looking at the rendered result.
 - **Private by default.** The panel belongs to the player whose agent authored it, like baby-menu's tray popover and like the existing `Userspace` vs `Worldspace` split in [research 02](research/02-prior-art-and-inspiration.md). Promoting a panel to a shared world object is a later, additive step.
@@ -149,7 +149,7 @@ ACP's trust model is explicit and matters for our design:
 
 | Piece | Where | What it gives us | Gap for this plan |
 |---|---|---|---|
-| **Bridge** | Retired Node bridge (`tools/lobby-bridge/src/bridge.js`, removed) | Node ≥20.3, loopback-only (`127.0.0.1`), token-paired `/page` WebSocket, MCP `/mcp` (Streamable HTTP or `--stdio`), plain HTTP `/api`, `RequestQueue` that MCP agents pull with `lobby_next_request`, speech → request via `--stt-cmd`/`--stt-url`, captions via `lobby_say`. One page at a time. | No ACP client, no agent process launched by the bridge, no file workspace, no host state/timers, no UI document or events. Requests are pull-only; the bridge cannot start an agent turn itself (noted as an open item in [AGENT-WORLD.md](AGENT-WORLD.md) §9). |
+| **Bridge** | Retired Node bridge (`tools/lobby-bridge/src/bridge.js`, removed) | Node ≥20.3, loopback-only (`127.0.0.1`), token-paired `/page` WebSocket, MCP `/mcp` (Streamable HTTP or `--stdio`), plain HTTP `/api`, `RequestQueue` that MCP agents pull with `chat_next`, speech → request via `--stt-cmd`/`--stt-url`, captions via `chat_say`. One page at a time. | No ACP client, no agent process launched by the bridge, no file workspace, no host state/timers, no UI document or events. Requests are pull-only; the bridge cannot start an agent turn itself (noted as an open item in [AGENT-WORLD.md](AGENT-WORLD.md) §9). |
 | **Web client** | [`web/src/world/agentLink.ts`](../web/src/world/agentLink.ts), `web/src/main.ts`, `web/src/world/captionPanel.ts`, `web/src/xr/wristMenu.ts`, `web/src/scene/lobbyScene.ts` | Bridge ops on `WorldStore`, typed `PageOps`/`BridgeMessage`/`PageMessage`; VR-visible surfaces built as Three.js meshes with `CanvasTexture` (`WristMenu` 960×1056, `CaptionPanel`, talk indicator, world labels); ray/pinch hit-testing in `LobbyScene`; HTML drawers exist only in flatscreen (`index.html`: `ai-drawer`, etc.). | No ACP chat stream, permission modal, host-state panel or agent-authored UI surface. VR cannot see the HTML `ai-drawer`. |
 
 Two existing invariants to preserve:
@@ -175,7 +175,7 @@ Two existing invariants to preserve:
     │                 session/request_permission → host modal in VR → answer
     │                 fs/read_text_file + fs/write_text_file scoped to workspace
     ├─ UiWorkspace    ui/layout.json + ui/widgets/*.json; watcher; validator; composer → PanelDoc
-    │                 per-turn snapshot; diff; Keep/Undo; ui_check / ui_screenshot tools
+    │                 per-turn snapshot; diff; Keep/Undo; ui_check / panel_take_picture tools
     ├─ UiRuntime      validated actions → host capabilities; state store; host-owned timers
     └─ existing MCP server (/mcp + new stdio shim) ── world ops, speech, screenshots, rules
                     │
@@ -190,7 +190,7 @@ Key ownership decisions:
 1. **The bridge owns the ACP connection, composition, state, timers, snapshots and capabilities.** Like baby-menu's main process, it is the only component that touches the agent, the filesystem or privileged operations.
 2. **The clients own only rendering, hit-testing and input capture.** A client sends `{widget, node, value}`; the bridge looks up the node's declared action in the current composed doc (clients never send capability names or arbitrary ops), checks limits, runs it, and pushes a new state snapshot.
 3. **One ACP session and one agent-authored panel per player in v1.** It was private to that player; since 2026-12-30 the friend sees a picture of it and presses that (§8.3), and receives none of its code or data.
-4. **ACP host is opt-in.** Without `--acp-agent` (or the drawer setting) the bridge stays exactly as it is today: MCP-only, pull loop. When an ACP host is active, player prompts go to `session/prompt` instead of `RequestQueue`; `lobby_next_request` is no longer needed by that agent (the seeded `AGENTS.md` and first prompt say so), though MCP-only scripts remain compatible in bridge-only mode.
+4. **ACP host is opt-in.** Without `--acp-agent` (or the drawer setting) the bridge stays exactly as it is today: MCP-only, pull loop. When an ACP host is active, player prompts go to `session/prompt` instead of `RequestQueue`; `chat_next` is no longer needed by that agent (the seeded `AGENTS.md` and first prompt say so), though MCP-only scripts remain compatible in bridge-only mode.
 
 ---
 
@@ -212,7 +212,7 @@ Key ownership decisions:
   - All agents must support **stdio** MCP, so add a thin mode to the bridge binary *(built as a program of its own, `bin/lobby-bridge-mcp-stdio.js`)*: `lobby-bridge --mcp-stdio --url http://127.0.0.1:<port>/mcp` that is an MCP stdio proxy to the running bridge's Streamable HTTP endpoint. `session/new` passes `{name: 'vr-lobby', command: process.execPath, args: [bridgeBin, '--mcp-stdio', ...], env: [...]}`.
   - If the agent advertises `agentCapabilities.mcpCapabilities.http`, pass `{type: 'http', name: 'vr-lobby', url: 'http://127.0.0.1:<port>/mcp', headers: []}` directly and skip the shim. *(Built: `?acp=<random>` is part of this url; the shim gets it as `LOBBY_MCP_QUERY` in `env`.)*
 - **Session persistence:** remember the session id and whether the agent supports `loadSession`/`session/resume`. If it does, reopen the same session on bridge restart; if not (most bundled adapters in baby-menu mint fresh sessions), start a fresh session cleanly and rebuild the conversation instructions from `AGENTS.md`/onboarding prompt. Never silently retry into a loop: one retry max on resume failure, then fresh. *(Built 2026-12-29: every conversation that was open is open again after a restart; those not in front start no process until chosen.)*
-- **Onboarding:** seed the workspace `AGENTS.md`, `recipes/`, and an empty `ui/` on first run (managed defaults refreshed on start, user/agent widgets never deleted — baby-menu's seeding rule). The first prompt of a fresh session states: edit only this workspace, the UI contract lives in `AGENTS.md`, read the matching recipe, use `ui_check`/`ui_screenshot` to verify, and that player requests arrive as ACP prompts. Do not depend on an agent's `systemPrompt` capability; it is optional in ACP and many agents read cwd `AGENTS.md` anyway.
+- **Onboarding:** seed the workspace `AGENTS.md`, `recipes/`, and an empty `ui/` on first run (managed defaults refreshed on start, user/agent widgets never deleted — baby-menu's seeding rule). The first prompt of a fresh session states: edit only this workspace, the UI contract lives in `AGENTS.md`, read the matching recipe, use `ui_check`/`panel_take_picture` to verify, and that player requests arrive as ACP prompts. Do not depend on an agent's `systemPrompt` capability; it is optional in ACP and many agents read cwd `AGENTS.md` anyway.
 
 ### 6.3 Prompt routing and updates
 
@@ -222,7 +222,7 @@ Key ownership decisions:
 
 | ACP `session/update` | Where it appears |
 |---|---|
-| `agent_message_chunk` | Streaming transcript in the AI drawer / host chrome; on `end_turn` the final text may also become a short caption (≤500 chars, same as `lobby_say`). |
+| `agent_message_chunk` | Streaming transcript in the AI drawer / host chrome; on `end_turn` the final text may also become a short caption (≤500 chars, same as `chat_say`). |
 | `agent_thought_chunk` | Optional dim status line; not persisted in history. |
 | `tool_call`, `tool_call_update` | Compact activity line: title, kind, status; `locations` shown relative to workspace; diffs not used to infer Keep/Undo labels (the real file diff is). |
 | `plan`, `plan_update`, `plan_removed` | Optional checklist in host chrome (advertise capability only if we render it). |
@@ -353,9 +353,9 @@ Proposed v1 vocabulary (keep it closed; extend only with recipes + both renderer
 
 ### 7.5 Recipes and `AGENTS.md`
 
-- `recipes/*.md` are self-contained specs seeded read-only, baby-menu style: capability statement, exact JSON shape, binding/action examples, host limits, error/stale handling, and **acceptance checks** including "run `ui_check` and `ui_screenshot` after writing; confirm the rendered values match the state you expect".
+- `recipes/*.md` are self-contained specs seeded read-only, baby-menu style: capability statement, exact JSON shape, binding/action examples, host limits, error/stale handling, and **acceptance checks** including "run `ui_check` and `panel_take_picture` after writing; confirm the rendered values match the state you expect".
 - Suggested starter recipes: `countdown.md` (timer + progress), `counter.md` (state add/reset + button/toggle), `scoreboard.md` (state + prompt/world.invoke, optional), `soundboard.md` (buttons invoking `world.invoke` `play_sound` on existing entities), `world-buttons.md` (spawn/update/remove/ rules), `status-monitor.md` (host state + timer/platform data if a capability exists).
-- `AGENTS.md` tells the agent: work only in `ui/`; read the recipe first; never put secrets in state; do not write HTML/JS/CSS; use only the documented tokens/nodes/actions; use `ui_check` and `ui_screenshot` to verify before reporting done; one change at a time; the host chrome (permissions, Keep/Undo, Stop) is not yours.
+- `AGENTS.md` tells the agent: work only in `ui/`; read the recipe first; never put secrets in state; do not write HTML/JS/CSS; use only the documented tokens/nodes/actions; use `ui_check` and `panel_take_picture` to verify before reporting done; one change at a time; the host chrome (permissions, Keep/Undo, Stop) is not yours.
 
 ### 7.6 Live reload, validation and change sessions
 
@@ -365,8 +365,8 @@ Proposed v1 vocabulary (keep it closed; extend only with recipes + both renderer
 - **Keep** clears the pending snapshot; **Undo** restores the pre-turn tree atomically (write files, remove created ones, keep the workspace directory) and republishes the prior doc (if the workspace is a git repo owned by the user, never touch `.git`, matching baby-menu's snapshot safety). A pending change stays until Keep, Undo, or the next prompt (which implicitly keeps it and snapshots from the current state) — or, more strictly, block new prompts until resolved; pick in M3 *(picked: the next prompt keeps it)*. Keep the mechanics identical for both clients because both only see host events.
 - **Agent verification tools (new MCP tools, visible to the hosted ACP agent via `mcpServers`, and to no other MCP client):**
   - `ui_check` → `{ ok, errors, warnings, widgets, node_count, limits }` validates the workspace now and returns the composed summary; does not need a page.
-  - `ui_screenshot` → asks the connected page to render the panel and return a PNG/JPEG (256–1024 px wide, rate-limited, owner-only). Web: draw the panel canvas and `toBlob`. Include a `ui_check`-style state summary alongside it so the agent can compare pixels with values. This is the VR equivalent of the agent looking at the widget in the tray popover, and it is why the panel renderer must be deterministic from the doc + state.
-  - Existing `lobby_screenshot` keeps showing the room only (no panel, like captions are omitted today); `ui_screenshot` is the way to see the panel.
+  - `panel_take_picture` → asks the connected page to render the panel and return a PNG/JPEG (256–1024 px wide, rate-limited, owner-only). Web: draw the panel canvas and `toBlob`. Include a `ui_check`-style state summary alongside it so the agent can compare pixels with values. This is the VR equivalent of the agent looking at the widget in the tray popover, and it is why the panel renderer must be deterministic from the doc + state.
+  - Existing `picture_take` keeps showing the room only (no panel, like captions are omitted today); `panel_take_picture` is the way to see the panel.
 
 ---
 
@@ -391,7 +391,7 @@ that agent's body ([EMBODIED-AGENTS.md §3b](EMBODIED-AGENTS.md)).
 ### 8.3 Privacy and screenshots
 
 - **Both players see the panel** (changed 2026-12-30: the two trust each other; it was owner-local in v1). The friend is shown a picture of it and presses that, until the owner switches Shared off. Permission questions and the permission mode are the owner's to press. The panel document and state stay on the owner's side; nothing but the picture and the friend's presses crosses.
-- **Room screenshots** (`lobby_screenshot`) omit captions/wrist menu; keep omitting the agent panel so the agent sees the room, not its own surface. `ui_screenshot` returns only the owner's panel surface, and its count is shown in the drawer next to room screenshot counts (consent already established by turning the agent/ACP host on).
+- **Room screenshots** (`picture_take`) omit captions/wrist menu; keep omitting the agent panel so the agent sees the room, not its own surface. `panel_take_picture` returns only the owner's panel surface, and its count is shown in the drawer next to room screenshot counts (consent already established by turning the agent/ACP host on).
 - **Agent-authored text** is untrusted: rendered as plain text (or a tightly whitelisted Markdown subset — no HTML, no scripts, no auto-fetched images/links), truncated, with bidi/zero-width/control characters stripped or revealed. Images only by uploaded asset hash, never remote URLs (`Data crosses the wire, code does not`).
 
 ### 8.4 Legibility and performance
@@ -423,11 +423,11 @@ Following the existing style (definitions in `tools/lobby-bridge/src/protocol.js
 | `permission_answer` | `{ id, optionId? }` (`optionId` omitted = cancelled) | Answer a pending `session/request_permission`. |
 | `change_action` | `{ action: 'keep' \| 'undo' }` | Resolve the pending change session. |
 
-Existing `request`, `speech`, `world` events and `lobby_next_request` stay unchanged; when ACP is active, `request`/speech route into `session/prompt` instead of `RequestQueue`.
+Existing `request`, `speech`, `world` events and `chat_next` stay unchanged; when ACP is active, `request`/speech route into `session/prompt` instead of `RequestQueue`.
 
 **Bridge → page ops (new, using the existing request/reply path):**
 
-- `ui_screenshot`: `{ width? }` → `{ mime, data_b64, width, height }` (the page draws its current panel canvas; used only by `ui_screenshot` MCP tool).
+- `panel_take_picture`: `{ width? }` → `{ mime, data_b64, width, height }` (the page draws its current panel canvas; used only by `panel_take_picture` MCP tool).
 
 ---
 
@@ -442,7 +442,7 @@ Existing `request`, `speech`, `world` events and `lobby_next_request` stay uncha
 | Agent UI → host actions | Clients send only node ids; bridge maps to declared actions and runs a fixed capability allowlist with args validated + rate-limited; no arbitrary ops, no shell, no file reads; state plaintext, no secrets. |
 | Permission prompts | Host-owned chrome outside the agent viewport; edits in `ui/` and reads in the workspace auto-allowed by default if understood in full, everything else asks in VR; no auto-allow from agent prose; pending requests never silently approved. |
 | Friend / room → agent | Same trust model as existing Agent World: friend-authored labels/entities/pictures are content, not instructions; our panel edits are revertible and capabilities are explicit. Prompt injection remains a model-level risk (existing §12 caveat). |
-| Privacy | The friend sees the panel's picture and presses it (§8.3); permission questions are the owner's. Room screenshots exclude the panel; `ui_screenshot` is owner-only and counted, and `ui_*` tools exist only for the hosted agent's own MCP session. |
+| Privacy | The friend sees the panel's picture and presses it (§8.3); permission questions are the owner's. Room screenshots exclude the panel; `panel_take_picture` is owner-only and counted, and `panel_*` tools exist only for the hosted agent's own MCP session. |
 | Failure containment | Invalid doc keeps last good panel; missing doc shows host fallback; action/timer errors logged, not fatal; agent crash/exit surfaces bounded error and can restart; orphan child cleaned up on bridge exit. |
 
 Not protected against: a malicious agent binary itself, OS-level escape by an agent that ignores ACP permissions, or flaws in browser/GUI decoders. Those match the existing residual-risk list in [AGENT-WORLD.md](AGENT-WORLD.md) §12.
@@ -480,8 +480,8 @@ Each milestone ends with something visible in the room and tests that run withou
 
 ### M2 — Declarative UI contract + web renderer + VR panel
 - `protocol/agent-ui.md` + schema + test vectors; workspace seeding (`AGENTS.md`, `recipes/`) and watcher/composer/validator; `PanelDoc` events; `ui_input` action dispatch (timer/state first); `ui_check` MCP tool.
-- Web: layout/measure/render to canvas; host chrome (title/status/Keep-Undo placeholder/Stop/permission modal/error footer); `AgentPanel` Three.js mesh in VR with ray/pinch hit-testing; drawer/AI tab + wrist menu entry; `ui_screenshot` op/tool (web) and renderer tests with vectors.
-- Package: first recipes (`countdown`, `counter`, `world-buttons`) and an ACP agent run that creates a widget from a spoken request, hot-swaps it live, and verifies with `ui_check`/`ui_screenshot`.
+- Web: layout/measure/render to canvas; host chrome (title/status/Keep-Undo placeholder/Stop/permission modal/error footer); `AgentPanel` Three.js mesh in VR with ray/pinch hit-testing; drawer/AI tab + wrist menu entry; `panel_take_picture` op/tool (web) and renderer tests with vectors.
+- Package: first recipes (`countdown`, `counter`, `world-buttons`) and an ACP agent run that creates a widget from a spoken request, hot-swaps it live, and verifies with `ui_check`/`panel_take_picture`.
 - **Exit:** in headless Chromium + IWER (two tabs), asking for "a countdown timer with start and reset" produces a panel visible in VR, buttons drive host timers/state, speech and typed prompts work, and the friend receives nothing.
 
 ### M3 — Change sessions, Keep/Undo, richer host runtime

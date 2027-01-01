@@ -121,12 +121,12 @@ describe('what needs no question', () => {
     const known = new Set([...[...ROOM_TOOLS, ...UI_TOOLS, ...SETTINGS_TOOLS].map((t) => t.name), ...memoryToolNames(), ...wakeToolNames()]);
     for (const tool of UNASKED_ROOM_TOOLS) expect(known.has(tool), `unknown tool in UNASKED_ROOM_TOOLS: ${tool}`).toBe(true);
     for (const tool of UI_TOOLS) expect(auto(call(tool.name, 'dynamic')), tool.name).toBe(true);
-    for (const tool of ['world_upload_asset', 'behavior_save', 'behavior_remove', 'puppet_spawn', 'puppet_move_to']) {
+    for (const tool of ['asset_upload', 'behavior_save', 'behavior_remove', 'puppet_spawn', 'puppet_move_to']) {
       expect(asked(call(tool, 'dynamic')), tool).toBe(true);
     }
     expect(auto(call('world_spawn', 'dynamic'))).toBe(true);
     expect(auto({ ...call('rules_load', 'dynamic'), rawInput: { name: 'a', script: '1;' } })).toBe(true);
-    // It reads a file of the player's, as world_upload_asset does.
+    // It reads a file of the player's, as asset_upload does.
     expect(asked({ ...call('rules_load', 'dynamic'), rawInput: { name: 'a', path: '/home/p/notes.txt' } })).toBe(true);
     expect(asked(call('world_spawn', 'user'))).toBe(true);
     expect(asked({ ...call('world_spawn', 'dynamic'), name: 'mcp__other__delete' })).toBe(true);

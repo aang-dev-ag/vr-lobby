@@ -11,6 +11,7 @@ import type {
   McpToolProvider,
   PageFrameOf,
 } from '../contracts.ts';
+import { currentCall } from './oldNames.ts';
 import { isObject } from './text.ts';
 
 /** Those with sessions, newest first. */
@@ -135,11 +136,12 @@ export function createMcpIngressHost(options: McpIngressOptions): McpIngressHost
   };
 
   const callTool = async (session: McpSession, params: Record<string, unknown>, signal: AbortSignal): Promise<unknown> => {
-    const { name, arguments: args = {} } = params;
-    if (typeof name !== 'string') throw new RpcError(INVALID_PARAMS, 'params.name must be the name of a tool');
-    if (!isObject(args)) throw new RpcError(INVALID_PARAMS, 'params.arguments must be an object');
+    const { name: called, arguments: given = {} } = params;
+    if (typeof called !== 'string') throw new RpcError(INVALID_PARAMS, 'params.name must be the name of a tool');
+    if (!isObject(given)) throw new RpcError(INVALID_PARAMS, 'params.arguments must be an object');
+    const { name, args } = currentCall(called, given);
     const found = toolsOf(session).get(name);
-    if (!found) throw new RpcError(INVALID_PARAMS, `unknown tool "${name}"`);
+    if (!found) throw new RpcError(INVALID_PARAMS, `unknown tool "${called}"`);
     const refused = await options.refuses?.(session, name);
     if (refused) return { content: [{ type: 'text', text: refused }], isError: true };
     // Given up while it was asked: the answer goes nowhere (`request`).

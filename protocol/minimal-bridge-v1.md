@@ -151,7 +151,7 @@ sessions, and counts a session as ended only at `mcp.session_close`
 A session with a `tag` is a process the page started, and so one of its conversations or nobody: while that
 conversation is not in the room its tool calls wait a little, then are refused, and it is never a guest with a puppet
 of its own. One without is an agent that connected by itself, and only
-such a session is offered `lobby_debug`: a snapshot of the page and its latest events (bodies and puppets with the
+such a session is offered `debug_get`: a snapshot of the page and its latest events (bodies and puppets with the
 reason, conversations, agents, agent processes, persona delete and reset), in ids, names and states only, never what
 was said or a secret ([toolsDebug.ts](../web/src/minimalBridge/mcp/toolsDebug.ts)). `{ since?, limit?, snapshot? }`;
 calling it makes no puppet.

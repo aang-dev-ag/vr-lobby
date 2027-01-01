@@ -1,5 +1,5 @@
 /**
- * The host of the agent's panels, one per conversation (`protocol/agent-ui.md`). The agent changes its panel through the `ui_*` tools, the player presses its
+ * The host of the agent's panels, one per conversation (`protocol/agent-ui.md`). The agent changes its panel through the `panel_*` tools, the player presses its
  * controls, and the one in front is shown through [`AgentUiCallbacks`].
  */
 import type { Change } from '../../agentUi/types.ts';
@@ -13,7 +13,7 @@ export interface AgentUiHostOptions extends AgentUiCallbacks, PanelEffects {
   storage: Pick<MinimalStorage, 'get' | 'put' | 'delete'>;
   /**
    * The conversation whose panel an MCP session may write; null for every program that is not the
-   * hosted agent, which then has no `ui_*` tools.
+   * hosted agent, which then has no `panel_*` tools.
    */
   convoOf: (session: McpSession) => string | null;
   /** The conversation in front from the start. */
@@ -95,7 +95,7 @@ export function createAgentUiHost(opts: AgentUiHostOptions): AgentUiPanels {
     if (!shown(panel)) {
       throw new PanelError(
         'unavailable',
-        'Your player is in another conversation now, so your panel is not on their screen and cannot be pictured. ui_get still tells you whether it is valid. Say that you could not look at it.',
+        'Your player is in another conversation now, so your panel is not on their screen and cannot be pictured. panel_get still tells you whether it is valid. Say that you could not look at it.',
       );
     }
     const now = clock.now();

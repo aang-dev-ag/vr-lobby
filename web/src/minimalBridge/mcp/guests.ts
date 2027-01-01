@@ -19,7 +19,7 @@ export const GUEST_CHECK_MS = 5_000;
 /** A message just sent has this long to start a run before an idle thread means there is nothing to wait for. */
 export const RUN_START_MS = 15_000;
 export const THREAD_ID_RE = /^[A-Za-z0-9:._-]{1,128}$/;
-/** How long `lobby_set_name` waits for the title before it answers; the next look brings it then. */
+/** How long `agent_set_name` waits for the title before it answers; the next look brings it then. */
 export const TITLE_WAIT_MS = 3_000;
 /** What a thread's puppet is called while its title cannot be read and it gave no name. */
 export const UNTITLED_GUEST = 'T3 thread';
@@ -94,7 +94,7 @@ export function guestMessage(name: string, thread: GuestThread, said: string, po
   const environment = thread.environment_id !== undefined ? `, environment_id ${JSON.stringify(thread.environment_id)}` : '';
   return [
     `[VR lobby] ${capital(playerTitle(player))}, said to your puppet: ${JSON.stringify(said)}${pointingAt !== undefined ? ` (pointing at ${JSON.stringify(pointingAt)})` : ''}`,
-    `Answer through the puppet, ${JSON.stringify(name)}: first call lobby_set_name with thread_id ${JSON.stringify(thread.thread_id)}${environment}, then lobby_say a few words at once and do what was asked. Another lobby_say is optional: ${ONLY_NEW}.`,
+    `Answer through the puppet, ${JSON.stringify(name)}: first call agent_set_name with thread_id ${JSON.stringify(thread.thread_id)}${environment}, then chat_say a few words at once and do what was asked. Another chat_say is optional: ${ONLY_NEW}.`,
   ].join('\n');
 }
 

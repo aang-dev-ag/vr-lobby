@@ -11,13 +11,13 @@ const said = (text: string, to?: string): PlayerMessage => ({ text, peer_id: 0, 
 async function twoLeads(options: Parameters<typeof setup>[0] = {}) {
   let time = 1000;
   const room = await setup({ now: () => time, ...options });
-  await room.call('lobby_set_name', { name: 'Assistant' }, 'lead');
-  await room.call('lobby_lead', {}, 'lead');
-  await room.call('lobby_set_name', { name: 'Orchestrator' }, 'silent');
-  const leading = jsonOf(await room.call('lobby_lead', {}, 'silent'));
-  await room.call('lobby_set_name', { name: 'Voice picker' }, 'task');
-  const next = async (session: string) => jsonOf(await room.call('lobby_next_request', { timeout_s: 0 }, session)).request;
-  const say = (session: string) => room.call('lobby_say', { text: 'Done.' }, session);
+  await room.call('agent_set_name', { name: 'Assistant' }, 'lead');
+  await room.call('agent_set_lead', {}, 'lead');
+  await room.call('agent_set_name', { name: 'Orchestrator' }, 'silent');
+  const leading = jsonOf(await room.call('agent_set_lead', {}, 'silent'));
+  await room.call('agent_set_name', { name: 'Voice picker' }, 'task');
+  const next = async (session: string) => jsonOf(await room.call('chat_next', { timeout_s: 0 }, session)).request;
+  const say = (session: string) => room.call('chat_say', { text: 'Done.' }, session);
   return { room, leading, next, say, pass: (ms: number) => void (time += ms) };
 }
 
@@ -27,22 +27,22 @@ describe('a session that only connected', () => {
     await room.rpc('initialize', { clientInfo: { name: 'claude-code' } });
     await room.rpc('tools/list');
     expect(room.hub.agents()).toEqual([]);
-    await room.call('world_events');
+    await room.call('world_get_events');
     expect(room.hub.agents()).toHaveLength(1);
-    await room.call('lobby_say', { text: 'Hello.' });
+    await room.call('chat_say', { text: 'Hello.' });
     expect(room.hub.agents()).toMatchObject([{ id: 'a1', name: 'Agent 1', client: 'claude-code' }]);
     room.dispose();
   });
 });
 
-describe('lobby_task', () => {
+describe('agent_set_task', () => {
   it('says how a task stands and keeps notes without speaking', async () => {
     const room = await setup();
-    await room.call('lobby_set_name', { name: 'Guppi' }, 'lead');
+    await room.call('agent_set_name', { name: 'Guppi' }, 'lead');
     await room.rpc('initialize', {}, 'task');
-    expect(jsonOf(await room.call('lobby_task', { thread: ' thread 12 ' }, 'task'))).toEqual({ id: 'a2', name: 'Agent 2', status: 'working', thread: 'thread 12' });
-    await room.call('lobby_task', { note: 'Reading the code.' }, 'task');
-    const done = jsonOf(await room.call('lobby_task', { agent: 'Agent 2', status: 'finished', note: 'It is merged.' }, 'lead'));
+    expect(jsonOf(await room.call('agent_set_task', { thread: ' thread 12 ' }, 'task'))).toEqual({ id: 'a2', name: 'Agent 2', status: 'working', thread: 'thread 12' });
+    await room.call('agent_set_task', { note: 'Reading the code.' }, 'task');
+    const done = jsonOf(await room.call('agent_set_task', { agent: 'Agent 2', status: 'finished', note: 'It is merged.' }, 'lead'));
     expect(done).toMatchObject({ id: 'a2', status: 'finished', thread: 'thread 12' });
     expect(room.hub.agents().map((a) => a.task)).toEqual([undefined, { status: 'finished', thread: 'thread 12' }]);
     expect(room.hub.chat.history().map((m) => [m.agent?.id, m.text])).toEqual([
@@ -52,33 +52,33 @@ describe('lobby_task', () => {
     ]);
     expect(room.ops).toEqual([]);
 
-    expect(textOf(await room.call('lobby_task', {}, 'task'))).toMatch(/^invalid: give status/);
-    expect(textOf(await room.call('lobby_task', { agent: 'Nobody', status: 'working' }, 'lead'))).toMatch(/^not_found/);
+    expect(textOf(await room.call('agent_set_task', {}, 'task'))).toMatch(/^invalid: give status/);
+    expect(textOf(await room.call('agent_set_task', { agent: 'Nobody', status: 'working' }, 'lead'))).toMatch(/^not_found/);
     room.dispose();
   });
 
-  it('is not offered to the hosted agent, nor is lobby_lead', async () => {
+  it('is not offered to the hosted agent, nor is agent_set_lead', async () => {
     const room = await setup({ hosted: (s) => (s.tag === 'c1' ? { convo: 'c1' } : null) });
     room.frame({ type: 'mcp.session_open', session_id: 'h', tag: 'c1' });
     const names = (await room.rpc('tools/list', {}, 'h')).result.tools.map((t: { name: string }) => t.name);
-    expect(names).not.toContain('lobby_task');
-    expect(names).not.toContain('lobby_lead');
+    expect(names).not.toContain('agent_set_task');
+    expect(names).not.toContain('agent_set_lead');
     room.dispose();
   });
 });
 
-describe('lobby_lead', () => {
+describe('agent_set_lead', () => {
   it('restricts nothing while nobody leads', async () => {
     const room = await setup();
-    await room.call('lobby_set_name', { name: 'One' }, 's1');
-    await room.call('lobby_set_name', { name: 'Two' }, 's2');
-    expect((await room.call('lobby_say', { text: 'Hi.' }, 's1')).isError).toBeFalsy();
-    expect((await room.call('lobby_say', { text: 'Hi.' }, 's2')).isError).toBeFalsy();
+    await room.call('agent_set_name', { name: 'One' }, 's1');
+    await room.call('agent_set_name', { name: 'Two' }, 's2');
+    expect((await room.call('chat_say', { text: 'Hi.' }, 's1')).isError).toBeFalsy();
+    expect((await room.call('chat_say', { text: 'Hi.' }, 's2')).isError).toBeFalsy();
     room.hub.playerRequest(said('for anyone'));
     room.hub.playerRequest(said('kept for one', 'a1'));
     room.hub.handOverLate();
-    expect(jsonOf(await room.call('lobby_next_request', { timeout_s: 0 }, 's2')).request.text).toBe('for anyone');
-    expect(jsonOf(await room.call('lobby_next_request', { timeout_s: 0 }, 's2')).request).toBeNull();
+    expect(jsonOf(await room.call('chat_next', { timeout_s: 0 }, 's2')).request.text).toBe('for anyone');
+    expect(jsonOf(await room.call('chat_next', { timeout_s: 0 }, 's2')).request).toBeNull();
     room.dispose();
   });
 
@@ -93,7 +93,7 @@ describe('lobby_lead', () => {
 
     // The player faces the task's puppet and speaks: it is told with its next call, and may answer.
     room.hub.playerRequest(said('how far are you', 'a3'));
-    const told = await room.call('lobby_task', { note: 'Half way.' }, 'task');
+    const told = await room.call('agent_set_task', { note: 'Half way.' }, 'task');
     expect(told.content.at(-1)).toEqual({ type: 'text', text: SPOKEN_TO });
     expect((await next('task')).text).toBe('how far are you');
     expect((await say('task')).isError).toBeFalsy();
@@ -101,9 +101,9 @@ describe('lobby_lead', () => {
     expect((await say('task')).isError).toBe(true);
 
     // One gives it up, and one ends: the other still leads. With the last one gone, nothing is held back.
-    expect(jsonOf(await room.call('lobby_lead', { on: false }, 'silent')).leads).toEqual([{ id: 'a1', name: 'Assistant' }]);
+    expect(jsonOf(await room.call('agent_set_lead', { on: false }, 'silent')).leads).toEqual([{ id: 'a1', name: 'Assistant' }]);
     expect((await say('silent')).isError).toBe(true);
-    await room.call('lobby_lead', {}, 'silent');
+    await room.call('agent_set_lead', {}, 'silent');
     room.frame({ type: 'mcp.session_close', session_id: 'lead' });
     expect((await say('silent')).isError).toBeFalsy();
     expect((await say('task')).isError).toBe(true);
@@ -118,8 +118,8 @@ describe('lobby_lead', () => {
     expect(await next('task')).toBeNull();
     expect(await next('lead')).toMatchObject({ text: 'a new task please' });
     // The one that never asks is not waited for.
-    const waiting = room.send('tools/call', { name: 'lobby_next_request', arguments: {} }, 'lead');
-    const idle = room.send('tools/call', { name: 'lobby_next_request', arguments: {} }, 'task');
+    const waiting = room.send('tools/call', { name: 'chat_next', arguments: {} }, 'lead');
+    const idle = room.send('tools/call', { name: 'chat_next', arguments: {} }, 'task');
     await room.tick();
     room.hub.playerRequest(said('another'));
     expect(jsonOf((await room.settle(waiting)).result).request.text).toBe('another');
@@ -154,7 +154,7 @@ describe('lobby_lead', () => {
     expect(room.hub.chat.history().some((m) => m.undelivered)).toBe(false);
 
     // A finished task, and a lead that ends: at once.
-    await room.call('lobby_task', { status: 'finished' }, 'task');
+    await room.call('agent_set_task', { status: 'finished' }, 'task');
     room.hub.playerRequest(said('what came of it', 'a3'));
     expect((await next('lead')).for_task).toEqual({ id: 'a3', name: 'Voice picker' });
     room.hub.playerRequest(said('before you go', 'a2'));

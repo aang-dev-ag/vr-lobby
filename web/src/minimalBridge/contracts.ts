@@ -214,7 +214,7 @@ export interface TextToSpeechPrefs {
   voice?: string;
 }
 
-/** A T3 Code thread, as `lobby_set_name` names it. */
+/** A T3 Code thread, as `agent_set_name` names it. */
 export interface GuestThread {
   thread_id: string;
   /** Of a thread on a linked environment. */

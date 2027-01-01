@@ -29,14 +29,14 @@ The root problem: **there are three kinds of "someone you talk to", each with it
 
 | | Hosted agent | Persona | Self-connected (MCP) agent |
 |---|---|---|---|
-| Name over the body | conversation title | persona name | `lobby_set_name` |
+| Name over the body | conversation title | persona name | `agent_set_name` |
 | Character, instructions | none | persona | whatever it was started with |
 | Agent, model, effort | player preferences | recipe: agent, model (no effort) | its own |
 | Voice | player preference | recipe, else preference | player preference |
 | Tools | all room tools | picked groups | all room tools |
 | Auto-approve | one switch for all | per recipe, owner approves | its own harness |
 | Conversation kept | yes, listed, resumable | **no** | its own harness |
-| Panel | per conversation | per conversation, gone with it | none (no `ui_*` tools) |
+| Panel | per conversation | per conversation, gone with it | none (no `panel_*` tools) |
 | How many | 4 conversations | 4 personas, one of each | any (12 bodies in all) |
 
 What follows from it (Minimal Bridge code):
@@ -125,7 +125,7 @@ What follows from it (Minimal Bridge code):
 
 `puppet_voice` goes away: a voice is a persona's. `puppet_spawn` stays for props.
 
-One exception (user's decision, 2026-12-30): an agent may choose its own voice with `lobby_voice`
+One exception (user's decision, 2026-12-30): an agent may choose its own voice with `voice_set`
 ([agentVoices.ts](../web/src/minimalBridge/speech/agentVoices.ts)). The choice goes by instance (a guest's by its
 session), takes the place of the persona's voice, changes no persona or approval, and is gone when the page reloads.
 A persona's voice borrowed from the friend cannot be swapped there, so the choice is made from the player's own.
@@ -190,7 +190,7 @@ As built: the mark is on the bodies of your own instances only, and the choice i
 ### Memory
 
 Each instance has notes of its own, which it keeps with tools: `memory_list`, `memory_read`, `memory_save` and
-`memory_delete`, shaped like the `behavior_*` tools.
+`memory_remove`, shaped like the `behavior_*` tools.
 
 - **Only its own.** No instance reads another's. What every instance should know goes into the persona.
 - **Every instance has it**, without a tool pick. The names of its notes are in its introduction, so it knows what to

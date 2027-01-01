@@ -129,7 +129,7 @@ describe('the digest', () => {
     expect(checkPersona(persona({ name: 'a\nAllow all' }))).not.toBeNull();
     expect(checkPersona(persona({ instructions: 'x'.repeat(8001) }))).not.toBeNull();
     expect(hasRoomTool(['world'], 'world_spawn')).toBe(true);
-    expect(hasRoomTool(['world'], 'lobby_say')).toBe(true);
+    expect(hasRoomTool(['world'], 'chat_say')).toBe(true);
     expect(hasRoomTool(['world'], 'window_show')).toBe(false);
   });
 });

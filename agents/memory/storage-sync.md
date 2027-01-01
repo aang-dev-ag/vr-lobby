@@ -45,7 +45,7 @@ Design: [docs/STORAGE.md](../../docs/STORAGE.md). Built 2026-12-29.
   drops stored ones, `save` repairs a live one from the full copy kept here or refuses it, the room source refuses
   to write one, the session buries ledger entries that are alive with no fields (and tells the friend), a thing
   filled by hand under such an entry gets a new `born` (`reborn`), and a spawn replaces one instead of failing.
-  Counted in `roomHealth()`: `lobby_debug` view `room`, events `room.shell`.
+  Counted in `roomHealth()`: `debug_get` view `room`, events `room.shell`.
 - **Testing two pages in one browser** (`web/scripts/check-room-cycles.mjs`): tabs of one origin share IndexedDB
   and the store's BroadcastChannel (`vr-lobby.store`), so each adopts what the other writes unless both are made
   separate per role in an init script. Under `transport=local` a guest must dial again after the host reloads

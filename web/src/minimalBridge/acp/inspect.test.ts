@@ -35,7 +35,7 @@ describe('what a persona is given', () => {
     const tools = setupOf(true).inspect(scout).tools;
     const world = tools.find((s) => s.group === 'Change the room')!;
     expect(world.free).toContain('world_spawn');
-    expect(world.asked).toContain('world_upload_asset');
+    expect(world.asked).toContain('asset_upload');
     expect(tools.find((s) => s.group === 'Puppets')).toMatchObject({ on: false, free: [] });
   });
 

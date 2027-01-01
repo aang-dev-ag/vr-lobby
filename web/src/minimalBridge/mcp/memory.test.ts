@@ -46,11 +46,11 @@ describe('an instance’s notes', () => {
     const none = createMemoryTools(memory, () => null);
     expect(none.tools(session)).toEqual([]);
     const tools = createMemoryTools(memory, () => ({ convo: 'c1', name: 'Scout' }));
-    expect(tools.tools(session).map((t) => t.name)).toEqual(['memory_list', 'memory_read', 'memory_save', 'memory_delete']);
+    expect(tools.tools(session).map((t) => t.name)).toEqual(['memory_list', 'memory_read', 'memory_save', 'memory_remove']);
     const call = (name: string, args: Record<string, unknown> = {}) => tools.call(session, name, args, new AbortController().signal);
     await call('memory_save', { name: 'games', about: 'how they went', text: 'I won' });
     expect((await call('memory_list')).content[0]).toMatchObject({ text: '{"notes":[{"name":"games","about":"how they went"}]}' });
-    await call('memory_delete', { name: 'games' });
+    await call('memory_remove', { name: 'games' });
     expect(await call('memory_read', { name: 'games' })).toMatchObject({ isError: true });
   });
 

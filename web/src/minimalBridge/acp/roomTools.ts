@@ -6,8 +6,8 @@ export const ROOM_SERVER = 'vr-lobby';
 /**
  * The room's tools that the hosted agent uses without the player being asked: they change the room and
  * the panel, which is what the agent is there for, and the page checks every argument. Not among them is
- * `world_upload_asset`, which reads a file of the player's and can show it to their friend, `photo_frame` and
- * `photo_send`, which show a picture that may have a screen or window in it that only the player sees,
+ * `asset_upload`, which reads a file of the player's and can show it to their friend, `picture_frame` and
+ * `picture_send`, which show a picture that may have a screen or window in it that only the player sees,
  * `behavior_save` and `behavior_remove`, which change what other agents load later, or the `puppet_*`
  * tools that act, which a woken agent could use on the players. A new tool is asked about until it is
  * listed here. `rules_load` with a `path` reads a file too, and is asked about (`readsFile`).
@@ -16,25 +16,22 @@ export const UNASKED_ROOM_TOOLS: readonly string[] = [
   'world_spawn',
   'world_update',
   'world_remove',
-  'world_clear',
   'world_get',
   'world_set_physics',
-  'world_events',
+  'world_get_events',
   'room_list',
   'room_go',
-  'world_assets',
+  'asset_list',
   'world_play_sound',
-  'lobby_next_request',
-  'lobby_say',
+  'chat_say',
   // Its own voice and nothing else.
-  'lobby_voice',
-  'puppet_volume',
-  'lobby_screenshot',
-  'lobby_get_picture',
+  'voice_set',
+  'picture_take',
+  'picture_get',
   'rules_load',
   'rules_unload',
   'rules_list',
-  'window_help',
+  'help_read',
   'window_show',
   'window_patch',
   'window_close',
@@ -47,18 +44,17 @@ export const UNASKED_ROOM_TOOLS: readonly string[] = [
   'memory_list',
   'memory_read',
   'memory_save',
-  'memory_delete',
+  'memory_remove',
   'history_read',
   'wake_list',
   'wake_cancel',
-  'ui_get',
-  'ui_set',
-  'ui_patch',
-  'ui_state_get',
-  'ui_state_set',
-  'ui_clear',
-  'ui_recipes',
-  'ui_screenshot',
+  'panel_get',
+  'panel_set',
+  'panel_patch',
+  'panel_set_state',
+  'panel_clear',
+  'panel_help',
+  'panel_take_picture',
   // The assistant reads its player's settings; changing one is asked.
   'settings_get',
 ];

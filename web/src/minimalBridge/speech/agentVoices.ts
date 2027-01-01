@@ -1,5 +1,5 @@
 /**
- * Which voice each agent speaks in: the one it chose for itself (`lobby_voice`), else its persona's, else
+ * Which voice each agent speaks in: the one it chose for itself (`voice_set`), else its persona's, else
  * the player's usual one. A choice is the agent's alone, changes no persona and lasts as long as the page.
  */
 import type { AgentRef } from '../../world/agentChat.ts';

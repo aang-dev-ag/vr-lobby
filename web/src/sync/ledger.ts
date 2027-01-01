@@ -110,13 +110,14 @@ export function observe(entry: Entry | undefined, item: Item, me: string): Entry
   return fields ? { ...entry, fields } : entry;
 }
 
-/** The thing made as `born` was removed here. The same object when that was known. */
+/**
+ * The thing made as `born` was removed here, and nothing of that id is here now. The same object when that was
+ * known. The one written down goes with it: a thing that came and went between two looks came after that one.
+ */
 export function bury(entry: Entry | undefined, born: string): Entry {
   if (entry?.dead.includes(born)) return entry;
-  const dead = oneMore(entry?.dead ?? [], born, entry?.born ?? born);
-  // A later one under the same id stands.
-  if (entry && entry.born !== born && !dead.includes(entry.born)) return { ...entry, dead };
-  return { born: entry?.born ?? born, dead, fields: {} };
+  const before = entry && entry.born !== born ? oneMore(entry.dead, entry.born, born) : (entry?.dead ?? []);
+  return { born, dead: oneMore(before, born, born), fields: {} };
 }
 
 /** A removed thing carries no fields, and two copies that agree read the same. */
@@ -150,11 +151,16 @@ export function merge(mine: Entry | undefined, theirs: Entry, stands?: Stands): 
   if (mine.born !== theirs.born) {
     const mineGone = dead.includes(mine.born);
     const theirsGone = dead.includes(theirs.born);
+    // While the two are together the room is this side's, and it knows the thing as removed: what they say is there
+    // is the one they were shown before it went. Taken over, it came back in the way of the next one made.
+    if (stands === 'mine' && removed(mine) && !theirsGone) return settled({ born: theirs.born, dead: withDead(dead, [theirs.born], [mine.born, theirs.born]), fields: {} });
     if (mineGone && !theirsGone) return merge(undefined, { ...theirs, dead }, stands);
     if (theirsGone && !mineGone) return settled({ ...mine, dead });
     // Made apart under one id: compared like two copies of one thing, under the same `born` on both sides.
   }
-  const born = mine.born === theirs.born ? mine.born : [mine.born, theirs.born].sort()[0]!;
+  // Each side has to arrive at the same one: the side's that stands, or else whichever sorts first.
+  const first = stands ? stands === 'mine' : mine.born <= theirs.born;
+  const born = first ? mine.born : theirs.born;
   const fields: Entry['fields'] = {};
   for (const key of new Set([...Object.keys(mine.fields), ...Object.keys(theirs.fields)])) fields[key] = mergeField(mine.fields[key], theirs.fields[key], stands);
   return settled({ born, dead, fields });

@@ -40,7 +40,8 @@ function checkObject(schema: Record<string, unknown>, value: Record<string, unkn
     if (!Object.hasOwn(value, key)) out.push(`${at}"${key}" is required`);
   }
   const properties = isObject(schema.properties) ? schema.properties : {};
-  const extra = schema.additionalProperties;
+  // What a schema names is all there is, unless it says otherwise.
+  const extra = schema.additionalProperties ?? !isObject(schema.properties);
   for (const [key, item] of Object.entries(value)) {
     const known = Object.hasOwn(properties, key) ? properties[key] : undefined;
     if (isObject(known)) check(known, item, `${path}/${key}`, out);

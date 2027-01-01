@@ -16,7 +16,7 @@ Checked with unit tests and in headless Chromium with the IWER headset emulator 
 | Names, puppet speech and icons, object labels, the game table's plates, keys, screen and cartridge fronts, and shared screens' waiting screen, hint strip and resize corner | [tag.ts](../web/src/ui/tag.ts), [picture.ts](../web/src/ui/picture.ts) |
 | Notices: status lines of the page are shown in VR | [notices.ts](../web/src/ui/notices.ts) |
 | In view: captions, the talk strip and notices are one component that follows, fades and keeps them apart | [hud.ts](../web/src/ui/hud.ts) |
-| Agents write windows in OpenUI Lang: `window_help`, `window_show`, `window_patch`, `window_close`, `window_list` | [ui/openui/](../web/src/ui/openui/windowLibrary.ts) |
+| Agents write windows in OpenUI Lang: `help_read` ("windows"), `window_show`, `window_patch`, `window_close`, `window_list` | [ui/openui/](../web/src/ui/openui/windowLibrary.ts) |
 | `Html` in a window: HTML, CSS and inline SVG drawn as an inert still picture | [html.ts](../web/src/ui/html.ts), [htmlClean.ts](../web/src/ui/htmlClean.ts) |
 | Object prototypes, written the same way: `world_build` with a `Scene` library | [world/prototypes/](../web/src/world/prototypes/builders.ts) |
 | Markdown in windows: `marked`'s lexer, our own drawing; links, images and HTML are text | [markdown.ts](../web/src/ui/markdown.ts) |
@@ -175,8 +175,8 @@ the set, so a saved game has its windows wherever it is started, without an agen
 
 As the world tools work today: the bridge passes an operation to the player's page, and the page checks it.
 
-1. `window_help` returns the instructions generated from the library **of the running page**, so they always match.
-2. `window_show`, `window_patch`, `window_close` carry OpenUI Lang as text (`ui_*` was taken by the hosted agent's
+1. `help_read` with `"windows"` returns the instructions generated from the library **of the running page**, so they always match.
+2. `window_show`, `window_patch`, `window_close` carry OpenUI Lang as text (`panel_*` was taken by the hosted agent's
    panel). The page parses it, draws it, and returns what it dropped and why, so the agent can correct itself.
 3. A press on an `@ToAssistant` button becomes a request to the agent, under the limits of today's panel `prompt`
    action.

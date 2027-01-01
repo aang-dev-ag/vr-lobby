@@ -6,7 +6,7 @@ import { MAX_AGENT_NAME_CHARS } from '../../world/agentChat.ts';
 import { sniffMime } from '../../world/assets/sniff.ts';
 import { CAPTURE_DEFAULT_WIDTH } from '../../scene/captureTypes.ts';
 import { WORLD_MAX_ASSET_BYTES, WorldError } from '../../world/types.ts';
-import type { McpContent, McpSession, McpToolDefinition, McpToolProvider, McpToolResult } from '../contracts.ts';
+import type { McpContent, McpSession, McpToolProvider, McpToolResult } from '../contracts.ts';
 import type { BehaviorStore } from './behaviors.ts';
 import {
   DEFAULT_EVENTS,
@@ -19,38 +19,36 @@ import {
   PUT_TIMEOUT_MS,
 } from './limits.ts';
 import { THREAD_ID_RE } from './guests.ts';
+import { HELP, type HelpTopic } from './help.ts';
 import { ONLY_NEW } from './instructions.ts';
 import { encodeBase64, type PictureStore } from './pictures.ts';
-import type { PageRun, RoomTool } from './schema.ts';
+import type { Builtin, PageRun, RoomTool } from './schema.ts';
 import type { Caller, Delivery, LobbyHub, TaskChange } from './sessions.ts';
 import { containsLink, fileText, isObject } from './text.ts';
-import { PHOTO_TOOLS } from './toolsPhotos.ts';
+import { PICTURE_TOOLS } from './toolsPictures.ts';
 import { PUPPET_TOOLS } from './toolsPuppets.ts';
 import { RULES_TOOLS } from './toolsRules.ts';
+import { TALK_TOOLS } from './toolsTalk.ts';
+import { WINDOW_TOOLS } from './toolsWindows.ts';
 import { WORLD_TOOLS } from './toolsWorld.ts';
 import { validate } from './validate.ts';
 import { playerName } from '../../ui/guest.ts';
 
-export const ROOM_TOOLS: readonly RoomTool[] = [...WORLD_TOOLS, ...PHOTO_TOOLS, ...PUPPET_TOOLS, ...RULES_TOOLS];
+export const ROOM_TOOLS: readonly RoomTool[] = [...TALK_TOOLS, ...WORLD_TOOLS, ...WINDOW_TOOLS, ...RULES_TOOLS, ...PICTURE_TOOLS, ...PUPPET_TOOLS];
 
-/** Descriptions that read differently to the hosted agent. */
-const HOSTED_DESCRIPTIONS: Record<string, string> = {
-  lobby_next_request:
-    'Not for you: what the player types or says to you arrives as a prompt. This answers at once and has nothing.',
-  lobby_say:
-    'Shows the player a caption in the room. Keep it to a sentence or two: it is read in a headset. Use it first, for a quick reaction to a request before you work on it, and to say something or ask something meanwhile; what is new at the end belongs in your answer, which may be empty. A reply arrives as your next prompt. It is shown under your name and kept in the conversation the player can read back. Never include links or URLs (no http://, https://, file://, or Markdown links): it is spoken aloud and shown as an unclickable caption; put clickable links in your written answer instead.',
-};
-
-/** The hosted agent is shown under the name it was started by, and its state is its turn's; it leads without saying so. */
-export const NOT_HOSTED: readonly string[] = ['lobby_set_name', 'lobby_task', 'lobby_lead'];
+/**
+ * Not for an agent the page hosts: what the players say reaches it as a prompt, it is shown under the name it was
+ * started by, its state is its turn's, and it leads without saying so.
+ */
+export const NOT_HOSTED: readonly string[] = ['chat_next', 'agent_set_name', 'agent_set_task', 'agent_set_lead'];
 
 /** Added, once, to what a tool answers an agent whose puppet still goes by a number. */
 export const NAME_YOURSELF =
-  'Your puppet is still called by a number, which tells the player nothing. Call lobby_set_name now: a T3 Code thread with its thread_id, so that the puppet is called by the thread title; anything else with a short name for what you are here to do.';
+  'Your puppet is still called by a number, which tells the player nothing. Call agent_set_name now: a T3 Code thread with its thread_id, so that the puppet is called by the thread title; anything else with a short name for what you are here to do.';
 
 /** Added to what a tool answers a task whose player has spoken to it. */
 export const SPOKEN_TO =
-  'Your player faced your puppet and spoke to you. Call lobby_next_request with timeout_s 0 now to hear what they said, and answer with lobby_say: you may speak for 5 minutes from then. What you do not take within a minute of their saying it goes to the agent that started you instead.';
+  'Your player faced your puppet and spoke to you. Call chat_next with timeout_s 0 now to hear what they said, and answer with chat_say: you may speak for 5 minutes from then. What you do not take within a minute of their saying it goes to the agent that started you instead.';
 
 const PICTURE_NOTE =
   'The attached picture is what the player saw when they took it; words such as "this" or "that" likely mean something in it.';
@@ -92,9 +90,9 @@ export interface RoomToolsOptions {
   sharePhoto?: (from: Caller, to: string[], photo: { mime: string; data_b64: string; note?: string }) => Promise<unknown>;
   /** Says it in a voice, where there is one. */
   aloud?: (text: string, caller: Caller) => void;
-  /** `lobby_voice`: the caller's voice and those there are, after choosing `voice` where one is given. */
+  /** `voice_set`: the caller's voice and those there are, after choosing `voice` where one is given. */
   voice?: (caller: Caller, voice: string | undefined) => Promise<{ voice: string | null; voices: string[] }>;
-  /** The hosted agent used `lobby_say` in that conversation: its answer needs no notice of its own. */
+  /** The hosted agent used `chat_say` in that conversation: its answer needs no notice of its own. */
   spoke?: (convo: string, text: string) => void;
   /** Whether the caller may move `target`, another agent's body: its player is asked. Without it nothing is held back. */
   mayMove?: (caller: Caller, target: { id: string; name: string }) => Promise<boolean>;
@@ -117,7 +115,8 @@ interface Call {
 export const pictureOwner = (session: McpSession, caller: Caller): string =>
   caller.convo !== undefined ? `convo:${caller.convo}` : `agent:${session.bridge}/${session.id}`;
 
-const json = (value: unknown): McpToolResult => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
+const words = (text: string): McpToolResult => ({ content: [{ type: 'text', text }] });
+const json = (value: unknown): McpToolResult => words(JSON.stringify(value));
 const str = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
 const invalid = (message: string): WorldError => new WorldError('invalid', message);
 const failure = (code: string, message: string): Error & { code: string } => Object.assign(new Error(message), { code });
@@ -145,13 +144,7 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
     return within(options.page.run(name, args), ms, call.signal);
   };
 
-  const offered = (session: McpSession): McpToolDefinition[] => {
-    const hosted = hub.isHosted(session);
-    return ROOM_TOOLS.filter((t) => !(hosted && NOT_HOSTED.includes(t.name))).map(({ run: _run, ...tool }) => {
-      const own = hosted ? HOSTED_DESCRIPTIONS[tool.name] : undefined;
-      return own ? { ...tool, description: own } : tool;
-    });
-  };
+  const offers = (session: McpSession, name: string): boolean => !(hub.isHosted(session) && NOT_HOSTED.includes(name));
 
   /** The puppet a call is to move, once it may: another agent's body only with its player's yes. */
   const movable = async (call: Call, id: unknown, mayMove: NonNullable<RoomToolsOptions['mayMove']>): Promise<string> => {
@@ -201,20 +194,13 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
         data_b64: picture.data_b64,
       });
       content.push({ type: 'image', data: picture.data_b64, mimeType: picture.mime });
-      const saved = stored ? ` Saved as "${stored.id}"; call lobby_get_picture to get it again for sharing.` : '';
+      const saved = stored ? ` Saved as "${stored.id}"; call picture_get to get it again for sharing.` : '';
       content.push({ type: 'text', text: PICTURE_NOTE + saved });
     }
     return { content };
   };
 
   const nextRequest = async (call: Call): Promise<McpToolResult> => {
-    if (call.caller.convo !== undefined) {
-      return json({
-        request: null,
-        message:
-          'The lobby hosts you, so there is nothing to wait for here: every request of the player arrives as a prompt. Finish what you were asked, answer, and end your turn. Do not call this again.',
-      });
-    }
     const asked = typeof call.args.timeout_s === 'number' ? call.args.timeout_s : DEFAULT_WAIT_S;
     const seconds = Math.min(MAX_WAIT_S, Math.max(0, asked));
     const delivery = await hub.nextRequest(call.caller.id, seconds * 1000, call.signal);
@@ -231,7 +217,7 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
     const text = (str(call.args.text) ?? '').trim();
     if (!text || text.length > MAX_SAY_CHARS) throw invalid(`text must have 1 to ${MAX_SAY_CHARS} characters`);
     if (containsLink(text)) {
-      throw invalid('lobby_say must not include links or URLs; say it in plain words and put clickable links in your written reply or a window instead');
+      throw invalid('chat_say must not include links or URLs; say it in plain words and put clickable links in your written reply or a window instead');
     }
     const { id, name, convo } = call.caller;
     // Refused before anything is shown, where other agents lead and its player did not speak to it.
@@ -335,7 +321,7 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
     });
     const view = String(shot.view);
     let text = `The room ${VIEW_TEXT[view] ?? view}, ${width} x ${height}. Left out: captions, and your own player, except for their hands in VR.`;
-    if (stored) text += ` Saved as "${stored.id}" (${stored.size_bytes} bytes); call lobby_get_picture to fetch or share it.`;
+    if (stored) text += ` Saved as "${stored.id}" (${stored.size_bytes} bytes); call picture_get to fetch or share it.`;
     return { content: [{ type: 'image', data: shot.data_b64, mimeType: shot.mime }, { type: 'text', text }] };
   };
 
@@ -361,7 +347,7 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
     const id = str(call.args.picture);
     const found = pictures.get(pictureOwner(call.session, call.caller), id);
     if (!found) {
-      throw new WorldError('not_found', id !== undefined ? `no recent picture "${id}" of yours; lobby_get_picture with list: true lists them` : 'you have no recent picture; take one with lobby_screenshot');
+      throw new WorldError('not_found', id !== undefined ? `no recent picture "${id}" of yours; picture_get with list: true lists them` : 'you have no recent picture; take one with picture_take');
     }
     return { mime: found.summary.mime, data_b64: encodeBase64(new Uint8Array(await found.data.arrayBuffer())) };
   };
@@ -395,16 +381,37 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
     return json(await op(call, 'rules_load', { ...args, script: found.script, vars }));
   };
 
-  const builtins: Record<string, (call: Call) => McpToolResult | Promise<McpToolResult>> = {
-    world_events: (call) => json(hub.drainEvents(typeof call.args.max === 'number' ? call.args.max : DEFAULT_EVENTS)),
-    lobby_next_request: nextRequest,
-    lobby_say: say,
-    lobby_voice: async (call) => {
-      if (!options.voice) throw failure('unavailable', 'nothing speaks here: what you say is only written');
-      return json(await options.voice(call.caller, str(call.args.voice)));
-    },
-    lobby_set_name: setName,
-    lobby_task: (call) => {
+  const help = async (call: Call): Promise<McpToolResult> => {
+    const source = HELP[call.args.topic as HelpTopic];
+    if ('text' in source) return words(source.text);
+    const { help: manual, ...now } = (await op(call, source.op, {})) as { help: string };
+    return words(Object.keys(now).length > 0 ? `${manual}\n\nNow: ${JSON.stringify(now)}` : manual);
+  };
+
+  const remove = async (call: Call): Promise<McpToolResult> => {
+    const { id, all } = call.args;
+    if ((id !== undefined) === (all === true)) throw invalid('give either id or all: true');
+    return json(await (id !== undefined ? op(call, 'remove', { id }) : op(call, 'clear', {})));
+  };
+
+  const setVoice = async (call: Call): Promise<McpToolResult> => {
+    const { volume } = call.args;
+    const voice = str(call.args.voice);
+    if (voice !== undefined && !options.voice) throw failure('unavailable', 'nothing speaks here: what you say is only written');
+    const chosen = options.voice ? await options.voice(call.caller, voice) : { voice: null, voices: [] };
+    const loud = await op(call, 'puppet_volume', { ...(volume !== undefined ? { volume } : {}), ...callerArgs(call.caller) });
+    return json({ ...chosen, ...(loud as { volume: number }) });
+  };
+
+  const builtins: Record<Builtin, (call: Call) => McpToolResult | Promise<McpToolResult>> = {
+    help_read: help,
+    world_remove: remove,
+    world_get_events: (call) => json(hub.drainEvents(typeof call.args.max === 'number' ? call.args.max : DEFAULT_EVENTS)),
+    chat_next: nextRequest,
+    chat_say: say,
+    voice_set: setVoice,
+    agent_set_name: setName,
+    agent_set_task: (call) => {
       const { status } = call.args;
       const change: TaskChange = {
         ...(status === 'working' || status === 'finished' ? { status } : {}),
@@ -413,12 +420,12 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
       };
       return json(hub.task(call.session, str(call.args.agent), change));
     },
-    lobby_lead: (call) => json(hub.lead(call.session, call.args.on !== false)),
-    world_upload_asset: upload,
-    lobby_screenshot: screenshot,
-    lobby_get_picture: getPicture,
-    photo_frame: framePhoto,
-    photo_send: sendPhoto,
+    agent_set_lead: (call) => json(hub.lead(call.session, call.args.on !== false)),
+    asset_upload: upload,
+    picture_take: screenshot,
+    picture_get: getPicture,
+    picture_frame: framePhoto,
+    picture_send: sendPhoto,
     rules_load: loadRules,
     behavior_list: async (call) => {
       const name = str(call.args.name);
@@ -434,10 +441,10 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
   };
 
   return {
-    tools: offered,
+    tools: (session) => ROOM_TOOLS.filter((t) => offers(session, t.name)).map(({ run: _run, ...tool }) => tool),
     async call(session, name, args, signal) {
       const tool = byName.get(name);
-      if (!tool || !offered(session).some((t) => t.name === name)) throw new Error(`unknown tool "${name}"`);
+      if (!tool || !offers(session, name)) throw new Error(`unknown tool "${name}"`);
       const wrong = validate(tool.inputSchema, args);
       if (wrong.length > 0) {
         const text = `Input validation error: Invalid arguments for tool ${name}: ${wrong.join('; ')}`;
@@ -456,8 +463,8 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
         };
         const result = await run();
         // A task does not wait for its player: it is told with whatever it called.
-        const told = call.caller.convo === undefined && name !== 'lobby_next_request' && hub.spokenTo(call.caller.id);
-        const unnamed = call.caller.convo === undefined && name !== 'lobby_set_name' && name !== 'lobby_next_request' && hub.askName(hub.caller(session).id);
+        const told = call.caller.convo === undefined && name !== 'chat_next' && hub.spokenTo(call.caller.id);
+        const unnamed = call.caller.convo === undefined && name !== 'agent_set_name' && name !== 'chat_next' && hub.askName(hub.caller(session).id);
         const added = [...(told ? [SPOKEN_TO] : []), ...(unnamed ? [NAME_YOURSELF] : [])];
         return added.length ? { ...result, content: [...result.content, ...added.map((text) => ({ type: 'text' as const, text }))] } : result;
       } catch (error) {

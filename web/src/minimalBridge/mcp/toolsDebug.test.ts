@@ -51,11 +51,11 @@ async function room() {
   return t;
 }
 
-describe('lobby_debug', () => {
+describe('debug_get', () => {
   it('tells an agent that connected by itself how the page is, without anything said or secret', async () => {
     const t = await room();
-    expect((await t.rpc('tools/list')).result.tools.map((tool: { name: string }) => tool.name)).toContain('lobby_debug');
-    const result = await t.call('lobby_debug', { limit: 5 });
+    expect((await t.rpc('tools/list')).result.tools.map((tool: { name: string }) => tool.name)).toContain('debug_get');
+    const result = await t.call('debug_get', { limit: 5 });
     expect(textOf(result)).not.toContain(SECRET);
     expect(jsonOf(result)).toMatchObject({
       build: 'dev',
@@ -71,13 +71,13 @@ describe('lobby_debug', () => {
   it('is neither listed for nor run by a process the page started', async () => {
     const t = await room();
     t.frame({ type: 'mcp.session_open', session_id: 'own', tag: 'acp-123' });
-    expect((await t.rpc('tools/list', {}, 'own')).result.tools.map((tool: { name: string }) => tool.name)).not.toContain('lobby_debug');
-    await expect(t.call('lobby_debug', {}, 'own')).rejects.toThrow('unknown tool');
+    expect((await t.rpc('tools/list', {}, 'own')).result.tools.map((tool: { name: string }) => tool.name)).not.toContain('debug_get');
+    await expect(t.call('debug_get', {}, 'own')).rejects.toThrow('unknown tool');
   });
 
   it('gives events only when asked to', async () => {
     const t = await room();
-    const out = jsonOf(await t.call('lobby_debug', { snapshot: false, since: 0, limit: 1 }));
+    const out = jsonOf(await t.call('debug_get', { snapshot: false, since: 0, limit: 1 }));
     expect(out.records).toBeUndefined();
     expect(out.events).toHaveLength(1);
   });

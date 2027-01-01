@@ -3,7 +3,7 @@
 Normative. Design and reasons: [docs/ACP-AGENT-UI.md](../docs/ACP-AGENT-UI.md). Test vectors:
 [agent-ui-vectors.json](agent-ui-vectors.json), loaded by the tests of `web/src/agentUi/` and `web/src/minimalBridge/agentUi/`.
 
-The agent writes JSON documents with the `ui_*` MCP tools. The host, which is part of the player's own page
+The agent writes JSON documents with the `panel_*` MCP tools. The host, which is part of the player's own page
 (`web/src/minimalBridge/agentUi/`), checks them, composes one **panel document** and gives it to the view, which
 draws it (`web/src/agentUi/`). The Minimal Bridge has no part in the panel. Nothing here is sent to the friend. The document is data: no scripts, no HTML, no URLs, no expressions.
 
@@ -16,8 +16,8 @@ layout.json           optional
 widgets/<id>.json     one widget each; <id> matches ^[a-z][a-z0-9_-]{0,31}$
 ```
 
-The agent reads and writes them with `ui_get`, `ui_set`, `ui_patch` and `ui_clear`, the state with `ui_state_get`
-and `ui_state_set`, and looks at the result with `ui_screenshot`. `ui_recipes` gives it the guide and worked examples.
+The agent reads and writes them with `panel_get` (which has the state in it), `panel_set`, `panel_patch` and `panel_clear`, sets the state with
+and `panel_set_state`, and looks at the result with `panel_take_picture`. `panel_help` gives it the guide and worked examples.
 A document that is refused changes nothing. They are called files below.
 
 ### Widget file
@@ -156,7 +156,7 @@ Host → view (callbacks of `AgentLinkOptions`):
 | `onHostedAgent(HostedAgent \| null)` | How the hosted agent is, at every change. |
 | `onAgentChange(Change \| null)` | The pending change of the panel, or none. |
 | `onAgentReply`, `onTrace`, `onSessions`, `onProviders` | What the agent is saying, what a conversation thought and did, its conversations, and the configured agents. |
-| `takeUiScreenshot(width)` | The panel as the player sees it, chrome included, for the tool `ui_screenshot`. |
+| `takeUiScreenshot(width)` | The panel as the player sees it, chrome included, for the tool `panel_take_picture`. |
 
 ```text
 HostedAgent = { name: string, status: 'starting' | 'idle' | 'working' | 'waiting-permission' | 'error' | 'stopped',
@@ -194,7 +194,7 @@ View → host (methods of `AgentLink`):
 
 The panel, its state and the change shown are always those of the conversation in front.
 
-The agent works on its panel with the `ui_*` MCP tools (§1), which only the hosted agent's own MCP session has, no
+The agent works on its panel with the `panel_*` MCP tools (§1), which only the hosted agent's own MCP session has, no
 other program that connects to `/mcp`.
 
 **Permissions.** `permissions` are the agent's own permission modes, and the view offers them as a choice in its host

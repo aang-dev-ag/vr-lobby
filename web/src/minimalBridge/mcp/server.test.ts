@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { jsonOf, setup, textOf } from './mcp.testhelper.ts';
 import { PULLING_INSTRUCTIONS, HOSTED_INSTRUCTIONS } from './instructions.ts';
+import { NOT_HOSTED } from './tools.ts';
 
 const request = (text: string) => ({ text, peer_id: 0, at_ms: 5 });
 
@@ -18,12 +19,12 @@ describe('JSON-RPC', () => {
     expect((await room.rpc('ping')).result).toEqual({});
     const names = (await room.rpc('tools/list')).result.tools.map((t: { name: string }) => t.name);
     expect(names).toContain('world_spawn');
-    expect(names).toContain('lobby_set_name');
+    expect(names).toContain('agent_set_name');
     expect(names).not.toContain('puppet_voice');
     expect((await room.rpc('tools/list')).result.tools[0]).not.toHaveProperty('run');
     expect(room.hub.agents()).toEqual([]);
     // The first call of a tool, whichever it is, puts it in the room: nothing is done without a puppet.
-    await room.call('world_events');
+    await room.call('world_get_events');
     expect(room.hub.agents()).toMatchObject([{ id: 'a1', name: 'Agent 1', client: 'claude-code' }]);
     expect(room.gated).toEqual([{ by: 'a1' }]);
     room.dispose();
@@ -51,9 +52,9 @@ describe('JSON-RPC', () => {
     const refused = await room.call('world_spawn', { shape: { type: 'sphere', radius: 0.1 }, pos: [0, 1, 0] });
     expect(refused).toMatchObject({ isError: true });
     expect(textOf(refused)).toBe('unavailable: your puppet was taken away');
-    expect(textOf(await room.call('lobby_say', { text: 'Hi.' }))).toContain('taken away');
+    expect(textOf(await room.call('chat_say', { text: 'Hi.' }))).toContain('taken away');
     expect(room.ops).toEqual([]);
-    expect((await room.call('lobby_set_name', { name: 'Mason' })).isError).toBeFalsy();
+    expect((await room.call('agent_set_name', { name: 'Mason' })).isError).toBeFalsy();
     room.dispose();
   });
 
@@ -74,15 +75,15 @@ describe('JSON-RPC', () => {
   });
 
   it('takes tools away again, and hides what a session is not allowed', async () => {
-    const room = await setup({ allows: (_, name) => name !== 'world_clear' });
+    const room = await setup({ allows: (_, name) => name !== 'world_remove' });
     const remove = room.host.addTools({
       tools: () => [{ name: 'ui_thing', description: '', inputSchema: {} }],
       call: async () => ({ content: [] }),
     });
     const names = async () => (await room.rpc('tools/list')).result.tools.map((t: { name: string }) => t.name);
     expect(await names()).toContain('ui_thing');
-    expect(await names()).not.toContain('world_clear');
-    expect((await room.rpc('tools/call', { name: 'world_clear' })).error?.code).toBe(-32602);
+    expect(await names()).not.toContain('world_remove');
+    expect((await room.rpc('tools/call', { name: 'world_remove' })).error?.code).toBe(-32602);
     remove();
     expect(await names()).not.toContain('ui_thing');
     room.dispose();
@@ -122,9 +123,8 @@ describe('JSON-RPC', () => {
     room.frame({ type: 'mcp.session_open', session_id: 'h', tag: 'c1' });
     expect((await room.rpc('initialize', {}, 'h')).result.instructions).toBe(HOSTED_INSTRUCTIONS);
     const names = (await room.rpc('tools/list', {}, 'h')).result.tools.map((t: { name: string }) => t.name);
-    expect(names).not.toContain('lobby_set_name');
-    expect(jsonOf(await room.call('lobby_next_request', {}, 'h')).request).toBeNull();
-    await room.call('lobby_say', { text: 'Hello' }, 'h');
+    for (const name of NOT_HOSTED) expect(names).not.toContain(name);
+    await room.call('chat_say', { text: 'Hello' }, 'h');
     expect(room.ops.at(-1)).toEqual({ op: 'room_caption', args: { text: 'Hello', agent: { id: 'acp', name: 'Claude' }, convo: 'c1' } });
     expect(room.hub.chat.history()).toMatchObject([{ from: 'agent', convo: 'c1' }]);
     expect(room.hub.agents()).toEqual([]);
@@ -132,10 +132,10 @@ describe('JSON-RPC', () => {
   });
 });
 
-describe('lobby_next_request', () => {
+describe('chat_next', () => {
   it('wakes when the player says something, and marks who took it', async () => {
     const room = await setup();
-    const waiting = room.send('tools/call', { name: 'lobby_next_request', arguments: {} });
+    const waiting = room.send('tools/call', { name: 'chat_next', arguments: {} });
     await room.tick();
     expect(room.hub.agents()[0].listening).toBe(true);
     expect(room.answered(waiting)).toBeUndefined();
@@ -148,7 +148,7 @@ describe('lobby_next_request', () => {
 
   it('times out with nothing', async () => {
     const room = await setup();
-    expect(jsonOf(await room.call('lobby_next_request', { timeout_s: 0 }))).toEqual({ request: null });
+    expect(jsonOf(await room.call('chat_next', { timeout_s: 0 }))).toEqual({ request: null });
     room.dispose();
   });
 
@@ -167,14 +167,14 @@ describe('lobby_next_request', () => {
     ],
   ])('is given up on %s, and loses no request', async (_, end) => {
     const room = await setup();
-    const waiting = room.send('tools/call', { name: 'lobby_next_request', arguments: {} });
+    const waiting = room.send('tools/call', { name: 'chat_next', arguments: {} });
     await room.tick();
     end(room, waiting);
     room.hub.playerRequest(request('after it left'));
     await room.tick();
     expect(room.answered(waiting)).toBeUndefined();
     expect(room.hub.hasRequests()).toBe(true);
-    const next = await room.call('lobby_next_request', {}, 's2');
+    const next = await room.call('chat_next', {}, 's2');
     expect(jsonOf(next).request.text).toBe('after it left');
     room.dispose();
   });
@@ -205,19 +205,19 @@ describe('lobby_next_request', () => {
     await room.rpc('initialize', {}, 's2');
     room.hub.playerRequest({ ...request('for two'), to: 'a2' });
     room.hub.playerRequest({ ...request('for a ghost'), to: 'a9' });
-    expect(jsonOf(await room.call('lobby_next_request', { timeout_s: 0 }, 's1')).request).toBeNull();
+    expect(jsonOf(await room.call('chat_next', { timeout_s: 0 }, 's1')).request).toBeNull();
     room.frame({ type: 'mcp.session_close', session_id: 's2' });
     expect(room.hub.chat.history().map((m) => m.undelivered)).toEqual([true, true]);
     room.dispose();
   });
 });
 
-describe('world_events', () => {
+describe('world_get_events', () => {
   it('is a bounded ring that counts what it dropped', async () => {
     const room = await setup();
     for (let i = 0; i < 503; i++) room.hub.worldEvent(i);
-    expect(jsonOf(await room.call('world_events', { max: 2 }))).toEqual({ events: [3, 4], dropped: 3, remaining: 498 });
-    expect(jsonOf(await room.call('world_events')).events).toHaveLength(100);
+    expect(jsonOf(await room.call('world_get_events', { max: 2 }))).toEqual({ events: [3, 4], dropped: 3, remaining: 498 });
+    expect(jsonOf(await room.call('world_get_events')).events).toHaveLength(100);
     room.dispose();
   });
 });
@@ -226,7 +226,7 @@ describe('liveness', () => {
   it('marks a quiet agent silent, then drops it from the list', async () => {
     let time = 0;
     const room = await setup({ now: () => time });
-    await room.call('lobby_say', { text: 'Hello.' });
+    await room.call('chat_say', { text: 'Hello.' });
     expect(room.hub.agents()[0].silent).toBeUndefined();
     time += 60_000;
     expect(room.hub.agents()[0].silent).toBe(true);
@@ -239,7 +239,7 @@ describe('liveness', () => {
     const room = await setup();
     vi.useFakeTimers();
     try {
-      const params = { name: 'lobby_next_request', arguments: {}, _meta: { progressToken: 'p' } };
+      const params = { name: 'chat_next', arguments: {}, _meta: { progressToken: 'p' } };
       room.send('tools/call', params);
       await vi.advanceTimersByTimeAsync(20_000);
       const notes = room.sent.filter((s) => s.frame.type === 'mcp.notify_client' && (s.frame.payload as { method?: string }).method === 'notifications/progress');

@@ -20,6 +20,7 @@ import {
   type PermissionOptionKind,
 } from '../../agentUi/types.ts';
 import { isObject, type Json } from './client.ts';
+import { currentTool } from '../mcp/oldNames.ts';
 import { readsFile, ROOM_SERVER, UNASKED_ROOM_TOOLS } from './roomTools.ts';
 import { SANDBOX_CLAUDE_TOOLS } from './sandbox.ts';
 
@@ -139,7 +140,7 @@ export function roomTool(toolCall: Json): string | null {
   const prefix = `mcp__${ROOM_SERVER}__`;
   // Where the call names its tool a second time, the two have to agree.
   if (!meta.toolName.startsWith(prefix) || (toolCall.name !== undefined && toolCall.name !== meta.toolName)) return null;
-  return meta.toolName.slice(prefix.length);
+  return currentTool(meta.toolName.slice(prefix.length));
 }
 
 const hasScheme = (text: string): boolean => /^[a-z][a-z0-9+.-]*:/i.test(text);

@@ -290,7 +290,7 @@ export class Panel {
   }
 
   deleteWidget(id: string): WriteResult {
-    const missing = 'the panel has no widget of that id; ui_get lists them';
+    const missing = 'the panel has no widget of that id; panel_get lists them';
     if (!isId(id)) throw new PanelError('not_found', missing);
     return this.remove(widgetPath(id), missing);
   }
@@ -316,7 +316,7 @@ export class Panel {
     this.sendState();
   }
 
-  /** What `ui_get` tells. */
+  /** What `panel_get` tells. */
   report() {
     const { errors, warnings, widgets, nodeCount } = this.composed;
     return {

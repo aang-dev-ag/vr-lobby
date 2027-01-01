@@ -111,7 +111,7 @@ the code unless it says otherwise.
 - **A muted page is sent no voice**: `world_voice_hears` gates `world_voice`. Keep that when touching
   `voiceShare.ts`: it is the listener's own switch, and saves sending what is not played.
 - **An agent's voice of its own is the page's** (`web/src/minimalBridge/speech/agentVoices.ts`, tool
-  `lobby_voice`): it is the agent's alone, changes no persona and lasts as long as the page. The legacy bridge's
+  `voice_set`): it is the agent's alone, changes no persona and lasts as long as the page. The legacy bridge's
   `puppet_voice` went with it (2026-12-30).
 - **The Voices window (2026-12-29)**: `web/src/world/voices/` (`voicePicker.ts` is the door in the main bundle,
   `pickerWindow.ts` and `pickerView.ts` are fetched on first opening; `describe.ts` reads accent and gender off a
@@ -182,20 +182,20 @@ the code unless it says otherwise.
   open for as long as it runs, so a session that only connected counted as heard from, was never `silent`, and stood
   in the room as "Agent N", "working". Do not list a session at `initialize` again. A test that expects an agent in
   the list has to call a tool first.
-- **How a task stands is said, not guessed**: `lobby_task` sets `AgentInfo.task`, and the page goes by it before
+- **How a task stands is said, not guessed**: `agent_set_task` sets `AgentInfo.task`, and the page goes by it before
   `listening` and `silent`. The bridge knows nothing of the program the task's agent runs in; what its window shows
-  is what was said through `lobby_task`. Not seen in a headset.
+  is what was said through `agent_set_task`. Not seen in a headset.
 - **Who may speak is decided in `maySay` (`sessions.ts`) and nowhere else (2026-12-29, the owner's rule: only the agent that
-  leads speaks unasked, a task speaks when spoken to).** It applies only while a session has called `lobby_lead`;
+  leads speaks unasked, a task speaks when spoken to).** It applies only while a session has called `agent_set_lead`;
   without one, nothing is restricted, which is what keeps the lobby's own agent and a single agent in a
-  `lobby_next_request` loop as they were. Do not add another tool that shows or says something for an agent
+  `chat_next` loop as they were. Do not add another tool that shows or says something for an agent
   without asking it. A request said to a task carries `at`, and `handOverLate` moves
   it to the leads after a while with `for_task`.
 - **Leads are a set (2026-12-29), and the hosted agent is one of them whenever a session leads.** It has no
-  `lobby_lead`, so `led()` is never true for it. What is handed over goes to it through `handOver` of the hosted
+  `agent_set_lead`, so `led()` is never true for it. What is handed over goes to it through `handOver` of the hosted
   control (`web/src/minimalBridge/hosts.ts`; a prompt with a note naming whose puppet was addressed),
   and only without a hosted agent into the queue, addressed to nobody with `for_task`, where leads alone take it.
-  A lead's own untaken speech is handed over only if it never called `lobby_next_request`
+  A lead's own untaken speech is handed over only if it never called `chat_next`
   (`asked`) and another lead takes requests. Tested in `mcp/leads.test.ts`; not seen in a headset.
 
 

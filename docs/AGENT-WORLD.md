@@ -368,7 +368,7 @@ through the same `WorldStore` calls a scene interaction uses. One validator ther
 
 **Requests.** What a player types or says to their own agent goes to it, and what either says facing an agent's body or
 presses in its window goes to that agent. Each request has the `peer_id` of whoever it is from, `from` (`mine` or
-`friend`, and their name), the time, and, if known, what they pointed at and where their head was. An agent waits for it with `lobby_next_request`. Nothing can start a
+`friend`, and their name), the time, and, if known, what they pointed at and where their head was. An agent waits for it with `chat_next`. Nothing can start a
 turn of an agent that connects like this. The page can of one it hosts itself over ACP (a program of the bridge's `[[features.executables]]`), which gets requests as
 prompts and can build a panel: [ACP-AGENT-UI.md](ACP-AGENT-UI.md).
 
@@ -377,7 +377,7 @@ builds and one that referees. Without more, a request went to whichever asked fi
 was gone after eight seconds: the player could neither choose nor read back.
 
 - **The page names the sessions.** Each gets an id (`a1`, `a2`, …) and the name `Agent 1`, `Agent 2`, … until it names
-  itself with `lobby_set_name`. The list says whether each is waiting for a request now. A session is
+  itself with `agent_set_name`. The list says whether each is waiting for a request now. A session is
   on it from its first tool call: one that only connected is nobody to the player (2026-12-29).
 - **The player chooses whom to talk to**: in VR by facing that agent's puppet when they press the talk button (since
   2026-12-28, [EMBODIED-AGENTS.md §3a](EMBODIED-AGENTS.md#3a-every-agent-is-a-puppet)), on the page in a list, for
@@ -417,7 +417,7 @@ The controls are in the
 
 ## 11. Screenshots
 
-An agent that places things blindly gets them wrong. `lobby_screenshot` gives it a JPEG of the room, from the player's
+An agent that places things blindly gets them wrong. `picture_take` gives it a JPEG of the room, from the player's
 eyes, from above and behind the seats, or straight down.
 
 - The shared screens and videos in windows are in it, as the player sees them.
