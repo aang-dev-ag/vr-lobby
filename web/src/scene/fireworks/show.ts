@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import { ShowLight } from './glow.ts';
 import { buildProgram, type Program } from './program.ts';
 import { seeded } from './shells.ts';
 import { ShowSound } from './sound.ts';
@@ -17,6 +18,7 @@ export class FireworksShow {
   private readonly program: Program = buildProgram();
   private pool: SparkPool | null = null;
   private sound: ShowSound | null = null;
+  private light: ShowLight | null = null;
   private startedAt: number | null = null;
   private next = 0;
 
@@ -38,6 +40,7 @@ export class FireworksShow {
     if (this.next < 0) this.next = this.program.events.length;
     this.pool = new SparkPool();
     this.scene.add(this.pool.points);
+    this.light = new ShowLight(this.scene);
     const ctx = this.audio();
     this.sound = ctx ? new ShowSound(ctx) : null;
   }
@@ -47,6 +50,8 @@ export class FireworksShow {
     this.startedAt = null;
     this.sound?.stop();
     this.sound = null;
+    this.light?.restore();
+    this.light = null;
     if (this.pool) {
       this.scene.remove(this.pool.points);
       this.pool.dispose();
@@ -72,9 +77,11 @@ export class FireworksShow {
         if (ctx) this.sound = new ShowSound(ctx);
       }
       if (this.sound) for (const cue of event.cues) this.sound.play(cue, cue.t - sec);
+      if (this.light) for (const cue of event.cues) this.light.add(cue);
     }
     this.pool.flush();
     this.pool.setTime(sec);
+    this.light?.update(sec);
     return true;
   }
 }

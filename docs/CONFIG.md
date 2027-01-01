@@ -113,7 +113,7 @@ and the shelf are on Games.
 | | Slower headsets | `display.foveation` | |
 | | Start over | `display.reset` | |
 | Room | You | `profile.name`, `room.invite` | |
-| | Look | `room.background`, `room.fireworks` (the show in the sky, about nine minutes, started and ended for both) | |
+| | Look | `room.background`, `room.fireworks` (the show in the sky, about five minutes, started and ended for both) | |
 | | Faces | `avatar.head`, `avatar.neural_face_state` (while it is on), `avatar.forget_model` | |
 | | | `avatar.neural_face` (on: a 404 MB download, and the graphics card in use while speaking) | yes |
 | | Shared with your friend | `share.room`, `share.placement`, `share.persona` | |

@@ -146,7 +146,7 @@ function flash(sink: SparkSink, t: number, o: readonly number[], radius: number,
 
 export type ShellKind =
   | 'peony' | 'chrysanthemum' | 'willow' | 'kamuro' | 'brocade' | 'ring' | 'saturn' | 'palm' | 'crackle' | 'strobe'
-  | 'crossette' | 'pistil' | 'heart' | 'salute';
+  | 'crossette' | 'pistil' | 'heart' | 'salute' | 'spider' | 'dahlia' | 'confetti' | 'fish' | 'horsetail' | 'smiley';
 
 export interface Shell {
   kind: ShellKind;
@@ -218,6 +218,46 @@ function heart(sink: SparkSink, rnd: Rnd, s: Shell, o: readonly number[]): void 
   }
 }
 
+const RAINBOW: readonly Rgb[] = [COLORS.red, COLORS.orange, COLORS.yellow, COLORS.green, COLORS.cyan, COLORS.blue, COLORS.purple, COLORS.pink];
+
+/** Stars of every colour at once. */
+function confetti(sink: SparkSink, rnd: Rnd, s: Shell, o: readonly number[]): void {
+  for (const color of RAINBOW) sphere(sink, rnd, s.t, o, s.radius, 14, { life: 2.8, drag: 1.9, gravity: 0.3, size: 1.9, first: color, last: color, twinkle: rnd() < 0.3 ? 11 : 0 });
+}
+
+/** Stars that dart off in a new direction, twice, like a shoal of fish. */
+function fish(sink: SparkSink, rnd: Rnd, s: Shell, o: readonly number[]): void {
+  const leg = 0.55;
+  for (let i = 0; i < 26; i++) {
+    let from: number[] = [o[0]!, o[1]!, o[2]!];
+    for (let part = 0; part < 3; part++) {
+      const d = anyWay(rnd);
+      const v = s.radius * (part === 0 ? 1.1 : 0.7) * 2.4;
+      const out = [d[0]! * v, d[1]! * v, d[2]! * v];
+      star(sink, rnd, from, out, s.t + part * leg, { life: leg * 1.1, drag: 2.4, gravity: 0.1, size: 1.7, first: part === 2 ? s.last : s.first, last: s.last, trail: { count: 6, life: 0.45, size: 0.9, color: s.first } });
+      from = placeAt([0, 0, 0], from, out, 2.4, 0.1, leg);
+    }
+  }
+}
+
+/** A face that smiles at the players. */
+function smiley(sink: SparkSink, rnd: Rnd, s: Shell, o: readonly number[]): void {
+  const look: Star = { life: 3.4, drag: 2, gravity: 0.08, size: 2, first: s.first, last: s.first };
+  const dot = (x: number, y: number, with_: Star): void => {
+    speed[0] = x * s.radius * with_.drag;
+    speed[1] = y * s.radius * with_.drag;
+    speed[2] = (rnd() - 0.5) * 2;
+    star(sink, rnd, o, speed, s.t, with_);
+  };
+  for (let i = 0; i < 44; i++) dot(Math.cos((i / 44) * Math.PI * 2), Math.sin((i / 44) * Math.PI * 2), look);
+  const features: Star = { ...look, first: s.last, last: s.last, size: 2.3 };
+  for (const x of [-0.36, 0.36]) for (let i = 0; i < 5; i++) dot(x + (rnd() - 0.5) * 0.08, 0.3 + (rnd() - 0.5) * 0.12, features);
+  for (let i = 0; i <= 12; i++) {
+    const a = Math.PI * (1.18 + (i / 12) * 0.64);
+    dot(Math.cos(a) * 0.58, Math.sin(a) * 0.58 + 0.08, features);
+  }
+}
+
 /** The sparks of a shell's burst. */
 export function burst(sink: SparkSink, rnd: Rnd, s: Shell): void {
   const o = [s.x, s.y, s.z];
@@ -265,6 +305,26 @@ export function burst(sink: SparkSink, rnd: Rnd, s: Shell): void {
     case 'heart':
       heart(sink, rnd, s, o);
       break;
+    case 'spider':
+      // Few, fast and straight: long thin legs that hang for a moment.
+      sphere(sink, rnd, s.t, o, r * 1.25, 26, { life: 2.2, drag: 2.8, gravity: 0.12, size: 1.5, first: s.first, last: s.last, trail: { count: 14, life: 1.3, size: 1, color: s.first } });
+      break;
+    case 'dahlia':
+      sphere(sink, rnd, s.t, o, r, 30, { life: 3, drag: 1.8, gravity: 0.3, size: 3.2, first: s.first, last: s.last, trail: { count: 3, life: 0.5, size: 1.3, color: s.last } });
+      break;
+    case 'confetti':
+      confetti(sink, rnd, s, o);
+      break;
+    case 'fish':
+      fish(sink, rnd, s, o);
+      break;
+    case 'horsetail':
+      // Hardly thrown out at all: it falls as one long tail.
+      sphere(sink, rnd, s.t, o, r * 0.35, 46, { life: 4.6, drag: 1.1, gravity: 1, size: 1.5, first: s.first, last: COLORS.amber, trail: { count: 12, life: 1.7, size: 1, color: s.first } });
+      break;
+    case 'smiley':
+      smiley(sink, rnd, s, o);
+      break;
     case 'salute':
       sphere(sink, rnd, s.t, o, r, 40, { life: 0.7, drag: 3, gravity: 0.2, size: 1.6, first: COLORS.white, last: COLORS.silver, twinkle: 18 });
       break;
@@ -285,6 +345,54 @@ export function rocket(sink: SparkSink, rnd: Rnd, t: number, fromX: number, to: 
   const e = (1 - Math.exp(-drag * climb)) / drag;
   const v = [(to[0]! - o[0]!) / e, fall + (to[1]! - fall * climb) / e, 0];
   star(sink, rnd, o, v, t - climb, { life: climb / 1.0, drag, gravity, size: 1.1, first: COLORS.gold, last: COLORS.amber, trail: { count: 12, life: 0.5, size: 0.8, color: COLORS.amber } });
+}
+
+/**
+ * A screamer: a rocket that spins its way up, drawing a corkscrew of sparks from the ground to `height` in
+ * `seconds`, and goes out in a small crackle. Its whistle is the show's to play.
+ */
+export function spinner(sink: SparkSink, rnd: Rnd, t: number, x: number, z: number, height: number, seconds: number, color: Rgb, lean = 0): void {
+  const count = Math.round(seconds * 70);
+  const turns = seconds * 3.2;
+  const start = rnd() * Math.PI * 2;
+  for (let i = 0; i < count; i++) {
+    const u = i / count;
+    // Fast off the ground, slower towards the top.
+    const up = 1 - (1 - u) * (1 - u);
+    const a = start + u * turns * Math.PI * 2;
+    const wide = 1.5 + 5 * u;
+    sink.put(
+      x + lean * height * up + Math.cos(a) * wide, height * up, z + Math.sin(a) * wide,
+      Math.cos(a) * 7, -2, Math.sin(a) * 7,
+      t + u * seconds, 0.55 + 0.5 * rnd(), 2, 0.5, 1.4, color[0], color[1], color[2], 1, 0.6, 0.2, rnd() < 0.2 ? 20 : 0,
+    );
+  }
+  const top = [x + lean * height, height, z];
+  flash(sink, t + seconds, top, 14, color, 0.5);
+  for (let i = 0; i < 40; i++) {
+    const d = anyWay(rnd);
+    sink.put(top[0]!, top[1]!, top[2]!, d[0]! * 26, d[1]! * 26, d[2]! * 26, t + seconds, 0.5 + rnd() * 0.6, 2.6, 0.4, 1.4, 1, 1, 0.9, color[0], color[1], color[2], 22);
+  }
+}
+
+/** A wheel of fire in the sky, facing the players: two jets that chase each other round for `seconds`. */
+export function wheel(sink: SparkSink, rnd: Rnd, t: number, x: number, y: number, z: number, radius: number, seconds: number, first: Rgb, last: Rgb): void {
+  const count = Math.round(seconds * 150);
+  const way = rnd() < 0.5 ? 1 : -1;
+  for (let i = 0; i < count; i++) {
+    const u = i / count;
+    // Slow to start, then faster and faster.
+    const a = way * (u * 1.2 + u * u * 4) * seconds * 2.2 + (i % 2) * Math.PI;
+    const cx = Math.cos(a);
+    const cy = Math.sin(a);
+    const c = i % 2 ? last : first;
+    const throwOff = 16 + 8 * rnd();
+    sink.put(
+      x + cx * radius, y + cy * radius, z,
+      -cy * way * -throwOff + cx * 4, cx * way * -throwOff + cy * 4, (rnd() - 0.5) * 3,
+      t + u * seconds, 0.5 + 0.4 * rnd(), 2.2, 0.4, 1.5, c[0], c[1], c[2], 1, 0.7, 0.3, 0,
+    );
+  }
 }
 
 /** A fan of comets thrown up from the ground, all at once. */

@@ -2,7 +2,7 @@ import type * as THREE from 'three';
 import type { FireworksShow } from './show.ts';
 
 /** The show takes this long; the page knows it before the show's code is there. */
-export const FIREWORKS_MS = 526_000;
+export const FIREWORKS_MS = 306_000;
 
 /**
  * The midnights of New Year's Eve 2026 that the two players see in: the friend's, an hour ahead, and then that of
@@ -12,7 +12,7 @@ export const FIREWORKS_MS = 526_000;
 export const MIDNIGHTS_MS: readonly number[] = [Date.UTC(2027, 0, 1, 5, 0, 0), Date.UTC(2027, 0, 1, 6, 0, 0)];
 
 /** The show's "2027" comes this long after its start, and is to come at midnight. */
-const TO_MIDNIGHT_MS = 500_000;
+const TO_MIDNIGHT_MS = 280_000;
 
 /**
  * When the shows start by themselves, one for each midnight. Every page open at such a moment starts the show,
