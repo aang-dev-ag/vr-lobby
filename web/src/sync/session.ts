@@ -139,8 +139,10 @@ export function createSession(opts: SessionOptions) {
     const { items, removed: gone } = source.read();
     for (const [id, found] of items) {
       const before = opts.ledger.get(key(source.kind, id));
-      // Here, though that very one is known as removed: it was brought back by hand, and is a thing of its own.
-      const item = before && removed(before) && before.born === found.born ? (source.reborn?.(id) ?? found) : found;
+      // Here, though that very one is known as removed, or as there with nothing left of it, which the friend
+      // may know as removed: it was brought back by hand, and is a thing of its own.
+      const lost = before && before.born === found.born && (removed(before) || source.hollow?.(id, valuesOf(before)) === true);
+      const item = lost && !source.hollow?.(id, found.fields) ? (source.reborn?.(id) ?? found) : found;
       keep(source.kind, id, sound(source, id, observe(before, item, opts.replica)));
     }
     for (const [id, born] of gone) keep(source.kind, id, bury(opts.ledger.get(key(source.kind, id)), born));

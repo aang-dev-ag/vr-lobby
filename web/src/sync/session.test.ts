@@ -325,7 +325,7 @@ describe('an entity with nothing but its id', () => {
     expect(a.opened(savedRoomKind).get('part')).toEqual({ born: 'old', gone: true });
     world.spawn(ball('part'));
     expect(saved(a)).toEqual(['other:#ff0000', 'part:#ff0000']);
-    expect(counts()).toEqual([0, 4, 0, 0]);
+    expect(counts()).toEqual([0, 2, 0, 0]);
     expect(roomHealth().last.at(-1)).toMatchObject({ id: 'placed', fate: 'dropped', where: 'the saved room' });
   });
 

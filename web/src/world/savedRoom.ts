@@ -191,9 +191,14 @@ export class RoomKeeper {
       case 'update':
         if (!this.skip.has(change.entity.id)) this.save(change.entity);
         break;
-      case 'remove':
+      case 'remove': {
+        // Pushed out by an empty one of its id from the friend's page: the thing is not removed, and is given
+        // back what it lost when that one is saved (`shell`).
+        const now = this.world?.get(change.entity.id);
+        if (now && now !== change.entity && isShell(now) && !isShell(change.entity)) break;
         this.bury(change.entity.id);
         break;
+      }
       case 'reset':
         if (change.join) return;
         for (const [id, thing] of this.saved.all()) if (id !== PHYSICS_ID && !thing.gone) this.bury(id);
