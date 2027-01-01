@@ -54,6 +54,26 @@ describe('whose PC is heard in the room', () => {
     expect(t.guest.of(false, false)).toBe('mine');
   });
 
+  it('is both, only when each page says its sound has nothing of the lobby in it', () => {
+    const t = pair();
+    t.host.setWant(true, true);
+    t.guest.setWant(true);
+    t.tell();
+    // One is a capture of all its PC plays: one at a time, on both pages alike.
+    expect([t.host.both, t.guest.both]).toEqual([false, false]);
+    expect(t.holder()).toBe('host');
+    t.guest.setWant(true, true);
+    t.tell();
+    expect([t.host.both, t.guest.both]).toEqual([true, true]);
+    expect([t.host.of(true, false), t.guest.of(false, false)]).toEqual(['both', 'both']);
+    // One stops sharing: the other is heard, and no longer both.
+    t.guest.setWant(false);
+    t.tell();
+    expect([t.host.both, t.guest.both]).toEqual([false, false]);
+    expect(t.host.of(true, false)).toBe('mine');
+    expect(t.guest.claim.clean).toBeUndefined();
+  });
+
   it('is the host’s when both turn it on at once, on both pages alike', () => {
     const t = pair();
     for (const page of [t.host, t.guest]) {
@@ -160,6 +180,8 @@ describe('whose PC is heard in the room', () => {
     expect(pcSoundLine('theirs', false)).toEqual({ line: 'Your friend’s PC sound is live.', take: false });
     expect(pcSoundLine('theirs', false, 'your voice').line).toBe('Your friend’s PC sound is live, and quieter while your voice is heard.');
     expect(pcSoundLine('none', true).take).toBe(false);
+    expect(pcSoundLine('both', true)).toEqual({ line: 'Both PCs are heard at once: your friend hears yours, and you hear theirs.', take: false });
+    expect(pcSoundLine('both', true, null, 'quiet').line).toBe('Both PCs are heard at once, but nothing sounds from yours now.');
   });
 });
 

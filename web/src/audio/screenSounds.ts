@@ -23,6 +23,15 @@ export interface FriendSound {
   clean?: boolean | undefined;
 }
 
+/**
+ * This PC's sound as the browser captures it (screen/screenCapture.ts). `clean`: the browser leaves this page
+ * out of it, so it has nothing of the lobby in it.
+ */
+export interface CapturedPcSound {
+  track: MediaStreamTrack;
+  clean: boolean;
+}
+
 /** A screen's sound counts as sounding above this peak. */
 export const AUDIBLE = 0.003;
 /** How often the connection is asked how long the way there and back is. */
@@ -54,6 +63,10 @@ export class ScreenSounds {
   private elsewhere = new Map<string, MediaStreamTrack>();
   /** The one screen this PC's sound goes with, and that sound. */
   private pc: readonly [string, MediaStreamTrack] | null = null;
+  /** That sound has nothing of the lobby in it. */
+  private pcClean = false;
+  /** What the browser captures of this PC's sound, which then is the PC's sound in place of the bridge's. */
+  private captured: CapturedPcSound | null = null;
   private ours: readonly ForwardedSound[] = [];
   private friends: ReadonlyMap<string, FriendSound> = new Map();
   /** Our screens the friend sees, in order. */
@@ -84,7 +97,16 @@ export class ScreenSounds {
     this.turn = new PcSoundTurn(opts.store);
     this.own = new ScreenSound(opts.context, (id) => soundLevels.gain(screenSoundKey('local', id)));
     this.friend = new ScreenSound(opts.context, (id) => soundLevels.gain(screenSoundKey('remote', id)));
-    this.sending = new ScreenSoundSend(opts.context, opts.ready, () => !this.turn.friendAgrees && opts.talking());
+    // Sound that has nothing of the lobby in it is never cut: no word of anybody's is in it.
+    this.sending = new ScreenSoundSend(opts.context, opts.ready, () => !this.pcClean && !this.turn.friendAgrees && opts.talking());
+  }
+
+  /** What the browser captures of this PC's sound now; null when it does not. */
+  capture(sound: CapturedPcSound | null): void {
+    if (sound?.track === this.captured?.track && sound?.clean === this.captured?.clean) return;
+    this.captured = sound;
+    this.apply();
+    this.opts.ready();
   }
 
   set(ours: readonly ForwardedSound[], friends: ReadonlyMap<string, FriendSound>): void {
@@ -102,10 +124,15 @@ export class ScreenSounds {
 
   /** What the friend's page said of its PC's sound; null from one that says nothing, and with no friend. */
   hear(theirs: PcSoundClaim | null): void {
-    const before = this.turn.holds(this.opts.host());
+    const before = this.sendsNow;
     this.turn.hear(theirs);
     this.apply();
-    if (before !== this.turn.holds(this.opts.host())) this.opts.ready();
+    if (before !== this.sendsNow) this.opts.ready();
+  }
+
+  /** This PC's sound goes to the friend: it is the one heard, or both are and neither has the lobby in it. */
+  private get sendsNow(): boolean {
+    return this.pc !== null && (this.turn.both || this.turn.holds(this.opts.host()));
   }
 
   /** The player chose that this PC is the one heard. */
@@ -138,8 +165,10 @@ export class ScreenSounds {
       sentQuietMs: Math.max(0, now - this.sentAt),
       sentFlows: this.flows.sent,
       sentCut: this.sending.isCut,
+      clean: this.pc !== null && this.pcClean,
       friendAgrees: this.turn.friendAgrees,
-      friendHeard: friend?.heard,
+      // Sound without the lobby in it is played there like any screen's, and their page does not say of it.
+      friendHeard: this.pcClean ? undefined : friend?.heard,
       theirs: this.friendPc !== null ? 'played' : friendSends ? 'unplayed' : !friend?.want ? 'none' : this.turn.holds(this.opts.host()) ? 'waits' : 'said',
       gotQuietMs: Math.max(0, now - this.gotAt),
       gotFlows: this.flows.got,
@@ -157,25 +186,33 @@ export class ScreenSounds {
 
   /**
    * Either this PC's sound is sent or the friend's is played, never both: with that, sound cannot go round
-   * between the two PCs, whatever the friend's page does.
+   * between the two PCs, whatever the friend's page does. Sound that has nothing of the lobby in it is not
+   * part of that: it carries nothing back, so when both pages have it both send and both play.
    */
   private apply(): void {
     const split = splitScreenSound(this.ours, this.shared);
     this.elsewhere = split.elsewhere;
     this.pc = split.ofThisPc;
-    this.turn.setWant(this.pc !== null);
-    const holds = this.turn.holds(this.opts.host());
+    this.pcClean = false;
+    if (this.captured) {
+      // It goes with the first screen of this PC the friend sees: a window before a panel of the wrist menu.
+      const ofPc = this.shared.filter((id) => !split.elsewhere.has(id));
+      const first = ofPc.find((id) => !id.startsWith('w-')) ?? ofPc[0];
+      this.pc = first === undefined ? null : [first, this.captured.track];
+      this.pcClean = this.captured.clean;
+    }
+    this.turn.setWant(this.pc !== null, this.pcClean);
+    const sends = this.sendsNow;
     this.own.set(split.elsewhere);
-    this.sending.set(new Map(holds && this.pc ? [this.pc] : []));
+    this.sending.set(new Map(sends && this.pc ? [this.pc] : []));
     const played = new Map<string, MediaStreamTrack>();
     let friendPc: string | null = null;
     for (const [id, sound] of this.friends) {
       if (sound.clean === true) played.set(id, sound.track);
       // A PC has one sound: a page that sends it with every screen is heard once.
-      else if (!holds && friendPc === null) played.set((friendPc = id), sound.track);
+      else if (!sends && friendPc === null) played.set((friendPc = id), sound.track);
     }
     const now = performance.now();
-    const sends = holds && this.pc !== null;
     if (sends && !this.sends) this.sentAt = this.sentSince = now;
     this.sends = sends;
     if (friendPc !== this.friendPc) {
@@ -242,7 +279,7 @@ export class ScreenSounds {
     const clean = this.elsewhere.get(id);
     if (clean) return { sound: clean, soundClean: true };
     const ofPc = this.pc?.[0] === id ? this.sending.track(id) : null;
-    return ofPc ? { sound: ofPc, soundClean: false } : null;
+    return ofPc ? { sound: ofPc, soundClean: this.pcClean } : null;
   }
 
   /** Every frame: the speakers follow their screens. */

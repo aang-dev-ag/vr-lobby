@@ -18,7 +18,7 @@ import type { ForwardedSound, FriendSound, ScreenSounds } from '../audio/screenS
 import { friendScreenGizmos } from './friendScreenGizmos.ts';
 import { MAX_SCREENS, type Placement } from './layout.ts';
 import { bridgeScreenId, type LocalScreen, type LocalScreens } from './localScreens.ts';
-import { startSteamWindowCapture } from './screenCapture.ts';
+import { startPcSoundCapture, startSteamWindowCapture, type CapturedSound, type PcSoundCapture } from './screenCapture.ts';
 
 export interface PasteShareTarget {
   key: object;
@@ -37,6 +37,16 @@ export interface PasteShareTarget {
 export interface PasteShareResult {
   target: PasteShareTarget | null;
   note: string;
+}
+
+/**
+ * What outlives a build across live updates besides the screens: where captures report that they ended, and
+ * this PC's sound when it is captured by itself ("Share this PC's sound").
+ */
+export interface ScreenSink {
+  onEnded: (id?: string) => void;
+  pcSound?: PcSoundCapture | null;
+  pcSoundEnded?: () => void;
 }
 
 export interface LocalScreenControlsOptions {
@@ -62,7 +72,7 @@ export interface LocalScreenControlsOptions {
   /** A screen was shared or taken back. */
   shareChanged: (id: string) => void;
   /** Where a build's captures report that they ended; they outlive the build across live updates. */
-  sink: { onEnded: (id?: string) => void };
+  sink: ScreenSink;
   /** Asked for again once the bridge names them. */
   resume: string[];
   /** The page's controls; left alone once a newer build has taken over. */
@@ -117,17 +127,31 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
   const windows = (): LocalScreen[] => screens.all.filter((s) => !s.panel);
   const focused = (): LocalScreen | undefined => windows().find((s) => s.id === focusedScreen) ?? windows()[0];
 
+  /**
+   * This PC's sound as the browser captures it: by itself, or else with the first window that has it. It is
+   * the PC's sound in place of what the bridge sends of it (docs/SCREEN-AUDIO-ARCHITECTURE.md §5a).
+   */
+  function captured(): CapturedSound | null {
+    const live = (sound: CapturedSound | null | undefined): CapturedSound | null => (sound?.track.readyState === 'live' ? sound : null);
+    const own = live(opts.sink.pcSound);
+    if (own) return own;
+    for (const screen of screens.all) if (live(screen.sound)) return screen.sound!;
+    return null;
+  }
+
   function applySounds(): void {
+    const capture = captured();
     if (sounds) {
       sounds.set(ourSounds, friendSounds);
+      sounds.capture(capture && { track: capture.track, clean: capture.clean });
       sounds.hear(friendGone ? null : (opts.peer()?.friendPcSound ?? null));
-      if (takeSound && ourSounds.some(([, , of]) => of === 'pc')) {
+      if (takeSound && (capture || ourSounds.some(([, , of]) => of === 'pc'))) {
         takeSound = false;
         sounds.take();
       }
       return;
     }
-    if (soundsLoading || (ourSounds.length === 0 && friendSounds.size === 0)) return;
+    if (soundsLoading || (ourSounds.length === 0 && friendSounds.size === 0 && !capture)) return;
     soundsLoading = true;
     void import('../audio/screenSounds.ts')
       .then((module) => {
@@ -202,8 +226,16 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
     }
   }
 
+  /** The page's button for this PC's sound: the picker cannot be shown in VR, so it is started from here. */
+  const pcSoundButton = (): HTMLButtonElement | null => (globalThis.document?.getElementById('btn-pc-sound') as HTMLButtonElement | null) ?? null;
+
   function renderList(): void {
     if (page.gone()) return;
+    const soundButton = pcSoundButton();
+    if (soundButton) {
+      soundButton.textContent = opts.sink.pcSound ? 'Stop PC Sound' : 'Share PC Sound';
+      soundButton.classList.toggle('active', !!opts.sink.pcSound);
+    }
     page.share.textContent = windows().length > 0 ? 'Share another window' : 'Share Steam Window';
     page.share.disabled = screens.full;
     page.list.classList.toggle('hidden', screens.all.length === 0);
@@ -228,8 +260,16 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
     );
   }
 
+  /** What the player is told of a sound the browser has just begun to capture. */
+  const soundNote = (sound: CapturedSound): string =>
+    sound.clean
+      ? 'Your friend hears what this PC plays, without the lobby in it.'
+      : 'Your friend hears what this PC plays. This browser cannot leave the lobby out of it, so one PC is heard at a time.';
+
   /** Puts our screens in the room, shares them, and brings the page's controls in line. */
   function render(): void {
+    // A window that came or went may have brought or taken the PC's sound.
+    applySounds();
     opts.scene.screens.set(
       'local',
       screens.all.map((s) => {
@@ -351,6 +391,13 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
       // What a build that had one screen registers passes no id.
       if (screens.remove(id ?? 'c1')) render();
     };
+    // The browser stopped the capture of this PC's sound.
+    opts.sink.pcSoundEnded = () => {
+      opts.sink.pcSound = null;
+      applySounds();
+      renderList();
+      opts.soundChanged?.();
+    };
   }
 
   function pasteShareNote(first: LocalScreen | undefined): string {
@@ -398,7 +445,7 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
     return { name: screen.label || 'Your screen', target, note: target ? '' : pasteShareNote(screen) };
   }
 
-  return {
+  const controls = {
     forwarded,
     render,
     renderBridgeButtons,
@@ -451,17 +498,57 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
         const afterPick = beforePick();
         bindSink();
         const id = screens.nextCaptureId();
-        const handle = await startSteamWindowCapture(() => opts.sink.onEnded(id));
+        // One capture of the PC's sound is enough: a second window is asked for without.
+        const handle = await startSteamWindowCapture(() => opts.sink.onEnded(id), captured() === null);
         // Chrome labels a captured window with its own id ("window:123:0"), which names nothing to a player.
         const label = /^(window|screen|web-contents-media-stream):/.test(handle.track.label) || !handle.track.label ? `Window ${id.slice(1)}` : handle.label;
         if (!screens.add({ ...handle, label, id })) return handle.stop();
         focusedScreen = id;
+        if (handle.sound) {
+          // The player chose to share it: their PC is then heard.
+          takeSound = true;
+          handle.sound.track.addEventListener('ended', () => applySounds());
+          opts.status(soundNote(handle.sound));
+        }
         render();
         await afterPick();
       } catch (err) {
         opts.status(`Screen share cancelled: ${err instanceof Error ? err.message : String(err)}`);
       } finally {
         picking = false;
+      }
+    },
+
+    /** This PC's sound is captured by itself now. */
+    get pcSoundShared(): boolean {
+      return (opts.sink.pcSound ?? null) !== null;
+    },
+
+    /**
+     * "Share this PC's sound": starts the capture of what the PC plays, or stops it. Synchronous up to the
+     * picker, so it keeps the click that asked for it.
+     */
+    async sharePcSound(): Promise<void> {
+      const running = opts.sink.pcSound;
+      if (running) {
+        opts.sink.pcSound = null;
+        running.stop();
+        applySounds();
+        renderList();
+        opts.status('This PC’s sound is no longer shared.');
+        return;
+      }
+      try {
+        bindSink();
+        const capture = await startPcSoundCapture(() => opts.sink.pcSoundEnded?.());
+        opts.sink.pcSound = capture;
+        takeSound = true;
+        applySounds();
+        renderList();
+        // It is heard from a screen: without one the friend sees, it waits.
+        opts.status(screens.shared.length > 0 ? soundNote(capture) : `${soundNote(capture)} It is heard once you show them a screen.`);
+      } catch (err) {
+        opts.status(`This PC’s sound is not shared: ${err instanceof Error ? err.message : String(err)}`);
       }
     },
 
@@ -530,5 +617,9 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
       }
     },
   };
+  // This build's from now on: a press is answered by the newest page.
+  const soundButton = pcSoundButton();
+  if (soundButton) soundButton.onclick = () => void controls.sharePcSound();
+  return controls;
 }
 export type LocalScreenControls = ReturnType<typeof createLocalScreenControls>;

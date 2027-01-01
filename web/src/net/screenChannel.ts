@@ -357,8 +357,9 @@ export class ScreenChannel {
       // Only a friend who speaks version 2 sends it.
       this.setFriendVersion(Math.max(2, this.friendVersion));
       this.friendList = msg.screens;
-      const { want, at, build, heard } = msg.pc_sound ?? {};
-      this.theirPcSound = want === undefined || at === undefined ? null : { want, at, ...(build === undefined ? {} : { build }), ...(heard === undefined ? {} : { heard }) };
+      const { want, at, build, heard, clean } = msg.pc_sound ?? {};
+      const said = { ...(build === undefined ? {} : { build }), ...(heard === undefined ? {} : { heard }), ...(clean === undefined ? {} : { clean }) };
+      this.theirPcSound = want === undefined || at === undefined ? null : { want, at, ...said };
       if (msg.pc_sound?.ask === true) this.announce();
     } else if (msg.type === 'screen_state') {
       this.friendList = null;

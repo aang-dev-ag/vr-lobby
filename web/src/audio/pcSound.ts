@@ -47,13 +47,26 @@ export const tabStore: AtStore = {
   },
 };
 
-/** Whose PC is heard: `mine`, `theirs`, or nobody's. */
-export type PcSoundOf = 'mine' | 'theirs' | 'none';
+/**
+ * Whose PC is heard: `mine`, `theirs`, nobody's, or `both`. Both, when each page's capture of its PC leaves the
+ * lobby out (`bothClean`): then nothing goes round, and no turn is taken.
+ */
+export type PcSoundOf = 'mine' | 'theirs' | 'none' | 'both';
+
+/**
+ * Both PCs can be heard at once: each page's sound of its PC has nothing of the lobby in it, so neither carries
+ * the other's back. A friend who does not say so (an older page, or one whose capture is the whole PC's) is
+ * taken to send what its lobby plays too.
+ */
+export function bothClean(mineClean: boolean, theirs: PcSoundClaim | null): boolean {
+  return mineClean && theirs?.want === true && theirs.clean === true;
+}
 
 /** This page's side of the agreement. */
 export class PcSoundTurn {
   private at: number;
   private want = false;
+  private clean = false;
   private theirs: PcSoundClaim | null = null;
 
   constructor(private readonly store: AtStore = tabStore) {
@@ -62,7 +75,7 @@ export class PcSoundTurn {
 
   /** What the friend is told. */
   get claim(): PcSoundClaim {
-    return { want: this.want, at: this.at };
+    return { want: this.want, at: this.at, ...(this.want && this.clean ? { clean: true } : {}) };
   }
 
   /** The friend's page says who is heard, and so leaves out of what it plays what it would hear twice. */
@@ -70,11 +83,17 @@ export class PcSoundTurn {
     return this.theirs !== null;
   }
 
-  /** True when that is news. */
-  setWant(want: boolean): boolean {
-    if (want === this.want) return false;
+  /** `clean`: the sound has nothing of the lobby in it. True when that is news. */
+  setWant(want: boolean, clean = false): boolean {
+    if (want === this.want && clean === this.clean) return false;
     this.want = want;
+    this.clean = clean;
     return true;
+  }
+
+  /** Both PCs are heard at once: neither's sound has the lobby in it. */
+  get both(): boolean {
+    return this.want && bothClean(this.clean, this.theirs);
   }
 
   /** The player chose to be the one heard: after everything either page has chosen so far. */
@@ -99,6 +118,7 @@ export class PcSoundTurn {
 
   /** `friendSends`: a PC's sound arrives from the friend, whatever their page says. */
   of(host: boolean, friendSends: boolean): PcSoundOf {
+    if (this.both) return 'both';
     if (this.holds(host)) return 'mine';
     return this.theirs?.want || friendSends ? 'theirs' : 'none';
   }
@@ -115,6 +135,10 @@ export type PcSoundTrouble = 'quiet' | 'missing' | 'unheard';
 
 /** The one line of the menu, and whether "Take" does anything. It says what is, from the side that receives too. */
 export function pcSoundLine(of: PcSoundOf, want: boolean, silent: string | null = null, trouble?: PcSoundTrouble): { line: string; take: boolean } {
+  if (of === 'both') {
+    if (trouble === 'quiet') return { line: 'Both PCs are heard at once, but nothing sounds from yours now.', take: false };
+    return { line: 'Both PCs are heard at once: your friend hears yours, and you hear theirs.', take: false };
+  }
   if (of === 'mine') {
     if (trouble === 'quiet') return { line: 'Your PC is the one heard, but nothing sounds from it now.', take: false };
     if (trouble === 'unheard') return { line: 'Your PC is the one heard, but your friend’s page says nothing of it sounds there.', take: false };
@@ -234,6 +258,8 @@ export interface PcSoundState {
   sentFlows: boolean | null;
   /** For a friend whose page is older, it is cut now while somebody talks. */
   sentCut: boolean;
+  /** This PC's sound has nothing of the lobby in it: the browser captures it and leaves this page out. */
+  clean?: boolean;
   /** The friend's page says whose PC is heard. */
   friendAgrees: boolean;
   /** What the friend's page says of ours: it sounds there, or not. Absent from one that does not say. */
@@ -258,6 +284,7 @@ const carried = (flows: boolean | null): string => (flows === null ? '' : flows 
 
 /** What is the matter, for the menu's one line. */
 export function pcSoundTrouble(s: PcSoundState): PcSoundTrouble | undefined {
+  if (s.of === 'both') return s.sentQuietMs >= QUIET_MS ? 'quiet' : undefined;
   if (s.of === 'mine') return s.sentQuietMs >= QUIET_MS ? 'quiet' : s.friendHeard === false && s.sentForMs >= QUIET_MS ? 'unheard' : undefined;
   if (s.of !== 'theirs') return undefined;
   if (s.theirs === 'said' || s.theirs === 'none') return 'missing';
@@ -266,17 +293,21 @@ export function pcSoundTrouble(s: PcSoundState): PcSoundTrouble | undefined {
 
 /** It all in plain sentences: who is heard, what is sent, what arrives, what is turned down and why, and the builds. */
 export function pcSoundReport(s: PcSoundState): string[] {
-  const lines = [s.of === 'mine' ? 'Your PC is the one heard in the room.' : s.of === 'theirs' ? 'Your friend’s PC is the one heard in the room.' : 'No PC’s sound is in the room.'];
+  const who = { both: 'Both PCs are heard in the room at once: neither’s sound has the lobby in it.', mine: 'Your PC is the one heard in the room.', theirs: 'Your friend’s PC is the one heard in the room.', none: 'No PC’s sound is in the room.' };
+  const lines = [who[s.of]];
   if (s.ours === 'none') lines.push('This page has no sound of your PC to send: no screen of your PC that has sound is shown to your friend.');
-  else if (s.ours === 'waits') lines.push('Your PC’s sound is not sent, because your friend’s is the one heard: “Make your PC the one heard” changes that.');
+  else if (s.ours === 'waits') lines.push(`Your PC’s sound is not sent, because your friend’s is the one heard: “Make your PC the one heard” changes that.${s.clean ? ' Both are heard at once when your friend presses “Share this PC’s sound” too.' : ''}`);
   else {
-    lines.push(`Your PC’s sound is sent to your friend, and it ${sounding(s.sentQuietMs)}.${carried(s.sentFlows)}`);
-    if (s.sentQuietMs >= QUIET_MS) lines.push('Silent means that nothing plays on your PC, or that the capture the bridge sends of it carries nothing.');
-    if (!s.friendAgrees) lines.push(`Your friend’s page does not say whose PC is heard (an older build, or it has not answered), so yours is cut while somebody talks${s.sentCut ? ', as it is now' : ''}.`);
+    lines.push(`Your PC’s sound is sent to your friend${s.clean ? ' without the lobby in it' : ''}, and it ${sounding(s.sentQuietMs)}.${carried(s.sentFlows)}`);
+    if (s.sentQuietMs >= QUIET_MS) lines.push(s.clean ? 'Silent means that nothing plays on your PC, or that “Also share system audio” was not ticked.' : 'Silent means that nothing plays on your PC, or that the capture the bridge sends of it carries nothing.');
+    if (s.clean) {
+      if (s.of !== 'both') lines.push('Your friend’s PC can be heard at the same time once they press “Share this PC’s sound” too.');
+    } else if (!s.friendAgrees) lines.push(`Your friend’s page does not say whose PC is heard (an older build, or it has not answered), so yours is cut while somebody talks${s.sentCut ? ', as it is now' : ''}.`);
     else if (s.friendHeard === true) lines.push('Your friend’s page says it arrives there and sounds.');
     else if (s.friendHeard === false) lines.push('Your friend’s page says that nothing of it sounds there.');
   }
-  if (s.theirs === 'played') {
+  if (s.of === 'both') lines.push('Your friend’s PC sound is played here as it arrives, from their screen.');
+  else if (s.theirs === 'played') {
     lines.push(`Your friend’s PC sound arrives here, and it ${sounding(s.gotQuietMs)}.${carried(s.gotFlows)}`);
     if (s.low) lines.push(`It is turned down now, while ${s.low} is heard.`);
     else lines.push(s.spent ? 'It plays as loud as it is: the room has sounded for over 10 s without a break, and it is no longer turned down for that.' : 'It plays as loud as it is.');

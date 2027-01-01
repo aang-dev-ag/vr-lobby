@@ -225,6 +225,11 @@ try {
         const lobby = audio.createGain();
         speaker.connect(delay);
         lobby.connect(delay);
+        // What its programs play, which the browser can capture by itself, leaving the lobby's page out.
+        const programs = audio.createGain();
+        const clean = audio.createMediaStreamDestination();
+        programs.connect(delay);
+        programs.connect(clean);
         // The lobby's audio, playing into this PC's device instead of the page's.
         const context = new Proxy(audio, {
           get: (target, key) => {
@@ -235,11 +240,12 @@ try {
         });
         return {
           capture: capture.stream.getAudioTracks()[0],
+          cleanCapture: clean.stream.getAudioTracks()[0],
           context,
           speaker,
           /** What this player hears of screens' sound. */
           hears: toneMeter(speaker),
-          plays: marker(HZ[role], delay),
+          plays: marker(HZ[role], programs),
           friendTalks: marker(VOICE[OTHER[role]], lobby),
           roomSounds: marker(ROOM, lobby),
           /** This page knows that the room sounds, or that its own microphone is heard. */
@@ -257,7 +263,7 @@ try {
         return store;
       };
       /** Both sides wired as localScreenControls does; `raw` sends the capture as it is and plays all that comes. */
-      const both = async ({ raw = false, sharers = ['host', 'guest'], builds = {}, stores = {} } = {}) => {
+      const both = async ({ raw = false, sharers = ['host', 'guest'], builds = {}, stores = {}, clean = [] } = {}) => {
         const link = await pair(current, current);
         // The picture moves, so that frames go on arriving.
         const moving = setInterval(() => picture.getContext('2d').fillRect(Math.random() * 200, Math.random() * 100, 10, 10), 50);
@@ -328,8 +334,11 @@ try {
                 side.share();
               },
               take: () => side.sounds.take(),
+              /** The browser captures this PC's sound without the lobby in it ("Share this PC's sound"), or stops. */
+              capture: (on) => side.sounds.capture(on ? { track: own.cleanCapture, clean: true } : null),
             });
             set();
+            if (clean.includes(role)) side.capture(true);
           }
           link.heard[role].onScreens = (list) => side.hear(list);
           side.share();
@@ -508,6 +517,28 @@ try {
       seen = await run.listen(30_000, roomLife(run, 30_000));
       nothingBack(seen, 'both have sound on, 30 s of talk and room sounds');
       check(seen.guest.friend.most > HEARD && seen.host.friend.most < NONE, 'and one PC was heard throughout');
+      run.close();
+
+      // Each browser captures its PC's sound without the lobby in it: both PCs are heard at once, for 20 s of
+      // talk and room sounds, and nothing is turned down or comes back.
+      run = await both({ clean: ['host', 'guest'] });
+      run.host.plays(true);
+      run.guest.plays(true);
+      await wait(2500);
+      seen = await run.listen(20_000, roomLife(run, 20_000));
+      check(seen.host.friend.least > HEARD && seen.guest.friend.least > HEARD, `both share their PC’s sound without the lobby in it: each hears the other’s PC without a break (${shown(seen)}; never below ${Math.min(seen.host.friend.least, seen.guest.friend.least).toFixed(3)})`);
+      check(Math.max(...['host', 'guest'].flatMap((role) => ['own', 'voice', 'room'].map((k) => seen[role][k].most))) < NONE, 'and nothing comes back to the page that made it: not its PC’s sound, not a voice, not a sound of the room');
+      check(run.host.sounds.pcSound.line.startsWith('Both PCs are heard at once') && run.guest.sounds.pcSound.line.startsWith('Both PCs are heard at once'), 'and each menu says that both are heard');
+      // One stops: theirs is a capture of all their PC plays again, and one PC is heard at a time.
+      run.guest.capture(false);
+      await wait(2000);
+      seen = await run.listen(3000);
+      check(seen.guest.friend.most > HEARD && seen.host.friend.most < NONE, `one stops sharing it that way: one PC is heard again, the host’s (${shown(seen)})`);
+      nothingBack(seen, 'after one stopped');
+      run.guest.capture(true);
+      await wait(2000);
+      seen = await run.listen(3000);
+      check(seen.host.friend.least > HEARD && seen.guest.friend.least > HEARD, 'and shares it again: both are heard again');
       run.close();
 
       /**
