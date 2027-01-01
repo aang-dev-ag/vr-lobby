@@ -1,0 +1,11 @@
+{
+  "allToolsCharsMax": 89300,
+  "instructionsCharsMax": 6300,
+  "toolCharsMax": 2000,
+  "overToolMax": {
+    "rules_load": 18720,
+    "world_spawn": 7050,
+    "world_update": 6860,
+    "window_show": 2140
+  }
+}

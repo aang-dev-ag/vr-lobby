@@ -71,7 +71,7 @@ describe('merging shared things', () => {
 
   it('keeps a thing removed that was made and removed more often than removals are remembered', () => {
     // A game builds its things anew at every start: one id, many lives. `born` in an order that is not the order of time.
-    const lives = Array.from({ length: 20 }, (_, n) => `${(n * 7) % 20}`.padStart(2, '0'));
+    const lives = Array.from({ length: 80 }, (_, n) => `${(n * 7) % 80}`.padStart(2, '0'));
     let a: Entry | undefined;
     let b: Entry | undefined;
     for (const born of lives) {
@@ -90,5 +90,19 @@ describe('merging shared things', () => {
     [a, b] = exchange(a, b);
     expect(removed(a)).toBe(true);
     expect(removed(b)).toBe(true);
+  });
+
+  it('knows the copy a friend kept as an old one after a game was started over many times without them', () => {
+    // Before this page noticed that the friend had gone: each life was written down. `born` in no order of time.
+    let [host, guest] = [observe(undefined, item({ pos: 0 }, 'zz'), 'a'), undefined as Entry | undefined];
+    for (let n = 0; n < 70; n++) host = observe(host, item({ pos: 0 }, `m${(n * 7) % 70}`), 'a');
+    host = observe(host, item({ pos: 1 }, 'kept'), 'a');
+    guest = observe(merge(undefined, host), item({ pos: 2 }, 'kept'), 'b');
+    host = merge(host, guest);
+    for (let n = 0; n < 34; n++) host = observe(host, item({ pos: 0 }, `${n % 2 ? 'a' : 'x'}${n}`), 'a');
+    host = observe(host, item({ pos: 5 }, host.born), 'a');
+    [host, guest] = exchange(host, guest);
+    expect([valuesOf(host), valuesOf(guest)]).toEqual([{ pos: 5 }, { pos: 5 }]);
+    expect([conflicts(host), conflicts(guest)]).toEqual([[], []]);
   });
 });

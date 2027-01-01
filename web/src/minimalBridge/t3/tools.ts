@@ -15,7 +15,7 @@ const schema = (properties: Record<string, unknown>, required: string[] = []): R
 
 const THREAD_ID = { type: 'string', description: 'The threadId as T3 Code gives it.' };
 
-const THREAD_TOOLS: McpToolDefinition[] = [
+export const THREAD_TOOLS: McpToolDefinition[] = [
   {
     name: 'thread_watch',
     description:
