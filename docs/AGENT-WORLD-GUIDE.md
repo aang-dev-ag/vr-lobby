@@ -346,6 +346,8 @@ the last few lines of the page's connection log. It holds no names or addresses.
 | `world_remove` | `remove` | `{"id":"ball"}` |
 | `world_clear` | `clear` | `{}`: removes **everything**, the friend's things too |
 | `world_get` | `get` | `{}` |
+| `room_list` | `room_list` | `{}`: the rooms the players have, and which they are in ([ROOMS.md](ROOMS.md)) |
+| `room_go` | `room_go` | `{"room":"Arcade"}`: takes both players there; a new name makes a new room |
 | `world_set_physics` | `set_physics` | `{"engine":"simple","gravity":[0,-9.81,0]}` |
 | `world_events` | none | `{}`, or `{"max":100}` |
 | `lobby_next_request` | none | `{}`, or `{"timeout_s":50}` |

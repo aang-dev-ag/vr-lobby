@@ -10,7 +10,7 @@ export const STRIDE = 18;
  * where it is from then on, so the page does nothing per spark and frame. The oldest are written over; the show
  * (program.test.ts) never fires more than this within the time a spark can still be seen.
  */
-export const POOL = 49152;
+export const POOL = 65536;
 
 const VERTEX = /* glsl */ `
   uniform float uTime;

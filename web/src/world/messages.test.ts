@@ -10,6 +10,7 @@ import {
   validatePatch,
   validatePhysicsConfig,
 } from './messages.ts';
+import { ROOM_ID_PATTERN, ROOM_NAME_MAX_CHARS } from './rooms/roomIds.ts';
 import { WORLD_STATE_BODY_BYTES, WORLD_STATE_HEADER_BYTES, WORLD_STATE_MAGIC_VER, WORLD_STATE_MAX_PACKET_BYTES } from './stateCodec.ts';
 import * as types from './types.ts';
 import { WorldError } from './types.ts';
@@ -309,6 +310,24 @@ describe('behaviors of the friend', () => {
     expect(d.WorldMsgBehaviorsNeed.properties.req.maximum).toBe(types.WORLD_MAX_REV);
     expect(isBesideWorld(parseWorldMessage(part))).toBe(true);
     expect(isBesideWorld(parseWorldMessage({ type: 'world_reset', rev: 1 }))).toBe(false);
+  });
+});
+
+describe('rooms', () => {
+  it('have a message of their own, which does not concern the world', () => {
+    expect(parseWorldMessage({ type: 'world_room', room: 'lobby', extra: 1 })).toEqual({ type: 'world_room', room: 'lobby' });
+    const leave = { type: 'world_room', room: 'mini-golf', name: 'Mini Golf', go: 'leave' };
+    expect(parseWorldMessage(leave)).toEqual(leave);
+    expect(isBesideWorld(parseWorldMessage(leave))).toBe(true);
+    for (const bad of [{}, { room: 'Not An Id' }, { room: 'a'.repeat(41) }, { room: 'a', go: 'stay' }, { room: 'a', name: 'n'.repeat(81) }, { room: 'a', name: 1 }]) {
+      expect(isWorldMessage({ type: 'world_room', ...bad })).toBe(false);
+    }
+  });
+
+  it('are described alike by the schema', () => {
+    const d = schema.$defs.WorldMsgRoom.properties;
+    expect(d.room.pattern).toBe(ROOM_ID_PATTERN.source);
+    expect(d.name.maxLength).toBe(ROOM_NAME_MAX_CHARS);
   });
 });
 

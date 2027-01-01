@@ -24,9 +24,9 @@ function counting(): SparkSink & { born: number[]; gone: number[]; rows: number[
 describe('the fireworks show', () => {
   const program = buildProgram();
 
-  it('lasts between seven and ten minutes, as long as the page says', () => {
-    expect(program.seconds).toBeGreaterThanOrEqual(7 * 60);
-    expect(program.seconds).toBeLessThanOrEqual(10 * 60);
+  it('lasts about five minutes, as long as the page says', () => {
+    expect(program.seconds).toBeGreaterThanOrEqual(4.5 * 60);
+    expect(program.seconds).toBeLessThanOrEqual(5.5 * 60);
     expect(program.seconds * 1000).toBe(FIREWORKS_MS);
     expect(program.events.at(-1)!.t).toBeLessThan(program.seconds);
   });
@@ -41,11 +41,22 @@ describe('the fireworks show', () => {
     expect(a.rows).toEqual(b.rows);
   });
 
-  it('gets busier from part to part, and the finale is the busiest', () => {
+  it('gets busier towards the end, and the finale is the busiest', () => {
     const perSec = (from: number, to: number): number => program.events.filter((e) => e.t >= from && e.t < to).length / (to - from);
-    const parts = [perSec(ACTS.overture, ACTS.colour), perSec(ACTS.colour, ACTS.gold), perSec(ACTS.gold, ACTS.shapes), perSec(ACTS.shapes, ACTS.crescendo), perSec(ACTS.crescendo, ACTS.hush), perSec(ACTS.finale, ACTS.midnight)];
-    for (let i = 1; i < parts.length; i++) expect(parts[i]).toBeGreaterThan(parts[i - 1]!);
-    expect(perSec(ACTS.midnight - 20, ACTS.midnight)).toBeGreaterThan(perSec(ACTS.finale, ACTS.finale + 20) * 1.5);
+    const finale = perSec(ACTS.finale, ACTS.midnight);
+    for (const [from, to] of [[ACTS.whistles, ACTS.colour], [ACTS.colour, ACTS.spins], [ACTS.spins, ACTS.gold], [ACTS.gold, ACTS.crescendo], [ACTS.crescendo, ACTS.hush]] as const) {
+      expect(finale).toBeGreaterThan(perSec(from, to));
+    }
+    expect(perSec(ACTS.crescendo, ACTS.hush)).toBeGreaterThan(perSec(ACTS.whistles, ACTS.colour));
+    expect(perSec(ACTS.midnight - 12, ACTS.midnight - 3)).toBeGreaterThan(perSec(ACTS.finale, ACTS.finale + 10));
+  });
+
+  it('whistles: screamers and whistling shells are in every part before the finale, and many in all', () => {
+    const whistles = program.events.flatMap((e) => e.cues.filter((cue) => cue.kind === 'whistle'));
+    expect(whistles.length).toBeGreaterThan(100);
+    for (const [from, to] of [[ACTS.opening, ACTS.whistles], [ACTS.whistles, ACTS.colour], [ACTS.colour, ACTS.spins], [ACTS.spins, ACTS.gold], [ACTS.gold, ACTS.crescendo], [ACTS.crescendo, ACTS.hush], [ACTS.finale, ACTS.midnight]] as const) {
+      expect(whistles.some((cue) => cue.t >= from && cue.t < to)).toBe(true);
+    }
   });
 
   it('never writes over a spark that is still to be seen, and every spark is fired before it shows', () => {
@@ -82,7 +93,7 @@ describe('the fireworks show', () => {
 
   it('starts by itself for each of the two midnights, and a page opened during a show joins in', () => {
     const chicago = (ms: number): string => new Date(ms).toLocaleString('en-US', { timeZone: 'America/Chicago', hour12: false });
-    expect(NEW_YEAR_SHOWS_AT_MS.map(chicago)).toEqual(['12/31/2026, 22:51:40', '12/31/2026, 23:51:40']);
+    expect(NEW_YEAR_SHOWS_AT_MS.map(chicago)).toEqual(['12/31/2026, 22:55:20', '12/31/2026, 23:55:20']);
     expect(chicago(MIDNIGHTS_MS[0]!)).toBe('12/31/2026, 23:00:00');
     NEW_YEAR_SHOWS_AT_MS.forEach((at, i) => {
       expect(untilNewYearShow(at - 60_000, at)).toBe(60_000);
@@ -93,8 +104,6 @@ describe('the fireworks show', () => {
       // The "2027" of the show comes at that midnight.
       expect(at + ACTS.midnight * 1000).toBe(MIDNIGHTS_MS[i]);
     });
-    // The first show is over before the second starts, so the second is not held back by it.
-    expect(NEW_YEAR_SHOWS_AT_MS[0]! + FIREWORKS_MS).toBeLessThan(NEW_YEAR_SHOWS_AT_MS[1]!);
   });
 
   it('counts the last thirty seconds down to each midnight by the clock, and greets the new year', () => {

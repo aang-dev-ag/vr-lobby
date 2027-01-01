@@ -578,6 +578,7 @@
         { "$ref": "#/$defs/WorldMsgBehaviorsNeed" },
         { "$ref": "#/$defs/WorldMsgBehaviors" },
         { "$ref": "#/$defs/WorldMsgTalk" },
+        { "$ref": "#/$defs/WorldMsgRoom" },
         { "$ref": "#/$defs/WorldMsgActor" },
         { "$ref": "#/$defs/WorldMsgActorGone" },
         { "$ref": "#/$defs/WorldMsgVoiceHears" },
@@ -761,6 +762,18 @@
       "additionalProperties": false,
       "required": ["type", "on"],
       "properties": { "type": { "const": "world_talk" }, "on": { "type": "boolean" } }
+    },
+    "WorldMsgRoom": {
+      "description": "Which room the world shows. Without go: the room the sender is in. go leave: the sender takes both players to room, and the world_reset and spawns that follow are that room. go arrive: all of it has been sent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "room"],
+      "properties": {
+        "type": { "const": "world_room" },
+        "room": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,39}$" },
+        "name": { "type": "string", "maxLength": 80 },
+        "go": { "enum": ["leave", "arrive"] }
+      }
     },
     "WorldMsgActor": {
       "description": "The sender has this puppet, a head in the room that an agent or a script moves, or it changed; whole each time. At most 32 a side.",

@@ -49,6 +49,8 @@ export function createRoomPlacements(options: RoomPlacementOptions) {
     if (shares('placement')) options.send({ type: 'placement', peer_id: options.localPeerId(), items });
   };
 
+  /** While a room is put back as it was kept: its things stand where they stood (`watch`). */
+  let quiet = false;
   const code = import('./roomArranger.ts');
   let loaded: Arranger | null = null;
   const failed = (err: unknown): void => console.warn('[vr-lobby] Could not load the handles for moving things:', err);
@@ -81,7 +83,7 @@ export function createRoomPlacements(options: RoomPlacementOptions) {
       let filling = true;
       queueMicrotask(() => (filling = false));
       store.subscribe((change) => {
-        if (filling || change.kind !== 'spawn' || change.remote || change.entity.creator !== peerId || made.push(change.entity) > 1) return;
+        if (filling || quiet || change.kind !== 'spawn' || change.remote || change.entity.creator !== peerId || made.push(change.entity) > 1) return;
         void code.then(({ replace }) => {
           replace(
             made.splice(0).filter((e) => store.get(e.id) === e),
@@ -89,6 +91,15 @@ export function createRoomPlacements(options: RoomPlacementOptions) {
           );
         }, failed);
       });
+    },
+    /** Runs `fill`, which puts kept things into the world: they are not made anew, and are left where they are. */
+    quietly(fill: () => void): void {
+      quiet = true;
+      try {
+        fill();
+      } finally {
+        quiet = false;
+      }
     },
     /** All that either player ever moved; the later entry of each thing wins on both sides. */
     sendAll(): void {

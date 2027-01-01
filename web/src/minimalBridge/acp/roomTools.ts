@@ -19,6 +19,8 @@ export const UNASKED_ROOM_TOOLS: readonly string[] = [
   'world_get',
   'world_set_physics',
   'world_events',
+  'room_list',
+  'room_go',
   'world_assets',
   'world_play_sound',
   'lobby_next_request',

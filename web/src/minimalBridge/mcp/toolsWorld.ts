@@ -329,6 +329,22 @@ export const WORLD_TOOLS: readonly RoomTool[] = [
     run: { page: 'clear', args: 'none' },
   },
   {
+    name: 'room_list',
+    title: 'List the rooms',
+    description: 'Returns { current, rooms }. The players have more than one room: the lobby, and others that portals lead to. Each room has its own entities, physics and running rule sets; the world you see and build in with the world_ tools is always the one room both players are in now (here: true). rooms: each with id, name and things (how many entities stand in it). A room that a portal leads to and nobody has entered yet is listed with 0 things.',
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    run: { page: 'room_list', args: 'none' },
+  },
+  {
+    name: 'room_go',
+    title: 'Go to another room',
+    description: 'Takes both players to another room, as a step through a portal does: everything in the room they are in is kept as it stands and goes, its rule sets stop, and the other room appears around them as it was left, with its rule sets started again. Puppets, windows and the players\' screens come along. room: a name or id from room_list, "Lobby", or a new name, which makes a new, empty room (at most 32). A new room gets a portal back by itself. To let the players go by themselves, build a portal in the room they are in: world_build with Portal([x, y, z], "Room name"); give the two ends different places if you build both. Use room_go when a player asks to be taken somewhere, or to build in another room; say before you do, since the room changes around them. Fails while the other player\'s page is from before there were rooms. Returns { room }.',
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    inputSchema: { type: 'object', properties: { room: { type: 'string', minLength: 1, maxLength: 80, description: 'Name or id of the room, or "Lobby". A name that is not there yet makes a new room.' } }, required: ['room'], additionalProperties: false },
+    run: { page: 'room_go' },
+  },
+  {
     name: 'world_get',
     title: 'Look at the room',
     description: 'Returns every entity, the physics settings, the physics engines that are available, and where the players\' heads and hands are now (metres, +Y up, floor at y = 0; rotations are quaternions [x, y, z, w]). local_peer_id is the player you belong to. players.puppets lists the puppets in the room, of both players, with agent: true on one that is an agent\'s body. Call it before building, to place things where the players can see and reach them.',

@@ -43,6 +43,7 @@ agent or its own rules; everything else arrives as a message.
 | `world_behaviors_need` | `req` (`1..4294967295`), `name` (an id, may be absent) | Send me the behavior of that name that is saved on your computer, or the list of them (§8). Optional |
 | `world_behaviors` | `req`, `part` (`0..parts-1`), `parts` (`1..64`), `text` | One part of the answer to that `req` (§8) |
 | `world_talk` | `on` (`true` or `false`) | The sender's player began, or stopped, speaking to their agent: play the chime that player hears. Optional; changes nothing in the world |
+| `world_room` | `room` (a room's id: `lobby`, or 1–40 of `a-z`, `0-9`, `_`, `-`), optionally `name` (at most 80 characters) and `go` (`leave` or `arrive`) | Which room the world shows (§8, Rooms). Optional; a side that never sends it knows of no rooms |
 | `world_actor` | `id`, `name` (1–80 characters), `pos`, `rot`, `state` (`idle`, `working`, `asking` or `looking`), optionally `agent` (`true`), `busy` (`true`) and `hands` (two positions) | The sender has this puppet in the room, or it changed: whole each time (§8). Optional; changes nothing in the world |
 | `world_actor_gone` | `id` | The sender no longer has it. Optional |
 | `world_voice_hears` | `on` (`true` or `false`) | Whether the sender's player listens to puppets' voices (§8). Optional |
@@ -629,6 +630,28 @@ Both players can hear it, each from where the puppet's head is, and each only if
   a `world_voice` of it. Nothing in the room depends on the message. A side that does not know it drops it; of a
   side that does not send it, a puppet is speaking only while its sound is heard.
 - A message that is out of range is dropped whole, as every other. The name is text: a receiver must not interpret it.
+
+### Rooms
+
+The world on the wire is one room at a time, the same for both sides. A page may keep others, each with things,
+physics and rule sets of its own, and put one of them in the world's place ([docs/ROOMS.md](../docs/ROOMS.md)).
+None of that changes §3 to §5: the journey is a `world_reset`, a `world_physics` where the physics differ, and
+`world_spawn`s, as a player clearing the room and building another would send them. `world_room` says what they mean.
+
+- **Which room.** A side that knows of rooms sends `world_room` with the `room` it is in when the `world` channel
+  opens, before its `world_hello`, and again about every 10 seconds. The room called `lobby` is the one every side
+  starts in, and the only one a side without rooms has.
+- **Joining.** The side whose world is replaced by a `world_join` (§4) is from then on in the room the other side
+  last said, or in `lobby` if it said none.
+- **Going.** The side that takes both players to another room sends `world_room` with `go: "leave"`, then the
+  `world_reset` and what the room holds, then `world_room` with `go: "arrive"`. Between the two the receiver keeps
+  nothing of what it hears as a change made by a player: it does not write down the reset as a removal, stops its own
+  rule sets of the room that is left, and starts those it keeps for the new room after `arrive`. Should the channel
+  close in between, the receiver is in the new room with what had arrived.
+- **A side that never sent `world_room`** takes the messages of a journey for a clear and a new build, and would
+  keep them as that. A side that knows of rooms therefore does not go anywhere while such a side is connected, and
+  goes back to `lobby`, on its own, before it answers that side's `world_hello`.
+- `name` is text for the players: a receiver must not interpret it.
 
 ## 9. Writing another client
 
