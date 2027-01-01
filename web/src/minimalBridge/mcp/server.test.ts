@@ -10,7 +10,7 @@ describe('JSON-RPC', () => {
     const init = await room.rpc('initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'claude-code' } });
     expect(init.result).toMatchObject({
       protocolVersion: '2025-06-18',
-      capabilities: { tools: {} },
+      capabilities: { tools: { listChanged: true } },
       serverInfo: { name: 'vr-lobby' },
       instructions: PULLING_INSTRUCTIONS,
     });
@@ -26,6 +26,22 @@ describe('JSON-RPC', () => {
     await room.call('world_events');
     expect(room.hub.agents()).toMatchObject([{ id: 'a1', name: 'Agent 1', client: 'claude-code' }]);
     expect(room.gated).toEqual([{ by: 'a1' }]);
+    room.dispose();
+  });
+
+  it('tells a session from a page before this one to list the tools again, once', async () => {
+    const room = await setup();
+    const changed = () => room.sent.filter((s) => s.frame.type === 'mcp.notify_client' && (s.frame.payload as { method?: string }).method === 'notifications/tools/list_changed').map((s) => (s.frame as { session_id: string }).session_id);
+    // One that begins on this page has read this page's list.
+    await room.rpc('initialize', { protocolVersion: '2025-06-18' }, 'new');
+    await room.rpc('tools/list', {}, 'new');
+    expect(changed()).toEqual([]);
+    // One the bridge kept from the page before only goes on calling.
+    room.frame({ type: 'mcp.session_open', session_id: 'kept' });
+    expect(changed()).toEqual([]);
+    await room.rpc('ping', {}, 'kept');
+    await room.rpc('tools/list', {}, 'kept');
+    expect(changed()).toEqual(['kept']);
     room.dispose();
   });
 
@@ -226,7 +242,7 @@ describe('liveness', () => {
       const params = { name: 'lobby_next_request', arguments: {}, _meta: { progressToken: 'p' } };
       room.send('tools/call', params);
       await vi.advanceTimersByTimeAsync(20_000);
-      const notes = room.sent.filter((s) => s.frame.type === 'mcp.notify_client');
+      const notes = room.sent.filter((s) => s.frame.type === 'mcp.notify_client' && (s.frame.payload as { method?: string }).method === 'notifications/progress');
       expect(notes).toHaveLength(2);
       expect(notes[0].frame).toMatchObject({ session_id: 's1', payload: { method: 'notifications/progress' } });
       room.dispose();

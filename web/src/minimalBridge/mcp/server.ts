@@ -75,6 +75,11 @@ export function createMcpIngressHost(options: McpIngressOptions): McpIngressHost
   const sessions = new Map<string, McpSession>();
   const providers: McpToolProvider[] = [];
   const running = new Map<string, RunningCall>();
+  /**
+   * The sessions that know this page's tools: they said `initialize` here, or were told to list the tools again.
+   * An agent's session outlives the page, and it read the list once, from the page that was there then.
+   */
+  const current = new WeakSet<McpSession>();
   let disposed = false;
 
   const sessionOf = (bridge: string, id: string, tag?: string): McpSession => {
@@ -116,13 +121,14 @@ export function createMcpIngressHost(options: McpIngressOptions): McpIngressHost
   };
 
   const initialize = (session: McpSession, params: Record<string, unknown>): unknown => {
+    current.add(session);
     const client = isObject(params.clientInfo) && typeof params.clientInfo.name === 'string' ? params.clientInfo.name : undefined;
     options.lifecycle?.initialized(session, client);
     const asked = params.protocolVersion;
     const instructions = options.instructions?.(session);
     return {
       protocolVersion: MCP_PROTOCOL_VERSIONS.find((v) => v === asked) ?? MCP_PROTOCOL_VERSIONS[0],
-      capabilities: { tools: {} },
+      capabilities: { tools: { listChanged: true } },
       serverInfo: { name: 'vr-lobby', version: options.serverVersion ?? '1' },
       ...(instructions ? { instructions } : {}),
     };
@@ -189,6 +195,12 @@ export function createMcpIngressHost(options: McpIngressOptions): McpIngressHost
       return;
     }
     const { id, method } = payload;
+    // A session from a page before this one, whose build may have had other tools: it is told once to list them
+    // again. That goes over the stream the client keeps open, if it keeps one; who keeps none hears nothing.
+    if (method !== 'initialize' && !current.has(session)) {
+      current.add(session);
+      options.send(bridge, { type: 'mcp.notify_client', session_id: session.id, payload: { jsonrpc: '2.0', method: 'notifications/tools/list_changed' } });
+    }
     const params = isObject(payload.params) ? payload.params : {};
     const key = keyOf(bridge, callId);
     running.get(key)?.controller.abort();
