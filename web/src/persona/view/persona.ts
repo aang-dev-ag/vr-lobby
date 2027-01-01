@@ -22,7 +22,7 @@ function who(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
     field(m, a, 'instructions', 'Instructions', said.task),
   ];
   const voices = offered(m, 'voices');
-  if (voices.length > 0) {
+  if (voices.length > 0 || (m.bridge && a.recordVoice)) {
     const { voice: _, ...silent } = p;
     out.push(Card('Voice, and where it is made', [
       chosen(!p.voice, 'The usual voice', '', () => a.edit(silent)),
@@ -36,6 +36,7 @@ function who(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
           ),
         ),
       ),
+      ...(a.recordVoice ? [Button('Record a voice template…', () => a.recordVoice?.())] : []),
     ]));
   }
   if (m.putAway !== null) {

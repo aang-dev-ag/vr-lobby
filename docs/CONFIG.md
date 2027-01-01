@@ -83,7 +83,7 @@ are there only while their thing is: a screen, a bridge, a persona in front.
 | | Use them | `screens.mouse_control`\* | yes |
 | | Picture | `screens.quality`, `screens.receive_quality`, `screens.auto_reduce`, `screens.send_bitrate` | |
 | Personas | Talking to them | `agents.on`, `agents.talk_to`, `agents.assistant` | |
-| | Your personas | `agents.manage` | |
+| | Your personas | `agents.manage`, `agents.record_voice` | |
 | | The persona you face | `agents.model`, `agents.effort` | |
 | | Ask first | `agents.permissions` | yes |
 | Assets | Table and shelf | `room.game_table`\* | |

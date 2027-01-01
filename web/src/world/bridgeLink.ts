@@ -171,6 +171,9 @@ export function createBridgeLink(opts: AgentLinkOptions, load: LoadMinimalBridge
     get voices() {
       return active?.voices ?? NO_VOICE_LINK;
     },
+    get voiceTemplates() {
+      return active?.voiceTemplates;
+    },
 
     dispose() {
       if (disposed) return;

@@ -137,7 +137,7 @@ import { puppetVoiceEvent } from './world/puppetSpeech.ts';
 import { createRoomVoices, type VoicesHandoff } from './world/roomVoices.ts';
 import { SlapDetector, palmOf } from './world/slap.ts';
 import { VOICE_CHOICES_KEY } from './world/voices/choices.ts';
-import { createVoicePicker } from './world/voices/voicePicker.ts';
+import { createVoiceTools } from './world/voices/voiceTools.ts';
 import { Senses, type Holder, type SensedThing } from './world/senses.ts';
 import { ActorView } from './world/actorView.ts';
 import { roomPresence } from './world/roomPresence.ts';
@@ -878,8 +878,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     scene: () => lobbyScene,
     controls: () => screenControls,
     pinned: () => pinned,
-    field: () => settings.field ?? personas.field,
-    blurRoomField: () => personas.blur(),
+    field: () => settings.field ?? voicePicker.field ?? personas.field,
+    blurRoomField: () => (personas.blur(), voicePicker.blur()),
     screenTouched: () => talk.dictation.screenTouched(),
   });
   const screenControls = createLocalScreenControls({
@@ -1081,6 +1081,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     talkPick: () => talkPick,
     setTalkPick: (pick) => writeStored(TALK_PICK_KEY, (talkPick = pick)),
     get personas() { return personas; },
+    openVoiceRecorder: () => voicePicker.openRecorder(),
     paired: () => Boolean(aiPairing),
     helper: helperUpkeep,
   });
@@ -1334,7 +1335,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   roomNote = roomUi.note;
   // Personas (docs/PERSONAS.md): custom agents the two players set up together, and the approvals only the player answers.
   // Personas (docs/PERSONAS.md): custom agents the two players set up together. With them, the questions only the player answers.
-  const { personas, questions } = createOwnerQuestions({ stage: lobbyScene, peer: () => peer, link: () => aiLink, storage: browserKeys, friendName: () => remoteDisplayName, say: (text) => showCaption(text), bodyOf: (convo) => agentBodies.bodyOf(convo), friendAgentSays: (body, text, named) => { if (body === undefined || !actorView.say(body, text, performance.now(), true)) captionOnPage(named); }, threads: { list: () => talkableNow().flatMap((t) => { const body = t.to ? agentBodies.bodyOf(t.key) : undefined; return body === undefined ? [] : [{ agent: t.key, name: t.name, body, thread: t.thread === true }]; }), say: (agent, text) => void aiLink.sendRequest(text, { to: agent }) } });
+  const { personas, questions } = createOwnerQuestions({ stage: lobbyScene, peer: () => peer, link: () => aiLink, storage: browserKeys, friendName: () => remoteDisplayName, say: (text) => showCaption(text), recordVoice: () => voicePicker.openRecorder(), bodyOf: (convo) => agentBodies.bodyOf(convo), friendAgentSays: (body, text, named) => { if (body === undefined || !actorView.say(body, text, performance.now(), true)) captionOnPage(named); }, threads: { list: () => talkableNow().flatMap((t) => { const body = t.to ? agentBodies.bodyOf(t.key) : undefined; return body === undefined ? [] : [{ agent: t.key, name: t.name, body, thread: t.thread === true }]; }), say: (agent, text) => void aiLink.sendRequest(text, { to: agent }) } });
   /** The one agent the player talks to; null for whichever agent asks first. The name is for when it has left. */
   let aiTarget: AgentRef | null = handoff?.state.aiAgent?.target ?? null;
   // Not in the entry chunk, which is at its size budget: the list is empty until this has come.
@@ -1515,7 +1516,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   };
 
   /** The player's choice of what each of their agents speaks in, and the window it is made in (world/voices/voicePicker.ts). */
-  const voicePicker = createVoicePicker({
+  const voicePicker = createVoiceTools({
     stage: lobbyScene,
     link: () => aiLink,
     bodies: () => talkableNow().flatMap((t) => { const puppet = agentBodies.bodyOf(t.key); return puppet !== undefined && actors.has(puppet) ? [{ puppet, home: t.home ?? '', name: t.name }] : []; }),
@@ -1524,6 +1525,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     voicesOn: () => roomVoices.on,
     setVoices: (on) => roomVoices.set(on),
     storage: { read: () => readStored(VOICE_CHOICES_KEY), write: (value) => writeStored(VOICE_CHOICES_KEY, value) },
+    templates: () => aiLink.voiceTemplates,
+    ensureMic: ensureLocalMic,
+    micTrack: () => localMicTrack,
+    ensureAudioContext: () => voiceEngine.ensureContext(),
   });
   $<HTMLButtonElement>('btn-agent-voice').onclick = () => voicePicker.toggle();
   cleanups.push(() => { voicePicker.dispose(); roomVoices.dispose(); keeping.dispose(); settings.dispose(); });
@@ -1564,33 +1569,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     things: sensedThings,
     gravity: () => Math.max(0, -world.store.physics.gravity[1]),
   });
-  const { puppetOf, puppetSpec, describePuppet, lookTarget, removePuppet, sensePuppet } = puppets;
-
-  /** What an agent does with puppets, by the name of the op (world/agentLink.ts `PageOps`). */
-  const puppetOps: Record<string, (args: Record<string, unknown>) => Promise<unknown>> = {
-    puppet_list: async (args) => ({ puppets: actors.list().map(describePuppet), yours: bodyOf(args) ?? null }),
-    puppet_spawn: async (args) => ({ puppet: describePuppet(actors.spawn(puppetSpec(args))) }),
-    puppet_move: async (args) => {
-      const id = puppetOf(args);
-      const moved = await actors.moveTo(id, args.pos, args.speed ?? undefined);
-      return { id, ...moved, pos: agentPose(moved.pos, []).pos };
-    },
-    puppet_look: async (args) => ({ puppet: describePuppet(actors.lookAt(puppetOf(args), lookTarget(args))) }),
-    puppet_remove: async (args) => removePuppet(args.id),
-    puppet_grab: async (args) => ({ id: puppetOf(args), ...(await actors.grab(puppetOf(args), args.entity, args.hand)) }),
-    puppet_release: async (args) => ({ id: puppetOf(args), ...(await actors.release(puppetOf(args), args.hand, args.at)) }),
-    puppet_throw: async (args) => {
-      const id = puppetOf(args);
-      const thrown = actors.throwAt(id, lookTarget(args), args.hand, args.speed ?? undefined);
-      return { id, ...thrown, velocity: agentPose(thrown.velocity, []).pos };
-    },
-    puppet_reach: async (args) => ({ puppet: describePuppet(actors.reach(puppetOf(args), args.at, args.hand)) }),
-    puppet_sense: async (args) => sensePuppet(puppetOf(args), args),
-    puppet_catch: async (args) => {
-      const id = puppetOf(args);
-      return { id, catches: actors.setCatch(id, args.stop === true ? null : args) };
-    },
-  };
+  const { puppetOf } = puppets;
 
   /** When each conversation was last woken by a rule set, to keep that to a few times a minute. */
   const wakes = new Map<string, number[]>();
@@ -1675,6 +1654,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, ...readers.panels, actorView, ...changes.panels(), roomUi.panel, personas.panel, voicePicker.panel, keeping.panel, settings.panel], questions.question, (panel) => {
     if (panel !== personas.panel) personas.blur();
     if (panel !== settings.panel) settings.blur();
+    if (panel !== voicePicker.panel) voicePicker.blur();
   });
   if (aiPanel.flatCanvas) $('ai-panel').replaceChildren(aiPanel.flatCanvas);
   cleanups.push(aiPanel.bindFlatPointer());
@@ -1848,7 +1828,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       settings: settings.agents,
       getPlayers: describePlayers,
       listEngines: listPhysicsEngines,
-      asyncOps: { ...createAssetOps(world.store, world.media.assets), ...agentWindows.logged(puppetOps, (args) => agentBodies.keyOf(bodyOf(args) ?? '')), ...roomVoices.ops, ...bodyOp(syncBodies, bodyOf, () => agentBodies), ...targetOp(puppetOf, { actors, bodies: agentBodies, front: frontKey }), ...roomUi.ops },
+      asyncOps: { ...createAssetOps(world.store, world.media.assets), ...agentWindows.logged(puppets.ops, (args) => agentBodies.keyOf(bodyOf(args) ?? '')), ...roomVoices.ops, ...bodyOp(syncBodies, bodyOf, () => agentBodies), ...targetOp(puppetOf, { actors, bodies: agentBodies, front: frontKey }), ...roomUi.ops },
       onTrace: (convo, pieces, reset) => agentWindows.trace(convo, pieces, reset),
       requireAssets: (change) => world.media.assets.requireKnown(change),
       onSay: personas.hears(agentSays),
@@ -2228,8 +2208,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     keyboard: agent,
     pointed: screenLink.pointed,
     isPanel: (id) => pinned.has(id),
-    roomField: () => settings.typing() ?? personas.typing(),
-    blurRoomField: () => (personas.blur(), settings.blur()),
+    roomField: () => settings.typing() ?? voicePicker.typing() ?? personas.typing(),
+    blurRoomField: () => (personas.blur(), voicePicker.blur(), settings.blur()),
     remoteField: screenLink.remoteField,
     say: showCaption,
     tellFriend: (talking) => peer?.sendWorld({ type: 'world_talk', on: talking }),
@@ -3709,7 +3689,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       chat: { messages: aiLink.chat, panel: chatPanel.visible },
       /** Agents with a body, and the means to give the conversation that is talked to one, for automated tests. */
       actors: { shown: actors.shown(), spawn: (spec: PuppetSpec) => actors.spawn(spec).id, bodies: Object.fromEntries(agentBodies.entries()), without: agentBodies.without, eyeContact: eyeContact.with, windows: agentWindows.diag(), menu: room.arranger.menuFor, call: () => agentWindows.callBody(frontKey()) },
-      voice: { speaking: agentVoice.speaking, context: voiceEngine.audioContext?.state ?? null, on: roomVoices.on, friendListens: voiceShare.friendListens, picker: { open: voicePicker.open, choices: voicePicker.choices, model: voicePicker.model(), actions: voicePicker.actions, bridge: aiLink.voices.state } },
+      voice: { speaking: agentVoice.speaking, context: voiceEngine.audioContext?.state ?? null, on: roomVoices.on, friendListens: voiceShare.friendListens, picker: { open: voicePicker.picker.open, choices: voicePicker.picker.choices, model: voicePicker.picker.model(), actions: voicePicker.picker.actions, bridge: aiLink.voices.state } },
       hosted: { agent: aiLink.hostedAgent, change: aiLink.agentChange, panel: aiPanel.visible, unread: aiPanelNews.unread },
       video: { sources: aiLink.video.sources.map((s) => s.id), wanted: aiLink.video.wanted, shown: localScreens.all.some((s) => s.forwarded) },
       ids: Array.from(world.store.entities(), (e) => e.id),

@@ -1,7 +1,7 @@
 /**
- * What agents and rule scripts (world/rules/scriptSet.ts) do with puppets. `act` is the scripts' way in; the agents'
- * ops by name (world/agentLink.ts `PageOps`) are a table in `main.ts` over the same parts. Both ways end in
- * `Actors`, and a new ability has to be added to both. The player's Body button is apart (world/agentWindows.ts).
+ * What agents and rule scripts (world/rules/scriptSet.ts) do with puppets. `act` is the scripts' way in; `ops` is
+ * the agents' ops by name (world/agentLink.ts `PageOps`). Both ways end in `Actors`, and a new ability belongs in
+ * both. The player's Body button is apart (world/agentWindows.ts).
  */
 import { HAND_REACH_M, shoulders, type Actors, type PuppetSpec } from './actors.ts';
 import type { AgentBodies } from './agentBodies.ts';
@@ -177,5 +177,37 @@ export function createPuppetActions({ actors, bodies, bodyOf, players: describeP
     }
   }
 
-  return { act, puppetOf, puppetSpec, describePuppet, describeShown, lookTarget, removePuppet, sensePuppet };
+  /** What an agent does with puppets, by the name of the op (world/agentLink.ts `PageOps`). */
+  const ops: Record<string, (args: Record<string, unknown>) => Promise<unknown>> = {
+    puppet_list: async (args) => ({ puppets: actors.list().map(describePuppet), yours: bodyOf(args) ?? null }),
+    puppet_spawn: async (args) => ({ puppet: describePuppet(actors.spawn(puppetSpec(args))) }),
+    puppet_move: async (args) => {
+      const id = puppetOf(args);
+      const moved = await actors.moveTo(id, args.pos, args.speed ?? undefined);
+      return { id, ...moved, pos: agentPose(moved.pos, []).pos };
+    },
+    puppet_look: async (args) => ({ puppet: describePuppet(actors.lookAt(puppetOf(args), lookTarget(args))) }),
+    puppet_remove: async (args) => removePuppet(args.id),
+    puppet_grab: async (args) => {
+      const id = puppetOf(args);
+      return { id, ...(await actors.grab(id, args.entity, args.hand)) };
+    },
+    puppet_release: async (args) => {
+      const id = puppetOf(args);
+      return { id, ...(await actors.release(id, args.hand, args.at)) };
+    },
+    puppet_throw: async (args) => {
+      const id = puppetOf(args);
+      const thrown = actors.throwAt(id, lookTarget(args), args.hand, args.speed ?? undefined);
+      return { id, ...thrown, velocity: agentPose(thrown.velocity, []).pos };
+    },
+    puppet_reach: async (args) => ({ puppet: describePuppet(actors.reach(puppetOf(args), args.at, args.hand)) }),
+    puppet_sense: async (args) => sensePuppet(puppetOf(args), args),
+    puppet_catch: async (args) => {
+      const id = puppetOf(args);
+      return { id, catches: actors.setCatch(id, args.stop === true ? null : args) };
+    },
+  };
+
+  return { act, ops, puppetOf, puppetSpec, describePuppet, describeShown, lookTarget, removePuppet, sensePuppet };
 }

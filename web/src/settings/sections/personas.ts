@@ -14,6 +14,8 @@ export interface AgentsAccess {
     assistant: () => { running: boolean } | null;
     callAssistant: (front: (convo: string) => void) => void;
   };
+  /** Opens the Voice recorder window to save custom voice templates. */
+  openVoiceRecorder?: () => void;
 }
 
 export function personaSettings(page: AgentsAccess): Setting[] {
@@ -40,6 +42,9 @@ export function personaSettings(page: AgentsAccess): Setting[] {
       ? [{ ...at('assistant', 'Talking to them', 'Call the Assistant', 'AI help voice control change settings by talking ask tell say', assistant.running ? 'Use Talk and say which setting to change' : 'It comes to you; then use Talk and say which setting to change'), kind: 'action' as const, button: () => 'Call', run: () => page.personas.callAssistant((convo) => void page.link().frontConvo(convo)) }]
       : []),
     { ...at('manage', 'Your personas', 'Edit personas and their voices', 'AI add manage new create delete remove rename character bot traits instructions sound like colour color put away bring back', 'Voice, name, character, and what each may do'), kind: 'action', button: () => 'Open', run: () => page.el('btn-personas').click() },
+    ...(page.openVoiceRecorder
+      ? [{ ...at('record_voice', 'Your personas', 'Record a voice template', 'voice clone record clip template sample microphone custom guppy luxtts', 'Record a short clip for a custom voice'), kind: 'action' as const, button: () => 'Open', run: () => page.openVoiceRecorder?.() }]
+      : []),
     // The window it opens has nothing to choose with today's bridge: a persona's voice is among its details.
     { ...at('voices', 'Your personas', 'Voices of personas in the room', 'voice'), hidden: true, kind: 'action', button: () => 'Choose', run: () => page.el('btn-agent-voice').click() },
     ...faced,

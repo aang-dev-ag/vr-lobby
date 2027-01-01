@@ -573,6 +573,9 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     },
     // Here a voice is a persona's or the player's usual one (docs/AGENT-LAYERS.md): there is none per puppet to pick.
     voices: NO_VOICE_LINK,
+    get voiceTemplates() {
+      return live()?.voiceTemplates;
+    },
 
     dispose() {
       if (disposed) return;
