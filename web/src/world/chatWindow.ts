@@ -6,6 +6,8 @@ import { CHAT_WINDOW_KEY, type ControlMessage } from '../protocol/packets.ts';
 import { mergeLines, type SharedWindow } from './chatShare.ts';
 import type { ChatWindow, ChatWindowHost } from './chatWindowImpl.ts';
 import type { ChatWindowView } from './chatWindowTypes.ts';
+import { keepsAny, type KeptStore } from '../live/keptStore.ts';
+import type { KeptChatWindow, KeptRecords, WindowPose } from '../live/keptWindows.ts';
 
 export type { ChatWindowView };
 
@@ -34,6 +36,8 @@ export interface WindowPlace {
   forward: THREE.Vector3;
   /** The body's eyes; without one the window opens around the player. */
   anchor?: THREE.Vector3 | null | undefined;
+  /** It comes back after a reload of the page: it stands where it was left, wherever the player and the body are now. */
+  kept?: WindowPose;
 }
 
 let impl: typeof import('./chatWindowImpl.ts') | null = null;
@@ -78,7 +82,11 @@ export class ChatWindows implements ScenePanel {
   private readonly host: ChatWindowHost;
   private readonly moving = new WeakMap<ChatWindow, Movable>();
   private readonly selected: (key: string) => void;
+  /** What each conversation's window is kept under (`ChatWindowView.home`), also once the conversation is gone. */
+  private readonly homes = new Map<string, string>();
+  private records: KeptRecords<KeptChatWindow> | null = null;
 
+  /** `keptIn`: where the browser keeps how the windows stood and which were open, across a reload of the page (live/keptWindows.ts). */
   constructor(callbacks: {
     onSelect(key: string): void;
     onStop?(key: string): void;
@@ -86,7 +94,7 @@ export class ChatWindows implements ScenePanel {
     onCome?(key: string): void;
     onPanel?(key: string): void;
     onLink?(href: string, label: string): void;
-  }) {
+  }, private readonly keptIn?: KeptStore) {
     this.group.name = 'agent-chats';
     this.group.visible = false;
     this.selected = (key) => callbacks.onSelect(key);
@@ -99,8 +107,23 @@ export class ChatWindows implements ScenePanel {
       onCome: (key) => callbacks.onCome?.(key),
       onPanel: (key) => callbacks.onPanel?.(key),
       onScroll: () => undefined,
+      onResize: (key) => this.keepAll(key),
       ...(callbacks.onLink ? { onLink: (href, label) => callbacks.onLink?.(href, label) } : {}),
     };
+  }
+
+  /** What is kept of the windows; null until what reads it has come, with what draws them. */
+  private get places(): KeptRecords<KeptChatWindow> | null {
+    if (!this.records && this.keptIn && impl) this.records = impl.keptChatWindows(this.keptIn);
+    return this.records;
+  }
+
+  /** Agents that are deleted for good: what is kept of their windows goes with them, as their bodies' places do. */
+  forget(homes: ReadonlySet<string>): void {
+    if (!this.keptIn || !keepsAny(this.keptIn)) return;
+    loadChatWindows().then(() => {
+      for (const [id] of this.places?.entries() ?? []) if (homes.has(id.slice(id.indexOf('|') + 1))) this.places?.delete(id);
+    }, () => undefined);
   }
 
   get visible(): boolean {
@@ -138,27 +161,57 @@ export class ChatWindows implements ScenePanel {
     for (const [key, place] of this.asked) {
       const view = this.views.find((v) => v.key === key);
       if (!view) continue;
-      const made = new impl.ChatWindow(view, this.host, { size: this.sizes.get(key), show: this.shows.get(key) });
+      const before = this.keptOf(key);
+      const made = new impl.ChatWindow(view, this.host, { size: this.sizes.get(key) ?? before?.size, show: this.shows.get(key) ?? before?.show });
       const { window } = made;
-      if (place.anchor) window.beside(place.anchor, place.head, this.windows.map((w) => w.window.group.position));
+      if (place.kept) {
+        window.setPose(place.kept.pos, place.kept.yaw);
+        if (before?.private) this.privateKeys.add(key);
+      } else if (place.anchor) window.beside(place.anchor, place.head, this.windows.map((w) => w.window.group.position));
       else window.openIn(place.head, place.forward, PLACES[this.windows.length % PLACES.length]!, { distance: DISTANCE_M, below: BELOW_EYES_M, lowest: Infinity });
       this.group.add(window.group);
       this.windows.push(made);
+      this.keep(made, true);
     }
     this.asked.clear();
     this.group.visible = this.windows.length > 0;
   }
 
+  /** The player puts the window of `key` away: it stays closed, also after a reload of the page. */
   close(key: string): void {
+    this.remove(key, false);
+  }
+
+  /** Takes the window of `key` out of the room. `open`: it is to be there again when its conversation is, as its conversation went and not the player's wish. */
+  private remove(key: string, open: boolean): void {
     this.asked.delete(key);
     const at = this.windows.findIndex((w) => w.key === key);
     if (at >= 0) {
       // The pointer may be on it: the stack is left empty-handed.
       this.stack.clearAim();
       this.stack.release();
-      this.drop(this.windows.splice(at, 1)[0]!);
+      const w = this.windows.splice(at, 1)[0]!;
+      this.keep(w, open);
+      this.drop(w);
     }
     this.group.visible = this.visible;
+  }
+
+  private keptOf(key: string): KeptChatWindow | undefined {
+    const home = this.homes.get(key);
+    return home === undefined ? undefined : this.places?.get(home);
+  }
+
+  /** Writes down where a window stands and how it is, for the page that follows this one. */
+  private keep(w: ChatWindow, open: boolean): void {
+    const home = this.homes.get(w.key);
+    if (home === undefined) return;
+    this.places?.set(home, { ...w.pose(), open, size: w.size, show: { ...w.show }, ...(this.privateKeys.has(w.key) ? { private: true } : {}) });
+  }
+
+  /** Writes down the open windows as they are now, or the one of `key`: after what changes them without closing or moving one. */
+  private keepAll(key?: string): void {
+    for (const w of this.windows) if (key === undefined || w.key === key) this.keep(w, true);
   }
 
   hide(): void {
@@ -169,12 +222,34 @@ export class ChatWindows implements ScenePanel {
     this.views = views;
     // Fetched ahead, so that the first window opens as it is asked for.
     if (views.length > 0 && !impl && mayRetry()) loadChatWindows().catch(() => undefined);
-    for (const key of [...this.asked.keys()]) if (!views.some((v) => v.key === key)) this.close(key);
+    for (const view of views) if (view.home !== undefined) this.homes.set(view.key, view.home);
+    for (const key of [...this.asked.keys()]) if (!views.some((v) => v.key === key)) this.remove(key, true);
     for (const w of [...this.windows]) {
       const view = views.find((v) => v.key === w.key);
-      if (!view) this.close(w.key);
+      // Its conversation is gone, as when the bridge is: the window is back where it stood when the conversation is.
+      if (!view) this.remove(w.key, true);
       else w.set(view);
     }
+    for (const key of [...this.homes.keys()]) if (!views.some((v) => v.key === key)) this.homes.delete(key);
+    this.restore();
+  }
+
+  /** Opens the windows that were open when the page was last left, or when their conversation went, where they stood. */
+  private restore(): void {
+    if (!this.keptIn) return;
+    if (!impl) {
+      // Once what draws them is there; a fetch that failed is not asked for again with every look.
+      if (mayRetry()) loadChatWindows().then(() => this.restore(), () => undefined);
+      return;
+    }
+    for (const { key } of this.views) {
+      const kept = this.keptOf(key);
+      if (!kept?.open || this.isOpen(key)) continue;
+      this.asked.set(key, { head: NO_HEAD, forward: NO_HEAD, kept: { pos: kept.pos, yaw: kept.yaw } });
+    }
+    if (this.asked.size === 0) return;
+    this.group.visible = true;
+    this.make();
   }
 
   isShared(key: string): boolean {
@@ -185,12 +260,12 @@ export class ChatWindows implements ScenePanel {
   }
 
   setShared(key: string, on: boolean): void {
-    if (!on) {
-      this.privateKeys.add(key);
-      return;
+    if (!on) this.privateKeys.add(key);
+    else {
+      this.privateKeys.delete(key);
+      for (const { key: other } of this.windows) if (other !== key && sharedKey(other) === sharedKey(key)) this.privateKeys.add(other);
     }
-    this.privateKeys.delete(key);
-    for (const { key: other } of this.windows) if (other !== key && sharedKey(other) === sharedKey(key)) this.privateKeys.add(other);
+    this.keepAll();
   }
 
   /** What of the agent's own business the window of `key` shows, or will when it opens. */
@@ -200,8 +275,10 @@ export class ChatWindows implements ScenePanel {
 
   setShow(key: string, which: 'thoughts' | 'log', on: boolean): void {
     const open = this.windows.find((w) => w.key === key);
-    if (open) open.setShow(which, on);
-    else this.shows.set(key, { ...this.showOf(key), [which]: on });
+    if (open) {
+      open.setShow(which, on);
+      this.keep(open, true);
+    } else this.shows.set(key, { ...this.showOf(key), [which]: on });
   }
 
   /** What the player moves them by. */
@@ -221,7 +298,10 @@ export class ChatWindows implements ScenePanel {
       sharing: { shared: () => this.isShared(key), set: (on) => this.setShared(key, on) },
       options: () => [{ kind: 'button', id: 'close', label: 'Close', style: 'danger', press: () => this.close(key) }],
       // Taking it says "this one" as well as pressing it does.
-      moved: () => this.selected(key),
+      moved: () => {
+        this.selected(key);
+        this.keep(w, true);
+      },
     });
   }
 

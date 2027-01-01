@@ -199,6 +199,9 @@ the list and fails when a field is added without a decision.
 | Rule sets, games and scripts that are on | kept (`ruleSet`) |
 | Microphone switched off | kept (`vr-lobby.micMuted`) |
 | Screens of the player's computer shown through the bridge; the hosted agent's panel and where it stood | kept for the tab (`sessionStorage`, `web/src/live/reloadKept.ts`): back after a reload, not in a browser opened another day, since putting a screen into the room is its owner's act |
+| The conversations' windows: which are open, where the player put them, their size, what they show, kept private | kept in this browser (`vr-lobby.windows.chats`, `web/src/live/keptWindows.ts`), by the seat and what the agent is known by across a reload (`Talkable.home`), as its body's place is. One the player closed stays closed |
+| The windows agents and games put up (`window_show`): their program as patched, and where they stand | kept in this browser while they are open (`vr-lobby.windows.room`); what a program had counted or switched is not, it starts as written |
+| Where the player moved the hosted agent's panel to | kept with the panel (`at` in `vr-lobby.shown`), written as it is put down |
 | A window or screen shared with the browser's own picker | not kept: the browser asks its owner each time |
 | The agent picked from the list to talk to | not kept: its id (`a1`, `a2`) belongs to the connection |
 | Where the player stood, things in flight, sounds that were playing | not kept: a reload starts at the seat, with the room as saved |

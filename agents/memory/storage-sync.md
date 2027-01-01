@@ -51,3 +51,13 @@ Design: [docs/STORAGE.md](../../docs/STORAGE.md). Built 2026-12-29.
   separate per role in an init script. Under `transport=local` a guest must dial again after the host reloads
   (`redial`, and the repeated `join` in `localSignaling.ts`). A friend's live view of a carried thing is the
   quantized pose (about a millimetre) until its next join; its kept copy has the host's exact numbers.
+- **Windows over a reload** (2027-01-01, the player: "our assets don't remember where they were", the panels of
+  personas "close or disappear or move"). Until then no window was written down: the conversations' windows were
+  gone after a reload and after a live update alike (nothing of them is in `AppHandoff`), a `window_show` window
+  was gone with its program, and the hosted agent's panel kept only where the player stood when it opened, so one
+  carried elsewhere came back at its first place. Now `web/src/live/keptWindows.ts` keeps the first two in the
+  browser's keys and the panel's `PanelPlace.at` goes with `vr-lobby.shown`. Both ways go through what is stored, so
+  a live update needs nothing handed over. A new kind of window a player can move has to be written down the same
+  way: `windowMovable`'s `moved` says when. A conversation's window is only marked closed by the player's own close
+  (`ChatWindows.close`); one that goes because its conversation did (`remove(key, true)`) is back with it. Checked
+  in unit tests only, not in a headset.

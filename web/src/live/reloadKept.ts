@@ -11,6 +11,8 @@
 export interface KeptPlace {
   head: [number, number, number];
   forward: [number, number, number];
+  /** Where the player moved it to since it opened: it stands there again, not where it opened. */
+  at?: { pos: [number, number, number]; yaw: number };
 }
 
 export interface Shown {
@@ -37,8 +39,10 @@ export interface ReloadKept {
 const three = (v: unknown): v is [number, number, number] => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
 
 function readPlace(v: unknown): KeptPlace | null {
-  const { head, forward } = (typeof v === 'object' && v !== null ? v : {}) as Partial<KeptPlace>;
-  return three(head) && three(forward) ? { head, forward } : null;
+  const { head, forward, at } = (typeof v === 'object' && v !== null ? v : {}) as Partial<KeptPlace>;
+  if (!three(head) || !three(forward)) return null;
+  const { pos, yaw } = (typeof at === 'object' && at !== null ? at : {}) as Partial<NonNullable<KeptPlace['at']>>;
+  return { head, forward, ...(three(pos) && typeof yaw === 'number' && Number.isFinite(yaw) ? { at: { pos, yaw } } : {}) };
 }
 
 /** `keys`: the settings of this browser. `session`: this tab's, asked for when used, as a browser may refuse it. */

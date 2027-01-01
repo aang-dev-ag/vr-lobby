@@ -60,6 +60,8 @@ export class UiWindows implements ScenePanel {
     private readonly own?: { frame?: 'approval'; widthPx?: number; viewPx?: number; fixedHeight?: boolean; metresPerPx?: number; resizable?: 'scale' | 'reflow' | false; limits?: NonNullable<UiWindowOptions['limits']> },
     private readonly onLink?: (href: string, label: string) => void,
     private readonly guestWaits?: () => boolean,
+    /** The player put the window of this id down elsewhere. */
+    private readonly onMoved?: (id: string) => void,
   ) {
     this.group.name = 'ui-windows';
   }
@@ -85,7 +87,27 @@ export class UiWindows implements ScenePanel {
       sharing: { shared: () => window.shared, set: (on) => window.share(on) },
       private: this.own !== undefined,
       options: () => [{ kind: 'button', id: 'close', label: 'Close', style: 'danger', press: () => this.close(id, true) }],
+      ...(this.onMoved ? { moved: () => this.onMoved?.(id) } : {}),
     });
+  }
+
+  /** Where a window stands: its middle and its turn about the vertical, in the frame of the windows' parent. */
+  poseOf(id: string): { pos: [number, number, number]; yaw: number } | null {
+    const group = this.open.get(id)?.window.group;
+    if (!group) return null;
+    const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(group.quaternion);
+    return { pos: [group.position.x, group.position.y, group.position.z], yaw: Math.atan2(normal.x, normal.z) };
+  }
+
+  /** Stands a window where it stood before, as after a reload of the page: it follows nothing and dodges nothing. */
+  place(id: string, pos: readonly [number, number, number], yaw: number, billboard = false): boolean {
+    const entry = this.open.get(id);
+    if (!entry) return false;
+    entry.turn = null;
+    entry.window.setPose(pos, yaw);
+    if (billboard) entry.window.setBillboard(true, this.head);
+    entry.window.update(this.head);
+    return true;
   }
 
   list(): Array<{ id: string; title: string }> {
