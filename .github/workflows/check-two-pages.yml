@@ -1,5 +1,5 @@
 # What the unit tests cannot see: real Chromium pages joined to each other, this build against the one that
-# players have now, and the page against the real Minimal Bridge. Each script says at its top what it covers.
+# players have now, the room in an emulated headset, and the page against the real Minimal Bridge. Each script says at its top what it covers.
 # They take minutes, so they run beside check-web.yml, one job each, and do not gate the publish.
 #
 # "The build before" is what the change is made on: a pull request's base, or what main was before a push.
@@ -37,6 +37,7 @@ jobs:
           - rooms
           - room-cycles
           - screen-sound
+          - vr
     name: ${{ matrix.check }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -103,6 +104,9 @@ jobs:
             screen-sound)
               # Not with --old: that shows what one particular older build did wrong, and fails with a later one.
               node scripts/check-screen-sound.mjs ;;
+            vr)
+              pnpm exec vite build
+              node scripts/check-vr.mjs ;;
           esac
 
   bridge:
