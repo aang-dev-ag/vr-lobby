@@ -3,6 +3,7 @@ import type { BuildStore } from './prototypes/build.ts';
 import { OPS, type Op, type RoomPresence, type RoomUi, type RoomUiImpl, type RoomUiOps, type RoomUiStage } from './roomUiTypes.ts';
 import { WorldError } from './types.ts';
 import type { PlayerSide } from '../ui/guest.ts';
+import { keepsAny, type KeptStore } from '../live/keptStore.ts';
 
 /**
  * What players and their agents put into the room with `ui/`: windows, ready-made objects and the
@@ -27,6 +28,8 @@ export function createRoomUi(
   onLink?: (href: string, label: string) => void,
   emit?: (name: string, data: unknown, player: PlayerSide) => void,
   presence?: RoomPresence,
+  /** The windows that were open when the page was last left (live/keptWindows.ts): with any, the rest is fetched at once. */
+  kept?: KeptStore,
 ): RoomUi {
   const hidden = new THREE.Group();
   hidden.name = 'ui-private';
@@ -39,7 +42,7 @@ export function createRoomUi(
   const load = (): Promise<RoomUiImpl> => {
     loading ??= import('./roomUiImpl.ts').then(
       (module) => {
-        impl = module.createRoomUiImpl(stage, hidden, store, sendRequest, undefined, onLink, emit, presence);
+        impl = module.createRoomUiImpl(stage, hidden, store, sendRequest, undefined, onLink, emit, presence, kept);
         if (disposed) impl.dispose();
         return impl;
       },
@@ -56,6 +59,9 @@ export function createRoomUi(
     if (impl) return run(impl);
     load().then(run, (err: unknown) => console.warn('[vr-lobby] the room UI is not available:', err));
   };
+
+  // Windows stood in the room: they are put back without waiting for a headset or an agent.
+  if (kept && keepsAny(kept)) then(() => {});
 
   /** At once where it is loaded: what an op changes before its first wait counts as the agent's. */
   const op =

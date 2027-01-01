@@ -28,6 +28,8 @@ export interface AgentPanelOptions {
   noClose?: boolean;
   /** Stands a copy in the room that stays there, also after a reload (screen/pinnedPanels.ts). */
   keep?: () => void;
+  /** The player put it down elsewhere: `place` has where. */
+  moved?: () => void;
 }
 
 export interface PanelScreenshot {
@@ -41,6 +43,8 @@ export interface PanelScreenshot {
 export interface PanelPlace {
   head: [number, number, number];
   forward: [number, number, number];
+  /** Where the player moved it to since, by its gizmo: its middle and its turn about the vertical. It stands there then. */
+  at?: { pos: [number, number, number]; yaw: number };
 }
 
 /**
@@ -74,11 +78,13 @@ export class AgentPanel {
   private signature = '';
   private from: PanelPlace | null = null;
   private readonly keep: (() => void) | undefined;
+  private readonly moved: (() => void) | undefined;
   private moving: Movable | null = null;
 
   constructor(callbacks: Partial<PanelCallbacks> = {}, options: AgentPanelOptions = {}) {
     this.callbacks = callbacks;
     this.keep = options.keep;
+    this.moved = options.moved;
     this.group.name = 'agent-panel';
     this.group.visible = false;
     this.flatCanvas = spareCanvas();
@@ -108,6 +114,7 @@ export class AgentPanel {
           title: () => 'Your agent’s panel',
           sharing: { shared: () => this.window!.shared, set: (on) => this.window!.share(on) },
           options: () => this.menuOptions(),
+          moved: () => this.putDown(),
         });
         if (this.from && this.group.visible) this.stand(this.from);
         this.update();
@@ -183,9 +190,20 @@ export class AgentPanel {
     return { position, width: this.window.widthM, top: position.y + this.window.heightM / 2 };
   }
 
-  /** Opens the panel in front of the player. `head` and `forward` in the frame of the group's parent, with +Y up. */
-  open(head: THREE.Vector3, forward: THREE.Vector3): void {
-    this.from = { head: head.toArray(), forward: forward.toArray() };
+  /** The player carried it elsewhere: that is its place from now on, also in the page that follows this one. */
+  private putDown(): void {
+    if (!this.from || !this.window) return;
+    const { position, quaternion } = this.window.group;
+    this.from = { ...this.from, at: { pos: position.toArray(), yaw: new THREE.Euler().setFromQuaternion(quaternion, 'YXZ').y } };
+    this.moved?.();
+  }
+
+  /**
+   * Opens the panel in front of the player. `head` and `forward` in the frame of the group's parent, with +Y up.
+   * `at`: where the player had moved it to when it was last open, for one that comes back after a reload.
+   */
+  open(head: THREE.Vector3, forward: THREE.Vector3, at?: PanelPlace['at']): void {
+    this.from = { head: head.toArray(), forward: forward.toArray(), ...(at ? { at } : {}) };
     this.group.visible = true;
     this.model.shown();
     if (this.window) this.stand(this.from);
@@ -193,9 +211,10 @@ export class AgentPanel {
   }
 
   /** In front of where the player was, straight ahead at their height also when they look at their wrist. */
-  private stand({ head, forward }: PanelPlace): void {
+  private stand({ head, forward, at }: PanelPlace): void {
     this.sync();
     this.window!.openIn(new THREE.Vector3(...head), new THREE.Vector3(...forward), 0, { distance: DISTANCE_M, below: BELOW_EYES_M, lowest: LOWEST_BELOW_EYES_M });
+    if (at) this.window!.setPose(at.pos, at.yaw);
     this.update();
   }
 

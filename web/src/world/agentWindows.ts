@@ -10,6 +10,8 @@ import { calledTo, type AgentBodies, type Talkable } from './agentBodies.ts';
 import type { AgentLink } from './agentLink.ts';
 import { BodyTouch } from './bodyTouch.ts';
 import { ChatWindows, type ChatWindowView } from './chatWindow.ts';
+import type { KeptStore } from '../live/keptStore.ts';
+import { onForgottenHomes } from './bodyPlaces.ts';
 
 /**
  * What ties an agent's body to its conversation window and its panel (docs/EMBODIED-AGENTS.md §3b): the body owns
@@ -84,6 +86,11 @@ export interface AgentWindowsOptions {
   };
   status(text: string): void;
   onLink?(href: string, label: string): void;
+  /**
+   * Where the conversations' windows stood and which were open, to be so again after a reload of the page. By the
+   * seat and what an agent is known by across a reload (`Talkable.home`), as the bodies' places are (bodyPlaces.ts).
+   */
+  kept?: { seat(): number; store: KeptStore };
 }
 
 export class AgentWindows {
@@ -119,7 +126,9 @@ export class AgentWindows {
       onCome: (key) => this.callBody(key),
       onPanel: (key) => this.togglePanel(key),
       ...(o.onLink ? { onLink: (href, label) => o.onLink?.(href, label) } : {}),
-    });
+    }, o.kept?.store);
+    // An agent that is deleted takes its window's place along, as its body's goes (bodyPlaces.ts).
+    if (o.kept) onForgottenHomes((homes) => this.windows.forget(homes));
   }
 
   /** What there is to show changed. */
@@ -281,6 +290,7 @@ export class AgentWindows {
       const inFront = t.convo === undefined || t.convo === front;
       return {
         key: t.key,
+        ...(t.home !== undefined && this.o.kept ? { home: `${this.o.kept.seat()}|${t.home}` } : {}),
         title: t.name || 'New conversation',
         mark,
         ...(control !== undefined ? { control } : {}),

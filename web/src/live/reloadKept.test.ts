@@ -65,7 +65,7 @@ const ON_RELOAD: Readonly<Record<string, string>> = {
   games: 'kept: vr-lobby.gameShelf and its choices; the lists are read again from the helper and the friend',
   autoJoinPending: 'not kept: the link in the address asks again',
   world: 'kept: the room kind (world/savedRoom.ts); where things were flying is not',
-  aiAgent: 'kept: on and pairing in vr-lobby.ai.on and vr-lobby.agent, bodies in vr-lobby.ai.bodyPlaces, panel and videos for the tab (live/reloadKept.ts); the agent chosen from the list is not, its id is the connection\'s',
+  aiAgent: 'kept: on and pairing in vr-lobby.ai.on and vr-lobby.agent, bodies in vr-lobby.ai.bodyPlaces, the conversations\' windows in vr-lobby.windows.chats (live/keptWindows.ts), panel and videos for the tab (live/reloadKept.ts); the agent chosen from the list is not, its id is the connection\'s',
   worldAssets: 'kept: the asset kind; sounds that were playing are not',
   rules: 'kept: the ruleSet kind (world/rules/keptRules.ts)',
 };

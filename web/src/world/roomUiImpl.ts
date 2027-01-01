@@ -11,6 +11,8 @@ import type { RoomPresence, RoomUiImpl, RoomUiOps, RoomUiStage } from './roomUiT
 import { shapeHalfExtents } from './shapeMath.ts';
 import { WORLD_ID_PATTERN, WorldError } from './types.ts';
 import { actingPlayer, type PlayerSide } from '../ui/guest.ts';
+import type { KeptStore } from '../live/keptStore.ts';
+import { keptRoomWindows, MAX_KEPT_CODE_CHARS } from '../live/keptWindows.ts';
 
 /** A button of one window asks no more often than this. */
 const ASK_EVERY_MS = 1000;
@@ -31,6 +33,9 @@ interface AgentWindow {
   on?: string;
   /** The screens of this player's that it showed last (`ui/video.ts`). */
   screens?: string[];
+  /** It stands above `on` and goes with it; the player has not carried it elsewhere. */
+  follows?: boolean;
+  billboard?: boolean;
 }
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
@@ -53,8 +58,11 @@ export function createRoomUiImpl(
   /** Hands an `EventButton`'s event to the rule sets; throws what is wrong with it. */
   emit?: (name: string, data: unknown, player: PlayerSide) => void,
   presence?: RoomPresence,
+  /** The windows that were open, to be open again where they stood after a reload of the page (live/keptWindows.ts). */
+  keptIn?: KeptStore,
 ): RoomUiImpl {
-  const windows = new UiWindows(undefined, stage.screens ? { sources: stage.screens } : undefined, undefined, onLink ?? stage.onLink);
+  const kept = keptIn ? keptRoomWindows(keptIn) : undefined;
+  const windows = new UiWindows(undefined, stage.screens ? { sources: stage.screens } : undefined, undefined, onLink ?? stage.onLink, undefined, (id) => moved(id));
   const notices = new Notices();
   stage.scene.add(windows.group);
   hidden.add(notices.group);
@@ -100,9 +108,36 @@ export function createRoomUiImpl(
     return id;
   };
 
+  /** The window is closed, by its player or its agent: it is not there again after a reload. */
   const forget = (id: string): void => {
     programs.get(id)?.program.dispose();
     programs.delete(id);
+    kept?.delete(id);
+  };
+
+  /** Writes down what a window shows and where it stands, for the page that follows this one. */
+  const keep = (id: string): void => {
+    const open = programs.get(id);
+    if (!kept || !open) return;
+    const code = open.program.source;
+    const pose = open.follows ? null : windows.poseOf(id);
+    // One too long to keep opens again when its agent or game shows it.
+    if (code.length > MAX_KEPT_CODE_CHARS) return kept.delete(id);
+    kept.set(id, {
+      code,
+      ...(open.by !== undefined ? { by: open.by } : {}),
+      ...(open.on !== undefined ? { on: open.on } : {}),
+      ...(open.billboard !== undefined ? { billboard: open.billboard } : {}),
+      ...(pose ? { pose } : {}),
+    });
+  };
+
+  /** The player carried a window elsewhere: it stays there, and no longer goes with the thing it stood on. */
+  const moved = (id: string): void => {
+    const open = programs.get(id);
+    if (!open) return;
+    open.follows = false;
+    keep(id);
   };
 
   const ask = (id: string, message: string): void => {
@@ -193,11 +228,15 @@ export function createRoomUiImpl(
         const stands = on ?? before?.on;
         if (stands !== undefined) next.on = stands;
         if (before?.screens) next.screens = before.screens;
+        const turns = billboard ?? before?.billboard;
+        if (turns !== undefined) next.billboard = turns;
+        next.follows = on !== undefined || (place === undefined && before?.follows === true);
         programs.set(id, next);
         // A new window of an agent the player is away from opens at its puppet, not in the player's face.
         const spot = !before && on === undefined && next.by !== undefined ? presence?.agentSpot(next.by) : null;
         const anchor: Anchor | undefined = on ? anchorTo(on) : spot ? (out) => (out.set(...spot), true) : undefined;
         const dropped = draw(l, id, rendered.root, { ...(place ? { place: place as Place } : {}), ...(anchor ? { anchor } : {}), ...(billboard !== undefined ? { billboard } : {}) });
+        keep(id);
         return { id, problems: [...rendered.problems, ...dropped] };
       }),
     window_patch: (args) =>
@@ -208,7 +247,9 @@ export function createRoomUiImpl(
         const shown = programs.get(id);
         if (!shown) throw new WorldError('not_found', `there is no window "${id}"; the player may have closed it. window_show opens one`);
         const rendered = shown.program.patch(code);
-        return { id, problems: [...rendered.problems, ...draw(l, id, rendered.root)] };
+        const problems = [...rendered.problems, ...draw(l, id, rendered.root)];
+        keep(id);
+        return { id, problems };
       }),
     window_close: (args) =>
       withLang(() => {
@@ -235,6 +276,39 @@ export function createRoomUiImpl(
     if (stage.inVR && !QUIET.test(text)) notices.show(text, now());
   };
 
+  /**
+   * Opens the windows that were open when the page was last left, where they stood. What a program had counted or
+   * switched is not kept: it starts as it was written. One that no longer reads, or stood on a thing that is gone
+   * and was never put down elsewhere, is dropped.
+   */
+  const restore = (l: Lang): void => {
+    for (const [id, record] of kept?.entries() ?? []) {
+      // Its agent or game was quicker and has shown it again.
+      if (disposed || programs.has(id)) continue;
+      const next = open(l, id, record.by);
+      try {
+        const rendered = next.program.load(record.code);
+        const follows = !record.pose && record.on !== undefined;
+        if (follows && !store().get(record.on!)) throw new WorldError('not_found', `the thing "${record.on}" it stood on is gone`);
+        if (record.on !== undefined) next.on = record.on;
+        if (record.billboard !== undefined) next.billboard = record.billboard;
+        next.follows = follows;
+        programs.set(id, next);
+        draw(l, id, rendered.root, { ...(follows ? { anchor: anchorTo(record.on!) } : {}), ...(record.billboard !== undefined ? { billboard: record.billboard } : {}) });
+        if (record.pose) windows.place(id, record.pose.pos, record.pose.yaw, record.billboard === true);
+      } catch (err) {
+        console.warn(`[vr-lobby] the window "${id}" did not come back:`, err);
+        if (programs.get(id) !== next) next.program.dispose();
+        else {
+          windows.close(id);
+          forget(id);
+        }
+        kept?.delete(id);
+      }
+    }
+  };
+  if (kept && kept.entries().length > 0) void withLang(restore).catch((err: unknown) => console.warn('[vr-lobby] the windows of before did not come back:', err));
+
   return {
     panel: windows,
     elements: () => windows.elements(),
@@ -253,7 +327,9 @@ export function createRoomUiImpl(
     },
     dispose() {
       disposed = true;
-      for (const id of [...programs.keys()]) forget(id);
+      // What is kept of them stays: they are open again in the page that follows.
+      for (const { program } of programs.values()) program.dispose();
+      programs.clear();
       windows.dispose();
       notices.dispose();
       messages.dispose();
