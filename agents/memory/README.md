@@ -21,6 +21,7 @@ to rediscover; it does not replace [NOTES.md](../../NOTES.md) (project history) 
 | [avatar-v2.md](avatar-v2.md) | Touching `web/src/avatar/`, the face model, the realistic head, or wanting what they cost |
 | [screen-sound.md](screen-sound.md) | Touching the sound of shared screens, or a player says they hear an echo or not the other's PC |
 | [communicator.md](communicator.md) | Touching `communicator/`, or the Rust crates it takes from `crates/` |
+| [fireworks.md](fireworks.md) | Touching the fireworks show (`web/src/scene/fireworks/`), or adding another show in the sky |
 
 ## Rules
 

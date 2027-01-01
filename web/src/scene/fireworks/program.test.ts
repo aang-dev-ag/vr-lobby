@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+import { FIREWORKS_MS } from './door.ts';
+import { ACTS, buildProgram } from './program.ts';
+import { placeAt, rocket, seeded, type SparkSink } from './shells.ts';
+import { POOL } from './sparks.ts';
+
+/** Counts sparks and keeps when each is born and gone. */
+function counting(): SparkSink & { born: number[]; gone: number[]; rows: number[][] } {
+  const born: number[] = [];
+  const gone: number[] = [];
+  const rows: number[][] = [];
+  return {
+    born,
+    gone,
+    rows,
+    put(...row) {
+      rows.push(row);
+      born.push(row[6]!);
+      gone.push(row[6]! + row[7]!);
+    },
+  };
+}
+
+describe('the fireworks show', () => {
+  const program = buildProgram();
+
+  it('lasts between seven and ten minutes, as long as the page says', () => {
+    expect(program.seconds).toBeGreaterThanOrEqual(7 * 60);
+    expect(program.seconds).toBeLessThanOrEqual(10 * 60);
+    expect(program.seconds * 1000).toBe(FIREWORKS_MS);
+    expect(program.events.at(-1)!.t).toBeLessThan(program.seconds);
+  });
+
+  it('is the same show on both pages', () => {
+    const other = buildProgram();
+    expect(other.events.map((e) => [e.t, e.seed])).toEqual(program.events.map((e) => [e.t, e.seed]));
+    const a = counting();
+    const b = counting();
+    program.events[40]!.fire(a, seeded(program.events[40]!.seed));
+    other.events[40]!.fire(b, seeded(other.events[40]!.seed));
+    expect(a.rows).toEqual(b.rows);
+  });
+
+  it('gets busier from part to part, and the finale is the busiest', () => {
+    const perSec = (from: number, to: number): number => program.events.filter((e) => e.t >= from && e.t < to).length / (to - from);
+    const parts = [perSec(ACTS.overture, ACTS.colour), perSec(ACTS.colour, ACTS.gold), perSec(ACTS.gold, ACTS.shapes), perSec(ACTS.shapes, ACTS.crescendo), perSec(ACTS.crescendo, ACTS.hush), perSec(ACTS.finale, ACTS.midnight)];
+    for (let i = 1; i < parts.length; i++) expect(parts[i]).toBeGreaterThan(parts[i - 1]!);
+    expect(perSec(ACTS.midnight - 20, ACTS.midnight)).toBeGreaterThan(perSec(ACTS.finale, ACTS.finale + 20) * 1.5);
+  });
+
+  it('never writes over a spark that is still to be seen, and every spark is fired before it shows', () => {
+    const sink = counting();
+    const firedAt: number[] = [];
+    for (const event of program.events) {
+      const before = sink.born.length;
+      event.fire(sink, seeded(event.seed));
+      for (let i = before; i < sink.born.length; i++) firedAt.push(event.t);
+    }
+    for (let i = 0; i < sink.born.length; i++) {
+      expect(sink.born[i]).toBeGreaterThanOrEqual(firedAt[i]!);
+      expect(Number.isFinite(sink.gone[i])).toBe(true);
+      // The spark that takes this one's place in the pool is written when it has gone out.
+      const over = i + POOL;
+      if (over < firedAt.length) expect(firedAt[over]).toBeGreaterThan(sink.gone[i]!);
+    }
+    expect(sink.born.length).toBeGreaterThan(100_000);
+  });
+
+  it('brings a shell to where it bursts', () => {
+    const sink = counting();
+    rocket(sink, seeded(1), 20, 5, [30, 100, -160]);
+    const head = sink.rows[0]!;
+    const at = placeAt([0, 0, 0], head.slice(0, 3), head.slice(3, 6), head[8]!, head[9]!, 20 - head[6]!);
+    expect(at[0]).toBeCloseTo(30, 3);
+    expect(at[1]).toBeCloseTo(100, 3);
+  });
+});

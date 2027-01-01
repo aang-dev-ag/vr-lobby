@@ -7,6 +7,8 @@ import { AlwaysDepth, type DepthModes } from 'three';
 export const LAYERS = {
   /** The sky: after what stands in front of it, so that only the pixels left are shaded. */
   sky: 1,
+  /** Lights far off in the sky (the fireworks): over the sky, and behind everything in the room by their depth. */
+  skyShow: 2,
   /** The handles of what is being arranged: seen through everything but a name nearer than them (`drawThrough`). */
   arrange: 6,
   /** A name or a label over a puppet, a player or an object. After the handles, so that it can cover one behind it. */
