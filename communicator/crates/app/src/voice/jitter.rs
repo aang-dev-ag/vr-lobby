@@ -1,6 +1,9 @@
 //! The friend's voice packets between the network and the speakers. They arrive late, out of order and sometimes not
 //! at all; the player wants one every 20 ms. A short cushion is kept, which grows when packets come too late and
 //! shrinks again while they do not, a missing packet is filled in, and a pile-up is cut down.
+//!
+//! A browser also sends packets with nothing in them, to probe how fast the connection is. They take a number of the
+//! stream and carry no sound: they are stepped over, and count neither as sound held nor as lost.
 
 use std::collections::BTreeMap;
 
@@ -23,6 +26,8 @@ const SLACK: usize = 6;
 const MOST_FILLED: u64 = 5;
 /// A jump this far in the numbers is another stream.
 const NEW_STREAM: u64 = 500;
+/// The most held at all, empty ones included.
+const MOST_HELD: usize = 64;
 
 #[derive(Debug, PartialEq)]
 pub enum Frame {
@@ -40,6 +45,8 @@ pub struct Counts {
     pub gaps: u32,
     /// Thrown away to catch up.
     pub skipped: u32,
+    /// Packets with no sound in them.
+    pub empty: u32,
 }
 
 pub struct Jitter {
@@ -53,6 +60,9 @@ pub struct Jitter {
     dry_at: Option<f64>,
     /// Since when the player has been on its last frame.
     last_frame_since: Option<f64>,
+    heard_at: Option<f64>,
+    /// The longest wait between two packets with sound since it was last asked for, seconds.
+    longest_wait: f64,
     pub counts: Counts,
 }
 
@@ -66,6 +76,8 @@ impl Default for Jitter {
             calm: 0,
             dry_at: None,
             last_frame_since: None,
+            heard_at: None,
+            longest_wait: 0.0,
             counts: Counts::default(),
         }
     }
@@ -81,6 +93,15 @@ impl Jitter {
                 return;
             }
         }
+        if packet.is_empty() {
+            self.counts.empty += 1;
+            self.packets.insert(number, packet);
+            self.cut_pile_up();
+            return;
+        }
+        if let Some(before) = self.heard_at.replace(now) {
+            self.longest_wait = self.longest_wait.max(now - before);
+        }
         if self.dry_at.take().is_some_and(|dry| now - dry < LATE_WITHIN_S) {
             self.counts.gaps += 1;
             self.cushion = (self.cushion + 2).min(MOST);
@@ -93,17 +114,34 @@ impl Jitter {
             self.calm = 0;
         }
         self.packets.insert(number, packet);
-        while self.packets.len() > self.cushion + SLACK {
-            self.packets.pop_first();
-            self.counts.skipped += 1;
-            self.next = self.packets.keys().next().copied();
+        self.cut_pile_up();
+    }
+
+    /// How many of the packets held have sound.
+    fn sounds(&self) -> usize {
+        self.packets.values().filter(|packet| !packet.is_empty()).count()
+    }
+
+    fn cut_pile_up(&mut self) {
+        while self.sounds() > self.cushion + SLACK || self.packets.len() > MOST_HELD {
+            let Some((_, dropped)) = self.packets.pop_first() else { return };
+            self.counts.skipped += u32::from(!dropped.is_empty());
+            // While filling, where to start is chosen when it is full.
+            if self.next.is_some() {
+                self.next = self.packets.keys().next().copied();
+            }
         }
+    }
+
+    /// The longest wait between two packets with sound since the last call, milliseconds.
+    pub fn take_longest_wait_ms(&mut self) -> u32 {
+        (std::mem::take(&mut self.longest_wait) * 1000.0) as u32
     }
 
     /// The next frame for a player that still holds `queued` of them; `None` if it should wait.
     pub fn pull(&mut self, queued: usize, now: f64) -> Option<Frame> {
         if self.filling {
-            if self.packets.len() < self.cushion {
+            if self.sounds() < self.cushion {
                 return None;
             }
             self.filling = false;
@@ -116,12 +154,17 @@ impl Jitter {
         if queued >= AHEAD {
             return None;
         }
-        let next = self.next?;
+        let mut next = self.next?;
+        while self.packets.get(&next).is_some_and(Vec::is_empty) {
+            self.packets.remove(&next);
+            next += 1;
+            self.next = Some(next);
+        }
         if let Some(packet) = self.packets.remove(&next) {
             self.next = Some(next + 1);
             return Some(Frame::Packet(packet));
         }
-        let Some(&first) = self.packets.keys().next() else {
+        let Some(&first) = self.packets.keys().next().filter(|_| self.sounds() > 0) else {
             if queued == 0 {
                 self.filling = true;
                 self.dry_at = Some(now);
@@ -141,7 +184,7 @@ impl Jitter {
 
     /// Nothing to do until a packet arrives.
     pub fn idle(&self) -> bool {
-        self.filling && (self.packets.len() < self.cushion)
+        self.filling && (self.sounds() < self.cushion)
     }
 
     pub fn cushion_ms(&self) -> u32 {
@@ -155,6 +198,7 @@ impl Jitter {
         self.filling = true;
         self.dry_at = None;
         self.last_frame_since = None;
+        self.heard_at = None;
     }
 }
 
@@ -164,11 +208,17 @@ mod tests {
 
     /// A player that eats one frame each 20 ms. `arrivals` are (when in ms, number); the result is what it was given.
     fn play(jitter: &mut Jitter, arrivals: &[(u32, u64)], until_ms: u32) -> Vec<Option<u64>> {
+        play_with_empty(jitter, arrivals, &[], until_ms)
+    }
+
+    /// The same, where the numbers in `empty` are packets with nothing in them.
+    fn play_with_empty(jitter: &mut Jitter, arrivals: &[(u32, u64)], empty: &[u64], until_ms: u32) -> Vec<Option<u64>> {
         let (mut queued, mut given) = (0usize, Vec::new());
         for ms in (0..until_ms).step_by(5) {
             let now = f64::from(ms) / 1000.0;
             for &(_, number) in arrivals.iter().filter(|a| a.0 == ms) {
-                jitter.push(number, number.to_le_bytes().to_vec(), now);
+                let packet = if empty.contains(&number) { Vec::new() } else { number.to_le_bytes().to_vec() };
+                jitter.push(number, packet, now);
             }
             if ms % 20 == 0 && ms > 0 {
                 queued = queued.saturating_sub(1);
@@ -195,6 +245,27 @@ mod tests {
         let wanted: Vec<_> = (0..30).map(|n| (n != 10).then_some(n)).collect();
         assert_eq!(given, wanted);
         assert_eq!((jitter.counts.lost, jitter.counts.gaps, jitter.counts.skipped), (1, 0, 0));
+    }
+
+    #[test]
+    fn empty_packets_are_stepped_over() {
+        // A packet with sound every 20 ms, and after every fourth an empty one that takes the next number.
+        let (mut arrivals, mut empty, mut sound, mut number) = (Vec::new(), Vec::new(), Vec::new(), 0);
+        for tick in 0..100 {
+            arrivals.push((tick * 20, number));
+            sound.push(Some(number));
+            number += 1;
+            if tick % 4 == 3 {
+                arrivals.push((tick * 20, number));
+                empty.push(number);
+                number += 1;
+            }
+        }
+        let mut jitter = Jitter::default();
+        assert_eq!(play_with_empty(&mut jitter, &arrivals, &empty, 2000), sound);
+        let counts = jitter.counts;
+        assert_eq!((counts.received, counts.empty, counts.lost, counts.skipped), (100, 25, 0, 0));
+        assert_eq!(jitter.take_longest_wait_ms(), 20);
     }
 
     #[test]

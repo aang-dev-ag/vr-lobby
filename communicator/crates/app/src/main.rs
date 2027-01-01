@@ -55,7 +55,7 @@ impl log::Log for Log {
 
     fn log(&self, record: &log::Record) {
         // The libraries underneath say little worth keeping below a warning.
-        let ours = record.target().starts_with("comm") || record.target().starts_with("frame_communicator");
+        let ours = ["comm", "frame_communicator", "vr_lobby_voice"].iter().any(|own| record.target().starts_with(own));
         if self.enabled(record.metadata()) && (ours || record.level() <= log::Level::Warn) {
             let line = format!("{} {}", record.level(), record.args());
             eprintln!("{line}");

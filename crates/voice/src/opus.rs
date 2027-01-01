@@ -143,6 +143,10 @@ impl OpusDecoder {
     }
 
     pub fn decode_i16(&mut self, packet: &[u8], out: &mut [i16]) -> Result<usize> {
+        // libopus takes no bytes for a lost packet and invents sound for all the room there is in `out`.
+        if packet.is_empty() {
+            bail!("an Opus packet with nothing in it");
+        }
         let frame_size = out.len() / usize::from(self.channels);
         let n = unsafe {
             opus_decode(
@@ -500,6 +504,8 @@ mod tests {
 
     #[test]
     fn opus_roundtrip_and_plc() {
+        // No bytes would be taken for a lost packet, and 120 ms made up for them.
+        assert!(OpusDecoder::new().unwrap().decode_i16(&[], &mut [0; 5760]).is_err());
         let mut enc = OpusEncoder::new_voip(40_000).unwrap();
         let mut dec = OpusDecoder::new().unwrap();
         let mut pkt = [0u8; OPUS_MAX_PACKET_BYTES];

@@ -37,8 +37,9 @@ entry, icons, and a Steam Library non-Steam shortcut with custom artwork when St
   your user can open; from another computer: `claude mcp add frame-communicator -- ssh frame
   .local/share/frame-communicator/frame-communicator --mcp`.
 - **The friend's voice** goes through a small jitter buffer: packets are put in order, a late one is waited for and a
-  lost one filled in. The cushion starts at 60 ms and grows on an uneven connection. The log says every 30 s how many
-  packets came, were lost or left a gap.
+  lost one filled in. The cushion starts at 60 ms and grows on an uneven connection. Packets with nothing in them,
+  which a browser sends to probe the connection, are stepped over. The log says every 30 s how many packets came, were
+  lost, left a gap or were empty, and the longest wait between two.
 - **Dictation:** **Dictate** on the wrist records, the Mac writes it down, and **Type it** puts it into the app in
   front (through Gamescope's input method, as [frame-yap](https://github.com/baketnk/frame-yap) does); **Enter**
   submits. It asks a minimal bridge of its own, set as `dictation.url` (`ws://<host>:<port>/minimal/v1`) with its token

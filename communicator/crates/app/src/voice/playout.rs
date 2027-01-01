@@ -61,10 +61,12 @@ impl Playout {
         self.reported = (now, counts);
         let (lost, gaps) = (counts.lost - before.lost, counts.gaps - before.gaps);
         let skipped = counts.skipped - before.skipped;
+        let empty = counts.empty - before.empty;
+        let longest = self.jitter.take_longest_wait_ms();
         if counts.received > before.received {
             log::info!(
                 "voice: friend's audio, last {:.0} s: {} packets, {lost} lost, {gaps} gaps, {skipped} skipped, \
-                 cushion {} ms",
+                 cushion {} ms, {empty} empty, longest wait {longest} ms",
                 now - at,
                 counts.received - before.received,
                 self.jitter.cushion_ms()
