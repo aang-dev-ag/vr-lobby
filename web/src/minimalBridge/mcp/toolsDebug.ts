@@ -19,7 +19,7 @@ const MAX_EVENTS = 300;
 const MAX_RECORDS = 60;
 const MAX_FORGOTTEN = 100;
 
-const TOOL: McpToolDefinition = {
+export const DEBUG_TOOL: McpToolDefinition = {
   name: 'lobby_debug',
   description:
     'For a coding agent that looks into how the lobby page behaves; it changes nothing and puts no puppet of you into the room. Gives a snapshot (build, open and kept conversations, agents, puppets and which agent each is the body of, and under room how many entities were found with nothing but an id since the page loaded: refused, dropped, repaired, replaced and the latest of them, all zero when the room is kept as it should be) and the latest events (bodies and puppets made, waiting and removed with the reason, conversations opened and closed, agent processes, persona delete and reset, room.shell for each such entity). Holds ids, names and states only, never what was said.',
@@ -115,9 +115,9 @@ async function snapshot({ storage, acp, agents }: DebugToolOptions): Promise<Rec
 export function createDebugTool(options: DebugToolOptions): McpToolProvider {
   const mayLook = (session: McpSession): boolean => session.tag === undefined;
   return {
-    tools: (session) => (mayLook(session) ? [TOOL] : []),
+    tools: (session) => (mayLook(session) ? [DEBUG_TOOL] : []),
     async call(session, name, args): Promise<McpToolResult> {
-      if (name !== TOOL.name || !mayLook(session)) return { content: [{ type: 'text', text: 'you are not offered this tool' }], isError: true };
+      if (name !== DEBUG_TOOL.name || !mayLook(session)) return { content: [{ type: 'text', text: 'you are not offered this tool' }], isError: true };
       const since = typeof args['since'] === 'number' && args['since'] >= 0 ? Math.floor(args['since']) : undefined;
       const limit = typeof args['limit'] === 'number' ? Math.min(MAX_EVENTS, Math.max(1, Math.floor(args['limit']))) : DEFAULT_EVENTS;
       const out = {

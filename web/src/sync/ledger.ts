@@ -32,6 +32,12 @@ export interface Item {
 
 /** As many removed incarnations of one id are remembered. */
 const MAX_DEAD = 16;
+/**
+ * As many are kept of what was removed here until the two copies next meet. A game that is started over makes
+ * its things anew each time, and until this page notices that the friend has gone every one is written down:
+ * the one the friend still has must be among them, or their old copy counts as the newer one.
+ */
+const MAX_DEAD_APART = 64;
 
 /** JSON with the keys in order, so that equal things read the same on both sides. */
 export function canonical(value: unknown): string {
@@ -62,15 +68,22 @@ export const removed = (entry: Entry): boolean => entry.dead.includes(entry.born
 export const conflicts = (entry: Entry): string[] => (removed(entry) ? [] : Object.keys(entry.fields).filter((k) => entry.fields[k]!.other));
 
 /**
- * The removals of both lists, the last of them where there are too many. Those of `keep` stay whatever their
+ * The removals of both lists when the copies meet, the last of them where there are too many. Those of `keep` stay whatever their
  * place: the lists are kept sorted, not in the order of time, and a thing whose own removal was the one let go
  * would stand as there again, with nothing left of it.
  */
-function withDead(dead: readonly string[], more: readonly string[], keep: readonly string[] = more): string[] {
+function withDead(dead: readonly string[], more: readonly string[], keep: readonly string[]): string[] {
   const all = [...new Set([...dead, ...more])];
   if (all.length <= MAX_DEAD) return all;
   const kept = all.filter((born) => keep.includes(born));
   return [...all.filter((born) => !keep.includes(born)).slice(-Math.max(0, MAX_DEAD - kept.length)), ...kept];
+}
+
+/** One more removal, made here. The latest are last; what stands in `keep` stays. */
+function oneMore(dead: readonly string[], born: string, keep: string): string[] {
+  const all = [...dead.filter((d) => d !== born), born];
+  const spare = all.length - MAX_DEAD_APART;
+  return spare > 0 ? all.filter((d, i) => i >= spare || d === keep) : all;
 }
 
 const fresh = (item: Item, dead: string[], me: string): Entry => ({
@@ -83,7 +96,7 @@ const fresh = (item: Item, dead: string[], me: string): Entry => ({
 export function observe(entry: Entry | undefined, item: Item, me: string): Entry {
   if (!entry) return fresh(item, [], me);
   // Another thing under the same id: the one before is gone.
-  if (entry.born !== item.born) return fresh(item, withDead(entry.dead, [entry.born]), me);
+  if (entry.born !== item.born) return fresh(item, oneMore(entry.dead, entry.born, entry.born), me);
   if (removed(entry)) return entry;
   let fields: Entry['fields'] | null = null;
   for (const key of new Set([...Object.keys(entry.fields), ...Object.keys(item.fields)])) {
@@ -100,7 +113,7 @@ export function observe(entry: Entry | undefined, item: Item, me: string): Entry
 /** The thing made as `born` was removed here. The same object when that was known. */
 export function bury(entry: Entry | undefined, born: string): Entry {
   if (entry?.dead.includes(born)) return entry;
-  const dead = withDead(entry?.dead ?? [], [born], entry ? [born, entry.born] : [born]);
+  const dead = oneMore(entry?.dead ?? [], born, entry?.born ?? born);
   // A later one under the same id stands.
   if (entry && entry.born !== born && !dead.includes(entry.born)) return { ...entry, dead };
   return { born: entry?.born ?? born, dead, fields: {} };

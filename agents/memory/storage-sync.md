@@ -84,4 +84,8 @@ Design: [docs/STORAGE.md](../../docs/STORAGE.md). Built 2026-12-29.
   that followed leaves such places be (`RoomKeeper.parted`, `asLeft` in `world/savedRoom.ts`): what stood elsewhere
   than its saved copy when the host went is written down only once it is moved from there. A thing the guest then
   moves alone is still a real conflict with the host's last place, as two changes made apart are.
-
+- **Removals that are forgotten** (2027-01-01). An entry remembers 16 removed lives of an id, chosen by sort order so that both
+  copies choose alike. Until a page notices that the friend has gone it goes on writing: a game started over 34 times in
+  that time pushed out the life the friend still had, whose old place then won. Removals made here are now kept up to 64, in
+  the order of time, until the copies meet; only then are they cut to 16. Do not make the cut on meeting depend on the
+  order of time: the two sides would never agree and answer each other for ever.

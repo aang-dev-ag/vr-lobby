@@ -11,7 +11,7 @@ on:
     # Later patterns win. Anything not excluded here triggers, so a new input
     # directory is built by default. If web/ starts to read an excluded file,
     # add it back below.
-    paths:
+    paths: &paths
       - "**"
       - "!**/*.md"
       - "!docs/**"
@@ -21,6 +21,8 @@ on:
       # Checked against the code by web tests.
       - "docs/AGENT-WORLD-GUIDE.md"
       - "docs/WORLD-PHYSICS.md"
+  pull_request:
+    paths: *paths
   workflow_dispatch:
 
 permissions:

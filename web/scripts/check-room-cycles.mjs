@@ -86,7 +86,7 @@ const parts = [
   { id: 'rg-pts3', pos: [0.55, 0.5, -1.2], label: { text: '3', size: 0.12 }, tags: [T] },
   { id: 'rg-line', pos: [0, 0.005, 0.6], scale: 2, shape: { kind: 'box', size: [1.2, 0.01, 0.02] }, material: { color: '#ffffff', emissive: '#404040' }, tags: [T] },
   { id: 'rg-tray', pos: [0.9, 0.4, -0.2], shape: { kind: 'box', size: [0.5, 0.04, 0.5] }, material: wood, body: { type: 'fixed', friction: 1 }, tags: [T] },
-  { id: 'rg-bola1', pos: [0.8, 0.5, -0.2], shape: { kind: 'sphere', size: [0.05] }, material: { color: '#ffd000' }, body: { type: 'dynamic', mass: 0.2, restitution: 0.1, friction: 1 }, grabbable: true, tags: [T, 'bola'] },
+  { id: 'rg-bola1', pos: [0.8, 0.5, -0.2], shape: { kind: 'sphere', size: [0.05] }, material: { color: '#ffd000' }, body: { type: 'dynamic', mass: 0.2, restitution: 0.1, friction: 1, linear_damping: 2, angular_damping: 2 }, grabbable: true, tags: [T, 'bola'] },
   { id: 'rg-bola2', pos: [1.0, 0.5, -0.2], shape: { kind: 'box', size: [0.08, 0.08, 0.08] }, material: { color: '#00d0ff' }, body: { type: 'dynamic', mass: 0.2, restitution: 0.1, friction: 1 }, grabbable: true, tags: [T, 'bola'] },
   { id: 'rg-gate', pos: [-0.9, 0.6, -0.6], shape: { kind: 'box', size: [0.3, 0.3, 0.05] }, material: { color: '#aa00ff' }, body: { type: 'kinematic' }, tags: [T] },
   { id: 'rg-flag', pos: [-0.9, 1.2, -0.6], shape: { kind: 'box', size: [0.2, 0.1, 0.01] }, material: { color: '#ff8800' }, tags: [T] },
@@ -289,10 +289,13 @@ function compare(step, where, was, now) {
   return bad;
 }
 
-/** The middle of the way a driven thing goes, over a little more than one swing. */
-async function middle(page, id) {
+/**
+ * The middle of the way a driven thing goes, over a little more than one swing. A busy machine shows it in few
+ * places: it is looked at for longer where the way is shorter than `known`.
+ */
+async function middle(page, id, known = 0) {
   let [low, high] = [Infinity, -Infinity];
-  for (let i = 0; i < 24; i++) {
+  for (let i = 0; i < 24 || (high - low < known && i < 120); i++) {
     const pos = await call(page, 'pose', id);
     if (!pos) return null;
     const v = pos[DRIVEN[id]];
@@ -384,7 +387,8 @@ async function check(step, was) {
     bad += compare(step, role, role === 'host' ? was : { ...was, rules: null }, now);
     if (role !== 'host') continue;
     for (const id of Object.keys(DRIVEN)) {
-      const [before, after] = [was.middles[id], await middle(page, id)];
+      const before = was.middles[id];
+      const after = await middle(page, id, before.swing * 0.9);
       if (!after || Math.abs(after.at - before.at) > 0.03 || after.swing < before.swing / 2) {
         bad++;
         fail(step, `host: "${id}" swings about ${after?.at.toFixed(3)} by ${after?.swing.toFixed(3)}, was about ${before.at.toFixed(3)} by ${before.swing.toFixed(3)}`);
@@ -401,6 +405,14 @@ async function check(step, was) {
 /** The host's room as it is, to compare with afterwards. Places are written down a second after things rest. */
 async function remember() {
   await settled();
+  // What still rolls would be somewhere else by the time it is compared.
+  let last = '';
+  for (let i = 0; i < 30; i++) {
+    const now = JSON.stringify(await Promise.all(SIMULATED.map((id) => call(pages.host, 'pose', id))));
+    if (now === last) break;
+    last = now;
+    await pages.host.waitForTimeout(500);
+  }
   await pages.host.waitForTimeout(1500);
   const was = await call(pages.host, 'snapshot');
   was.middles = {};
@@ -415,6 +427,10 @@ async function restarts(times) {
     // Now and then long enough for the two pages to tell each other, mostly not.
     if (i % 8 === 7) await pages.host.waitForTimeout(700);
   }
+  await pages.host.waitForFunction(() => window.__vrLobbyDiag().roomCheck.rules().list().some((s) => s.name === 'golf' && s.state === 'running'), null, { polling: 250 });
+  // No player carries a game off between its script's reading where a part stands and first moving it, a frame or
+  // two later; on a slow machine this check did.
+  await pages.host.waitForTimeout(1000);
 }
 
 let step = 0;

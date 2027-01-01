@@ -43,11 +43,13 @@ interface Key {
   rot: QuatTuple;
   /** On the path's own clock, in seconds. */
   at: number;
+  /** A pose of the script, not the place the body waited at before its first one. */
+  given: boolean;
 }
 
 export class DrivePath {
   /** The first `count` are in use, oldest first; made once, as poses come 30 times a second. */
-  private readonly keys: Key[] = Array.from({ length: KEYS }, () => ({ pos: [0, 0, 0], rot: [0, 0, 0, 1], at: 0 }));
+  private readonly keys: Key[] = Array.from({ length: KEYS }, () => ({ pos: [0, 0, 0], rot: [0, 0, 0, 1], at: 0, given: false }));
   private count = 0;
   /** Counts the time the body is driven. */
   private clock = 0;
@@ -64,7 +66,7 @@ export class DrivePath {
   /** Puts the body at a pose at once. */
   reset(pos: Readonly<Vec3Tuple>, rot: Readonly<QuatTuple>): void {
     this.count = 0;
-    this.add(pos, rot, this.shown);
+    this.add(pos, rot, this.shown, true);
   }
 
   /**
@@ -79,12 +81,12 @@ export class DrivePath {
     // It has arrived at the last pose and waited there: it sets out from where it is.
     if (!last || this.shown >= last.at) {
       this.count = 0;
-      this.add(nowPos, nowRot, Math.min(this.shown, at - LEAST_SEC));
+      this.add(nowPos, nowRot, Math.min(this.shown, at - LEAST_SEC), false);
     } else if (last.at >= at - SAME_SEC) {
       // A second pose for one frame replaces the first.
       this.count--;
     }
-    this.add(pos, rot, at);
+    this.add(pos, rot, at, true);
   }
 
   /**
@@ -111,7 +113,8 @@ export class DrivePath {
     const k = span > 0 ? Math.min(1, Math.max(0, (at - a.at) / span)) : 1;
     for (let n = 0; n < 3; n++) pos[n] = k === 1 ? b.pos[n] : a.pos[n] + (b.pos[n] - a.pos[n]) * k;
     if (i > 0 && k > 0 && k < 1) bendFrom(keys[i - 1], a, b, k, pos);
-    const over = Math.min(at - b.at, spare);
+    // The way from where it waited says nothing of its speed: it may be long, and is gone in a moment.
+    const over = a.given ? Math.min(at - b.at, spare) : 0;
     if (over > 0 && span > 0) for (let n = 0; n < 3; n++) pos[n] += ((b.pos[n] - a.pos[n]) / span) * over;
     // The short way round, and of length one again.
     const same = a.rot[0] * b.rot[0] + a.rot[1] * b.rot[1] + a.rot[2] * b.rot[2] + a.rot[3] * b.rot[3];
@@ -125,12 +128,13 @@ export class DrivePath {
     for (let n = 0; n < 4; n++) rot[n] /= len;
   }
 
-  private add(pos: Readonly<Vec3Tuple>, rot: Readonly<QuatTuple>, at: number): void {
+  private add(pos: Readonly<Vec3Tuple>, rot: Readonly<QuatTuple>, at: number, given: boolean): void {
     if (this.count === KEYS) this.dropOldest();
     const key = this.keys[this.count++];
     for (let n = 0; n < 3; n++) key.pos[n] = pos[n];
     for (let n = 0; n < 4; n++) key.rot[n] = rot[n];
     key.at = at;
+    key.given = given;
   }
 
   private dropOldest(): void {

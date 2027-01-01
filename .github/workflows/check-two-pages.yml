@@ -1,0 +1,149 @@
+# What the unit tests cannot see: real Chromium pages joined to each other, this build against the one that
+# players have now, the room in an emulated headset, and the page against the real Minimal Bridge. Each script says at its top what it covers.
+# They take minutes, so they run beside check-web.yml, one job each, and do not gate the publish.
+#
+# "The build before" is what the change is made on: a pull request's base, or what main was before a push.
+# A push to main publishes the page, so that is the build a friend who has not reloaded still runs.
+
+name: Check two pages
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "web/**"
+      - "!web/**/*.md"
+      - "minimal-bridge/**"
+      - "!minimal-bridge/**/*.md"
+      - ".github/workflows/check-two-pages.yml"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-two-pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pages:
+    strategy:
+      fail-fast: false
+      matrix:
+        check:
+          - two-peers
+          - rooms
+          - room-cycles
+          - screen-sound
+          - vr
+    name: ${{ matrix.check }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.28.0
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Install web dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright and its Chromium
+        run: |
+          set -euo pipefail
+          npm --prefix "$RUNNER_TEMP/pw" install --no-save playwright
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT=$RUNNER_TEMP/pw/node_modules/playwright" >> "$GITHUB_ENV"
+
+      # A pull request is checked out as its merge, whose first parent is the base it goes onto.
+      - name: Get the build before
+        if: matrix.check == 'two-peers'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          before=$(git rev-parse HEAD^1)
+          if [[ "$GITHUB_EVENT_NAME" == push && -n "$BEFORE" && "$BEFORE" != 0000000000000000000000000000000000000000 ]] &&
+            git fetch --no-tags --depth=1 origin "$BEFORE"; then
+            before=$BEFORE
+          fi
+          echo "The build before is $before"
+          git worktree add --detach "$RUNNER_TEMP/before" "$before"
+
+      - name: Run the check
+        env:
+          CHECK: ${{ matrix.check }}
+        run: |
+          set -euo pipefail
+          case "$CHECK" in
+            two-peers)
+              (cd "$RUNNER_TEMP/before/web" && pnpm install --frozen-lockfile && pnpm exec vite build --outDir "$RUNNER_TEMP/old")
+              pnpm exec vite build
+              node scripts/check-two-peers.mjs --old "$RUNNER_TEMP/old" ;;
+            rooms)
+              pnpm exec vite build
+              node scripts/check-rooms.mjs ;;
+            room-cycles)
+              pnpm exec vite build
+              VR_LOBBY_BUILD_ID=next pnpm exec vite build --outDir "$RUNNER_TEMP/next"
+              node scripts/check-room-cycles.mjs --next "$RUNNER_TEMP/next" ;;
+            screen-sound)
+              # Not with --old: that shows what one particular older build did wrong, and fails with a later one.
+              node scripts/check-screen-sound.mjs ;;
+            vr)
+              pnpm exec vite build
+              node scripts/check-vr.mjs ;;
+          esac
+
+  bridge:
+    name: bridge
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.28.0
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Install web dependencies
+        working-directory: web
+        run: pnpm install --frozen-lockfile
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: minimal-bridge
+          key: e2e
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Build the bridge
+        working-directory: minimal-bridge
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: cargo build --locked -p vr-lobby-minimal-bridge
+
+      # The runner brings Chrome, which is all the script needs.
+      - name: Run the page against the bridge
+        working-directory: web
+        run: node scripts/check-minimal-bridge-e2e.mjs

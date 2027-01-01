@@ -22,7 +22,7 @@ const schema = (properties: Record<string, unknown>, required: string[] = []): R
   additionalProperties: false,
 });
 
-const WAKE_TOOLS: McpToolDefinition[] = [
+export const WAKE_TOOLS: McpToolDefinition[] = [
   {
     name: 'wake_schedule',
     description: `Arms a persistent reminder wake-up for yourself, replacing one with the same name. Fires once after after_s (${MIN_WAKE_AFTER_S}-${MAX_WAKE_AFTER_S} s), or repeats every every_s (${MIN_WAKE_EVERY_S}-${MAX_WAKE_EVERY_S} s).`,
