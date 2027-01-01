@@ -96,8 +96,17 @@ the wrist menu, `wrist: 'all'`), or `mine` (their document, written by an agent 
 - The window's tabs are `arrange()`, not `SECTIONS`; `ConfigModel.section` is a tab id (`settings/menuModel.ts`).
 - I first read "one place" as the window opened from the wrist; that was wrong and was on `main` for a short time.
 - The default is still `split` because none of this is tried on a headset. The player who asked has to choose
-  *One place* (Room, Your menu), or tell their Assistant. Ask before making `one` the default for both.
+  *One place* (Layout, Look), or tell their Assistant. Ask before making `one` the default for both.
 - `main.ts` is two code lines under its limit (3279): the wrist's settings cost one line there.
 
 Unverified on a headset: all of it. Checked by tests (every Settings page for overlap and overflow) and by pictures
 of the wrist menu's canvas in headless Chromium.
+
+## The menu builder (2026-12-31)
+
+The owner asked for the menu to be rebuilt around a menu builder, after a picture of another app's layout editor
+(looks, a current panel as ordered lists with move and remove, a palette ticked where placed). It is the **Layout**
+tab, last in every arrangement, made of ordinary settings (`settings/sections/layout.ts`, steps in
+`settings/layoutEdit.ts`), so it cost the entry chunk only the short buttons at the right of a read-only row
+(`xr/menu/settingsPage.ts`). It edits the same per-player document; details in `docs/MENU-LAYOUT.md`. The lines of
+its lists are `listed`: in the menu, not in the search. Left out: sub-tabs of one's own, dragging, and renaming groups.

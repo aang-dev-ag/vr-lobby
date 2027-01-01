@@ -91,6 +91,12 @@ are there only while their thing is: a screen, a bridge, a persona in front.
 | | Games, Art, Experiments, and one for every added folder, each a sub-tab | `games.saved.<name>`, `games.delete.<name>`, `games.move_to.<folder>`, `games.empty.<folder>`; for agents `games.folder.<name>` | |
 | | Folders (on every sub-tab) | `games.new_folder` | |
 
+The last tab, **Layout**, is the menu builder ([MENU-LAYOUT.md](MENU-LAYOUT.md#the-menu-builder)): `menu.arrangement`,
+`layout.wrist`, `layout.reset` (Look); `layout.page`, `layout.item.<n>` with `layout.up.<n>`, `layout.down.<n>`,
+`layout.off.<n>`, `layout.page_name`, `layout.page_earlier`, `layout.page_later`, `layout.page_remove`,
+`layout.new_page` (Pages); `layout.from`, `layout.add_group`, `layout.add_setting`, `layout.add_tab` (Add); for agents
+`menu.document`.
+
 A tab has **sub-tabs** where its settings name more than one (`Setting.sub`): a row of them under the tab, and only
 the settings of the one picked are shown, followed by those that name none. Assets has one for each folder; the table
 and the shelf are on Games.
@@ -107,7 +113,6 @@ and the shelf are on Games.
 | | Slower headsets | `display.foveation` | |
 | | Start over | `display.reset` | |
 | Room | You | `profile.name`, `room.invite` | |
-| | Your menu | `menu.arrangement` | |
 | | Look | `room.background` | |
 | | Faces | `avatar.head`, `avatar.neural_face_state` (while it is on), `avatar.forget_model` | |
 | | | `avatar.neural_face` (on: a 404 MB download, and the graphics card in use while speaking) | yes |

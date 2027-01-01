@@ -37,6 +37,8 @@ const CONTROL_W = 820;
 const CARD_W = 900;
 /** A button that stands next to a row's control. */
 const BESIDE_W = 240;
+/** One whose button is a sign, as an arrow. */
+const SIGN_W = 96;
 /** A name longer than this gets fewer beside it in a row. */
 const LONG_NAME = 16;
 
@@ -114,7 +116,7 @@ function line(setting: Setting, beside: readonly Setting[], model: ConfigModel, 
   return row(
     [
       { ...words, sizing: { width: WORDS_W, grow: 1 } },
-      { ...(beside.length ? row([{ ...column([control(setting, model, actions)]), sizing: { grow: 1 } }, ...beside.map((s): UiElement => ({ ...control(s, model, actions), sizing: { width: BESIDE_W } }))]) : column([control(setting, model, actions)])), sizing: { width: CONTROL_W, grow: 1 } },
+      { ...(beside.length ? row([{ ...column([control(setting, model, actions)]), sizing: { grow: 1 } }, ...beside.map((s): UiElement => ({ ...control(s, model, actions), sizing: { width: s.kind === 'action' && s.button().length <= 2 ? SIGN_W : BESIDE_W } }))]) : column([control(setting, model, actions)])), sizing: { width: CONTROL_W, grow: 1 } },
     ],
     'center',
     true,

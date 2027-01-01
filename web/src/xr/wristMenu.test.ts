@@ -615,4 +615,16 @@ describe('wrist menu in use', () => {
     expect(Math.min(...rows.map((w) => w.rect.y))).toBeGreaterThan(below);
     expect(targets(layout('menu', menuState({ settings: settingsMenu('tab') }))).some((t) => t.startsWith('cfg:sub:'))).toBe(false);
   });
+
+  it('has short buttons at the right of a line that is only read, each pressed by its key', () => {
+    const rows = [{ kind: 'info' as const, label: '1. All of Sound', value: '9 settings', side: [{ key: 'layout.up.0', label: '▲' }, { key: 'layout.down.0', label: '▼' }, { key: 'layout.off.0', label: '×' }] }];
+    const widgets = layout('menu', menuState({ settings: { ...settingsMenu('tab'), rows } }));
+    const side = widgets.filter((w) => (w.target ?? '').startsWith('set:layout.'));
+    expect(side.map((w) => w.target)).toEqual(['set:layout.up.0=run', 'set:layout.down.0=run', 'set:layout.off.0=run']);
+    const line = widgets.find((w) => w.kind === 'button' && w.label === '1. All of Sound')!;
+    expect(new Set(side.map((w) => w.rect.y))).toEqual(new Set([line.rect.y]));
+    // Side by side, within the menu, and the line ends where they begin.
+    expect(side[0]!.rect.x).toBeGreaterThanOrEqual(line.rect.x + line.rect.w);
+    expect(side[2]!.rect.x + side[2]!.rect.w).toBeLessThanOrEqual(960);
+  });
 });

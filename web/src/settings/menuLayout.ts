@@ -9,7 +9,11 @@ import { grouped, inMenuOrder, sectionLabel, sectionWords, SECTIONS, type Settin
 
 export interface LayoutGroup {
   label: string;
-  /** Keys of settings, in their order. One that ends in `*` takes all that begin so, as they come and go. */
+  /**
+   * Keys of settings, in their order. One that ends in `*` takes all that begin so, as they come and go.
+   * `@sound/Your voice` takes a group of the room's own menu as it is then, and `@sound/*` a whole tab of it;
+   * a group that is one such whole tab stands as that tab's own groups, under their names.
+   */
   keys: readonly string[];
 }
 
@@ -36,26 +40,42 @@ export interface MenuLayout {
 export const ARRANGEMENTS = [
   { id: 'split', name: 'Wrist and window' },
   { id: 'one', name: 'One place' },
-  { id: 'mine', name: 'My own' },
+  { id: 'short', name: 'Short' },
+  { id: 'mine', name: 'Custom' },
 ] as const;
 export type ArrangementId = (typeof ARRANGEMENTS)[number]['id'];
 
-const BUILT_IN: Readonly<Record<Exclude<ArrangementId, 'mine'>, MenuLayout>> = {
+/** The ready-made ones: documents like a player's own, so that each can be built on (layoutEdit.ts). */
+export const BUILT_IN: Readonly<Record<Exclude<ArrangementId, 'mine'>, MenuLayout>> = {
   split: { version: 1, wrist: 'quick' },
   one: { version: 1, wrist: 'all' },
+  // What is reached for daily on two pages; everything else is under More.
+  short: {
+    version: 1,
+    wrist: 'all',
+    tabs: [
+      { label: 'Everyday', groups: ['@sound/Your voice', '@sound/What you hear', '@screens/Show in the room', '@moving/Where you are', '@moving/Comfort'].map((key) => ({ label: key.slice(key.indexOf('/') + 1), keys: [key] })) },
+      { label: 'Things', groups: [{ label: 'Assets', keys: ['@games/*'] }, { label: 'Personas', keys: ['@personas/*'] }] },
+    ],
+  },
 };
+
+/** The tab with the menu builder: in every arrangement, last, and in no other tab, so that it cannot be lost. */
+export const LAYOUT_SECTION = 'layout';
 
 /** So much a document may hold: it is laid out again whenever the menu is looked over. */
 export const LAYOUT_LIMITS = { chars: 20000, tabs: 12, groups: 12, keys: 60, label: 28, key: 120 } as const;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const KEY = /^[a-z0-9_]+(\.[^\s*]+)*(\.\*)?$/i;
+/** A group, or with `*` a whole tab, of the room's own menu. */
+const REF = /^@[a-z]+\/(\*|[^*\p{Cc}]+)$/u;
 
 function keysOf(value: unknown, path: string): readonly string[] | string {
   if (!Array.isArray(value)) return `${path} must be a list of setting keys`;
   if (value.length > LAYOUT_LIMITS.keys) return `${path} has ${value.length} keys; at most ${LAYOUT_LIMITS.keys}`;
   for (const key of value) {
-    if (typeof key !== 'string' || key.length > LAYOUT_LIMITS.key || !KEY.test(key)) return `${path}: ${JSON.stringify(key)} is not a setting key such as "sound.microphone" or "sound.thing.*"`;
+    if (typeof key !== 'string' || key.length > LAYOUT_LIMITS.key || !(KEY.test(key) || REF.test(key))) return `${path}: ${JSON.stringify(key)} is not a setting key such as "sound.microphone" or "sound.thing.*", or a group of the room's menu such as "@sound/Your voice"`;
   }
   return value as string[];
 }
@@ -139,7 +159,7 @@ export function setLayoutDocument(text: string): void {
 /** Which arrangement the player has; their own only while there is a document that can be read. */
 export function arrangement(): ArrangementId {
   const chosen = read(CHOSEN);
-  if (chosen === 'one') return 'one';
+  if (chosen === 'one' || chosen === 'short') return chosen;
   return chosen === 'mine' && 'layout' in parseKept() ? 'mine' : 'split';
 }
 
@@ -177,17 +197,27 @@ export const HOME_TAB = 'home';
 /** What a player's own tabs leave out. */
 export const MORE_TAB = 'more';
 
-const matches = (pattern: string, key: string): boolean => (pattern.endsWith('*') ? key.startsWith(pattern.slice(0, -1)) : key === pattern);
+/** The tab of the room's menu that `@sound/*` takes whole; null for any other key. */
+export const wholeTab = (key: string): string | null => (key.startsWith('@') && key.endsWith('/*') ? key.slice(1, -2) : null);
+
+function matches(pattern: string, setting: Setting): boolean {
+  if (pattern.startsWith('@')) {
+    const slash = pattern.indexOf('/');
+    const group = pattern.slice(slash + 1);
+    return setting.section === pattern.slice(1, slash) && (group === '*' || setting.group === group);
+  }
+  return pattern.endsWith('*') ? setting.key.startsWith(pattern.slice(0, -1)) : setting.key === pattern;
+}
 
 /** The settings the keys name, in the order of the keys, each once. */
-function named(settings: readonly Setting[], keys: readonly string[]): Setting[] {
+export function named(settings: readonly Setting[], keys: readonly string[]): Setting[] {
   const out = new Set<Setting>();
-  for (const pattern of keys) for (const setting of settings) if (matches(pattern, setting.key)) out.add(setting);
+  for (const pattern of keys) for (const setting of settings) if (matches(pattern, setting)) out.add(setting);
   return [...out];
 }
 
 /** What can stand in a tab: not what is for agents only, beside another, or on a service's page. */
-const placeable = (s: Setting): boolean => !s.hidden && s.beside === undefined && s.service === undefined;
+export const placeable = (s: Setting): boolean => !s.hidden && s.beside === undefined && s.service === undefined;
 
 /** The settings at hand, in their order: on the first page of the wrist menu, and the window's first tab where all are on the wrist. */
 export function atHand(settings: readonly Setting[], layout: MenuLayout): Setting[] {
@@ -211,19 +241,32 @@ export function arrange(settings: readonly Setting[], layout: MenuLayout): MenuT
     for (const { id, label } of SECTIONS) tabs.push({ id, label, words: sectionWords(id), groups: grouped(usable, id) });
     return tabs;
   }
+  // The builder is on a tab of its own, after all the others, whatever the document says.
+  const builder = usable.filter((s) => s.section === LAYOUT_SECTION);
+  const free = usable.filter((s) => s.section !== LAYOUT_SECTION);
   const placed = new Set<Setting>();
   layout.tabs.forEach((tab, i) => {
     const own = new Set<Setting>();
-    const groups = tab.groups.map(({ label, keys }): [string, Setting[]] => [label, named(usable, keys).filter((s) => !own.has(s) && (own.add(s), placed.add(s), true))]);
+    const taken = (rows: Setting[]): Setting[] => rows.filter((s) => !own.has(s) && (own.add(s), placed.add(s), true));
+    const groups = tab.groups.flatMap(({ label, keys }): Array<[string, Setting[]]> => {
+      const whole = keys.length === 1 ? SECTIONS.find((section) => section.id === wholeTab(keys[0]!)) : undefined;
+      // A whole tab of the room's menu keeps its groups.
+      if (whole) return grouped(free, whole.id).map(([group, rows]): [string, Setting[]] => [group, taken(rows)]);
+      return [[label, taken(named(free, keys))]];
+    });
     tabs.push({ id: `tab${i}`, label: tab.label, words: tab.label, groups: groups.filter(([, rows]) => rows.length > 0) });
   });
+  const last = (): void => {
+    if (builder.length > 0) tabs.push({ id: LAYOUT_SECTION, label: sectionLabel(LAYOUT_SECTION), words: sectionWords(LAYOUT_SECTION), groups: grouped(builder, LAYOUT_SECTION) });
+  };
   const rest = new Map<string, Setting[]>();
-  for (const setting of inMenuOrder(usable)) {
+  for (const setting of inMenuOrder(free)) {
     if (placed.has(setting)) continue;
     const group = `${sectionLabel(setting.section)}: ${setting.group}`;
     rest.set(group, [...(rest.get(group) ?? []), setting]);
   }
   if (rest.size > 0) tabs.push({ id: MORE_TAB, label: 'More', words: 'More other rest everything else', groups: [...rest] });
+  last();
   return tabs;
 }
 

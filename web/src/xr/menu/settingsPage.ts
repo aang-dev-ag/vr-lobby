@@ -17,6 +17,8 @@ const PAGER_H = 64;
 /** A choice with more options than fit in so many lines goes on as a further row. */
 const CHOICE_LINES = 4;
 const STEP_W = 110;
+/** A short button at the right of a line that is only read. */
+const SIDE_W = 84;
 /** Sub-tabs side by side; more go on in a further line. */
 const SUBS_PER_LINE = 4;
 
@@ -87,8 +89,19 @@ function blocksOf(setting: SettingRow): Block[] {
       return [{ h: ROW_H, at: (y) => [button(row(y, ROW_H), setting.typing ? 'cfg:done' : `cfg:edit:${setting.key}`, setting.label, { status: setting.typing ? `${setting.value}▍  hold Talk and say it, then press here` : setting.value || 'Press to write', tone: setting.typing ? 'on' : 'plain' })] }];
     case 'action':
       return [{ h: ROW_H, at: (y) => [button(row(y, ROW_H), `set:${setting.key}=run`, setting.label, { status: setting.note ?? setting.button, arrow: true })] }];
-    default:
-      return [{ h: ROW_H, at: (y) => [button(row(y, ROW_H), null, setting.label, { status: setting.value, dim: true })] }];
+    default: {
+      const side = setting.side ?? [];
+      const wide = INNER_W - side.length * (SIDE_W + GAP);
+      return [
+        {
+          h: ROW_H,
+          at: (y) => [
+            button({ x: PAD, y, w: wide, h: ROW_H }, null, setting.label, { status: setting.value, dim: side.length === 0 }),
+            ...side.map((s, i) => button({ x: PAD + wide + GAP + i * (SIDE_W + GAP), y, w: SIDE_W, h: ROW_H }, `set:${s.key}=run`, s.label, { center: true })),
+          ],
+        },
+      ];
+    }
   }
 }
 

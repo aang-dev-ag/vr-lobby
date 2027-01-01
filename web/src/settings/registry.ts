@@ -21,6 +21,7 @@ export const SECTIONS = [
   { id: 'room', label: 'Room', words: 'lobby friend' },
   { id: 'setup', label: 'Setup', words: 'advanced technical computer' },
   { id: 'network', label: 'Network', words: 'protocol connection bandwidth speed limits low level fine tuning' },
+  { id: 'layout', label: 'Layout', words: 'menu builder arrange customize customise organize organise pages tabs build my own' },
 ] as const;
 
 export type SectionId = (typeof SECTIONS)[number]['id'];
@@ -36,9 +37,10 @@ export const GROUPS: Readonly<Record<SectionId, readonly string[]>> = {
   games: ['Games', 'Art', 'Experiments', 'Table and shelf', 'Folders'],
   moving: ['Where you are', 'Turning', 'Walking', 'Comfort', 'Hands', 'Start over'],
   graphics: ['Overall', 'Sharpness', 'Screens in the room', 'Room detail', 'Slower headsets', 'Start over'],
-  room: ['You', 'Your menu', 'Look', 'Faces', 'Shared with your friend', 'Ideas', 'Leaving'],
+  room: ['You', 'Look', 'Faces', 'Shared with your friend', 'Ideas', 'Leaving'],
   setup: ['Bridge', 'Helper', 'Advanced'],
   network: ['Large sends to your friend', 'Other traffic to your friend', 'Start over'],
+  layout: ['Look', 'Pages', 'On this page', 'Change pages', 'Add to this page', 'Start over'],
 };
 
 /** A section's tab and what else it is called, for the search. */
@@ -101,6 +103,8 @@ export type Setting = Control & {
   keywords?: string;
   /** Not in the menu or its search: another setting there does the same. Agents have it by its key. */
   hidden?: true;
+  /** In the menu, but not among what a search finds: a line of a list the menu shows, as the things on a page in the menu builder. */
+  listed?: true;
   /** The service it is of (services/catalog.ts `ref`), or `speech.<kind>` for the one in use: shown on that service's page. */
   service?: string;
   /**

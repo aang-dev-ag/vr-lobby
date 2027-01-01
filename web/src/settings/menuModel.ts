@@ -74,7 +74,7 @@ function searched(model: ConfigModel) {
   // In the order of the menu. The room's own order also has what stands on a service's page in its place.
   const all = model.layout.tabs ? [...new Set([...places.keys(), ...inMenuOrder(model.settings)])] : inMenuOrder(model.settings);
   return all
-    .filter((s) => !s.hidden)
+    .filter((s) => !s.hidden && !s.listed)
     .map((setting) => {
       const { tab, group } = placeOf(setting);
       return {

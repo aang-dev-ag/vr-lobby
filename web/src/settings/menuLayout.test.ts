@@ -3,7 +3,7 @@ import { configContent, configKey, found, sectionsShown, type ConfigActions, typ
 import { arrange, arrangement, atHand, HOME_TAB, LAYOUT_LIMITS, layoutDocument, menuLayout, MORE_TAB, parseLayout, setArrangement, setLayoutDocument, type MenuLayout } from './menuLayout.ts';
 import { quickSettings } from './quick.ts';
 import { createRegistry, SECTIONS, type Setting } from './registry.ts';
-import { menuSettings } from './sections/menu.ts';
+import { layoutSettings } from './sections/layout.ts';
 
 const toggle = (key: string, section: Setting['section'], group: string, label: string, more: Partial<Setting> = {}): Setting => ({ key, section, group, label, kind: 'toggle', get: () => false, set: () => {}, ...more }) as Setting;
 const SETTINGS: Setting[] = [
@@ -143,7 +143,7 @@ describe('the window by a player’s arrangement', () => {
 });
 
 describe('keeping one’s arrangement in the browser', () => {
-  const registry = createRegistry([menuSettings]);
+  const registry = createRegistry([() => layoutSettings(() => [])]);
   const options = (): string[] => {
     const setting = registry.find('menu.arrangement')!;
     return setting.kind === 'choice' ? setting.options().map((o) => o.value) : [];
@@ -152,10 +152,10 @@ describe('keeping one’s arrangement in the browser', () => {
   it('starts as the room has it, and is changed like any setting', () => {
     expect(arrangement()).toBe('split');
     expect(menuLayout()).toEqual(SPLIT);
-    expect(options()).toEqual(['split', 'one']);
+    expect(options()).toEqual(['split', 'one', 'short', 'mine']);
     expect(registry.write('menu.arrangement', 'one')).toBeNull();
     expect(menuLayout()).toEqual(ONE);
-    expect(registry.write('menu.arrangement', 'mine')).toContain('not one of its options');
+    expect(registry.write('menu.arrangement', 'other')).toContain('not one of its options');
   });
 
   it('takes a document only if it is one, arranges by it at once, and gives it up again', () => {
@@ -164,13 +164,11 @@ describe('keeping one’s arrangement in the browser', () => {
     expect(registry.write('menu.document', JSON.stringify(MINE))).toBeNull();
     expect(arrangement()).toBe('mine');
     expect(menuLayout()).toEqual(MINE);
-    expect(options()).toEqual(['split', 'one', 'mine']);
     expect(registry.write('menu.arrangement', 'split')).toBeNull();
     expect(menuLayout()).toEqual(SPLIT);
     expect(registry.write('menu.arrangement', 'mine')).toBeNull();
     expect(registry.write('menu.document', '')).toBeNull();
     expect(arrangement()).toBe('split');
-    expect(options()).toEqual(['split', 'one']);
   });
 
   it('falls back to the room’s own where what is kept cannot be read', () => {
@@ -184,6 +182,6 @@ describe('keeping one’s arrangement in the browser', () => {
 
   it('is for agents to write and not a row of the menu', () => {
     expect(registry.find('menu.document')).toMatchObject({ hidden: true, kind: 'text' });
-    expect(registry.find('menu.arrangement')).toMatchObject({ section: 'room', group: 'Your menu' });
+    expect(registry.find('menu.arrangement')).toMatchObject({ section: 'layout', group: 'Look' });
   });
 });

@@ -95,7 +95,8 @@ export type SettingRow =
       | { kind: 'text'; value: string; typing: boolean }
       | { kind: 'action'; button: string }
     ))
-  | { kind: 'info'; label: string; value: string };
+  /** `side`: short buttons at its right, each run by its key, as the arrows and the cross of a thing in a list. */
+  | { kind: 'info'; label: string; value: string; side?: ReadonlyArray<{ key: string; label: string }> };
 
 /** The whole config menu as the wrist menu shows it (settings/wristSettings.ts). */
 export interface SettingsMenu {

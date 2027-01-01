@@ -66,7 +66,7 @@ function settings(): Setting[] {
 
 const searched = (list: readonly Setting[]): Array<Searched & { setting: Setting }> =>
   inMenuOrder(list)
-    .filter((s) => !s.hidden)
+    .filter((s) => !s.hidden && !s.listed)
     .map((setting) => ({ setting, key: setting.key, label: setting.label, help: setting.help, group: setting.group, section: sectionWords(setting.section), keywords: setting.keywords, options: setting.kind === 'choice' ? setting.options().map((o) => o.name) : undefined }));
 
 describe('the config map as the menu shows it', () => {
@@ -86,7 +86,7 @@ describe('the config map as the menu shows it', () => {
   });
 
   it('has a tab for every section, each a single word', () => {
-    expect(SECTIONS.map((s) => s.label)).toEqual(['Sound', 'Screens', 'Personas', 'Assets', 'Moving', 'Graphics', 'Room', 'Setup', 'Network']);
+    expect(SECTIONS.map((s) => s.label)).toEqual(['Sound', 'Screens', 'Personas', 'Assets', 'Moving', 'Graphics', 'Room', 'Setup', 'Network', 'Layout']);
     for (const { id } of SECTIONS) expect(list.some((s) => s.section === id && !s.hidden), id).toBe(true);
   });
 });

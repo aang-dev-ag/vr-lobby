@@ -15,6 +15,8 @@ function stepped(setting: Extract<Setting, { kind: 'number' }>, by: number): str
   return next < setting.min || next > setting.max ? null : String(next);
 }
 
+const besideOf = (setting: Setting, model: ConfigModel): Setting[] => model.settings.filter((other) => other.beside === setting.key && !other.hidden);
+
 /** One setting as a row. `note`: where it is in the menu, for one that a search found. */
 function rowOf(setting: Setting, model: ConfigModel, note?: string): SettingRow {
   const at = { key: setting.key, label: setting.label, ...(note ? { note } : {}) };
@@ -32,13 +34,15 @@ function rowOf(setting: Setting, model: ConfigModel, note?: string): SettingRow 
     }
     case 'action':
       return { ...at, kind: 'action', button: setting.button() };
-    default:
-      return { kind: 'info', label: setting.label, value: setting.get() };
+    default: {
+      const side = besideOf(setting, model).flatMap((s) => (s.kind === 'action' ? [{ key: s.key, label: s.button() }] : []));
+      return { kind: 'info', label: setting.label, value: setting.get(), ...(side.length > 0 ? { side } : {}) };
+    }
   }
 }
 
-/** A setting and the actions that stand beside it in the window: here each has a row. */
-const withBeside = (setting: Setting, model: ConfigModel): Setting[] => [setting, ...model.settings.filter((other) => other.beside === setting.key && !other.hidden)];
+/** A setting and the actions that stand beside it in the window: here each has a row, but for a line that is only read, which has them as buttons at its right. */
+const withBeside = (setting: Setting, model: ConfigModel): Setting[] => (setting.kind === 'info' ? [setting] : [setting, ...besideOf(setting, model)]);
 
 /** `tab`: the tab whose page is shown; null shows the first page, with the tabs and the settings at hand. */
 export function wristSettings(model: ConfigModel, tab: string | null): SettingsMenu {

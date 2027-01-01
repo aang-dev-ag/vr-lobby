@@ -106,4 +106,16 @@ describe('the settings as the wrist menu has them', () => {
     expect(wristSettings(model({ settings, sub: 'Gone' }), 'games').sub).toBe('Games');
     expect(wristSettings(model(), 'sound').subs).toBeUndefined();
   });
+
+  it('has the buttons beside a line that is only read at its right, and not as rows', () => {
+    const settings: Setting[] = [
+      { key: 'layout.item.0', section: 'layout', group: 'On this page', label: '1. All of Sound', kind: 'info', get: () => '9 settings' },
+      { key: 'layout.up.0', section: 'layout', group: 'On this page', label: 'Up', beside: 'layout.item.0', kind: 'action', button: () => '▲', run: () => {} },
+      { key: 'layout.off.0', section: 'layout', group: 'On this page', label: 'Off', beside: 'layout.item.0', kind: 'action', button: () => '×', run: () => {} },
+    ];
+    expect(wristSettings(model({ settings }), 'layout').rows).toEqual([
+      { kind: 'heading', text: 'On this page' },
+      { kind: 'info', label: '1. All of Sound', value: '9 settings', side: [{ key: 'layout.up.0', label: '▲' }, { key: 'layout.off.0', label: '×' }] },
+    ]);
+  });
 });

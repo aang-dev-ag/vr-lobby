@@ -1,10 +1,10 @@
 /** The config map of this page: every section, over what main.ts has. */
-import { createRegistry, type Registry } from './registry.ts';
+import { createRegistry, type Registry, type Setting } from './registry.ts';
 import { avatarSettingsSection, restoreAvatarSettings } from './sections/avatar.ts';
 import { bridgeSettings } from './sections/bridge.ts';
 import { gameSettings, type GamesAccess } from './sections/games.ts';
 import { graphicsSettings, type DisplayAccess } from './sections/graphics.ts';
-import { menuSettings } from './sections/menu.ts';
+import { layoutSettings } from './sections/layout.ts';
 import { movingSettings, type ComfortAccess } from './sections/moving.ts';
 import { networkSettings } from './sections/network.ts';
 import { personaSettings, type AgentsAccess } from './sections/personas.ts';
@@ -25,7 +25,9 @@ export type PageAccess = RoomAccess &
 /** In the order of the tabs; within a tab the groups have their own order (registry.ts `GROUPS`). */
 export function createPageSettings(page: PageAccess, changed?: () => void): Registry {
   restoreAvatarSettings();
-  return createRegistry(
+  // The menu builder lists every setting there is to put on a page.
+  const all = (): readonly Setting[] => registry.list();
+  const registry: Registry = createRegistry(
     [
       () => soundSettings(page.comfort, page),
       () => screenSettings(page),
@@ -34,7 +36,7 @@ export function createPageSettings(page: PageAccess, changed?: () => void): Regi
       () => movingSettings(page.comfort, () => page.el('btn-recenter').click()),
       () => graphicsSettings(page.display),
       () => roomSettings(page),
-      menuSettings,
+      () => layoutSettings(all),
       () => avatarSettingsSection(),
       () => setupSettings(page),
       networkSettings,
@@ -50,4 +52,5 @@ export function createPageSettings(page: PageAccess, changed?: () => void): Regi
     ],
     changed,
   );
+  return registry;
 }
