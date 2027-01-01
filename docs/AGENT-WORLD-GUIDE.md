@@ -722,6 +722,11 @@ The answer, and each entry of `sets` in `rules_list`:
 - `log` holds the last 30 lines: what failed, what was dropped, and what a script logged, each with the seconds since the
   set was loaded. **Look at it once after the players have tried the game.** A rule that fails says so only there.
 - A shared script also has `"shared": true` and `friend_copy`: what became of the [copy on the friend's page](#shared-scripts).
+- `rules_list` also gives `page_stalls` when there were any: the last times that not a script but what runs the
+  scripts was slow, oldest first, as `{ "ago_s": 12.4, "for_s": 3.2, "what": "page" }`. `page`: the page's own timer
+  came `for_s` late (a long task, a paused tab, the computer asleep or busy). `sandbox`: a sandbox with no script in
+  it did not answer for `for_s`. A script whose `reason` or log says that it did not answer, at a time listed
+  here, was probably not at fault: see [what ends a script](#the-script).
 - `rules_list` also gives `friend`, the names of the friend's running sets. If the friend's agent already keeps the score,
   do not load a second set for the same game: both would count.
 - `rules_unload` ends a set and forgets it. What it built stays.
@@ -737,13 +742,24 @@ that starts and stops it without an agent, also after a reload. A saved game sta
 build everything itself: spawn in the script, or in a rule on `start`. Give each of its entities the `tag` (a `g-` one
 also gives the game [one gizmo](#gizmos-what-the-players-can-move)): stopping the game from the menu unloads the set and
 removes them. `assets` are the hashes its entities use; their files are stored with the game and put back before it
-starts. There is room for 6 games with titles of up to 28 characters and 3 million characters of storage together;
-saving under a name again replaces that game. `rules_list` gives them as `saved` (name, title, running), and
-`rules_unload` with `"forget": true` deletes one, loaded or not. Do either only when the player asks.
+starts. There is room for 48 saved things with titles of up to 28 characters and 3 million characters of storage
+together; saving under a name again replaces that game. `rules_list` gives them as `saved` (name, title, running, and
+`in`, its folder), and `rules_unload` with `"forget": true` deletes one, loaded or not. Do either only when the player
+asks.
+
+**Art, experiments and folders.** The player's menu has a tab **Assets** with a folder for games, one for art, one for
+experiments, and those the players or their agents add (12 at most). Anything worth keeping is saved as a game is: a
+set that builds it. `"in"` in `save` names its folder, for example
+`"save": { "title": "Sunset Drive", "tag": "g-sunset", "in": "art" }`; a name that is no folder yet makes one, and
+without `in` it goes to `games`. Saved again without `in`, a thing stays where it is. Its switch on the menu brings it
+back at any time, built where its script puts it: write positions from `world.players().local` if it should stand in
+front of the player. Each folder is a sub-tab of Assets. The player moves a thing with **Move into …** on the sub-tab of the folder it
+goes to, and makes a folder with **Add a folder**; an agent does the same with `settings_set` of `games.folder.<name>` and `games.new_folder`. What was saved
+before there were folders is in `games`, or in the folder its title names before a colon ("Art: Sunset Drive").
 
 #### The games folder
 
-A game can also be files in a folder on the player's computer. It is then on their menu (**All settings**, **Games**)
+A game can also be files in a folder on the player's computer. It is then on their menu (**All settings**, **Assets**)
 beside the saved games, with no agent and nothing to run:
 
 ```
@@ -760,6 +776,7 @@ games/<folder>/<script files>
 | `script` | The rule script: a file in the game's folder, or below it with `/`; never `..` or an absolute path. UTF-8, at most 64 KiB. Required |
 | `name` | Name of the rule set. Without it the folder's name, which then has to be one: lower-case letters, digits, `-` and `_`, at most 48 |
 | `shared` | `true`: the friend's page runs a [copy](#shared-scripts) |
+| `in` | Its folder of the Assets tab, such as `art`. Without it `games`; the player can file it elsewhere on the menu |
 | `tag` | Entities with it are removed when the game is stopped. A `g-` tag also gives the game [one gizmo](#gizmos-what-the-players-can-move) |
 | `vars` | First values, as for `rules_load` (at most 64) |
 | `behaviors` | At most 8 [behaviors](#behaviors-scripts-kept-by-name) that come with the game: `name`, `about` (one line of at most 300 characters), `vars` (at most 16) and `script`, a file as above |
@@ -984,6 +1001,17 @@ setInterval(async () => {
 **What ends a script.** One that does not start makes `rules_load` fail with the reason and the line. After that, an error in
 a handler is logged with its line and the script goes on; 20 errors in a row stop it. So does not yielding for 2 seconds,
 as in an endless loop. A loop of its own with `await` in it needs a pause such as `setTimeout`.
+
+**Only a loop of its own counts.** The 2 seconds are counted only while the page runs its timer on time and a sandbox
+with no script in it answers, so a page that stood still, a hidden tab or a busy computer stops no script. A script that
+works through a long batch of events is not stopped either, as long as each handler ends: after 20 seconds without
+coming round to an answer it is, with `it was busy for 20 s` as the reason. Where a script stopped answering although the page had
+just stalled, or several stopped at the same moment, the page starts it again by itself, once in a minute, with its
+`world.vars` and `resumed: true` in its `start` event, as after an update of the page; the player sees one caption and
+the log says `it did not answer, but the page itself stood still for 3.2 s: started again`. If it stops again it stays
+stopped, and its `reason` names both: its silence and what was slow. `it did not answer for 2 s, as if in an endless
+loop, and was stopped` with nothing after it, and no entry in `page_stalls` for that time, means the script itself:
+look for a loop that never ends or never waits.
 
 **What a script cannot do.** It runs in a [sandbox](AGENT-WORLD.md#the-sandbox), on the friend's page too if it is
 shared: no network, no storage, no imports, no

@@ -6,7 +6,7 @@ import type { DisplayAccess } from './graphics.ts';
 export interface ScreensAccess {
   forwarded: { menu: () => ScreenMenu; toggleMouse: () => void; toggleSource: (id: string) => void };
   screens: { readonly all: ReadonlyArray<{ id: string; label?: string | undefined }>; prefs: (id: string) => { shared: boolean } };
-  screenControls: { control: (id: string, what: 'share') => void; readonly pcSound: { line: string; take: boolean } | null; takePcSound: () => void };
+  screenControls: { control: (id: string, what: 'share') => void; readonly pcSound: { line: string; take: boolean } | null; readonly pcSoundDetail: string; takePcSound: () => void };
   display: DisplayAccess;
 }
 
@@ -73,6 +73,12 @@ export function screenSettings(page: ScreensAccess): Setting[] {
           },
         ]
       : []),
+    {
+      ...pcSoundAt('pc_sound_detail', 'PC sound in detail', 'Who is heard, what is sent, what arrives and what turns it down: for when a PC is not heard'),
+      keywords: 'audio pc computer screen sound hear cannot why not working silent nothing diagnose debug status level build version friend',
+      kind: 'info',
+      get: () => page.screenControls.pcSoundDetail,
+    },
     ...page.screens.all.map(({ id, label }): Setting => {
       const name = label || 'Your screen';
       return {

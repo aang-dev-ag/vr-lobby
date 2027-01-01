@@ -31,7 +31,11 @@ it says otherwise, a point was read from the code.
 - **Seats are not around the origin.** Both players sit near `z = 1.7` to `1.95` and face -Z (`spatialTemplate.ts`). Things
   between them belong near `z = 1.1`, not at the origin.
 - **Rule scripts: the frame's policy is the guard, not the shim.** `world/rules/workerShim.js` only hides names for a
-  clearer error. After changing `scriptSource.ts`, `frameSandbox.ts` or the shim, run
+  clearer error. The watchdog counts a script's silence only in time the page vouches for (`pageWatch.ts`: its
+  timer on time, and a control sandbox with no script answering), never in wall-clock time; seen on 2026-12-31 in
+  headless Chromium, the old 2 s wall-clock rule was not fooled by a blocked or frozen page but stopped every script
+  at once on a backlog of events (2000 events at 5 ms each). What stopped the owner's scripts together was not
+  reproduced; a computer too busy to run the workers is the guess, which only the control covers. After changing `scriptSource.ts`, `frameSandbox.ts` or the shim, run
   `web/scripts/check-rules-sandbox.mjs` (needs Playwright; not part of `pnpm test`). `FRAME_SCRIPT_HASH` has to match the
   frame's script; `scriptSource.test.ts` shows the right one. Playwright's `request` event also fires for a request that
   the policy then blocks: count at a server. All attempts failed in headless Chromium 159 on 2026-12-27.
@@ -77,10 +81,18 @@ it says otherwise, a point was read from the code.
   integrating session).
 - **Saved games (2026-12-27).** `rules_load` with `save` goes through `savedGames.ts`, not straight to the host: `main.ts`
   hands the agent link a wrapper. The MCP tool schema is in `web/src/minimalBridge/mcp/toolsRules.ts`. The game's source
-  and assets live in `localStorage` (`vr-lobby.saved-games.v1`), about 5 MB per origin in Chromium, hence the 3 million
-  character limit. A saved game starts in an empty room: the set must spawn everything itself and tag it.
+  and assets live under the key `vr-lobby.saved-games.v1`, which `store/kept.ts` keeps in the page's database, a record
+  per game (it was `localStorage`, about 5 MB per origin, hence the 3 million character limit, which was left as it is).
+  A saved game starts in an empty room: the set must spawn everything itself and tag it.
+- **Assets tab and folders (2026-12-31, the owner asked for a place to keep an agent's artwork).** The Games tab is
+  called Assets; its section id is still `games` and no key changed. Art and experiments are saved games with a folder.
+  Which folder a thing is in is kept beside the games (`vr-lobby.asset-folders.v1`, `world/rules/assetFolders.ts`), not
+  in them, so the stored games did not change and nothing had to be migrated: unfiled things are in `games`, or in the
+  folder their title names before a colon. Agents file with `save.in`; a game that is files with `in` in `game.json`.
+  The folders are sub-tabs of Assets, not headings (the owner, the same day: "these need to be like sub-tabs"): a
+  setting names its sub-tab with `sub`, which any tab can use (`settings/menuModel.ts` `tabShown`).
 - **Games as files (2026-12-31).** `games/<folder>/game.json`, format in the guide ("The games folder"). The player's list of
-  games is in the config window (All settings, Games), not on the wrist itself, though tool texts say "wrist menu".
+  games is in the config window (All settings, Assets), not on the wrist itself, though tool texts say "wrist menu".
   A set that was on is on again after a reload (2026-12-31, the owner asked: "if the page reloads, my settings are
   preserved, all of them"): `keptRules.ts` keeps the host's own sets and `main.ts` restores them where there is no
   handoff; an errored script gets one more start, then stays stopped (docs/STORAGE.md §6). A live update restores a

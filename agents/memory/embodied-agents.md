@@ -96,6 +96,13 @@ the code unless it says otherwise.
   it resume by itself. The fade on the listener's page follows the friend's voice as it arrives: a friend who holds
   the talk control with their voice chat off lowers agents on their own page only. Not heard or pressed in a
   headset.
+- **Agents' voices leave through a limiter** (`audio/voiceLimiter.ts`, 2026-12-31), after the friend's agent
+  reported a persona's voice clipping and loud near him (unverified, nobody measured it). Nothing in the chain was
+  found to be wrong or doubled; what was missing was any ceiling: the two volumes multiply to 4, HRTF adds at the
+  near ear, and an engine may hand over sound at full scale. The distance model does not boost under 1.5 m
+  (`inverse` clamps to the reference distance). "Loud near him" is the design (recorded level within 1.5 m), not
+  changed. A wave shaper cannot be told apart from a second gain in the test fakes: they make the limiter's gain
+  right after its shaper and keep it apart.
 - **`VoiceShare` is not in the handoff of a live update**, and no hello comes twice. So `world_voice_hears` is
   repeated every 5 s and `adoptHandoff` calls `voiceShare.peerJoined()`; before 2026-12-28 a page that had updated
   itself never sent its puppets' voices to the friend again until the two reconnected (seen with two headless

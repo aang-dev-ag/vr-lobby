@@ -5,7 +5,7 @@
 import type * as THREE from 'three';
 import type { Movable } from '../ui/movable.ts';
 import type { ScenePanel } from '../ui/scenePanel.ts';
-import type { QuickSetting } from '../xr/menu/types.ts';
+import type { QuickSetting, SettingsMenu } from '../xr/menu/types.ts';
 import type { AgentSettings } from './agentAccess.ts';
 import type { SettingsPage } from './load.ts';
 
@@ -39,10 +39,14 @@ export function createSettings(page: SettingsPage) {
     /** The config menu, to the scene. */
     panel,
     quick: (): readonly QuickSetting[] => made?.quick() ?? [],
-    /** Whether the wrist menu has the settings at hand, or only the button that opens the menu (menuLayout.ts). */
-    home: (): 'settings' | 'button' => made?.home() ?? 'settings',
+    /** Every setting for the wrist menu, where the player has them in that one place (menuLayout.ts); else null. */
+    wrist: (): SettingsMenu | null => made?.wrist() ?? null,
+    /** A press on the wrist menu's Settings page that is the settings' business. */
+    wristPress(what: string): void {
+      made?.door.wrist.press(what);
+    },
     write(key: string, value: string): void {
-      made?.registry.write(key, value);
+      made?.door.write(key, value);
     },
     /** Opens or closes the config menu. */
     toggle(): void {
@@ -59,7 +63,7 @@ export function createSettings(page: SettingsPage) {
       made?.door.blur();
     },
     /** Opens the config menu with its search field typed into; done when it is. */
-    search: (): Promise<void> => ready.then((m) => m.door.search()),
+    search: (): Promise<void> => ready.then((m) => (m.wrist() ? m.door.wrist.press('search') : m.door.search())),
     movables: (): Movable[] => made?.door.movables() ?? [],
     groups: (): THREE.Object3D[] => made?.door.groups() ?? [],
     update(head: THREE.Vector3, nowMs: number): void {

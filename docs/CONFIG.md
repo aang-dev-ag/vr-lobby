@@ -10,8 +10,8 @@ three:
   anew: narrow, each control stands under its name and the tabs take two rows; wide, the groups stand side by side.
 - **The Home page of the wrist menu**: the settings marked `quick`.
 
-How the first two are arranged is each player's own: in one place or on the wrist as well, which settings are at
-hand, and in which tabs ([MENU-LAYOUT.md](MENU-LAYOUT.md)). What follows describes the arrangement the room starts with.
+How the first two are arranged is each player's own: every setting in the wrist menu itself and no window, or as
+described here; which settings are at hand, and in which tabs ([MENU-LAYOUT.md](MENU-LAYOUT.md)). What follows describes the arrangement the room starts with.
 
 - **The agents' tools** `settings_get` and `settings_set`, offered to every agent of the player through the Minimal
   Bridge.
@@ -86,10 +86,14 @@ are there only while their thing is: a screen, a bridge, a persona in front.
 | | Your personas | `agents.manage` | |
 | | The persona you face | `agents.model`, `agents.effort` | |
 | | Ask first | `agents.permissions` | yes |
-| Games | Table and shelf | `room.game_table`\* | |
+| Assets | Table and shelf | `room.game_table`\* | |
 | | | `games.load`, `games.shelf` | yes |
-| | Games your personas made | `games.saved.<game>`, `games.delete.<game>` | |
-| | Games in your games folder | `games.saved.<game>` | |
+| | Games, Art, Experiments, and one for every added folder, each a sub-tab | `games.saved.<name>`, `games.delete.<name>`, `games.move_to.<folder>`, `games.empty.<folder>`; for agents `games.folder.<name>` | |
+| | Folders (on every sub-tab) | `games.new_folder` | |
+
+A tab has **sub-tabs** where its settings name more than one (`Setting.sub`): a row of them under the tab, and only
+the settings of the one picked are shown, followed by those that name none. Assets has one for each folder; the table
+and the shelf are on Games.
 | Moving | Where you are | `comfort.recentre`\*, `comfort.height_cm` | |
 | | Turning | `comfort.turning`, `.snap_angle`, `.turn_speed` | |
 | | Walking | `comfort.walking`, `.walking_speed`, `.forward`, `.walking_stick` | |
@@ -105,6 +109,8 @@ are there only while their thing is: a screen, a bridge, a persona in front.
 | Room | You | `profile.name`, `room.invite` | |
 | | Your menu | `menu.arrangement` | |
 | | Look | `room.background` | |
+| | Faces | `avatar.head`, `avatar.neural_face_state` (while it is on), `avatar.forget_model` | |
+| | | `avatar.neural_face` (on: a 404 MB download, and the graphics card in use while speaking) | yes |
 | | Shared with your friend | `share.room`, `share.placement`, `share.persona` | |
 | | Ideas | `room.ideas` | |
 | | Leaving | `room.leave_vr` (in VR) | |

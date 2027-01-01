@@ -53,7 +53,7 @@ export function widgetKey(w: Widget): string {
     case 'choice':
       return `${at},${w.label},${w.selected ? 1 : 0}`;
     case 'tab':
-      return `${at},${w.active ? 1 : 0}`;
+      return `${at},${w.label},${w.active ? 1 : 0}`;
     case 'chip':
       return `${at},${w.label},${w.detail},${w.level}`;
     case 'shot':

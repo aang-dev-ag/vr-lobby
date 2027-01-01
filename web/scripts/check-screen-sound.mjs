@@ -6,8 +6,11 @@
  * graph whose capture holds a marker tone for what its programs play and everything its lobby plays, which is
  * the friend's screen sound, a marker for the friend's voice and one for a sound of the room. One shares, then
  * both, for 30 s each: no marker may come back to the page that made it, the sharer's sound has no break while
- * nothing else sounds, and taking over or turning sound off and on leaves the picture running. All sound stays
- * inside the browser, which is started muted.
+ * nothing else sounds, and taking over or turning sound off and on leaves the picture running. Then a room as it
+ * really is (open microphones with noise, a looping sound, a window's video, an agent that speaks, the players
+ * talking in turn): the friend's PC must be heard nearly all the time, through take-overs, a live update and a
+ * reload, and each page must say what it sends and what arrives. With --old that build's rules are run in the
+ * same room, to show what they did. All sound stays inside the browser, which is started muted.
  *
  *   node scripts/check-screen-sound.mjs [--old <src of the build before, inside web/>]
  *
@@ -50,6 +53,9 @@ try {
     const before = oldSrc ? (await import(`/${oldSrc}/net/webrtcPeer.ts`)).WebRTCPeer : null;
     const { ScreenSoundSend } = await import('/src/audio/screenSoundSend.ts');
     const { ScreenSounds } = await import('/src/audio/screenSounds.ts');
+    const { TalkFade } = await import('/src/world/voiceFloor.ts');
+    /** The build before, where it has the rules of whose PC is heard: for a room as it really is, under its rules. */
+    const OldSounds = oldSrc ? await import(`/${oldSrc}/audio/screenSounds.ts`).then((m) => m.ScreenSounds ?? null, () => null) : null;
     const check = (ok, what) => {
       if (!ok) throw new Error(`failed: ${what}`);
       console.log(`ok: ${what}`);
@@ -205,13 +211,14 @@ try {
       const VOICE = { host: 700, guest: 2100 };
       const ROOM = 3000;
       const OTHER = { host: 'guest', guest: 'host' };
+      const CAPTURE_S = 0.45;
       /**
-       * One player's PC. Its capture holds, 150 ms late, what its programs play and everything its lobby plays:
+       * One player's PC. Its capture holds, 450 ms late (CAPTURE_MS of audio/pcSound.ts), what its programs play and everything its lobby plays:
        * the friend's screen sound (`speaker`), the friend's voice and the room's sounds (`lobby`).
        */
       const pc = (role) => {
         const delay = audio.createDelay(1);
-        delay.delayTime.value = 0.15;
+        delay.delayTime.value = CAPTURE_S;
         const capture = audio.createMediaStreamDestination();
         delay.connect(capture);
         const speaker = audio.createGain();
@@ -237,6 +244,12 @@ try {
           roomSounds: marker(ROOM, lobby),
           /** This page knows that the room sounds, or that its own microphone is heard. */
           room: false,
+          /**
+           * What goes on in this player's room, as the page sees it: `mic` an open microphone's noise over the
+           * mark of the build before, `speech` the player talking, `loop` a looping sound of the world, `video` a
+           * window's video, `agent` an agent's voice playing, `once` a single sound of the world.
+           */
+          life: { mic: false, speech: false, loop: false, video: false, agent: false, once: false },
         };
       };
       const memory = () => {
@@ -244,7 +257,7 @@ try {
         return store;
       };
       /** Both sides wired as localScreenControls does; `raw` sends the capture as it is and plays all that comes. */
-      const both = async ({ raw = false, sharers = ['host', 'guest'] } = {}) => {
+      const both = async ({ raw = false, sharers = ['host', 'guest'], builds = {}, stores = {} } = {}) => {
         const link = await pair(current, current);
         // The picture moves, so that frames go on arriving.
         const moving = setInterval(() => picture.getContext('2d').fillRect(Math.random() * 200, Math.random() * 100, 10, 10), 50);
@@ -268,35 +281,53 @@ try {
               }
             };
           } else {
-            const set = () => sounds.set(on ? ours : [], friends);
-            const sounds = new ScreenSounds({
+            const set = () => side.sounds.set(on ? ours : [], friends);
+            const talk = new TalkFade();
+            const { life } = own;
+            // What each build is told of the room: this one by world/roomVoices, world/assets/worldSounds and the
+            // chimes; the one before by its main.ts, worldSounds and ui/videoPlayer.
+            const roomPlaying =
+              builds[role] === 'before'
+                ? () => side.room || life.mic || life.speech || life.loop || life.video || life.agent || life.once
+                : () => (side.room ? 'the room' : talk.update(life.speech, performance.now()) ? 'your voice' : life.agent ? 'an agent’s voice' : life.once ? 'a sound of the room' : null);
+            const store = (stores[role] ??= memory());
+            const make = () => new (builds[role] === 'before' ? OldSounds : ScreenSounds)({
               context: async () => own.context,
               ready: () => side.share(),
               talking: () => false,
               host: () => role === 'host',
               path: () => link[role].echoPath(),
-              store: memory(),
-              roomPlaying: () => side.room,
+              store,
+              build: `test-${role}`,
+              roomPlaying,
             });
             Object.assign(side, {
-              sounds,
+              sounds: make(),
+              /** A live update: a newer build's page takes over the same connection, as main.ts hands it on. */
+              swap() {
+                side.sounds.set([], new Map());
+                side.sounds = make();
+                set();
+                side.sounds.hear(link[role].friendPcSound);
+                side.share();
+              },
               share() {
-                sounds.share(['w']);
-                void link[role].setScreens([{ ...screen(), ...sounds.toSend('w') }], sounds.claim);
+                side.sounds.share(['w']);
+                void link[role].setScreens([{ ...screen(), ...side.sounds.toSend('w') }], side.sounds.claim);
               },
               hear(list) {
                 friends = new Map(list.flatMap((s) => (s.sound ? [[s.id, { track: s.sound, clean: s.soundClean }]] : [])));
                 set();
-                sounds.hear(link[role].friendPcSound);
+                side.sounds.hear(link[role].friendPcSound);
               },
               /** The player turns their screen's sound on or off. */
               turn(to) {
                 on = to;
                 set();
-                if (to) sounds.take();
+                if (to) side.sounds.take();
                 side.share();
               },
-              take: () => sounds.take(),
+              take: () => side.sounds.take(),
             });
             set();
           }
@@ -320,6 +351,7 @@ try {
         return {
           ...sides,
           link,
+          stores,
           frames,
           /**
            * What each hears over a while: the loudest and the quietest of each marker. `during` runs beside it.
@@ -327,7 +359,7 @@ try {
           async listen(ms, during = async () => {}) {
             const tones = { own: (role) => HZ[role], friend: (role) => HZ[OTHER[role]], voice: (role) => VOICE[role], room: () => ROOM };
             const seen = {};
-            for (const role of ['host', 'guest']) seen[role] = Object.fromEntries(Object.keys(tones).map((k) => [k, { most: 0, least: Infinity }]));
+            for (const role of ['host', 'guest']) seen[role] = Object.fromEntries(Object.keys(tones).map((k) => [k, { most: 0, least: Infinity, n: 0, full: 0, audible: 0 }]));
             let done = false;
             const acting = during().finally(() => (done = true));
             for (const end = Date.now() + ms; Date.now() < end || !done; await wait(40)) {
@@ -337,6 +369,9 @@ try {
                   const of = seen[role][name];
                   of.most = Math.max(of.most, level);
                   of.least = Math.min(of.least, level);
+                  of.n++;
+                  if (level > FULL) of.full++;
+                  if (level > AUDIBLE) of.audible++;
                 }
               }
             }
@@ -352,6 +387,12 @@ try {
       };
       const HEARD = 0.05;
       const NONE = 0.01;
+      /** A marker arrives at 0.2 to 0.4, and turned down (DUCK_GAIN) at a tenth of that. */
+      const FULL = 0.12;
+      const AUDIBLE = 0.012;
+      /** What comes back to the page that made it is turned down: no louder than this. */
+      const LOW = 0.08;
+      const share = (of, what) => `${Math.round((100 * of[what]) / of.n)}%`;
       const shown = (seen) =>
         ['host', 'guest'].map((role) => `${role} hears ${Object.entries(seen[role]).map(([k, v]) => `${k} ${v.most.toFixed(3)}`).join(', ')}`).join('; ');
       /** The players talk in turn and a sound of the room plays, each page knowing of its own voice and of the room. */
@@ -393,7 +434,8 @@ try {
       /** Nothing a page made comes back to it: not its PC's sound, not its player's voice, not the room's sounds. */
       const nothingBack = (seen, what) => {
         const back = ['host', 'guest'].flatMap((role) => ['own', 'voice', 'room'].map((k) => seen[role][k].most));
-        check(Math.max(...back) < NONE, `${what}: nothing comes back to the page that made it (${shown(seen)})`);
+        check(Math.max(seen.host.own.most, seen.guest.own.most) < NONE, `${what}: no PC’s sound comes back to it`);
+        check(Math.max(...back) < LOW, `${what}: a voice or a sound of the room comes back turned down at most, never as it was (${shown(seen)})`);
       };
 
       let run = await both({ raw: true });
@@ -412,7 +454,7 @@ try {
       check(seen.guest.friend.least > HEARD, `one shares: the friend hears their PC without a break while nothing else sounds (never below ${seen.guest.friend.least.toFixed(3)})`);
       seen = await run.listen(30_000, roomLife(run, 30_000));
       nothingBack(seen, 'one shares, 30 s of talk and room sounds');
-      check(seen.guest.friend.most > HEARD && seen.guest.friend.least < NONE, 'and the PC is heard between them, silent while the room sounds');
+      check(seen.guest.friend.most > FULL && seen.guest.friend.least > NONE && seen.guest.friend.least < LOW, `and the PC is heard between them, and quieter while the room sounds, not gone (never below ${seen.guest.friend.least.toFixed(3)})`);
       check(seen.host.friend.most < NONE, 'the sharer plays nothing of screens');
 
       // The other turns theirs on too, and off, and on: the picture goes on and nothing is negotiated.
@@ -467,6 +509,130 @@ try {
       nothingBack(seen, 'both have sound on, 30 s of talk and room sounds');
       check(seen.guest.friend.most > HEARD && seen.host.friend.most < NONE, 'and one PC was heard throughout');
       run.close();
+
+      /**
+       * A room as it really is, for `ms`: both microphones open with a little noise all the time, a looping
+       * sound of the world, a window's video, an agent that speaks every few seconds (and one that is held,
+       * which no page counts), each player saying something in turn, now and then a single sound of the world.
+       */
+      const realRoom = (run, ms, only) => async () => {
+        const set = (what, on) => void (run.host.life[what] = run.guest.life[what] = on);
+        for (const what of only ?? ['mic', 'loop', 'video']) set(what, true);
+        const says = async (role) => {
+          run[role].life.speech = true;
+          run[OTHER[role]].friendTalks(true);
+          await wait(900);
+          run[OTHER[role]].friendTalks(false);
+          run[role].life.speech = false;
+        };
+        const both = async (what, lasts) => {
+          set(what, true);
+          run.host.roomSounds(true);
+          run.guest.roomSounds(true);
+          await wait(lasts);
+          run.host.roomSounds(false);
+          run.guest.roomSounds(false);
+          set(what, false);
+        };
+        for (const end = Date.now() + ms; !only && Date.now() < end; ) {
+          await says('guest');
+          await wait(1500);
+          await both('agent', 2000);
+          await wait(1500);
+          await says('host');
+          await wait(1500);
+          await both('once', 500);
+          await wait(1500);
+        }
+        if (only) await wait(ms);
+        for (const what of ['mic', 'loop', 'video']) set(what, false);
+      };
+      /** The host shares; how much of the time the guest hears the host's PC, at all and as loud as it is. */
+      const heardIn = async (builds, ms, only) => {
+        const room = await both({ sharers: ['host'], builds });
+        room.host.plays(true);
+        await wait(1500);
+        const got = await room.listen(ms, realRoom(room, ms, only));
+        room.close();
+        return got;
+      };
+      if (OldSounds) {
+        const before = { host: 'before', guest: 'before' };
+        for (const only of [['mic'], ['loop'], ['video']]) {
+          const got = (await heardIn(before, 4000, only)).guest.friend;
+          check(got.audible / got.n < 0.1, `the build before, with only ${only[0] === 'mic' ? 'an open microphone’s noise' : only[0] === 'loop' ? 'a looping sound of the world' : 'a window’s video'}: the friend’s PC is heard ${share(got, 'audible')} of the time`);
+        }
+        const got = (await heardIn(before, 20_000)).guest.friend;
+        check(got.audible / got.n < 0.05, `the build before, in a room as it really is: the friend’s PC is heard ${share(got, 'audible')} of 20 s. This is what the players had`);
+      }
+      seen = await heardIn({}, 40_000);
+      let got = seen.guest.friend;
+      check(
+        got.audible / got.n > 0.98 && got.full / got.n > 0.33,
+        `this build, in the same room for 40 s: the friend’s PC is heard ${share(got, 'audible')} of the time, ${share(got, 'full')} of it as loud as it is, the rest turned down`,
+      );
+      check(seen.host.own.most < NONE && seen.guest.own.most < NONE && seen.host.friend.most < NONE, 'and no PC’s sound goes round: the sharer plays nothing of screens');
+      console.log(`ok: of the voices and the agent, this much came back as loud as it was: ${['host', 'guest'].map((role) => `${role} voice ${share(seen[role].voice, 'full')}, room ${share(seen[role].room, 'full')}`).join('; ')}`);
+
+      // Both have sound on in that room, in turn, through a live update and a reload.
+      run = await both();
+      run.host.plays(true);
+      run.guest.plays(true);
+      await wait(1500);
+      const hears = async (who, what) => {
+        const other = OTHER[who];
+        const now = await run.listen(6000, realRoom(run, 6000, ['mic', 'loop', 'video']));
+        check(now[other].friend.full / now[other].friend.n > 0.9 && now[who].friend.most < NONE && now[who].own.most < NONE, `${what}: the ${who}’s PC is heard by the ${other} (${share(now[other].friend, 'full')} of the time), and only that`);
+      };
+      await hears('host', 'both on');
+      // Each page can say why: what is sent, that the connection carries it, and that it sounds at the other end.
+      const said = (role) => run[role].sounds.report.join(' ');
+      check(
+        said('host').includes('Your PC’s sound is sent to your friend, and it sounds now. The connection carries it.') && said('host').includes('Your friend’s page says it arrives there and sounds.'),
+        `the host’s page says: ${said('host')}`,
+      );
+      check(
+        said('guest').includes('Your friend’s PC sound arrives here, and it sounds now. The connection carries it.') && said('guest').includes('your friend’s is build test-host'),
+        `the guest’s page says: ${said('guest')}`,
+      );
+      run.host.plays(false);
+      await wait(5000);
+      check(
+        run.host.sounds.pcSound.line === 'Your PC is the one heard, but nothing sounds from it now.' && run.guest.sounds.pcSound.line.startsWith('Your friend’s PC is the one heard, but nothing sounds from it now.'),
+        `nothing plays on the host’s PC: both menus say so (${run.host.sounds.pcSound.line} / ${run.guest.sounds.pcSound.line})`,
+      );
+      check(said('host').includes('Your friend’s page says that nothing of it sounds there.'), 'and the host’s page knows that the guest’s hears nothing');
+      run.host.plays(true);
+      await wait(1500);
+      run.guest.take();
+      await wait(1500);
+      await hears('guest', 'the guest takes it');
+      run.guest.swap();
+      await wait(1500);
+      await hears('guest', 'the guest’s page is taken over by a live update');
+      run.host.swap();
+      await wait(1500);
+      await hears('guest', 'and the host’s');
+      const kept = run.stores;
+      run.close();
+      run = await both({ stores: kept });
+      run.host.plays(true);
+      run.guest.plays(true);
+      await wait(1500);
+      await hears('guest', 'both pages reload and connect anew');
+      run.host.take();
+      await wait(1500);
+      await hears('host', 'the host takes it');
+      run.close();
+
+      if (OldSounds) {
+        // One page still on the build before. What it sends is heard; what it receives it still silences.
+        seen = await heardIn({ host: 'before' }, 12_000);
+        got = seen.guest.friend;
+        check(got.audible / got.n > 0.98, `the friend’s page still on the build before, sharing: its PC is heard here ${share(got, 'audible')} of the time`);
+        got = (await heardIn({ guest: 'before' }, 12_000)).guest.friend;
+        console.log(`ok: this build sharing to a page still on the build before: heard there ${share(got, 'audible')} of the time; that page has to update`);
+      }
     }
 
     if (before) {
@@ -481,7 +647,8 @@ try {
           // A build that takes screen sound, and says nothing of whose PC is heard.
           await link[other].setScreens([screen(leftTone())]);
           await until('the older build’s sound arrives', () => soundOf(link.heard[role]));
-          check(link[role].friendPcSound === null && link.heard[role].voice.length === 1, 'both carry screen sound, the older one saying nothing of whose PC is heard');
+          const says = link[role].friendPcSound === null ? 'saying nothing of whose PC is heard' : 'saying whose PC is heard as this one does';
+          check(link.heard[role].voice.length === 1, `both carry screen sound, the older one ${says}`);
         } else {
           check(audioSections(link[role]) === 1, 'and no second audio');
           await link[other].setScreens([screen()]);

@@ -63,11 +63,14 @@ interface Sent {
   from: MediaStreamTrack;
   out: MediaStreamTrack;
   gain: GainNode;
+  /** On the capture as it comes, before the cut. */
+  meter: AnalyserNode;
   nodes: AudioNode[];
   sink: HTMLAudioElement;
 }
 
 export class ScreenSoundSend {
+  private readonly samples = new Float32Array(2048);
   private readonly sent = new Map<string, Sent>();
   /** The track last asked for, by id: one that waits for the context gives up when it changes. */
   private readonly wanted = new Map<string, MediaStreamTrack>();
@@ -99,6 +102,18 @@ export class ScreenSoundSend {
     return this.sent.get(id)?.out ?? null;
   }
 
+  /** The loudest of what the capture that is sent carries now; 0 while nothing is sent. */
+  peak(): number {
+    let peak = 0;
+    for (const { meter } of this.sent.values()) peak = Math.max(peak, peakOf(meter, this.samples));
+    return peak;
+  }
+
+  /** For a friend whose page is older, what is sent is cut now. */
+  get isCut(): boolean {
+    return this.cut;
+  }
+
   private look(): void {
     // A bridge link that was closed, as by a live update, ends its tracks and tells nobody.
     for (const [id, { from }] of this.sent) if (from.readyState === 'ended') this.remove(id);
@@ -128,10 +143,13 @@ export class ScreenSoundSend {
     const gain = ctx.createGain();
     gain.gain.value = this.cut ? 0 : 1;
     const to = ctx.createMediaStreamDestination();
+    const meter = ctx.createAnalyser();
+    meter.fftSize = this.samples.length;
+    source.connect(meter);
     source.connect(gain);
     gain.connect(to);
     const out = to.stream.getAudioTracks()[0]!;
-    this.sent.set(id, { from, out, gain, nodes: [source, gain, to], sink });
+    this.sent.set(id, { from, out, gain, meter, nodes: [source, gain, to, meter], sink });
     this.timer ??= setInterval(() => this.look(), LOOK_MS);
     this.ready();
   }

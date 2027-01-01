@@ -15,7 +15,7 @@ export const SECTIONS = [
   { id: 'sound', label: 'Sound', words: 'audio volume hear' },
   { id: 'screens', label: 'Screens', words: 'screen monitor display' },
   { id: 'personas', label: 'Personas', words: 'AI agent agents bot character assistant' },
-  { id: 'games', label: 'Games', words: 'game play' },
+  { id: 'games', label: 'Assets', words: 'games game play art artwork experiments folders saved kept things we made' },
   { id: 'moving', label: 'Moving', words: 'movement comfort move' },
   { id: 'graphics', label: 'Graphics', words: 'display picture visual quality look' },
   { id: 'room', label: 'Room', words: 'lobby friend' },
@@ -33,10 +33,10 @@ export const GROUPS: Readonly<Record<SectionId, readonly string[]>> = {
   sound: ['Your voice', 'What you hear', 'Announcements', 'Volume of each thing', 'When sound goes wrong'],
   screens: ['Show in the room', 'Who sees them', 'Use them', 'Picture'],
   personas: ['Talking to them', 'Your personas', 'The persona you face', 'Ask first'],
-  games: ['Table and shelf', 'Games your personas made', 'Games in your games folder'],
+  games: ['Games', 'Art', 'Experiments', 'Table and shelf', 'Folders'],
   moving: ['Where you are', 'Turning', 'Walking', 'Comfort', 'Hands', 'Start over'],
   graphics: ['Overall', 'Sharpness', 'Screens in the room', 'Room detail', 'Slower headsets', 'Start over'],
-  room: ['You', 'Your menu', 'Look', 'Shared with your friend', 'Ideas', 'Leaving'],
+  room: ['You', 'Your menu', 'Look', 'Faces', 'Shared with your friend', 'Ideas', 'Leaving'],
   setup: ['Bridge', 'Helper', 'Advanced'],
   network: ['Large sends to your friend', 'Other traffic to your friend', 'Start over'],
 };
@@ -103,6 +103,11 @@ export type Setting = Control & {
   hidden?: true;
   /** The service it is of (services/catalog.ts `ref`), or `speech.<kind>` for the one in use: shown on that service's page. */
   service?: string;
+  /**
+   * The sub-tab of its tab that it is on. A tab whose settings name more than one has a row of them, and shows
+   * those of the one picked with what names none.
+   */
+  sub?: string;
   /** The key of a setting of the same group that this action stands next to, in one row of the config menu. */
   beside?: string;
   /** Also on the quick page of the wrist menu. */

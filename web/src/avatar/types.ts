@@ -66,11 +66,12 @@ export interface AvatarRendererState {
 /**
  * Pluggable face/expression driver boundary.
  * v1 web: HeadAudioFaceDriver (@met4citizen/headaudio + procedural fallback).
- * v2+: talking-avatar CNN, LAM_Audio2Expression ONNX, etc.
+ * v2 web: SwitchingFaceDriver, which lays LAM_Audio2Expression (neural/) over it while the player has that on.
  */
 export interface FaceDriver {
   readonly id: string;
-  readonly mode: 'headaudio' | 'analyser-fallback' | 'idle';
+  /** `neural`: the model's face is the one shown (neural/); the others are the v1 driver's own. */
+  readonly mode: 'headaudio' | 'analyser-fallback' | 'idle' | 'neural';
   attachAudioStream(stream: MediaStream, audioCtx: AudioContext): Promise<void>;
   update(dtMs: number, nowMs: number): FaceFrame;
   dispose(): void;
@@ -79,7 +80,7 @@ export interface FaceDriver {
 /**
  * Pluggable visual avatar renderer boundary.
  * v1 web: MinimalVoxelBustRenderer.
- * v2+: glTF/VRM ARKit-52 head, frosted glass portal, etc.
+ * v2 web: SwitchingAvatarRenderer, which shows the glTF ARKit-52 head (realisticHeadRenderer.ts) instead when chosen.
  */
 export interface AvatarRenderer {
   readonly id: string;

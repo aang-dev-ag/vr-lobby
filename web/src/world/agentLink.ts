@@ -15,7 +15,7 @@ import type { PhysicsConfig, WorldEntity, WorldEvent, WorldStore } from './types
 import type { FriendBehaviors } from './friendBehaviorTypes.ts';
 import type { GamesFolder } from './gamesFolderTypes.ts';
 import type { SavedGameInfo } from './rules/savedGames';
-import type { RuleSetInfo, RulesHost } from './rules/types';
+import type { PageStallInfo, RuleSetInfo, RulesHost } from './rules/types';
 import type { OpCaller } from './agentBodies.ts';
 import type { PlayerSide } from '../ui/guest.ts';
 import type { AgentInput } from '../screen/desktopAgent.ts';
@@ -78,7 +78,7 @@ export interface PageOps {
   rules_load: { args: { name: string; rules?: unknown; script?: string; vars?: unknown; shared?: boolean; save?: unknown }; result: RuleSetInfo };
   /** With `forget` the saved game of that name goes too; it need not be loaded then. */
   rules_unload: { args: { name: string; forget?: boolean }; result: { unloaded: string } };
-  rules_list: { args: Record<string, never>; result: { sets: RuleSetInfo[]; friend: string[]; saved?: SavedGameInfo[] } };
+  rules_list: { args: Record<string, never>; result: { sets: RuleSetInfo[]; friend: string[]; saved?: SavedGameInfo[]; page_stalls?: PageStallInfo[] } };
   /** The panel the player's hosted agent wrote for them, as the player sees it. `width` is 256 to 1024. */
   ui_screenshot: { args: { width?: number }; result: UiScreenshot };
 }
@@ -236,7 +236,7 @@ export interface AgentLinkOptions {
   /** A bridge that knows personas connected, or it is gone. */
   onPersonaBridge?: (up: boolean) => void;
   /** Rule sets; without it the page does not know their ops. */
-  rules?: Pick<RulesHost, 'load' | 'unload' | 'list' | 'friendSets'> & {
+  rules?: Pick<RulesHost, 'load' | 'unload' | 'list' | 'friendSets'> & Partial<Pick<RulesHost, 'pageStalls'>> & {
     /** Saved games (world/rules/savedGames.ts); without these the page keeps none. */
     forget?: (name: string) => boolean;
     saved?: () => Promise<SavedGameInfo[]>;

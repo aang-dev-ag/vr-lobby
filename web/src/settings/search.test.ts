@@ -38,7 +38,10 @@ function settings(): Setting[] {
     shelf: () => false,
     loadGames: () => {},
     shelfText: () => ({ gamesLabel: 'Read', gamesStatus: '' }),
-    savedGames: () => [{ name: 'golf', title: 'Mini golf', running: false }],
+    savedGames: () => [{ name: 'golf', title: 'Mini golf', running: false, in: 'games' }],
+    assetFolders: () => ['games', 'art', 'experiments'],
+    fileSavedGame: () => {},
+    addAssetFolder: () => {},
     lookForGames: () => {},
     toggleSavedGame: () => {},
     deleteSavedGame: () => {},
@@ -83,7 +86,7 @@ describe('the config map as the menu shows it', () => {
   });
 
   it('has a tab for every section, each a single word', () => {
-    expect(SECTIONS.map((s) => s.label)).toEqual(['Sound', 'Screens', 'Personas', 'Games', 'Moving', 'Graphics', 'Room', 'Setup', 'Network']);
+    expect(SECTIONS.map((s) => s.label)).toEqual(['Sound', 'Screens', 'Personas', 'Assets', 'Moving', 'Graphics', 'Room', 'Setup', 'Network']);
     for (const { id } of SECTIONS) expect(list.some((s) => s.section === id && !s.hidden), id).toBe(true);
   });
 });
@@ -152,6 +155,9 @@ describe('searching for a setting', () => {
     ['everything looks blurry', 'display.preset'],
     ['change the background', 'room.background'],
     ['change my name', 'profile.name'],
+    ['make my friend look like a real person', 'avatar.head'],
+    ['lip sync', 'avatar.neural_face'],
+    ['free up disk space from the face model', 'avatar.forget_model'],
     ['invite my friend', 'room.invite'],
     ['how do I get out of VR', 'room.leave_vr'],
     ['connect my PC', 'pc.pairing'],

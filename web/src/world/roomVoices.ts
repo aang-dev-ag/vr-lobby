@@ -158,8 +158,12 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
     isSample: (speaker) => speaker.startsWith(PUPPET_VOICE),
     now,
   });
-  // Both lobbies play an agent's voice: it is left out of the friend's PC sound (audio/pcSound.ts).
-  const notHeardTwice = roomPlaysWhile(() => agentVoice.speaking.length > 0);
+  // Both lobbies play an agent's voice and this player's: they are turned down in the friend's PC sound
+  // (audio/pcSound.ts). Only one that sounds now, not one held or waiting; and of the microphone only talk, as
+  // `TalkFade` tells it from a breath and from noise that never ends.
+  const ownTalk = new TalkFade();
+  let ownTalks = false;
+  const notHeardTwice = [roomPlaysWhile('an agent’s voice', () => agentVoice.speaking.length > 0), roomPlaysWhile('your voice', () => ownTalks)];
 
   const NOBODY = { agents: [] as string[], theirs: [] as string[] };
   /** Whether each puppet is speaking, for scripts and agents. */
@@ -356,6 +360,7 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
       if (signs) talking.hear(signs, at);
       share.speaking(talking.holds(at));
       // Exactly what is heard here now: this player's own microphone or talk control, and the friend's voice as it arrives.
+      ownTalks = ownTalk.update(signs?.heard ?? false, at);
       low = fade.update((signs?.held ?? false) || (signs?.heard ?? false) || friendHeard.hear(signs?.friend ?? 0), at);
       pauses.update();
       agentVoice.update();
@@ -396,7 +401,7 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
 
     dispose(): void {
       clearTimeout(friendTimer);
-      notHeardTwice();
+      for (const remove of notHeardTwice) remove();
       agentVoice.stop();
     },
   };

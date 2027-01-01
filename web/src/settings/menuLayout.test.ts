@@ -16,11 +16,11 @@ const SETTINGS: Setting[] = [
   toggle('speech.stt', 'setup', 'In use', 'Speech to text', { hidden: true }),
   toggle('services.mine.stt.a.share', 'setup', 'Sharing', 'Share Whisper', { service: 'mine.stt.a' }),
 ];
-const SPLIT: MenuLayout = { version: 1, wrist: 'settings' };
-const ONE: MenuLayout = { version: 1, wrist: 'button' };
+const SPLIT: MenuLayout = { version: 1, wrist: 'quick' };
+const ONE: MenuLayout = { version: 1, wrist: 'all' };
 const MINE: MenuLayout = {
   version: 1,
-  wrist: 'button',
+  wrist: 'all',
   home: ['sound.microphone', 'comfort.height_cm'],
   tabs: [
     { label: 'Often', groups: [{ label: 'Hear', keys: ['sound.thing.*', 'sound.microphone'] }, { label: 'Nothing here', keys: ['no.such.setting'] }] },
@@ -39,7 +39,10 @@ describe('a document that arranges a menu', () => {
   it('is read when it says what it has to, and keeps only what the format knows', () => {
     const parsed = parseLayout(JSON.stringify({ ...MINE, extra: 1 }));
     expect(parsed).toEqual({ layout: MINE });
+    expect(parseLayout('{"version":1,"wrist":"quick"}')).toEqual({ layout: SPLIT });
+    // The words of the format's first day.
     expect(parseLayout('{"version":1,"wrist":"settings"}')).toEqual({ layout: SPLIT });
+    expect(parseLayout('{"version":1,"wrist":"button"}')).toEqual({ layout: ONE });
   });
 
   it('says what is wrong in words its writer can act on', () => {
@@ -48,11 +51,11 @@ describe('a document that arranges a menu', () => {
       return 'error' in parsed ? parsed.error : '';
     };
     expect(why('{nope')).toContain('not JSON');
-    expect(why({ version: 2, wrist: 'button' })).toContain('"version" must be 1');
+    expect(why({ version: 2, wrist: 'all' })).toContain('"version" must be 1');
     expect(why({ version: 1 })).toContain('"wrist"');
-    expect(why({ version: 1, wrist: 'button', home: ['Sound microphone'] })).toContain('not a setting key');
-    expect(why({ version: 1, wrist: 'button', tabs: [{ label: 'A', groups: [{ label: '', keys: [] }] }] })).toContain('tabs[0].groups[0].label');
-    expect(why({ version: 1, wrist: 'button', tabs: Array.from({ length: LAYOUT_LIMITS.tabs + 1 }, () => ({ label: 'A', groups: [] })) })).toContain(`1 to ${LAYOUT_LIMITS.tabs}`);
+    expect(why({ version: 1, wrist: 'all', home: ['Sound microphone'] })).toContain('not a setting key');
+    expect(why({ version: 1, wrist: 'all', tabs: [{ label: 'A', groups: [{ label: '', keys: [] }] }] })).toContain('tabs[0].groups[0].label');
+    expect(why({ version: 1, wrist: 'all', tabs: Array.from({ length: LAYOUT_LIMITS.tabs + 1 }, () => ({ label: 'A', groups: [] })) })).toContain(`1 to ${LAYOUT_LIMITS.tabs}`);
     expect(why(' '.repeat(LAYOUT_LIMITS.chars + 1))).toContain('at most');
   });
 });
@@ -83,7 +86,7 @@ describe('the tabs of the window', () => {
     expect(tabs[1]!.groups.map(([group, rows]) => [group, keys(rows)])).toEqual([['Hear', ['sound.thing.music', 'sound.thing.video', 'sound.microphone']]]);
     expect(tabs.at(-1)).toMatchObject({ id: MORE_TAB });
     expect(tabs.at(-1)!.groups.map(([group, rows]) => [group, keys(rows)])).toEqual([
-      ['Games: Table and shelf', ['room.game_table']],
+      ['Assets: Table and shelf', ['room.game_table']],
       ['Moving: Where you are', ['comfort.height_cm']],
     ]);
   });
@@ -171,7 +174,7 @@ describe('keeping one’s arrangement in the browser', () => {
   });
 
   it('falls back to the room’s own where what is kept cannot be read', () => {
-    setLayoutDocument('{"version":1,"wrist":"button"}');
+    setLayoutDocument('{"version":1,"wrist":"all"}');
     localStorage.setItem('vr-lobby.menu.document', 'broken');
     expect(arrangement()).toBe('split');
     expect(menuLayout()).toEqual(SPLIT);

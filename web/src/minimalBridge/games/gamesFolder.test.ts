@@ -256,7 +256,7 @@ describe('a game of the folder on the wrist menu', () => {
     const folder = fakeFolder(TOSS);
     const { games } = await page(folder);
     const { menu: list, sets, entities, said } = menu(games);
-    expect(list.list()).toEqual([{ name: 'toss', title: 'Ring toss', running: false, folder: true }]);
+    expect(list.list()).toEqual([{ name: 'toss', title: 'Ring toss', running: false, in: 'games', folder: true }]);
     await list.toggle('toss');
     expect(sets.get('toss')).toEqual({ name: 'toss', script: 'world.log("one");', shared: true, vars: { rings: 3 } });
     entities.set('ring', { id: 'ring', tags: ['g-toss'] });
@@ -289,7 +289,7 @@ describe('a game of the folder on the wrist menu', () => {
     for (const path of Object.keys(TOSS)) folder.remove(path);
     clock.ms += LOOK_EVERY_MS;
     await games.refresh();
-    expect(list.list()).toEqual([{ name: 'toss', title: 'Ring toss', running: true, folder: true }]);
+    expect(list.list()).toEqual([{ name: 'toss', title: 'Ring toss', running: true, in: 'games', folder: true }]);
     await list.toggle('toss');
     expect([list.list(), entities.size]).toEqual([[], 0]);
   });
@@ -299,8 +299,8 @@ describe('a game of the folder on the wrist menu', () => {
     const saved = [{ name: 'toss', title: 'Old toss', script: '0;', assets: [] }, { name: 'golf', title: 'Golf', script: '0;', assets: [] }];
     const { menu: list, sets } = menu(games, JSON.stringify(saved));
     expect(list.list()).toEqual([
-      { name: 'golf', title: 'Golf', running: false },
-      { name: 'toss', title: 'Ring toss', running: false, folder: true },
+      { name: 'golf', title: 'Golf', running: false, in: 'games' },
+      { name: 'toss', title: 'Ring toss', running: false, in: 'games', folder: true },
     ]);
     await list.toggle('toss');
     expect(sets.get('toss')).toMatchObject({ script: 'world.log("one");' });

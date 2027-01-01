@@ -108,18 +108,25 @@ the friend sees; it moves to the next when that one closes or is no longer share
 that receives a PC's sound with several screens (an older page) plays the first only.
 
 **3. What both lobbies play is not played a second time.** The holder's capture holds what their lobby plays, and
-the other page plays most of that itself. So the page that is not the holder silences the PC sound that arrives,
-for exactly as long as it knows the room sounds ([`roomPlaying.ts`](../web/src/ui/roomPlaying.ts)):
+the other page plays most of that itself. So the page that is not the holder turns the PC sound that arrives
+down while it knows that a voice or a short sound is heard in the room
+([`roomPlaying.ts`](../web/src/ui/roomPlaying.ts)):
 
 | What sounds | How the page knows |
 |---|---|
-| its own player's voice, in the holder's lobby | the microphone is on and the local voice level is above a low mark (lower than the one that moves the avatar's mouth), not the level of anything from the network |
-| an agent's voice | `agentVoice.speaking` |
-| a sound of the world | `WorldSounds` has one playing (a loop counts for as long as it runs) |
+| its own player's talk, in the holder's lobby | the microphone is on and hears them, by the talk decision the agents' voices give way to (`TalkFade` in `voiceFloor.ts`): after 0.35 s of it, over a breath of up to 0.9 s, and not for what goes on for 30 s without a break, which is noise |
+| an agent's voice | `agentVoice.speaking`: one that plays now, not one that is held or waits |
+| a single sound of the world | `WorldSounds` has one playing that is not a loop |
 | a chime, the announcer | they say for how long when they start |
-| a window's video | its element plays, unmuted |
-| another computer's screen (`here`) that both lobbies play | its level where it is played here |
 
+What goes on and on does **not** turn it down: a looping sound of the world, a window's video, another
+computer's screen that both lobbies play. Those are heard a second time from the holder's PC, a little late;
+that is accepted, because counting them kept the PC sound from being heard at all (below).
+
+- **Down, not off.** To a tenth (`DUCK_GAIN`, -20 dB). The holder's game or music goes on underneath; the copy of a
+  voice, which arrives under the voice itself, is 20 dB lower again and is not made out as an echo.
+- **Ten seconds at most** (`CUT_MAX_MS`). What sounds for longer without a break is not waited for; the next
+  turning down begins once the room has been quiet for the tail.
 - **The tail** after the last of these is the way there and back: the round trip and twice the audio jitter buffer
   from the connection's statistics, plus 450 ms for the holder's output device, capture and stream to its page,
   which cannot be seen from here; never under 500 ms or over 2 s (`echoTailMs`). Asked every 2 s.
@@ -131,19 +138,46 @@ for exactly as long as it knows the room sounds ([`roomPlaying.ts`](../web/src/u
 
 The honest limits:
 
-- While the friend talks, an agent speaks or a room sound plays, the friend does not hear the holder's PC for
-  those moments (and the tail after): the capture cannot tell the lobby's sound from the PC's. A looping sound of
-  the world, or a video left playing in a window, silences it for as long as it runs; the menu line then says
-  "silent while the room sounds".
+- While the friend talks, an agent speaks or a single room sound plays, the friend hears the holder's PC at a
+  tenth for those moments (and the tail after): the capture cannot tell the lobby's sound from the PC's. The menu
+  line then says "quieter while your voice is heard", naming what it is.
+- A looping sound of the world, a window's video and another computer's screen are heard twice by the one who is
+  not the holder: once from the room and once, late, in the holder's PC sound. So is a voice that goes on for
+  more than ten seconds without a pause, from then.
+- The first 0.35 s of a talk are not yet known as talk. On a path shorter than that the start of a word could
+  come back as loud as it was; the capture path is taken to be 450 ms and more, so it should not. Not measured on
+  real hardware.
 - What only the holder's lobby plays (a private window's video, an announcement only their page makes) is in the
   capture and is heard by the friend once, as part of the PC's sound.
-- Very quiet sounds at the microphone, under the low mark, can come back as a faint echo.
+- What the microphone hears that is not talk (a cough, a breath, a keyboard) comes back as it was, quiet as it is.
 - A sound that starts at the holder's side can reach the friend through the capture a moment before the friend's
   page knows of it; the capture path is usually the slower one. Not measured on real hardware.
 - Sound already on its way when the holder changes plays out for a fraction of a second on the page that stops
   playing it (the fade), not longer: that page stops playing by itself.
 
 A `here` sound is not a capture of this PC: it is sent and played as it is, and does not count as PC sound.
+
+### What went wrong on 2026-12-31, and how to tell why a PC is not heard
+
+The first build of these rules silenced the arriving PC sound fully, for anything that sounded in the room,
+loops and videos included, and counted the microphone from a very low level. In a real room one of those is
+always on: neither player heard the other's PC at all. `check-screen-sound.mjs --old <that build's src>` shows
+it: about 0% of the time with only an open microphone's noise, only a looping sound or only a window's video.
+With the rules above, in the same room: heard all the time, about half of it at full level.
+
+Settings > Sound has two lines for this, which an agent reads with `settings_get`:
+
+- **Whose PC is heard** (`screens.pc_sound`) says what is, from both sides: "Your PC is the one heard, but
+  nothing sounds from it now", "…but your friend's page says nothing of it sounds there", "Your friend's PC is the
+  one heard, but no sound of it arrives here".
+- **PC sound in detail** (`screens.pc_sound_detail`), always there, says in sentences: who is heard; whether this
+  page sends its PC's sound, whether the capture sounds (its level, looked at every 50 ms) and whether the
+  connection carries it (bytes of the sound sections, asked every 2 s); whether the friend's page says it arrives
+  and sounds there; whether the friend's PC sound arrives here, sounds and is carried; whether it is turned down
+  now and for what; and the build of each page.
+
+For that, `pc_sound` carries two more fields: `build`, and `heard` (the receiver's PC sound arrives at the
+sender and has sounded in the last 3 s, `QUIET_MS`). A page says `heard` anew only when it changes.
 
 ## 6. Removed: heard from the screen on the sharing PC
 
@@ -159,7 +193,8 @@ Two players, each on a PC with a headset, Screen sound "On: this PC's screen" on
 
 1. A shows their screen and plays music: B hears it from A's screen; A hears it only from their own PC, once.
 2. Nobody speaks for a minute: B hears A's music without a break.
-3. B speaks: A hears B once; B does not hear their own voice come back; A's music drops out for B while B speaks.
+3. B speaks: A hears B once; B does not hear their own voice come back; A's music goes quiet for B while B
+   speaks, and is not gone. With B silent and only their open microphone's noise, A's music stays at full level.
 4. A's agent speaks, and a room sound or chime plays: B hears each once.
 5. B shows a screen with sound too: A's stays the one heard; B's Settings > Sound says "Your friend's PC sound is
    live. Yours waits: press Take."
@@ -169,7 +204,10 @@ Two players, each on a PC with a headset, Screen sound "On: this PC's screen" on
 9. A shows a second screen of the same PC: B hears A's PC once, not twice.
 10. B reloads the page, then A does: after each, the same PC is heard as before, once.
 11. A sets Screen sound to Off: B hears nothing of A's PC; A's own sound on the PC is unchanged.
-12. In Windows on both PCs, the default output device is the same as before the session.
+12. A game's looping music plays in the room and a video plays in a window: B still hears A's PC.
+13. A stops everything that plays on their PC: after a few seconds both menus say that nothing sounds from it.
+    Settings > Sound > "PC sound in detail" on each page says what is sent, what arrives and both builds.
+14. In Windows on both PCs, the default output device is the same as before the session.
 
 ## 7. How loud
 

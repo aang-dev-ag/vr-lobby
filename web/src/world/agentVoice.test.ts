@@ -67,8 +67,18 @@ class FakeContext {
   };
   /** What makes a voice quieter under a player's talk: the second gain of each voice. */
   fades: FakeNode[] = [];
+  /** The limiter all voices leave through, and the gain before it (audio/voiceLimiter.ts). */
+  shapers: FakeNode[] = [];
+  bus: FakeNode | null = null;
+  createWaveShaper = () => {
+    const node = new FakeNode(this);
+    this.shapers.push(node);
+    return node;
+  };
   createGain = () => {
     const node = new FakeNode(this);
+    // The limiter is made first, and its gain right after it.
+    if (this.shapers.length > 0 && !this.bus) return (this.bus = node);
     // Each voice makes its loudness first, then its fade.
     (this.gains.length === this.fades.length ? this.gains : this.fades).push(node);
     return node;
@@ -105,7 +115,10 @@ describe("an agent's voice", () => {
     expect(source.to).toBe(gain);
     expect(gain.to).toBe(ctx.fades[0]);
     expect(ctx.fades[0].to).toBe(panner);
-    expect(panner.to).toBe(ctx.destination);
+    // Out through the limiter, never straight to the output.
+    expect(panner.to).toBe(ctx.bus);
+    expect(ctx.bus?.to).toBe(ctx.shapers[0]);
+    expect(ctx.shapers[0].to).toBe(ctx.destination);
     expect([panner.positionX.value, panner.positionY.value, panner.positionZ.value]).toEqual([1, 1.4, -2]);
     expect(voice.speaking).toEqual(['c1']);
     heads.c1 = { x: 2, y: 1.4, z: -2 };
@@ -130,11 +143,53 @@ describe("an agent's voice", () => {
     expect(gain.gain.target).toBe(0.5);
   });
 
+  it('sends every voice out through the one limiter, however loud it is set and however near it is', async () => {
+    // Both volumes at their most, and the player's head all but inside the puppet's.
+    voice = new AgentVoice({ context: () => ctx as unknown as AudioContext, headOf: (speaker) => heads[speaker] ?? null, gaze: () => gaze, hrtf: true, levelOf: () => 4 });
+    heads.c2 = { x: 1, y: 1.4, z: -0.2 };
+    // Far enough from the other to speak at the same time.
+    heads.c1 = { x: -3, y: 1.4, z: -2 };
+    await voice.speak('c1', sound);
+    await voice.speak('c2', sound);
+    expect(voice.speaking).toEqual(['c1', 'c2']);
+    expect(ctx.gains[1].gain.value).toBe(4);
+    expect(ctx.panners.map((p) => p.to)).toEqual([ctx.bus, ctx.bus]);
+    expect(ctx.shapers).toHaveLength(1);
+    // Nothing reaches the output but through it.
+    for (const node of [...ctx.sources, ...ctx.gains, ...ctx.fades, ...ctx.panners]) expect(node.to).not.toBe(ctx.destination);
+    // Distance makes nothing louder than it was made: the model takes anything nearer than this for this far.
+    const panner = ctx.panners[1] as unknown as { distanceModel: string; refDistance: number; rolloffFactor: number };
+    expect([panner.distanceModel, panner.refDistance, panner.rolloffFactor]).toEqual(['inverse', 1.5, 1]);
+  });
+
+  it('never has two sounds of one speaker at once, and comes back from a pause without going over its level', async () => {
+    const held = new Set<string>();
+    voice = new AgentVoice({ context: () => ctx as unknown as AudioContext, headOf: (speaker) => heads[speaker] ?? null, gaze: () => gaze, hrtf: true, levelOf: () => 0.8, held: (speaker) => held.has(speaker) });
+    await voice.speak('c1', sound);
+    await voice.speak('c1', sound);
+    const running = () => ctx.sources.filter((source) => source.started && !source.stopped && source.to !== null).length;
+    expect(running()).toBe(1);
+    ctx.currentTime = 0.5;
+    held.add('c1');
+    voice.update();
+    // The one that was held is on its way to silence, and told to stop.
+    expect([ctx.gains[0].gain.target, ctx.sources[0].stopped]).toEqual([0, true]);
+    held.delete('c1');
+    voice.update();
+    expect(running()).toBe(1);
+    // From silence up to its level, by an easing that cannot pass it; the fade is where it was, not above.
+    expect([ctx.gains[1].gain.value, ctx.gains[1].gain.target]).toEqual([0, 0.8]);
+    expect(ctx.fades[1].gain.value).toBe(1);
+    ctx.sources[1].end();
+    expect(running()).toBe(1);
+    expect(ctx.sources).toHaveLength(3);
+  });
+
   it('is heard in no place when the agent has no body', async () => {
     expect(await voice.speak('agent:a1', sound)).toMatchObject({ from: 'nowhere' });
     expect(ctx.panners).toHaveLength(0);
     // Through the gain that the player's own loudness is set on, and the one that lowers it under talk.
-    expect(((ctx.sources[0].to as FakeNode).to as FakeNode).to).toBe(ctx.destination);
+    expect(((ctx.sources[0].to as FakeNode).to as FakeNode).to).toBe(ctx.bus);
     voice.update();
   });
 

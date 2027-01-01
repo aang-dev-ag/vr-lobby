@@ -23,8 +23,9 @@ import {
   type WorldEvent,
   type WorldScriptMessage,
 } from '../types.ts';
-import { PUPPET_OPS, ScriptSet, WAKE_MAX_CHARS, WAKE_OP, WATCH_INTERVAL_MS, type PuppetOp } from './scriptSet.ts';
+import { WATCH_INTERVAL_MS, createPageWatch, describeStall } from './pageWatch.ts';
 import { noteRest, readMade, readRest, savedMade, savedRest, standing, toRest, type Resumable } from './resumed.ts';
+import { PUPPET_OPS, ScriptSet, WAKE_MAX_CHARS, WAKE_OP, type PuppetOp } from './scriptSet.ts';
 import { createSetWindows } from './setWindows.ts';
 import { packScript, unpackScript } from './sharedScript.ts';
 import { SAY_MAX_CHARS, checkEmit, checkSetName, matchEvent, parseRules, parseVars, runRule, type Rule, type RuleEvent, type RuleOp } from './tableRules.ts';
@@ -39,6 +40,7 @@ import {
   RULES_MAX_CASCADE,
   RULES_MAX_SETS,
   RULES_MAX_SOURCE_BYTES,
+  RULES_STALL_RESTART_EVERY_MS,
   RULES_TICK_HZ,
   WINDOW_OPS,
   type FriendCopyState,
@@ -57,6 +59,8 @@ const TICK_MS = 1000 / RULES_TICK_HZ;
 /** Events worked through in one frame. A collapsing tower makes hundreds; more than this is a storm. */
 const MAX_EVENTS_PER_FRAME = 500;
 const NO_TAGS: readonly string[] = [];
+/** Scripts that stop answering within this long of each other did so together: what they share was slow. */
+const TOGETHER_MS = 5000;
 
 type SavedPose = RulesSnapshot['sets'][number]['poses'][number];
 
@@ -100,6 +104,10 @@ interface RuleSet extends Resumable {
   friendCopy: FriendCopyState;
   /** It stopped with an error and was started once more after a reload of the page: a second error stays. */
   retried: boolean;
+  /** When the watchdog stopped it and it has not been started again since; -1: it did not. */
+  unansweredMs: number;
+  /** When it was last started again because the page had stalled; -1: never. */
+  stallRestartMs: number;
 }
 
 interface QueuedEvent extends RuleEvent {
@@ -138,6 +146,9 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
   let sinceTickMs = 0;
   let tickPhaseMs = 0;
   let watchTimer: ReturnType<typeof setInterval> | null = null;
+  const pageWatch = createPageWatch({ createControl: options.createControl, hidden: options.hidden });
+  /** Scripts started again in this look of the watchdog, with why: the player is told once for all of them. */
+  let revived: { names: string[]; why: string } | null = null;
   let disposed = false;
 
   const changed = (): void => options.onChange?.();
@@ -511,7 +522,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
     return {
       name, kind, state: 'running', vars, firstVars: new Map(vars), table: [], timers: new Map(), startDue: false, script: null,
       poses: new Map(), made: new Set(), before: new Set(), rest: new Map(), log: [], lastLine: '', repeats: 0, loadedMs: now(), windowMs: -Infinity, calls: 0, dropped: 0,
-      shared: false, home: true, load: 0, sendDue: false, friendCopy: 'none', retried: false,
+      shared: false, home: true, load: 0, sendDue: false, friendCopy: 'none', retried: false, unansweredMs: -1, stallRestartMs: -1,
     };
   }
 
@@ -564,7 +575,8 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
           launching.delete(set);
           resolve(describe(set));
         },
-        onFailed: (reason) => {
+        onFailed: (reason, unanswered) => {
+          if (unanswered) return onUnanswered(set, reason, unanswered.ran);
           log(set, `stopped: ${reason}`);
           halt(set, 'error', reason);
           // Nobody asked for this start, so nobody is waiting to be told: the player reads it.
@@ -591,16 +603,71 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
   const launching = new Map<RuleSet, (err: WorldError) => void>();
 
   function watch(): void {
-    const nowMs = now();
+    const { creditMs, timerMs } = pageWatch.look(now());
     let any = false;
     for (const set of [...all()]) {
       if (set.state !== 'running' || !set.script) continue;
       any = true;
-      set.script.watch(nowMs);
+      set.script.watch(creditMs, timerMs);
+    }
+    if (revived) {
+      const { names, why } = revived;
+      revived = null;
+      options.say(`${names.join(', ')} ${names.length > 1 ? 'were' : 'was'} started again: ${why}.`);
     }
     if (any || watchTimer === null) return;
     clearInterval(watchTimer);
     watchTimer = null;
+    pageWatch.rest();
+  }
+
+  // --- A script that did not answer: its own loop, or a page that stalled? ---
+
+  const mayRevive = (set: RuleSet, nowMs: number): boolean =>
+    set.source !== undefined && (set.stallRestartMs < 0 || nowMs - set.stallRestartMs >= RULES_STALL_RESTART_EVERY_MS);
+
+  /**
+   * The watchdog gave a script up. That is a suspicion: where the page itself stalled just before, or other scripts
+   * stopped answering at the same moment, the script is started again, once, and the player is told. One that had
+   * its second start within the last minute, or that stops with nothing else slow, stays stopped with its error.
+   */
+  function onUnanswered(set: RuleSet, reason: string, ran: boolean): void {
+    const nowMs = now();
+    const stall = pageWatch.recent(nowMs);
+    const others = [...all()].filter((s) => s !== set && s.state === 'error' && s.unansweredMs >= 0 && nowMs - s.unansweredMs <= TOGETHER_MS);
+    const why = stall ? describeStall(stall) : others.length > 0 ? `${[set, ...others].length} scripts stopped answering at the same moment, as when the page or the computer is slow` : null;
+    // One that never got going has a loader waiting to be told, and nothing of a run to lose.
+    if (why === null || !ran || !mayRevive(set, nowMs)) {
+      const told = why === null ? reason
+        : !ran ? `${reason}; ${why}, which may be why`
+        : `${reason}; ${why}, but it had been started again for that less than ${RULES_STALL_RESTART_EVERY_MS / 1000} s before, so it was left stopped`;
+      log(set, `stopped: ${told}`);
+      set.unansweredMs = nowMs;
+      halt(set, 'error', told);
+      if (set.retried) options.say(`${set.name} was started again after the page reloaded, and stopped again: ${told}`);
+      return;
+    }
+    halt(set, 'error', reason);
+    for (const again of [set, ...others.filter((s) => mayRevive(s, nowMs))]) revive(again, why, nowMs);
+  }
+
+  /** Starts a script that the watchdog stopped once more, with its variables as they are and told `resumed`. */
+  function revive(set: RuleSet, why: string, nowMs: number): void {
+    set.state = 'running';
+    delete set.reason;
+    set.unansweredMs = -1;
+    set.stallRestartMs = nowMs;
+    log(set, `it did not answer, but ${why}: started again`);
+    const started = launch(set, set.source!, true);
+    if (set.home) {
+      started.catch(() => undefined);
+      announce(set.name, true);
+      set.sendDue = set.shared;
+    } else {
+      started.then(() => set.state === 'running' && tellHome(set, true), () => undefined);
+    }
+    (revived ??= { names: [], why }).names.push(set.name);
+    changed();
   }
 
   /**
@@ -727,6 +794,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
     },
 
     list: () => [...sets.values()].map(describe),
+    pageStalls: () => pageWatch.list(now()),
     friendSets: () => friend,
     copies: () => [...copies.values()].map(describe),
 
@@ -885,6 +953,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
       unsubscribe();
       if (watchTimer !== null) clearInterval(watchTimer);
       watchTimer = null;
+      pageWatch.rest();
       for (const refuse of launching.values()) refuse(new WorldError('invalid', 'the page is closing or was updated'));
       launching.clear();
       for (const set of all()) set.script?.close();

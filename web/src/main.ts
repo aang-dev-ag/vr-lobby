@@ -5,12 +5,12 @@ import {
   SpatialTemplate,
   avatarRegistry,
   createNeutralFaceFrame,
+  remoteFace,
   type AvatarRenderer,
   type FaceDriver,
 } from './avatar/index.ts';
 import { GAME_VOICE_GRACE_MS, GAME_VOICE_REASON, GameVoice } from './audio/gameVoice.ts';
 import { playEarcon } from './audio/earcon.ts';
-import { MIC_HEARD_MS, MIC_HEARD_RMS, roomPlays } from './ui/roomPlaying.ts';
 import { SpatialVoiceEngine } from './audio/spatialVoice.ts';
 import {
   BUILD_ID,
@@ -157,7 +157,7 @@ import { agentLinkText } from './world/agentLinkText.ts';
 import { listPhysicsEngines } from './world/physics/registry.ts';
 import { encodeBodyStatePackets } from './world/stateCodec.ts';
 import { WorldError, type EntitySpec, type WorldActor, type WorldActorMessage, type WorldChange, type WorldStore } from './world/types.ts';
-import { createFrameSandbox } from './world/rules/frameSandbox.ts';
+import { frameSandboxes } from './world/rules/frameSandbox.ts';
 import { keepRules, readKeptRules } from './world/rules/keptRules.ts';
 import { createRulesHost } from './world/rules/rulesHost.ts';
 import { createReloadKept } from './live/reloadKept.ts';
@@ -165,7 +165,7 @@ import { checkEmit } from './world/rules/tableRules.ts';
 import { renderRulesPanel } from './world/rules/rulesPanel.ts';
 import { createFriendBehaviors } from './world/friendBehaviors.ts';
 import { createGamesFolder } from './world/gamesFolder.ts';
-import { createSavedGames, type SavedGameInfo } from './world/rules/savedGames.ts';
+import { createSavedGames } from './world/rules/savedGames.ts';
 import { agentPose, createPuppetActions, type AgentPose } from './world/puppetOps.ts';
 import type { RulesHost, RulesSnapshot } from './world/rules/types.ts';
 import { WorldInteract, combineInteractables } from './world/worldInteract.ts';
@@ -981,6 +981,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     config: () => settings.toggle(),
     // The search field is typed into as it opens, and listened for at once: one press, then say it.
     config_search: () => void settings.search().then(() => talk.idle && talk.toggle()),
+    cfg: (what) => settings.wristPress(what),
     set: (change) => {
       const at = change.indexOf('=');
       settings.write(change.slice(0, at), change.slice(at + 1));
@@ -1053,7 +1054,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     shelf: () => gamesWanted,
     shelfText: () => gamesMenuText(),
     loadGames: () => void loadGames(),
-    savedGames: () => savedGamesMenu(),
+    savedGames: () => savedGames.shown(),
+    assetFolders: () => savedGames.folders(),
+    fileSavedGame: (name, folder) => savedGames.file(name, folder),
+    addAssetFolder: (folder) => savedGames.addFolder(folder),
     lookForGames: () => void gamesFolder.refresh(),
     toggleSavedGame: (name) => void savedGames.toggle(name),
     deleteSavedGame: (name) => savedGames.delete(name),
@@ -1793,7 +1797,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       wake: wakeAgent,
       window: (op, args) => roomUi.ops[op](args),
       say: (text, about) => (about ? roomUi.near(text, about, () => showCaption(text)) : showCaption(text)),
-      createSandbox: createFrameSandbox,
+      ...frameSandboxes,
       requireAssets: (change) => media.assets.requireKnown(change),
       peerReady: () => peerEngines(store) !== null,
       send: (msg) => peer?.sendWorld(msg),
@@ -1809,9 +1813,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   // Games that are files in a folder on this player's computer; the wrist menu has them with the saved ones.
-  const gamesFolder = createGamesFolder(() => {
-    savedGamesShown = null;
-  });
+  const gamesFolder = createGamesFolder(() => savedGames.stale());
 
   // Saved games: rule sets the agent asked this browser to keep (world/rules/savedGames.ts). The
   // wrist menu has a button for each, which starts or stops it without the agent.
@@ -1827,23 +1829,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     },
     folder: gamesFolder,
     say: showCaption,
-    onChange: () => {
-      savedGamesShown = null;
-    },
   });
-  /** What the wrist menu shows of them on its page; null when it has to be worked out again. */
-  let savedGamesShown: SavedGameInfo[] | null = null;
-  let savedGamesShownAtMs = 0;
-
-  /** Asked every frame, so the list is read at most a few times a second. */
-  function savedGamesMenu(): SavedGameInfo[] {
-    const now = performance.now();
-    if (!savedGamesShown || now - savedGamesShownAtMs > 300) {
-      savedGamesShown = savedGames.list();
-      savedGamesShownAtMs = now;
-    }
-    return savedGamesShown;
-  }
 
   const friendBehaviors = createFriendBehaviors({ connected: () => peerEngines(world.store) !== null, send: (msg) => peer?.sendWorld(msg), games: gamesFolder });
 
@@ -2433,7 +2419,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       mic: { muted: micMuted, paused: gameVoice.paused },
       friend: { connected: peer?.connectionState === 'connected', name: remoteDisplayName },
       quick: settings.quick(),
-      home: settings.home(),
+      settings: settings.wrist(),
       ...talkMenuText(),
       clipboard: talk.dictation.clipboard(),
       diagnostics: monitor.view,
@@ -2512,7 +2498,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     actors.setPeerAway(!friendLinked);
     // Sample remote avatar pose + face + hands from jitter buffer.
     const sampled = friendLinked ? remoteJitter.sample(performance.now()) : null;
-    if (sampled) latestRemoteFace = sampled.face;
+    // A friend whose page sends no face still has a mouth that moves, from their voice.
+    if (sampled) latestRemoteFace = remoteFace.from(sampled.face, voiceEngine, `peer-${remotePeerId}`, dtSec);
     // Hands freeze briefly on packet loss like the head does, and disappear once the peer is silent.
     const handsActive = sampled !== null && performance.now() - lastAvatarRxMs < 1000;
     for (const side of ['left', 'right'] as const) {
@@ -2624,8 +2611,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     world.view.update(dtSec, listener.pos);
     world.media.sounds.update();
     roomVoices.update({ held: talk.holding, heard: localFace.speaking && voiceOn(), friend: voiceEngine.getRemoteAudioPeak(`peer-${remotePeerId}`) });
-    // The friend's lobby plays our voice, breaths and quiet words too: left out of their PC's sound for that long.
-    if ((localFace.speaking || localFace.rms > MIC_HEARD_RMS) && voiceOn()) roomPlays('mic', MIC_HEARD_MS);
     watchSlaps(worldMs);
     voicePicker.update();
     settings.update(lobbyScene.getListenerPose().pos, nowMs);

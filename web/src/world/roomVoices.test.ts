@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SPEAKING_SETTLE_MS, type PuppetVoice } from './puppetSpeech.ts';
 import { createRoomVoices, type RoomVoicesOptions } from './roomVoices.ts';
+import { roomPlaying } from '../ui/roomPlaying.ts';
 import type { WorldVoiceMessage } from './types.ts';
 import { TALK_HOLD_MAX_MS, TURN_LINGER_MS, TALK_RELEASE_MS, VOICE_FADE } from './voiceFloor.ts';
 import { PAUSE_GONE_MS, PAUSE_REPEAT_MS, PAUSE_TIMEOUT_MS } from './voicePause.ts';
@@ -28,6 +29,7 @@ function fakeAudio() {
     },
     createPanner: node,
     createGain: gainNode,
+    createWaveShaper: node,
   };
   return { sources, gains, context, audio: { audioContext: context as unknown as AudioContext, ensureContext: () => Promise.resolve() } };
 }
@@ -57,7 +59,8 @@ function room(stored: string | null = '1', more: Partial<RoomVoicesOptions> = {}
   const voices = createRoomVoices(options);
   const voiceParts = (): number => sent.filter((m) => m.type === 'world_voice' && m.part === 0).length;
   /** Where the fade of the n-th voice was last sent: null while it has not moved. */
-  const fadeOf = (n: number): number | null => gains[n * 2 + 1]?.target ?? null;
+  // After the first voice's two comes the gain before the limiter, made once.
+  const fadeOf = (n: number): number | null => gains[n === 0 ? 1 : n * 2 + 2]?.target ?? null;
   return { voices, sources, sent, state, voiceParts, fadeOf, context };
 }
 
@@ -146,6 +149,46 @@ describe('the voices of the room', () => {
     expect(fadeOf(0)).toBe(1);
     expect(sources).toHaveLength(1);
     voices.dispose();
+  });
+
+  it('counts as sounding in the room, for the friend’s PC sound, only talk and a voice that plays now', async () => {
+    const { voices, state } = room();
+    const frames = (ms: number, heard: boolean) => {
+      for (let t = 0; t < ms; t += 50) {
+        voices.update({ held: false, heard });
+        state.time += 50;
+      }
+      voices.update({ held: false, heard });
+    };
+    // A breath or a cough at an open microphone is not talk.
+    frames(VOICE_FADE.onsetMs - 50, true);
+    expect(roomPlaying()).toBeNull();
+    frames(VOICE_FADE.holdMs, false);
+    // Talk is, once it goes on, and over a breath between two sentences.
+    frames(VOICE_FADE.onsetMs, true);
+    expect(roomPlaying()).toBe('your voice');
+    frames(VOICE_FADE.holdMs - 100, false);
+    expect(roomPlaying()).toBe('your voice');
+    frames(200, false);
+    expect(roomPlaying()).toBeNull();
+    // What a microphone hears without end is noise: it stops counting, until it has been quiet.
+    frames(VOICE_FADE.maxMs + 100, true);
+    expect(roomPlaying()).toBeNull();
+    frames(60_000, true);
+    expect(roomPlaying()).toBeNull();
+    frames(VOICE_FADE.holdMs + 50, false);
+
+    // An agent's voice counts while it plays, and not while it is held in the middle of what it says.
+    await voices.speakOp({ audio_b64: 'UklGRg==' });
+    await voices.speakOp({ audio_b64: 'UklGRg==' });
+    expect(roomPlaying()).toBe('an agent’s voice');
+    voices.pressPause('p1', true);
+    expect(voices.voiceOf('p1', true)).toBe('paused');
+    expect(roomPlaying()).toBeNull();
+    voices.pressPause('p1', true);
+    expect(roomPlaying()).toBe('an agent’s voice');
+    voices.dispose();
+    expect(roomPlaying()).toBeNull();
   });
 
   it('lowers it on the friend’s page for the same talk, from the voice that arrives there', async () => {

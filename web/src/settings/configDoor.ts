@@ -7,14 +7,19 @@ import { createFieldInput, type FieldInput } from '../persona/field.ts';
 import type { Movable } from '../ui/movable.ts';
 import type { ScenePanel } from '../ui/scenePanel.ts';
 import type { ServicesModel } from '../services/view.ts';
-import type { ConfigActions, ConfigModel, Editing } from './configContent.ts';
+import type { ConfigActions } from './configContent.ts';
+import type { ConfigModel, Editing } from './menuModel.ts';
 import { SEARCH } from './search.ts';
 import type { ConfigWindow } from './configWindow.ts';
+import type { SettingsMenu } from '../xr/menu/types.ts';
+import { wristSettings } from './wristSettings.ts';
 import type { MenuLayout } from './menuLayout.ts';
 import type { Registry, SectionId, Setting } from './registry.ts';
 
 /** How often an open menu is looked over for what changed elsewhere. */
 const LOOK_MS = 250;
+/** How long what the wrist menu shows of the settings is good for: it asks every frame while it is open. */
+const WRIST_MS = 120;
 /** What is searched for is at most this long. */
 const QUERY_MAX = 80;
 
@@ -38,19 +43,26 @@ export function createConfigDoor(page: ConfigDoorPage) {
   let disposed = false;
   /** The tab on show; none yet shows the first. */
   let section = '';
+  /** The sub-tab on show, in the window and on the wrist alike; none yet shows the first. */
+  let sub = '';
   let query = '';
   let editing: Editing | null = null;
   let problem = '';
   let service: string | null = null;
   let drawn = '';
+  /** The tab whose page the wrist menu shows; null: its first page. */
+  let wristTab: string | null = null;
+  let wristMade: { at: number; menu: SettingsMenu } | null = null;
   let looked = -Infinity;
 
   const model = (): ConfigModel => {
     const notes = page.notes?.();
-    return { services: { ...page.services(), open: service }, layout: page.layout(), section, settings: page.registry.list(), editing, problem: problem || notes?.problem || '', note: notes?.note ?? '', query };
+    return { services: { ...page.services(), open: service }, layout: page.layout(), section, sub, settings: page.registry.list(), editing, problem: problem || notes?.problem || '', note: notes?.note ?? '', query };
   };
 
   const render = (fresh = false): void => {
+    // Whatever changed shows on the wrist at once too.
+    wristMade = null;
     if (!window || !content || (!fresh && !window.open)) return;
     const next = model();
     page.shown?.(content.sectionsShown(next));
@@ -91,6 +103,12 @@ export function createConfigDoor(page: ConfigDoorPage) {
       service = null;
       section = id;
       query = '';
+      problem = '';
+      render();
+    },
+    sub(name) {
+      finish();
+      sub = name;
       problem = '';
       render();
     },
@@ -164,6 +182,37 @@ export function createConfigDoor(page: ConfigDoorPage) {
     done: finish,
   };
 
+  /** The same menu on the wrist (xr/menu/settingsPage.ts), for a player who has their settings in one place. */
+  const wrist = {
+    model(nowMs: number): SettingsMenu {
+      if (!wristMade || nowMs - wristMade.at >= WRIST_MS) wristMade = { at: nowMs, menu: wristSettings(model(), wristTab) };
+      return wristMade.menu;
+    },
+    /** `tab:<id>`, `sub:<name>`, `back`, `search`, `edit:<key>` or `done`. */
+    press(what: string): void {
+      const [kind, ...rest] = what.split(':');
+      const value = rest.join(':');
+      if (kind === 'search') return actions.search();
+      if (kind === 'edit') {
+        const setting = page.registry.find(value);
+        return setting && actions.edit(setting);
+      }
+      if (kind === 'sub') return actions.sub(value);
+      finish();
+      if (kind === 'tab') {
+        wristTab = value;
+        query = '';
+        problem = '';
+      } else if (kind === 'back') {
+        // Out of what was found first, then out of the tab.
+        if (query !== '') query = '';
+        else wristTab = null;
+        problem = '';
+      }
+      render();
+    },
+  };
+
   /** The window was closed: what was typed is kept, as when it is closed from the wrist. */
   const closed = (): void => finish();
 
@@ -201,6 +250,9 @@ export function createConfigDoor(page: ConfigDoorPage) {
 
   return {
     panel,
+    wrist,
+    /** Changes a setting as a press in the menu does: why it was not is said in the menu. */
+    write: actions.write,
     /** The field being typed into, for the friend who is shown it; null when there is none. */
     get field(): FieldInput | null {
       return editing ? field : null;

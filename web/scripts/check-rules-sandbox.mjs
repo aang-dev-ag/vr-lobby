@@ -188,7 +188,7 @@ try {
     const { createFrameSandbox } = await import('/src/world/rules/frameSandbox.ts');
     const store = createWorldStore({ localPeerId: 0, engines: () => ['none', 'simple'], send: () => undefined });
     window.store = store;
-    window.host = createRulesHost({ store, drive: () => true, players: () => null, say: () => undefined, createSandbox: createFrameSandbox, peerReady: () => false });
+    window.host = createRulesHost({ store, drive: () => true, players: () => null, say: () => undefined, createSandbox: createFrameSandbox, createControl: createFrameSandbox, hidden: () => document.hidden, peerReady: () => false });
     window.longestFrame = 0;
     let last = performance.now();
     const loop = (now) => {
@@ -234,7 +234,30 @@ try {
   check((await load({ name: 'spin', script: "world.on('go', () => { for (;;) {} });" })) === 'running', 'the player can stop one that spins');
   await page.evaluate(() => { window.store.emit({ name: 'go' }); });
   await page.waitForTimeout(300);
-  check(await page.evaluate(() => { const t = performance.now(); window.host.stop('spin'); return document.querySelectorAll('iframe').length === 1 && performance.now() - t < 50; }), 'at once, frame and all');
+  check(await page.evaluate(() => { const t = performance.now(); window.host.stop('spin'); return document.querySelectorAll('iframe').length === 2 && performance.now() - t < 50; }), 'at once, frame and all');
+
+  // A healthy script must outlive what only looks like an endless loop (pageWatch.ts). The frames left are the
+  // first script's and the watchdog's control, which has no script in it.
+  const steady = "world.on('tick', () => {}); world.on('slow', () => { const end = Date.now() + 5; while (Date.now() < end); });";
+  check((await load({ name: 'steady', script: steady })) === 'running', 'a healthy script loads');
+  await page.evaluate(async () => {
+    for (let i = 0; i < 6; i++) {
+      const end = performance.now() + 1700;
+      while (performance.now() < end);
+      await new Promise((r) => setTimeout(r));
+    }
+  });
+  await page.waitForTimeout(3000);
+  check((await setOf('steady')).state === 'running', 'and outlives a page that stands still again and again', (await setOf('steady')).reason);
+  const stalls = await page.evaluate(() => window.host.pageStalls());
+  check(stalls.some((s) => s.what === 'page' && s.for_s >= 1), 'which is on record as a stall of the page', JSON.stringify(stalls));
+  for (let k = 0; k < 4; k++) {
+    await page.evaluate(() => { for (let i = 0; i < 500; i++) window.store.emit({ name: 'slow' }); });
+    await page.waitForTimeout(40);
+  }
+  await page.waitForTimeout(12_000);
+  check((await setOf('steady')).state === 'running', 'and a backlog of events that takes it 10 s', (await setOf('steady')).reason);
+  await page.evaluate(() => (window.longestFrame = 0));
 
   await load({ name: 'flood', script: "world.on('go', () => { for (;;) postMessage('x'); });" });
   await page.evaluate(() => window.store.emit({ name: 'go' }));

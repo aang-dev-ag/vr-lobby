@@ -4,7 +4,7 @@ import { EMPTY_VIEW } from '../diag/diagnostics.ts';
 import { BACKDROPS, DEFAULT_BACKDROP_ID, findBackdrop } from '../scene/backdrops.ts';
 import { isControlMessage, type QuatTuple, type Vec3Tuple } from '../protocol/packets.ts';
 import type { HandPose } from './hands.ts';
-import { fullMenuState, menuState } from './menu/menuState.testhelper.ts';
+import { fullMenuState, menuState, settingsMenu } from './menu/menuState.testhelper.ts';
 import { INITIAL_UI, MENU_H, MENU_W, layoutMenu, viewRect, widgetAt, type MenuUi } from './menu/pages.ts';
 import { TAB_PAGES, type MenuState, type MenuTarget, type MenuView } from './menu/types.ts';
 import { widgetKey, type Widget } from './menu/widgets.ts';
@@ -25,6 +25,9 @@ describe('backdrops', () => {
   });
 });
 
+/** The menu of a player who has every setting in it, on each kind of its Settings page. */
+const SETTINGS_STATES = (['first', 'tab', 'found', 'searching', 'nothing'] as const).map((where) => menuState({ settings: settingsMenu(where) }));
+
 /** Every page in every one of its states, with all that can be on it. */
 function everyLayout(): Array<{ name: string; view: MenuView; widgets: Widget[] }> {
   const out: Array<{ name: string; view: MenuView; widgets: Widget[] }> = [];
@@ -42,11 +45,14 @@ function everyLayout(): Array<{ name: string; view: MenuView; widgets: Widget[] 
     { clipboardTab: 'pictures', picturePage: 1 },
     { clipboardTab: 'pictures', pictureView: 's0' },
     { diagTab: 'fix' },
+    { settingsPage: 1 },
+    { settingsPage: 2 },
+    { settingsPage: 3 },
   ];
   for (const inside of insides) {
     for (const view of VIEWS) {
       for (const page of view === 'menu' ? [...TAB_PAGES, 'status' as const] : [view]) {
-        for (const state of [menuState(), fullMenuState()]) {
+        for (const state of [menuState(), fullMenuState(), ...SETTINGS_STATES]) {
           out.push({ name: `${view}/${page} ${JSON.stringify(inside)}`, view, widgets: layout(view, state, { ...inside, page }) });
         }
       }
@@ -121,22 +127,78 @@ describe('wrist menu layout', () => {
     expect(layout('quick', fullMenuState()).some((w) => w.kind === 'text' && w.text === '3 more under All settings')).toBe(true);
   });
 
-  it('has one button for the settings, and no Home page, where the player has them in one place', () => {
-    const state = { ...fullMenuState(), quick: [], home: 'button' as const };
-    const menu = layout('menu', state);
-    const first = menu.find((w) => w.kind === 'tab')!;
-    expect(first).toMatchObject({ target: 'config', label: 'Settings', active: false });
-    // The page that stands in for Home is the next one, and its tab is lit.
-    expect(menu.find((w) => w.kind === 'tab' && w.target === 'tab:agent')).toMatchObject({ active: true });
-    expect(menu.find((w) => w.kind === 'grip' && w.target === 'pull:agent')).toBeDefined();
-    const found = targets(menu);
-    expect(found).not.toContain('tab:quick');
-    expect(found).not.toContain('config_search');
-    expect(found.filter((t) => t === 'config')).toHaveLength(1);
-    expect(found.some((t) => t.startsWith('set:'))).toBe(false);
-    // The other pages are as they were.
-    expect(targets(layout('menu', state, { page: 'clipboard' }))).toContain('pull:clipboard');
+  it('is the whole of the settings for a player who has them in one place: its first page, in pages of its own', () => {
+    const state = menuState({ settings: settingsMenu('first') });
+    const first = layout('menu', state);
+    expect(first.find((w) => w.kind === 'tab')).toMatchObject({ target: 'tab:quick', label: 'Settings', active: true });
+    expect(first.find((w) => w.kind === 'grip' && w.target === 'pull:quick')).toMatchObject({ label: 'Settings' });
+    const found = targets(first);
+    // No way to another window: what there is to find and to open is here.
+    expect(found).not.toContain('config');
+    expect(found).toContain('config_search');
+    for (const tab of ['sound', 'setup', 'network']) expect(found).toContain(`cfg:tab:${tab}`);
+    expect(first.some((w) => w.kind === 'text' && w.text === 'Not changed: it is a number from 100 to 220')).toBe(true);
+    expect(first.some((w) => w.kind === 'text' && w.text === 'At hand')).toBe(true);
+    // A player who has not chosen so has the Home page as it was.
     expect(layout('menu', fullMenuState()).find((w) => w.kind === 'tab')).toMatchObject({ target: 'tab:quick', label: 'Home' });
+    expect(targets(layout('menu', fullMenuState()))).toContain('config');
+  });
+
+  it('has every kind of setting on a tab’s page, each pressed to what it becomes', () => {
+    const state = menuState({ settings: settingsMenu('tab') });
+    const all = new Set<MenuTarget>();
+    let pages = 0;
+    for (let page = 0; page < 20; page++) {
+      const found = targets(layout('menu', state, { settingsPage: page }));
+      found.forEach((t) => all.add(t));
+      pages = page + 1;
+      if (!found.includes('cfg_page:next')) break;
+    }
+    expect(pages).toBeGreaterThan(2);
+    for (const target of [
+      'cfg:back',
+      'set:sound.microphone=off',
+      'set:speech.stt.language=de',
+      'set:sound.friend_volume=150',
+      'set:comfort.height_cm=169',
+      'cfg:edit:profile.name',
+      // The one being typed into is pressed to keep what was typed.
+      'cfg:done',
+      'set:sound.restart=run',
+      'set:speech.tts.voice=v0',
+      'set:speech.tts.voice=v22',
+      'set:screens.show.s8=on',
+    ] as const) {
+      expect(all, target).toContain(target);
+    }
+    // Where a number ends there is nothing to press.
+    expect([...all].some((t) => t.startsWith('set:comfort.height_cm=') && t !== 'set:comfort.height_cm=169')).toBe(false);
+    expect(all).not.toContain('cfg:edit:pc.helper_address');
+    // A page past the last shows the last.
+    expect(targets(layout('menu', state, { settingsPage: 99 }))).toContain('cfg_page:prev');
+  });
+
+  it('never leaves a heading at the foot of a page, apart from what it stands over', () => {
+    const state = menuState({ settings: settingsMenu('tab') });
+    for (let page = 0; page < 20; page++) {
+      const widgets = layout('menu', state, { settingsPage: page });
+      const body = widgets.filter((w) => w.rect.y >= 356 && w.rect.y < 960 && !(w.target ?? '').startsWith('cfg_page'));
+      const last = body.reduce((low, w) => (w.rect.y > low.rect.y ? w : low), body[0]!);
+      if (targets(widgets).includes('cfg_page:next')) expect(last.kind === 'text' && last.style === 'heading', `page ${page}`).toBe(false);
+      else break;
+    }
+  });
+
+  it('shows what a search found on the same page, with where each is, and the way back', () => {
+    const found = layout('menu', menuState({ settings: settingsMenu('found') }));
+    expect(targets(found)).toContain('cfg:back');
+    expect(found.find((w) => w.target === 'config_search')).toMatchObject({ label: 'my friend is too quiet' });
+    expect(found.find((w) => w.target === 'set:sound.microphone=off')).toMatchObject({ status: 'Sound › What you hear' });
+    expect(targets(found).some((t) => t.startsWith('cfg:tab:'))).toBe(false);
+    const listening = layout('menu', menuState({ settings: settingsMenu('searching') }));
+    expect(listening.find((w) => w.target === 'config_search')).toMatchObject({ tone: 'on' });
+    const nothing = layout('menu', menuState({ settings: settingsMenu('nothing') }));
+    expect(nothing.some((w) => w.kind === 'text' && w.text.startsWith('Nothing found for “xyzzy”'))).toBe(true);
   });
 
   it('says nothing of agents', () => {
@@ -533,5 +595,24 @@ describe('wrist menu in use', () => {
     press('config');
     expect(pressed).toEqual(['config']);
     menu.dispose();
+  });
+
+  it('has the sub-tabs of a tab in a row under its name, the one on show lit', () => {
+    const settings = { ...settingsMenu('tab'), subs: ['Games', 'Art', 'Experiments', 'Sculptures', 'Clay'], sub: 'Art' };
+    const widgets = layout('menu', menuState({ settings }));
+    const subs = widgets.filter((w) => (w.target ?? '').startsWith('cfg:sub:'));
+    expect(subs.map((w) => [w.target, w.kind === 'choice' && w.selected])).toEqual([
+      ['cfg:sub:Games', false],
+      ['cfg:sub:Art', true],
+      ['cfg:sub:Experiments', false],
+      ['cfg:sub:Sculptures', false],
+      ['cfg:sub:Clay', false],
+    ]);
+    // Four in a line, the fifth under them, and the rows start below.
+    expect(new Set(subs.map((w) => w.rect.y)).size).toBe(2);
+    const below = Math.max(...subs.map((w) => w.rect.y + w.rect.h));
+    const rows = widgets.filter((w) => (w.target ?? '').startsWith('set:'));
+    expect(Math.min(...rows.map((w) => w.rect.y))).toBeGreaterThan(below);
+    expect(targets(layout('menu', menuState({ settings: settingsMenu('tab') }))).some((t) => t.startsWith('cfg:sub:'))).toBe(false);
   });
 });

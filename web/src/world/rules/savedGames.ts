@@ -3,6 +3,9 @@
  * them from the wrist menu without the agent. Kept in this browser's storage with the pictures,
  * models and sounds they need; nothing of it goes to the friend but what a running set does.
  *
+ * Art and experiments are saved the same way: a set that builds the thing. Each saved thing is in a folder
+ * of the menu's Assets tab (assetFolders.ts).
+ *
  * The games of the games folder (../gamesFolder.ts) are listed, started and stopped with them. Of two with the
  * same name the folder's counts.
  *
@@ -11,10 +14,13 @@
 import type { AgentLinkOptions } from '../agentLink.ts';
 import type { FolderGameInfo, GamesFolder } from '../gamesFolderTypes.ts';
 import { WorldError, type WorldEntity } from '../types.ts';
+import { createAssetFolders } from './assetFolders.ts';
 import type { RuleSetInfo, RulesHost, RulesLoadArgs, Scalar } from './types.ts';
 
-/** As many as the wrist menu has room for. */
-export const SAVED_GAMES_MAX = 6;
+/** The menu has pages of them, by folder; how much they take together is what ends it sooner. */
+export const SAVED_GAMES_MAX = 48;
+/** The menu asks every frame; the list is worked out this often at the most. */
+const SHOWN_FOR_MS = 300;
 export const SAVED_GAME_TITLE_CHARS = 28;
 export const SAVED_GAME_MAX_ASSETS = 64;
 /** Of all saved games together, as JSON text: storage of a page is small. */
@@ -29,6 +35,8 @@ export interface SaveArgs {
   title?: unknown;
   /** Entities with this tag are the game's: they are removed when the player stops it. */
   tag?: unknown;
+  /** The folder of the Assets tab it goes into, such as "art"; one that is not there yet is made. */
+  in?: unknown;
   /** Hashes of the assets the game's entities use; they must be in the room now. */
   assets?: unknown;
 }
@@ -55,6 +63,8 @@ export interface SavedGameInfo {
   title: string;
   /** Its rule set is loaded and running. */
   running: boolean;
+  /** The folder of the Assets tab it is in: "games", "art", "experiments" or one that was added. */
+  in: string;
   /** It is files in the games folder: it cannot be deleted from here. */
   folder?: true;
 }
@@ -62,7 +72,7 @@ export interface SavedGameInfo {
 export interface SavedGamesOptions {
   storage: Pick<Storage, 'getItem' | 'setItem'>;
   /** The host of the moment: it is replaced by a live update. */
-  rules: () => Pick<RulesHost, 'load' | 'unload' | 'list' | 'friendSets'>;
+  rules: () => Pick<RulesHost, 'load' | 'unload' | 'list' | 'friendSets'> & Partial<Pick<RulesHost, 'pageStalls'>>;
   store: { entities(): Iterable<WorldEntity>; remove(id: string): boolean };
   assets: {
     put(bytes: Uint8Array, declaredMime?: string): Promise<unknown>;
@@ -84,6 +94,16 @@ export interface SavedGames {
   /** For the player: takes a running game and what it made out of the room, and forgets it. */
   delete(name: string): void;
   list(): SavedGameInfo[];
+  /** The list for the menu, which asks every frame: worked out a few times a second at the most. */
+  shown(): SavedGameInfo[];
+  /** What `shown` gives is out of date: the games folder was read anew. */
+  stale(): void;
+  /** The folders of the Assets tab, those that are always there first. */
+  folders(): string[];
+  /** For the player: makes a folder. Says why it could not in a caption. */
+  addFolder(folder: string): void;
+  /** For the player: puts a saved thing into another folder. */
+  file(name: string, folder: string): void;
   /** For the player: starts the game, or stops it and takes what it made out of the room. */
   toggle(name: string): Promise<void>;
   /** The rule sets and the saved games as the link to the agents takes them. */
@@ -124,6 +144,13 @@ export function createSavedGames(opts: SavedGamesOptions): SavedGames {
   } catch {
     // Unreadable or unavailable storage: start with none.
   }
+  const folders = createAssetFolders(opts.storage);
+  let shown: SavedGameInfo[] | null = null;
+  let shownAtMs = 0;
+  const changed = (): void => {
+    shown = null;
+    opts.onChange?.();
+  };
   /** Names of games being started or stopped: a second press waits for the first. */
   const busy = new Set<string>();
 
@@ -138,7 +165,17 @@ export function createSavedGames(opts: SavedGamesOptions): SavedGames {
       throw new WorldError('unavailable', 'this browser did not let the page store the game (storage is full or switched off)');
     }
     games = next;
-    opts.onChange?.();
+    changed();
+  };
+
+  /** What the player asked of the folders, and a caption where it could not be done. */
+  const filing = (act: () => void): void => {
+    try {
+      act();
+    } catch (err) {
+      opts.say(err instanceof Error ? err.message : String(err));
+    }
+    changed();
   };
 
   const running = (name: string): boolean => opts.rules().list().some((set) => set.name === name && set.state === 'running');
@@ -149,6 +186,7 @@ export function createSavedGames(opts: SavedGamesOptions): SavedGames {
       throw new WorldError('invalid', 'save must be an object such as {"title":"Ring toss","tag":"ringtoss"}');
     }
     const { title, tag, assets = [] } = save as SaveArgs;
+    if ((save as SaveArgs).in !== undefined) folders.check((save as SaveArgs).in);
     const name = String(args.name);
     if (typeof title !== 'string' || title.trim() === '' || title.length > SAVED_GAME_TITLE_CHARS) {
       throw new WorldError('invalid', `save.title must be text of 1 to ${SAVED_GAME_TITLE_CHARS} characters: it is what the player reads on the wrist menu`);
@@ -160,7 +198,7 @@ export function createSavedGames(opts: SavedGamesOptions): SavedGames {
       throw new WorldError('invalid', `save.assets must be a list of at most ${SAVED_GAME_MAX_ASSETS} hashes from world_upload_asset`);
     }
     if (!games.some((g) => g.name === name) && games.length >= SAVED_GAMES_MAX) {
-      throw new WorldError('limit', `${SAVED_GAMES_MAX} games are saved already, the most there is room for: forget one with rules_unload and "forget": true`);
+      throw new WorldError('limit', `${SAVED_GAMES_MAX} things are saved already, the most there is room for: forget one with rules_unload and "forget": true`);
     }
     const kept: SavedAsset[] = [];
     for (const hash of new Set(assets as string[])) {
@@ -214,6 +252,7 @@ export function createSavedGames(opts: SavedGamesOptions): SavedGames {
   const forget = (name: string): boolean => {
     if (!games.some((g) => g.name === name)) return false;
     write(games.filter((g) => g.name !== name));
+    folders.forget(name);
     return true;
   };
 
@@ -223,7 +262,12 @@ export function createSavedGames(opts: SavedGamesOptions): SavedGames {
       // Checked before the set is loaded: a refused save must not leave the game half done.
       const game = save === undefined ? null : await prepare(plain, save);
       const info = await opts.rules().load(plain);
-      if (game) write([...games.filter((g) => g.name !== game.name), game]);
+      if (game) {
+        write([...games.filter((g) => g.name !== game.name), game]);
+        // Saved again without a folder, it stays where it is.
+        const to = (save as SaveArgs).in;
+        if (to !== undefined) folders.file(game.name, to);
+      }
       return info;
     },
 
@@ -242,10 +286,30 @@ export function createSavedGames(opts: SavedGamesOptions): SavedGames {
       const inFolder = folderGames();
       const saved = games.filter((g) => !inFolder.some((f) => f.name === g.name));
       return [
-        ...saved.map(({ name, title }) => ({ name, title, running: running(name) })),
-        ...inFolder.map(({ name, title }) => ({ name, title, running: running(name), folder: true as const })),
+        ...saved.map(({ name, title }) => ({ name, title, running: running(name), in: folders.of({ name, title }) })),
+        ...inFolder.map((game) => ({ name: game.name, title: game.title, running: running(game.name), in: folders.of(game), folder: true as const })),
       ];
     },
+
+    shown() {
+      const now = performance.now();
+      if (!shown || now - shownAtMs > SHOWN_FOR_MS) {
+        shown = savedGames.list();
+        shownAtMs = now;
+      }
+      return shown;
+    },
+
+    stale() {
+      shown = null;
+    },
+
+    // One that only a game's file names is a folder too.
+    folders: () => [...new Set([...folders.list(), ...savedGames.shown().map((g) => g.in)])],
+
+    addFolder: (folder) => filing(() => folders.add(folder)),
+
+    file: (name, folder) => filing(() => folders.file(name, folder)),
 
     async toggle(name) {
       const inFolder = folderGames().find((g) => g.name === name);
@@ -265,7 +329,7 @@ export function createSavedGames(opts: SavedGamesOptions): SavedGames {
         opts.say(`${game.title} could not start: ${err instanceof Error ? err.message : String(err)}`);
       } finally {
         busy.delete(name);
-        opts.onChange?.();
+        changed();
       }
     },
 
@@ -274,6 +338,7 @@ export function createSavedGames(opts: SavedGamesOptions): SavedGames {
       unload: (name) => opts.rules().unload(name),
       list: () => opts.rules().list(),
       friendSets: () => opts.rules().friendSets(),
+      pageStalls: () => opts.rules().pageStalls?.() ?? [],
       forget: (name) => savedGames.forget(name),
       async saved() {
         await opts.folder?.refresh();

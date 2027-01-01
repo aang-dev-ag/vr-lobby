@@ -171,6 +171,11 @@ describe('the screens over a connection', () => {
     const next = setup().channel;
     next.adopt(channel.detach());
     expect(next.friendPcSound).toEqual({ want: true, at: 9 });
+    // Which build the friend's page is and whether it hears ours come with it, and go on as they were said.
+    next.handle({ type: 'screens', peer_id: 1, screens: [], pc_sound: { want: false, at: 9, build: 'abc1234', heard: true } });
+    expect(next.friendPcSound).toEqual({ want: false, at: 9, build: 'abc1234', heard: true });
+    await next.set([screen('a')], { want: true, at: 3, build: 'def5678', heard: false });
+    expect((sent.at(-1) as Extract<ControlMessage, { type: 'screens' }> | undefined)?.type).toBe('screens');
     channel.close();
     expect(channel.friendPcSound).toBeNull();
   });
@@ -178,7 +183,10 @@ describe('the screens over a connection', () => {
   it('takes no claim that is not one', () => {
     const ok = { type: 'screens', peer_id: 1, screens: [] };
     expect(isControlMessage({ ...ok, pc_sound: { want: true, at: 2 } })).toBe(true);
-    for (const bad of [{ want: 'yes', at: 1 }, { want: true, at: -1 }, { want: true, at: 1.5 }, { want: true, at: 1e13 }, { want: true }, null, { want: true, at: 1, ask: 1 }]) {
+    // With which build it is, and whether it hears ours: a build that knows neither reads the claim as before.
+    expect(isControlMessage({ ...ok, pc_sound: { want: true, at: 2, build: 'abc1234', heard: false, more: 1 } })).toBe(true);
+    const long = { want: true, at: 1, build: 'x'.repeat(65) };
+    for (const bad of [{ want: 'yes', at: 1 }, { want: true, at: -1 }, { want: true, at: 1.5 }, { want: true, at: 1e13 }, { want: true }, null, { want: true, at: 1, ask: 1 }, { want: true, at: 1, build: 7 }, long, { want: true, at: 1, heard: 'no' }]) {
       expect(isControlMessage({ ...ok, pc_sound: bad })).toBe(false);
     }
   });
