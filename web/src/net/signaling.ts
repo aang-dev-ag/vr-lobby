@@ -29,6 +29,8 @@ export interface SignalingTransport {
   start(events: SignalingEvents): Promise<void>;
   send(msg: SignalingMessage): Promise<void>;
   close(): void;
+  /** The same lobby, for a guest to dial again after the host was gone for a while; null where there is no way back. */
+  redial(): SignalingTransport | null;
 }
 
 export type { CallerEvent };

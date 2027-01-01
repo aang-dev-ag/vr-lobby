@@ -3017,14 +3017,14 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     const transport = signaling;
     if (handedOver || peer?.connectionState === 'connected') return;
     friendLog.left();
-    if (!transport || transport.kind !== 'tailcat') return;
+    if (!transport || (role === 'host' && transport.kind !== 'tailcat')) return;
     if (role === 'host') {
       resetPeer();
       setStatus('Friend left — lobby still open, waiting for them to come back', 'connecting');
       return;
     }
-    const invite = parseInvite(transport.inviteUrl);
-    if (invite) void startSession(new TailcatSignaling({ role: 'guest', inviteAddr: invite }));
+    const again = transport.redial();
+    if (again) void startSession(again);
   }
 
   /** Opens the lobby if this browser owns the link, otherwise joins it. */
@@ -3734,6 +3734,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     },
     /** The world itself, for reading and driving it from automated tests. */
     worldStore: world.store,
+    /** Its games, rule sets and gizmo, and what is kept of it, for the same (scripts/check-room-cycles.mjs). */
+    roomCheck: { games: savedGames, rules: () => rulesHost, arranger: room.arranger, keeping, media: () => world.media },
     /** Page coordinates of a cartridge (`owner:appId`) in the flatscreen view, for automated tests. */
     cartClientXY: (key: string) => {
       const cart = gameDesk.snapshot.find((c) => c.key === key);

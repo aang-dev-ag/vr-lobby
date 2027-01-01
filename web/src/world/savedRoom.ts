@@ -6,7 +6,10 @@
 import type { Collection, Store } from '../store/store.ts';
 import { defineKind } from '../store/store.ts';
 import { validateEntitySpec, validatePhysicsConfig } from './messages.ts';
-import type { EntitySpec, PhysicsConfig, WorldChange, WorldEntity, WorldStore } from './types.ts';
+import { isShell, noteShell } from './shell.ts';
+import { DEFAULT_PHYSICS, type EntitySpec, type PhysicsConfig, type WorldChange, type WorldEntity, type WorldStore } from './types.ts';
+
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 export interface SavedThing {
   /** Tells this thing from a later one with the same id. */
@@ -41,7 +44,7 @@ export function specOf({ nid: _nid, creator: _creator, owner: _owner, ...spec }:
   return structuredClone(spec);
 }
 
-const newBorn = (): string => [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
+export const newBorn = (): string => [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 export class RoomKeeper {
   private readonly saved: Collection<SavedThing>;
@@ -49,7 +52,7 @@ export class RoomKeeper {
   private off: (() => void) | null = null;
   /** While true the world is not ours to save: the friend's, before the two copies were compared. */
   private held = false;
-  /** Ids in conflict: the live room shows one side's, and each keeps its own. */
+  /** Ids in conflict that are not saved from the live room (`differ`). */
   skip: ReadonlySet<string> = new Set();
   /**
    * The friend hosts the room and the two copies are compared: where carried things stand is the host's to
@@ -84,6 +87,12 @@ export class RoomKeeper {
     }
     for (const [id, thing] of this.saved.all()) {
       if (id === PHYSICS_ID || thing.gone || !thing.entity) continue;
+      // Saved by a build before this one: it is no thing, and kept the real one from being made again.
+      if (isShell(thing.entity)) {
+        noteShell('dropped', id, 'the saved room');
+        this.bury(id);
+        continue;
+      }
       try {
         world.spawn(validateEntitySpec(structuredClone(thing.entity)));
       } catch (err) {
@@ -95,6 +104,15 @@ export class RoomKeeper {
 
   hold(on: boolean): void {
     this.held = on;
+  }
+
+  /**
+   * The two copies differ in these things, until a player picks. The live room shows the host's side, so the
+   * host goes on saving it: left out, as it once was, whatever was done to such a thing since was gone with
+   * the next reload, for as long as nobody picked. The guest's own side is not what it sees, and stays.
+   */
+  differ(ids: Iterable<string>, isHost: boolean): void {
+    this.skip = new Set(isHost ? [] : ids);
   }
 
   /**
@@ -182,6 +200,9 @@ export class RoomKeeper {
         break;
       case 'physics': {
         if (this.skip.has(PHYSICS_ID)) return;
+        // A world is made with these, and given them again when it is carried over to another: nothing a
+        // player chose. Written down by a page that kept none, they stood against the friend's as a change.
+        if (!this.saved.get(PHYSICS_ID) && same(change.physics, DEFAULT_PHYSICS)) return;
         const physics = structuredClone(change.physics);
         this.put(PHYSICS_ID, { born: '', physics });
         break;
@@ -196,7 +217,25 @@ export class RoomKeeper {
 
   private save(entity: WorldEntity): void {
     const before = this.saved.get(entity.id);
+    // Never saved, and never in place of the thing itself: a reload would bring back the shell.
+    if (isShell(entity)) return this.shell(entity, before);
     this.put(entity.id, { born: before && !before.gone ? before.born : newBorn(), entity: specOf(entity) });
+  }
+
+  /**
+   * An entity with nothing but its id came into the room. Where the thing itself is kept here it is given
+   * back what it lost, which the friend's page takes over; else it is left for whoever made it to fill.
+   */
+  private shell(entity: WorldEntity, before: SavedThing | undefined): void {
+    const { id: _id, ...full } = before?.entity ?? {};
+    if (!before?.entity || isShell(before.entity) || this.world?.get(entity.id) !== entity) return noteShell('refused', entity.id, 'saving the room');
+    try {
+      this.world.update(entity.id, full);
+      noteShell('repaired', entity.id, 'the room, from the copy kept here');
+    } catch (err) {
+      noteShell('refused', entity.id, 'saving the room');
+      console.warn(`[world] "${entity.id}" could not be repaired:`, err);
+    }
   }
 
   private bury(id: string): void {

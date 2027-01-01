@@ -50,7 +50,7 @@ export function debugEvents(limit: number, since?: number): DebugEvents {
 }
 
 /** The parts of the page that can say how they are now. */
-type View = 'bodies' | 'puppets';
+type View = 'bodies' | 'puppets' | 'room';
 const views = new Map<View, () => unknown>();
 
 export function provideDebugView(name: View, read: () => unknown): void {

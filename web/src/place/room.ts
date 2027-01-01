@@ -69,12 +69,19 @@ export function createRoomPlacements(options: RoomPlacementOptions) {
     arranger,
     /** Puts the furniture where the players had it; after anything that set it back. */
     apply: (): void => loaded?.apply(),
-    /** Something of this player's made again where it was before goes where the players had put it. */
+    /**
+     * Something of this player's made again where it was before goes where the players had put it. Only what is
+     * made now: what a world is given as it is made (the saved room after a reload, the world of the build
+     * before, the room carried over when the page turns out to be the guest) and what the friend's side sends
+     * stands where it stood, and putting it "back" turned it once more with every reload.
+     */
     watch(store: WorldStore, peerId: number): void {
       // Gathered until the code runs, so that what was built together goes back together.
       const made: WorldEntity[] = [];
+      let filling = true;
+      queueMicrotask(() => (filling = false));
       store.subscribe((change) => {
-        if (change.kind !== 'spawn' || change.entity.creator !== peerId || made.push(change.entity) > 1) return;
+        if (filling || change.kind !== 'spawn' || change.remote || change.entity.creator !== peerId || made.push(change.entity) > 1) return;
         void code.then(({ replace }) => {
           replace(
             made.splice(0).filter((e) => store.get(e.id) === e),

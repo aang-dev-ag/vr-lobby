@@ -7,6 +7,7 @@
  * give the same result in whichever order the two sides see them.
  */
 import { clamp } from '../protocol/packets.ts';
+import { isShell, noteShell } from './shell.ts';
 import {
   applyPatch,
   assertMessageSize,
@@ -514,8 +515,12 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
 
     spawn(input) {
       const spec = validateEntitySpec(input);
-      if (spec.id !== undefined && byId.has(spec.id)) {
-        throw new WorldError('exists', `there is already an entity "${spec.id}"; update it, or pick another id`);
+      const there = spec.id === undefined ? undefined : byId.get(spec.id);
+      if (there) {
+        // What has nothing but that id is no thing: it only kept the real one from being made (world/shell.ts).
+        if (!isShell(there)) throw new WorldError('exists', `there is already an entity "${spec.id}"; update it, or pick another id`);
+        noteShell('replaced', there.id, 'a spawn of its id');
+        store.remove(there.id);
       }
       if (byId.size >= WORLD_MAX_ENTITIES) {
         throw new WorldError('limit', `the world is full (${WORLD_MAX_ENTITIES} entities); remove some first`);

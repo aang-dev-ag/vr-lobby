@@ -11,6 +11,7 @@ import type { Movable } from '../ui/movable.ts';
 import { diskStore } from '../store/records.ts';
 import { replicaId } from '../store/kept.ts';
 import { RoomKeeper } from '../world/savedRoom.ts';
+import { noteShell, roomHealth } from '../world/shell.ts';
 import { shares, type SharedKind } from '../store/sharing.ts';
 import type { WorldStore } from '../world/types.ts';
 import type { Entry } from './ledger.ts';
@@ -80,6 +81,7 @@ export function createKeeping(page: KeepingPage) {
           // Where either keeps its room to itself there is nothing to wait for.
           if (!kinds.includes('room') || !shares('room')) hostKeeps();
         },
+        onHollow: (_kind, id) => noteShell('dropped', id, 'what is kept to compare'),
         onTaken: (kind) => {
           // The two copies of the room are one again: what is done in it is saved from here on.
           if (kind !== 'room') return;
@@ -88,7 +90,7 @@ export function createKeeping(page: KeepingPage) {
           if (room) room.follows = !page.isHost();
         },
         onConflicts: (all) => {
-          if (room) room.skip = new Set(all.filter((c) => c.kind === 'room').map((c) => c.id));
+          room?.differ(all.filter((c) => c.kind === 'room').map((c) => c.id), page.isHost());
           // Not at once: while something is being moved the two can differ for a moment.
           clearTimeout(settle);
           settle = setTimeout(() => {
@@ -177,6 +179,10 @@ export function createKeeping(page: KeepingPage) {
     },
     /** As the page goes: the places of moving things. */
     save: (): void => room?.savePoses(),
+    /** How often an entity with nothing but its id was found, and what became of it (world/shell.ts). */
+    health: roomHealth,
+    /** What the two copies differ in and a player has yet to pick, by kind, id and field. */
+    conflicts: (): string[] => (current?.conflicts() ?? []).map((c) => `${c.kind}/${c.id}.${c.field}`),
     dispose(): void {
       clearTimeout(oldPeer);
       clearTimeout(settle);

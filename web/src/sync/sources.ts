@@ -9,7 +9,8 @@ import { ASSISTANT_ID } from '../persona/instances.ts';
 import type { Store } from '../store/store.ts';
 import { defineKind } from '../store/store.ts';
 import { validateEntitySpec, validatePhysicsConfig } from '../world/messages.ts';
-import { PHYSICS_ID, savedRoomKind, specOf, type SavedThing } from '../world/savedRoom.ts';
+import { PHYSICS_ID, newBorn, savedRoomKind, specOf, type SavedThing } from '../world/savedRoom.ts';
+import { isBare, isShell, noteShell } from '../world/shell.ts';
 import type { EntityPatch, EntitySpec, WorldStore } from '../world/types.ts';
 import { same, type Fields, type Item } from './ledger.ts';
 
@@ -25,6 +26,16 @@ export interface Source {
   label(id: string, fields: Fields): string;
   /** Changes made here or by the friend's live messages. */
   subscribe(listener: () => void): () => void;
+  /**
+   * Whether these fields are those of no thing at all: what is left of one that lost them. The comparison
+   * then counts it as removed, on both sides, instead of handing it on.
+   */
+  hollow?(id: string, fields: Fields): boolean;
+  /**
+   * The thing is here, under the `born` of one the comparison knows as removed: it was brought back by hand.
+   * Gives it a `born` of its own, so that the removal of the old one does not take it away again.
+   */
+  reborn?(id: string): Item | null;
 }
 
 export interface SourcePage {
@@ -140,11 +151,12 @@ function roomSource({ store, isHost, world }: SourcePage): Source {
           return;
         }
         let thing: SavedThing;
-        // Nothing but an id is no object: it would stand in the room as an empty thing, in place of the real one.
-        if (item && Object.keys(item.fields).length === 0) return;
         if (item) {
           const { pos, rot } = before?.entity ?? world().get(id) ?? {};
           const spec = validateEntitySpec({ ...(pos ? { pos } : {}), ...(rot ? { rot } : {}), ...item.fields, id });
+          // Nothing but an id is no object: it would stand in the room as an empty thing, in place of the real
+          // one. Nor is a place alone enough to make a thing that is not there, or to take one's fields away.
+          if (isShell(spec) || (isBare(spec) && !(before?.entity && isBare(before.entity)))) return noteShell('refused', id, 'what the friend keeps');
           thing = { born: item.born, entity: spec };
         } else {
           if (!before || before.gone) return;
@@ -158,6 +170,15 @@ function roomSource({ store, isHost, world }: SourcePage): Source {
     },
     label: (id, fields) => (id === PHYSICS_ID ? 'The room’s physics' : `Object “${String((fields.label as { text?: string } | undefined)?.text ?? id)}”`),
     subscribe: (listener) => kept.subscribe(listener),
+    hollow: (id, fields) => id !== PHYSICS_ID && isShell(fields),
+    reborn(id) {
+      const thing = kept.get(id);
+      if (!thing?.entity || thing.gone) return null;
+      const born = newBorn();
+      kept.put(id, { born, entity: thing.entity });
+      const { id: _, pos, rot, ...rest } = thing.entity;
+      return { born, fields: moving(thing.entity) ? rest : { pos, rot, ...rest } };
+    },
   };
 }
 
