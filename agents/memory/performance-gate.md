@@ -56,3 +56,10 @@ deltas are enforced, wall-clock FPS is NOT comparable to real GPUs):
 `bundle.indexGzipBytes` counts only `index-*.js`, not the chunks it imports statically (about 180 KiB more, mostly
 `three`). Removing a lazy module's import can move such a chunk into `index` with no more downloaded: compare the
 static imports before and after. Seen 2026-12-29, when `worldView` moved in (+2 KiB) and the total fell.
+- **The first download had 0.1 KiB left** (2027-01-01: 199.9 of 200.0 KiB gzipped on `main`), so any new line in
+  the entry chunk failed `check-bundle`. What decides whether bytes may be an asset, with the reader of model files
+  (`world/assets/inspect.ts`, `glb.ts`), is now fetched when the first asset comes (`inspector` in
+  `worldAssets.ts`), which left 197.1 KiB used. Measured with `pnpm build` in the cloud container. Before adding to
+  a module `main.ts` imports statically, look for what of it can come with a chunk that is fetched later, as the
+  windows' kept places do (`live/keptStore.ts` is the door, `live/keptWindows.ts` comes with what draws them).
+

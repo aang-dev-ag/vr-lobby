@@ -161,7 +161,8 @@ import { WorldError, type EntitySpec, type WorldActor, type WorldActorMessage, t
 import { frameSandboxes } from './world/rules/frameSandbox.ts';
 import { keepRules, readKeptRules } from './world/rules/keptRules.ts';
 import { createRulesHost } from './world/rules/rulesHost.ts';
-import { createReloadKept } from './live/reloadKept.ts';
+import { createReloadKept, type Shown } from './live/reloadKept.ts';
+import { browserKept, CHAT_WINDOWS_KEY, ROOM_WINDOWS_KEY } from './live/keptStore.ts';
 import { checkEmit } from './world/rules/tableRules.ts';
 import { renderRulesPanel } from './world/rules/rulesPanel.ts';
 import { createFriendBehaviors } from './world/friendBehaviors.ts';
@@ -1330,7 +1331,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   // Windows, ready-made objects and notices in the room; what an agent's window asks goes to that agent.
   const readers = createReaderWindows(lobbyScene, () => aiLink, (text) => setStatus(text));
   lobbyScene.scene.add(readers.group);
-  const roomUi = createRoomUi(lobbyScene, () => world.store, (text, to) => aiLink.sendRequest(text, to ? { to } : {}), readers.openOwnLink, (name, data, player) => world.store.emit(checkEmit({ name, peer_id: peerOfSide(player, world.store.localPeerId), ...(data === undefined || data === null ? {} : { data }) }), true), roomPresence({ actors: () => actors, chat: () => aiLink.chat, bodyOf: (by) => bodyOf({ by }), head: () => lobbyScene.getListenerPose().pos, isHeld: (id) => world.runtime.isHeld(id) }));
+  const roomUi = createRoomUi(lobbyScene, () => world.store, (text, to) => aiLink.sendRequest(text, to ? { to } : {}), readers.openOwnLink, (name, data, player) => world.store.emit(checkEmit({ name, peer_id: peerOfSide(player, world.store.localPeerId), ...(data === undefined || data === null ? {} : { data }) }), true), roomPresence({ actors: () => actors, chat: () => aiLink.chat, bodyOf: (by) => bodyOf({ by }), head: () => lobbyScene.getListenerPose().pos, isHeld: (id) => world.runtime.isHeld(id) }), browserKept(ROOM_WINDOWS_KEY));
   roomNote = roomUi.note;
   // Personas (docs/PERSONAS.md): custom agents the two players set up together, and the approvals only the player answers.
   // Personas (docs/PERSONAS.md): custom agents the two players set up together. With them, the questions only the player answers.
@@ -1365,6 +1366,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     get personas() { return personas; },
     status: (text) => setStatus(text),
     onLink: readers.openOwnLink,
+    kept: { seat: () => localPeerId, store: browserKept(CHAT_WINDOWS_KEY) },
   });
   const chatPanel = agentWindows.windows;
   lobbyScene.scene.add(chatPanel.group);
@@ -1534,8 +1536,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     left = true;
     keeping.save();
     keepRules(browserKeys, rulesHost);
-    reloadKept.keepShown({ panel: aiPanel.place, videos: [...new Set([...aiLink.video.wanted, ...screenControls.resume])] });
+    reloadKept.keepShown(shownNow());
   }
+  /** What shows through the lobby bridge, for the tab's next page or the next build. */
+  const shownNow = (): Shown => ({ panel: aiPanel.place, videos: [...new Set([...aiLink.video.wanted, ...screenControls.resume])] });
   listen('pagehide', keepForReload);
   // Fetched apart: it is the flat page's Storage drawer only, and the entry chunk has no room.
   void import('./store/controls.ts').then((m) => m.wireStorageControls(showCaption));
@@ -1664,7 +1668,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     onCancel: aiHosted.onStop,
     onInput: (input) => void aiLink.sendUiInput(input),
     onClose: closeAiPanel,
-  }, { keep: keepAiPanel });
+    // Written down as it is put down elsewhere: a page can go without saying so.
+  }, { keep: keepAiPanel, moved: () => reloadKept.keepShown(shownNow()) });
   aiPanel.model.setClosable(false);
   lobbyScene.scene.add(aiPanel.group);
   // The agent's panel and the conversations' windows share the one pointer the scene gives to a panel.
@@ -1711,7 +1716,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       ? { pos: new Vector3(...place.head), forward: new Vector3(...place.forward) }
       : lobbyScene.getListenerPose();
     aiPanel.model.setClosable(true);
-    aiPanel.open(pos, forward);
+    aiPanel.open(pos, forward, place?.at);
     syncAiPanel();
   }
 
@@ -3375,7 +3380,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     const rules = rulesHost.snapshot();
     rulesHost.dispose();
     // Closing the link closes the panel and ends the forwarded screen, so both are noted first.
-    const aiShown = { panel: aiPanel.place, videos: [...new Set([...aiLink.video.wanted, ...screenControls.resume])] };
+    const aiShown = shownNow();
     // The bridge has room for one page, so this one leaves before the next build connects.
     closeAiLink();
     const worldAssets = {

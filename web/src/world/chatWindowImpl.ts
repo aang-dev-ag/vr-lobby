@@ -151,6 +151,9 @@ const sameItems = <T>(a: readonly T[] = [], b: readonly T[] = []): boolean => a 
 /** What of a view shows besides what is said. */
 const SHOWN = ['title', 'mark', 'control', 'selected', 'owner', 'panel', 'noThoughts'] as const;
 
+// What reads the windows' kept places comes with what draws them: the page's first download has no room for it.
+export { keptChatWindows } from '../live/keptWindows.ts';
+
 /** What a window asks of who holds it. Another player's window only tells of its scrolling. */
 export interface ChatWindowHost {
   shared(key: string): boolean;
@@ -164,6 +167,8 @@ export interface ChatWindowHost {
   onScroll(key: string, up: number): void;
   /** The reader pressed a clickable link in the conversation. */
   onLink?(href: string, label: string): void;
+  /** Its player let go of the corner they sized it by. */
+  onResize?(key: string): void;
 }
 
 /** What the player made of a window, which it has again when it comes back. */
@@ -199,6 +204,7 @@ export class ChatWindow {
             sharing: { shared: () => host.shared(key) },
             onClose: () => host.onClose(key),
             onSelect: () => host.onSelect(key),
+            onResize: () => host.onResize?.(key),
           }
         : {
             // Theirs: read and scrolled here, and where they put it.

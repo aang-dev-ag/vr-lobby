@@ -14,6 +14,8 @@ export interface ChatWindowView {
   mark: string;
   /** The host control button shown in this window's title bar (own hosted conversations only). */
   control?: 'stop' | 'stopping' | 'resume' | 'resuming';
+  /** What its place in the room is kept under across a reload of the page; a window without one is not kept. */
+  home?: string;
   /** The player talks to this one. */
   selected: boolean;
   chat: readonly ChatMessage[];

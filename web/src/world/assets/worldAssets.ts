@@ -20,7 +20,7 @@ import { receiveWorldMessage } from '../messages.ts';
 import type { AssetCache, AssetMeta } from './assetCache.ts';
 import { createAssetTransfer, type AssetTransfer } from './assetTransfer.ts';
 import { hashAsset } from './chunkCodec.ts';
-import { inspectAsset, type AssetDetails } from './inspect.ts';
+import type { AssetDetails } from './inspect.ts';
 
 /** `waiting`: for the friend to be there or to have time. `broken`: it is here and cannot be shown. */
 export type AssetState = 'ready' | 'waiting' | 'loading' | 'missing' | 'failed' | 'broken';
@@ -108,6 +108,16 @@ export function touchesAssets({ model, sound, material }: EntityPatch): boolean 
 
 const POLL_MS = 1000;
 
+/**
+ * What decides whether bytes may be an asset, with what reads a model file: fetched when the first asset comes, as
+ * the page's first download has no room for it (`web/perf-budgets.json`). A fetch that failed is tried again.
+ */
+function inspector(): Promise<typeof import('./inspect.ts')> {
+  return import('./inspect.ts').catch((err: unknown) => {
+    throw new WorldError('unavailable', `the page could not load what it reads assets with: ${err instanceof Error ? err.message : String(err)}`);
+  });
+}
+
 export function createWorldAssets(opts: WorldAssetsOptions): WorldAssets {
   const { store, cache } = opts;
   /** By entity, as the store changes entities in place. */
@@ -142,13 +152,14 @@ export function createWorldAssets(opts: WorldAssetsOptions): WorldAssets {
     async accept(hash, mime, bytes) {
       if ((await hashAsset(bytes)) !== hash) return { problem: 'it was damaged on the way', retry: true };
       try {
-        const found = inspectAsset(bytes);
+        const found = (await inspector()).inspectAsset(bytes);
         if (found.mime !== mime) return { problem: `it is ${found.mime}, not ${mime} as announced`, retry: false };
         // Both players may add assets at the same moment, so a receiver has room for twice as many.
         await cache.add({ hash, size: bytes.length, mime, details: found.details }, bytes, inUse(), 2);
         return null;
       } catch (err) {
-        if (err instanceof WorldError) return { problem: err.message, retry: false };
+        // What reads it could not be fetched: the asset is not at fault, and is asked for again.
+        if (err instanceof WorldError) return { problem: err.message, retry: err.code === 'unavailable' };
         throw err;
       }
     },
@@ -239,7 +250,7 @@ export function createWorldAssets(opts: WorldAssetsOptions): WorldAssets {
 
   return {
     async put(bytes, declaredMime) {
-      const found = inspectAsset(bytes);
+      const found = (await inspector()).inspectAsset(bytes);
       if (declaredMime !== undefined && declaredMime !== found.mime) {
         throw new WorldError('invalid', `the asset is ${found.mime}, not ${declaredMime}; upload it under its real type`);
       }
