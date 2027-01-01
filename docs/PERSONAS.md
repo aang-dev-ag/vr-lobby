@@ -176,6 +176,7 @@ nothing is uploaded through the model. `photo_frame` hangs it in the room in a f
 sends it privately: a player gets a caption and finds it under **Clipboard ▸ Pictures** on their wrist menu, marked
 new until they open it, kept in their browser with their own pictures; a persona gets it among its own pictures and
 is woken (at most 6 wakes a minute, against loops). Both come with the "Pictures of the room" tools of a persona.
+The owner is asked each time, as a picture may have a screen or window in it that only they see.
 The parts are in [web/src/photos/](../web/src/photos/channel.ts) and
 [photoShare.ts](../web/src/minimalBridge/photoShare.ts).
 
