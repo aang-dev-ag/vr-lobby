@@ -3,15 +3,19 @@
  * it. A description says what an agent has to know before it calls; the rest is in `help_read` (help.ts).
  */
 import { WORLD_MAX_GRAVITY } from '../../world/types.ts';
+import { BODY_TYPES, SHAPE_KINDS, SHAPE_SIZES } from '../../world/wire/entity.ts';
 import { DEFAULT_EVENTS, MAX_EVENTS } from './limits.ts';
-import { ASSET_MIMES, BODY_TYPES, CHANGES, LOOKS, SHAPE_KINDS, TAKES_AWAY, choice, flag, id, list, number, object, point, text } from './schema.ts';
+import { ASSET_MIMES, CHANGES, LOOKS, TAKES_AWAY, choice, flag, id, list, number, object, point, text } from './schema.ts';
 import type { RoomTool } from './schema.ts';
+
+/** "box [x, y, z]; sphere [radius]; ...": what the numbers of each kind are. */
+const SIZES = SHAPE_KINDS.map((kind) => `${kind} [${SHAPE_SIZES[kind].join(', ')}]`).join('; ');
 
 const ENTITY = {
   pos: point('[x, y, z] of the centre'),
   rot: point('Quaternion [x, y, z, w]'),
   scale: number(),
-  shape: object({ kind: choice(SHAPE_KINDS), size: list({ type: 'number' }, 'box [x, y, z]; sphere [radius]; cylinder, capsule, cone [radius, height]; torus [radius, tube]') }, ['kind', 'size']),
+  shape: object({ kind: choice(SHAPE_KINDS), size: list({ type: 'number' }, SIZES) }, ['kind', 'size']),
   material: object(undefined, undefined, '{color: "#rrggbb", emissive, opacity, metalness, roughness, texture}'),
   body: object(undefined, undefined, `Physics: {type: ${BODY_TYPES.map((t) => `"${t}"`).join(' | ')}, mass, restitution, friction, sensor, …}`),
   grabbable: flag('Players can pick it up and throw it'),
