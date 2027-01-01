@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { AgentPanel, DISTANCE_M, METRES_PER_PX } from './agentPanel.ts';
 import { CHANGE, COUNTER_PANEL, COUNTER_STATE, LONG_PANEL, LONG_STATE, PERMISSION_AGENT, TIMER_PANEL, TIMER_STATE } from './samples.ts';
 import { harness } from './testHelpers.testhelper.ts';
-import { readAgent, readChange } from './types.ts';
 
 // Node has no canvas: the picture is checked in a browser (preview.html). Where the panel stands and
 // what a ray does on it needs none.
@@ -43,13 +42,13 @@ describe('AgentPanel', () => {
     };
     check();
     h.model.applyUi({ revision: 3, panel: TIMER_PANEL, state: TIMER_STATE });
-    h.model.setChange(readChange(CHANGE));
-    h.model.setAgent(readAgent({ name: 'A', status: 'working' }));
+    h.model.setChange(CHANGE);
+    h.model.setAgent({ name: 'A', status: 'working' });
     h.model.setSessions({ items: [{ id: 'a', title: 'One' }, { id: 'b', title: 'Two' }], current: 'a' });
     check();
     h.model.showSessions(true);
     check();
-    h.model.setAgent(readAgent(PERMISSION_AGENT));
+    h.model.setAgent(PERMISSION_AGENT);
     check();
   });
 
@@ -72,7 +71,7 @@ describe('AgentPanel', () => {
   it('grows downwards from where it hangs, but keeps its lower edge in reach', async () => {
     const h = await opened();
     const top = h.ui.obstacle!.top;
-    h.model.setChange(readChange(CHANGE));
+    h.model.setChange(CHANGE);
     h.ui.update();
     expect(h.ui.obstacle!.top).toBeCloseTo(top);
     h.model.applyUi({ revision: 21, panel: LONG_PANEL, state: LONG_STATE });
@@ -93,7 +92,7 @@ describe('AgentPanel', () => {
 
   it('opens before its window is there, and stands where it was asked to once it is', async () => {
     const panel = new AgentPanel();
-    panel.model.applyUi({ panel: COUNTER_PANEL, state: COUNTER_STATE });
+    panel.model.applyUi({ revision: 7, panel: COUNTER_PANEL, state: COUNTER_STATE });
     panel.open(head, new THREE.Vector3(0, 0, -1));
     expect(panel.visible).toBe(true);
     expect(panel.mesh).toBeNull();
@@ -217,11 +216,11 @@ describe('AgentPanel', () => {
     const h = await opened();
     const set = vi.spyOn(h.window(), 'setContent');
     h.ui.update();
-    h.model.setAgent(readAgent({ name: 'A', status: 'idle' }));
+    h.model.setAgent({ name: 'A', status: 'idle' });
     h.ui.update();
     h.ui.update();
     expect(set).toHaveBeenCalledTimes(1);
-    h.model.setAgent(readAgent({ name: 'A', status: 'idle' }));
+    h.model.setAgent({ name: 'A', status: 'idle' });
     h.ui.update();
     expect(set).toHaveBeenCalledTimes(1);
   });

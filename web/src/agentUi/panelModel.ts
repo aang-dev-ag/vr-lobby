@@ -3,18 +3,9 @@ import type { Measure } from '../ui/text.ts';
 import { AskGuard } from './askGuard.ts';
 import { askKey, permissionAsk, type PermissionWish } from './hostedView.ts';
 import { PICKER_ROWS, panelContent, type HostTarget, type PanelActs, type PickerKind, type Sessions, type SessionsMode } from './panelContent.ts';
-import {
-  cleanText,
-  readErrors,
-  readPanel,
-  readState,
-  type Change,
-  type HostedAgent,
-  type PanelDoc,
-  type PanelState,
-  type ProvidersState,
-  type Scalar,
-} from './types.ts';
+import type { UiFrame } from '../world/agentLink.ts';
+import type { PanelDoc, PanelState, Scalar } from './panelSchema.ts';
+import { cleanText, type Change, type HostedAgent, type ProvidersState } from './types.ts';
 
 /** What the player did on the panel; the app turns these into frames for the bridge (`protocol/agent-ui.md` §7). */
 export interface PanelCallbacks {
@@ -144,20 +135,17 @@ export class PanelModel {
     return this.askGuard.closed;
   }
 
-  /**
-   * A `ui` frame as it came from the bridge, unchecked. Without a `panel` property the state alone
-   * changed; `panel: null` takes the panel away.
-   */
-  applyUi(frame: { revision?: unknown; panel?: unknown; state?: unknown; errors?: unknown }): void {
-    if ('panel' in frame) {
-      this.setPanel(readPanel(frame.panel));
-      this.setErrors(readErrors(frame.errors));
+  /** What the host tells. Without `panel` the state alone changed; `panel: null` takes the panel away. */
+  applyUi({ revision, panel, state, errors }: UiFrame): void {
+    if (panel !== undefined) {
+      this.setPanel(panel);
+      this.setErrors(errors ?? []);
     }
-    if (typeof frame.revision === 'number' && Number.isFinite(frame.revision) && frame.revision !== this.docRevision) {
-      this.docRevision = frame.revision;
+    if (revision !== this.docRevision) {
+      this.docRevision = revision;
       this.letGo();
     }
-    if (frame.state !== undefined) this.setState(readState(frame.state));
+    this.setState(state);
   }
 
   setPanel(panel: PanelDoc | null): void {

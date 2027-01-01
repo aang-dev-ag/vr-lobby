@@ -5,25 +5,24 @@ import type { UiWindow, WindowPart } from '../ui/window.ts';
 import { AgentPanel } from './agentPanel.ts';
 import { PANEL_PX, panelContent, type ContentInput, type PanelActs } from './panelContent.ts';
 import type { PanelCallbacks } from './panelModel.ts';
-import { readPanel, type PanelState } from './types.ts';
+import type { PanelDoc, PanelState } from './panelSchema.ts';
+import { panelFrom } from './samples.ts';
 
 /** Every character half as wide as it is tall: enough to test where things go. */
 export const measure: Measure = (text, style) => text.length * style.size * 0.5;
 
-/** A panel of one widget `w` with this root, as the bridge would send it. */
-export function panelOf(root: unknown, extra: Record<string, unknown> = {}): unknown {
-  return { version: 1, revision: 1, title: 't', layout: { rows: [['w']] }, widgets: [{ id: 'w', root }], ...extra };
-}
+/** A panel of one widget `w` with this root. */
+export const panelOf = (root: unknown): PanelDoc => panelFrom({ widgets: [{ id: 'w', root }] });
 
 export const NO_ACTS: PanelActs = { host: () => {}, press: () => {}, toggle: () => {}, slide: () => {}, slid: () => {} };
 
-export function contentOf(raw: unknown, state: PanelState = {}, extra: Partial<ContentInput> = {}) {
-  return panelContent({ panel: readPanel(raw), revision: 1, state, agent: null, change: null, errors: [], ...extra }, measure, NO_ACTS);
+export function contentOf(panel: PanelDoc, state: PanelState = {}, extra: Partial<ContentInput> = {}) {
+  return panelContent({ panel, revision: 1, state, agent: null, change: null, errors: [], ...extra }, measure, NO_ACTS);
 }
 
 /** The agent's widgets as they are laid out in the window, from 0,0 of its content. */
-export function lay(raw: unknown, state: PanelState = {}): Layout {
-  return layoutElements(contentOf(raw, state).children, PANEL_PX - 72, measure);
+export function lay(panel: PanelDoc, state: PanelState = {}): Layout {
+  return layoutElements(contentOf(panel, state).children, PANEL_PX - 72, measure);
 }
 
 /** A canvas context that writes down what is done to it. */
@@ -62,7 +61,7 @@ interface Inside {
  * A panel with its window, driven as a pointer drives it. A control is named as `node:<widget>/<id>` or
  * `host:<what it does>`; only what really answers at its own middle counts as being there.
  */
-export async function harness(panel?: unknown, state?: unknown) {
+export async function harness(panel?: PanelDoc, state: PanelState = {}) {
   const calls = {
     onInput: vi.fn<PanelCallbacks['onInput']>(),
     onCancel: vi.fn<PanelCallbacks['onCancel']>(),
@@ -80,7 +79,7 @@ export async function harness(panel?: unknown, state?: unknown) {
   const ui = new AgentPanel(calls);
   await ui.load();
   const { model } = ui;
-  if (panel !== undefined) model.applyUi({ panel, state, errors: [] });
+  if (panel !== undefined) model.applyUi({ revision: panel.revision, panel, state, errors: [] });
   const window = (): UiWindow => (ui as unknown as { window: UiWindow }).window;
   /** The window as the model has it now. */
   const inside = (): Inside => {

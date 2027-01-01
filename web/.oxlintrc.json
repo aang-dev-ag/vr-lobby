@@ -31,8 +31,7 @@
     {
       "files": ["src/agentUi/types.ts"],
       "rules": {
-        "eslint/no-control-regex": "off",
-        "eslint/complexity": ["error", { "max": 47 }]
+        "eslint/no-control-regex": "off"
       }
     },
     {

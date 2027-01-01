@@ -9,6 +9,7 @@ import type { BridgeVideoState } from './bridgeVideo.ts';
 import type { BridgeMessage, LinkContentKind, PageMessage, Picture } from './linkFrames.ts';
 import type { AssetInfo, AssetListing } from './assets/worldAssets';
 import type { CaptureView } from '../scene/captureTypes';
+import type { PanelDoc, PanelState } from '../agentUi/panelSchema.ts';
 import type { Change, HostedAgent, ProvidersState } from '../agentUi/types';
 import type { PermissionWish } from '../agentUi/hostedView';
 import type { AgentSessions, AgentInfo, AgentRef, ChatMessage } from './agentChat';
@@ -121,12 +122,13 @@ export interface AgentReply {
   stop?: string;
 }
 
-/** The agent's panel and its state, unchecked: `PanelModel.applyUi` reads it. Without `panel` the state alone changed. */
+/** The agent's panel and its state. Without `panel` the state alone changed; null: there is none. */
 export interface UiFrame {
   revision: number;
-  panel?: unknown;
-  state?: unknown;
-  errors?: unknown;
+  panel?: PanelDoc | null;
+  state: PanelState;
+  /** With `panel`: what is wrong with the files it is made of. */
+  errors?: readonly string[];
 }
 
 /** Result of asking the bridge to fetch a web URL or local file for a reader panel. */

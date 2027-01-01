@@ -6,21 +6,8 @@
  * caller keeps that memory: it passes the `valid` map of the previous result as `lastValid`. A file
  * that is gone is forgotten.
  */
-import type { Scalar } from '../../agentUi/types.ts';
-import {
-  isId,
-  LIMITS,
-  jsonBytes,
-  prefix,
-  sanitizeText,
-  TIMER_FIELDS,
-  validateLayout,
-  validateWidget,
-  type ControlSpec,
-  type Json,
-  type Layout,
-  type ValidWidget,
-} from './validator.ts';
+import { ID_IS, LIMITS, type ControlNode, type Layout, type PanelDoc, type Scalar } from '../../agentUi/panelSchema.ts';
+import { isId, prefix, sanitizeText, TIMER_FIELDS, validateLayout, validateWidget, type ValidWidget } from './validator.ts';
 
 export const LAYOUT_PATH = 'layout.json';
 export const DEFAULT_PANEL_TITLE = 'agent panel';
@@ -40,13 +27,13 @@ export interface WidgetSummary {
 }
 
 export interface Composed {
-  /** Without `revision`. Null when there is no valid widget. */
-  panel: Json | null;
+  /** Null when there is no valid widget. */
+  panel: Omit<PanelDoc, 'revision'> | null;
   /** Each starts with the file it is about. */
   errors: string[];
   warnings: string[];
   /** The controls of the panel, by `"<widget>/<node>"`. */
-  actions: Map<string, ControlSpec>;
+  actions: Map<string, ControlNode>;
   /** Of the widgets shown, the first in id order winning. */
   defaults: Map<string, Scalar>;
   /** Every state key the panel reads or writes. */
@@ -74,8 +61,8 @@ export function emptyComposed(): Composed {
   };
 }
 
-function build(shown: readonly ValidWidget[], layout: Layout | undefined): Json {
-  const ids = new Set(shown.map((w) => w.id));
+function build(shown: readonly ValidWidget[], layout: Layout | undefined): Omit<PanelDoc, 'revision'> {
+  const ids = new Set(shown.map((w) => w.widget.id));
   const placed = new Set<string>();
   const rows: string[][] = [];
   for (const row of layout?.rows ?? []) {
@@ -83,10 +70,9 @@ function build(shown: readonly ValidWidget[], layout: Layout | undefined): Json 
     for (const id of kept) placed.add(id);
     if (kept.length > 0) rows.push(kept);
   }
-  for (const w of shown) if (!placed.has(w.id)) rows.push([w.id]);
+  for (const { widget } of shown) if (!placed.has(widget.id)) rows.push([widget.id]);
   return {
-    version: 1,
-    title: layout?.title ?? DEFAULT_PANEL_TITLE,
+    title: layout?.title || DEFAULT_PANEL_TITLE,
     layout: { gap: layout?.gap ?? 16, padding: layout?.padding ?? 24, rows },
     widgets: shown.map((w) => w.widget),
   };
@@ -100,7 +86,7 @@ function readWidgets(files: Files, lastValid: ValidCache, out: Composed): ValidW
     if (id === undefined) continue;
     if (!isId(id)) {
       out.errors.push(
-        `widgets/${prefix(sanitizeText(id), 40)}.json: left out because of its name; a widget file is <id>.json, where id is a lower-case letter and then up to 31 of a-z, 0-9, _ and -, such as timer.json`,
+        `widgets/${prefix(sanitizeText(id), 40)}.json: left out because of its name; a widget file is <id>.json, where id is ${ID_IS}`,
       );
       continue;
     }
@@ -125,14 +111,14 @@ function readWidgets(files: Files, lastValid: ValidCache, out: Composed): ValidW
 function withinLimits(widgets: ValidWidget[], out: Composed): ValidWidget[] {
   for (const w of widgets.slice(LIMITS.widgets)) {
     out.errors.push(
-      `widgets/${w.id}.json: left out: the panel has ${widgets.length} widgets and at most ${LIMITS.widgets} are allowed; remove or merge some`,
+      `widgets/${w.widget.id}.json: left out: the panel has ${widgets.length} widgets and at most ${LIMITS.widgets} are allowed; remove or merge some`,
     );
   }
   let actions = 0;
   return widgets.slice(0, LIMITS.widgets).filter((w) => {
     if (actions + w.actions > LIMITS.panel_actions) {
       out.errors.push(
-        `widgets/${w.id}.json: left out: with its ${w.actions} actions the panel would have more than ${LIMITS.panel_actions}; remove some controls`,
+        `widgets/${w.widget.id}.json: left out: with its ${w.actions} actions the panel would have more than ${LIMITS.panel_actions}; remove some controls`,
       );
       return false;
     }
@@ -162,13 +148,13 @@ function readLayout(files: Files, lastValid: ValidCache, out: Composed): Layout 
 function gather(shown: readonly ValidWidget[], out: Composed): void {
   for (const w of shown) {
     out.nodeCount += w.nodes;
-    for (const node of w.controls) out.actions.set(`${w.id}/${String(node.id)}`, node);
+    for (const node of w.controls) out.actions.set(`${w.widget.id}/${node.id}`, node);
     for (const key of w.keys) out.keys.add(key);
     for (const key of w.timers) out.timers.add(key);
-    for (const [key, value] of w.defaults) {
+    for (const [key, value] of Object.entries(w.defaults)) {
       if (!out.defaults.has(key)) out.defaults.set(key, value);
       else if (out.defaults.get(key) !== value) {
-        out.warnings.push(`widgets/${w.id}.json: defaults.${key}: another widget already gives this key a different default; that one is used`);
+        out.warnings.push(`widgets/${w.widget.id}.json: defaults.${key}: another widget already gives this key a different default; that one is used`);
       }
     }
   }
@@ -179,19 +165,18 @@ function warnOwned(shown: readonly ValidWidget[], out: Composed): void {
   const owned = new Set([...out.timers].flatMap((key) => TIMER_FIELDS.map((field) => `${key}.${field}`)));
   for (const w of shown) {
     for (const node of w.controls) {
-      const place = `widgets/${w.id}.json: control "${String(node.id)}"`;
-      const bind = node.bind;
-      if (node.type !== 'button' && typeof bind === 'string' && owned.has(bind)) {
-        out.warnings.push(`${place}: bind "${bind}" belongs to a timer, so this ${String(node.type)} will be refused; bind another key or use timer actions`);
+      const place = `widgets/${w.widget.id}.json: control "${node.id}"`;
+      if (node.type !== 'button' && owned.has(node.bind)) {
+        out.warnings.push(`${place}: bind "${node.bind}" belongs to a timer, so this ${node.type} will be refused; bind another key or use timer actions`);
       }
-      const { kind, key } = (node.action ?? {}) as { kind?: string; key?: string };
-      if (kind?.startsWith('state.') && key !== undefined && owned.has(key)) {
-        out.warnings.push(`${place}: ${kind} on "${key}" will be refused: that key belongs to a timer; use timer.start, timer.pause or timer.reset`);
+      const action = node.action;
+      if (action && 'key' in action && action.kind.startsWith('state.') && owned.has(action.key)) {
+        out.warnings.push(`${place}: ${action.kind} on "${action.key}" will be refused: that key belongs to a timer; use timer.start, timer.pause or timer.reset`);
       }
     }
-    for (const key of w.defaults.keys()) {
+    for (const key of Object.keys(w.defaults)) {
       if (owned.has(key) && !key.endsWith('.total') && !key.endsWith('.remaining')) {
-        out.warnings.push(`widgets/${w.id}.json: defaults.${key}: belongs to a timer and is not set; only <timer>.total and <timer>.remaining can have defaults`);
+        out.warnings.push(`widgets/${w.widget.id}.json: defaults.${key}: belongs to a timer and is not set; only <timer>.total and <timer>.remaining can have defaults`);
       }
     }
   }
@@ -202,24 +187,15 @@ export function compose(files: Files, lastValid: ValidCache = new Map()): Compos
   const shown = withinLimits(readWidgets(files, lastValid, out), out);
   const layout = readLayout(files, lastValid, out);
 
-  // Room for `"revision":<number>,` which the host adds.
-  const room = LIMITS.document_bytes - 32;
-  let panel = shown.length > 0 ? build(shown, layout) : null;
-  while (panel && (jsonBytes(panel) ?? Infinity) > room) {
-    const last = shown.pop();
-    if (!last) break;
-    out.errors.push(`widgets/${last.id}.json: left out: the panel as JSON would be more than ${LIMITS.document_bytes} bytes; make the widgets smaller`);
-    panel = shown.length > 0 ? build(shown, layout) : null;
-  }
-  out.panel = panel;
+  out.panel = shown.length > 0 ? build(shown, layout) : null;
 
   for (const id of layout?.rows.flat() ?? []) {
-    if (!shown.some((w) => w.id === id)) {
+    if (!shown.some((w) => w.widget.id === id)) {
       out.warnings.push(`layout.json: rows names "${id}", which is not a valid widget (widgets/${id}.json); it is left out`);
     }
   }
   gather(shown, out);
   warnOwned(shown, out);
-  out.widgets = shown.map((w) => ({ id: w.id, title: w.title ?? w.id, nodes: w.nodes }));
+  out.widgets = shown.map(({ widget: { id, title }, nodes }) => ({ id, title: title ?? id, nodes }));
   return out;
 }

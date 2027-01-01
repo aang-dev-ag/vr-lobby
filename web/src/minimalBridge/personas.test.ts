@@ -1,6 +1,7 @@
 import { permissionChoice } from '../agentUi/permissionModes.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BridgeMessage, LendCall, PageMessage, Persona } from '../world/linkFrames.ts';
+import { settle } from './settle.testhelper.ts';
 import type { StartFrame, StartWish, StopFrame } from '../persona/instances.ts';
 import type { MinimalBridgePrefs, MinimalStorage } from './contracts.ts';
 import { createServiceStore } from '../services/store.ts';
@@ -83,9 +84,6 @@ function setup({ mem = memory(), over = {} as Partial<PersonaHostOptions> } = {}
   });
   const last = <T extends BridgeMessage['type']>(type: T): Of<T> | undefined => frames.filter((f): f is Of<T> => f.type === type).at(-1);
   /** Lets the queued frames, the digests and the storage run. */
-  const settle = async (): Promise<void> => {
-    for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0));
-  };
   const send = async (frame: PageMessage): Promise<void> => {
     expect(host.sendPersona(frame)).toBe(true);
     await settle();

@@ -31,8 +31,12 @@ export function wholeWithin(min: number, max: number) {
   return z.int(error).check(z.gte(min, error), z.lte(max, error));
 }
 
+export const tooLong = (chars: number) => ({
+  error: ({ input }: { input?: unknown }) => `is ${(input as string).length} characters; at most ${chars} are allowed`,
+});
+
 export function textUpTo(chars: number) {
-  return z.string(must(`a text of at most ${chars} characters`)).check(z.maxLength(chars, `must be at most ${chars} characters`));
+  return z.string(must(`a text of at most ${chars} characters`)).check(z.maxLength(chars, tooLong(chars)));
 }
 
 export function matching(pattern: RegExp, be = `a text like ${pattern.source}`) {
@@ -46,8 +50,9 @@ export const onlyTrue = z.literal(true, 'must be true where it is given');
 export const oneOf = <const T extends readonly string[]>(values: T) => z.enum(values, must(`one of ${values.join(', ')}`));
 
 export function listOf<T extends z.ZodMiniType>(item: T, max: number, of: string) {
-  const error = `must be a list of at most ${max} ${of}`;
-  return z.array(item, error).check(z.maxLength(max, error));
+  return z.array(item, must(`a list of at most ${max} ${of}`)).check(
+    z.maxLength(max, { error: ({ input }) => `has ${(input as unknown[]).length} ${of}; at most ${max} are allowed` }),
+  );
 }
 
 /** An object of exactly these fields: a name that is not known is an error, for it is most often a slip. */

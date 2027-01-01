@@ -26,7 +26,7 @@ describe('panel_* tools', () => {
     await h.ok('panel_set', { id: 'b', doc: label('b') });
     await h.ok('panel_set', { layout: true, doc: { rows: [['b', 'a']] } });
     expect(await h.ok('panel_get')).toMatchObject({ ok: true, panel: { layout: { rows: [['b', 'a']] } } });
-    expect(await h.refusal('panel_set', { id: 'a', doc: widget({ type: 'table' }) })).toContain('reserved for later');
+    expect(await h.refusal('panel_set', { id: 'a', doc: widget({ type: 'table' }) })).toContain('must be one of column');
     expect(await h.refusal('panel_set', { id: 'A', doc: label('a') })).toContain('not a widget id');
     expect(await h.refusal('panel_set', { doc: label('a') })).toContain('give either');
     const many = widget(...Array.from({ length: 15 }, (_, i) => button(`b${i}`, { kind: 'agent.cancel' })));
@@ -39,7 +39,7 @@ describe('panel_* tools', () => {
     await h.ok('panel_set', { id: 'a', doc: { title: 'old', root: { type: 'label', text: 'x' } } });
     await h.ok('panel_patch', { id: 'a', patch: { title: null, root: { text: 'y' } } });
     expect((await h.ok('panel_get')).documents['widgets/a.json']).toEqual({ root: { type: 'label', text: 'y' } });
-    expect(await h.refusal('panel_patch', { id: 'a', patch: { root: { colour: 'red' } } })).toContain('unknown property');
+    expect(await h.refusal('panel_patch', { id: 'a', patch: { root: { colour: 'red' } } })).toContain('unknown field "colour"');
     expect(await h.refusal('panel_patch', { id: 'z', patch: {} })).toMatch(/^not_found/);
     await h.ok('panel_patch', { layout: true, patch: { rows: [['a']], title: 'mine' } });
     expect((await h.ok('panel_get')).panel.title).toBe('mine');
@@ -89,14 +89,13 @@ describe('panel_* tools', () => {
       id: 'w',
       doc: widget(button('start', { kind: 'timer.start', key: 'tea', seconds: 5, wake: 'Tea\u200b is ready' })),
     });
-    const widgets = (await h.ok('panel_get')).panel.widgets as Array<{ root: { children: Array<{ action: { wake: string } }> } }>;
-    expect(widgets[0].root.children[0].action.wake).toBe('Tea is ready');
+    expect(h.frames.at(-1)!.panel!.widgets[0]!.root).toMatchObject({ children: [{ action: { wake: 'Tea is ready' } }] });
 
     expect(await h.refusal('panel_set', { id: 'w', doc: widget(button('s', { kind: 'timer.start', key: 'tea', seconds: 5, wake: '  \u200b ' })) })).toContain('wake: must not be empty');
     expect(await h.refusal('panel_set', { id: 'w', doc: widget(button('s', { kind: 'timer.start', key: 'tea', seconds: 5, wake: 'x'.repeat(501) })) })).toContain('at most 500');
     expect(await h.refusal('panel_set', { id: 'w', doc: widget(button('s', { kind: 'timer.start', key: 'tea', seconds: 5, wake: 42 })) })).toContain('must be a text');
-    expect(await h.refusal('panel_set', { id: 'w', doc: widget(button('p', { kind: 'timer.pause', key: 'tea', wake: 'no' })) })).toContain('wake: unknown property');
-    expect(await h.refusal('panel_set', { id: 'w', doc: widget(button('r', { kind: 'timer.reset', key: 'tea', wake: 'no' })) })).toContain('wake: unknown property');
+    expect(await h.refusal('panel_set', { id: 'w', doc: widget(button('p', { kind: 'timer.pause', key: 'tea', wake: 'no' })) })).toContain('unknown field "wake"');
+    expect(await h.refusal('panel_set', { id: 'w', doc: widget(button('r', { kind: 'timer.reset', key: 'tea', wake: 'no' })) })).toContain('unknown field "wake"');
   });
 
   it('panel_take_picture pictures the panel in front, at most twice a second', async () => {

@@ -3,13 +3,14 @@
  * change that waits for keep or undo. All of it is kept in the `panels` store. It sends nothing itself:
  * [`PanelEnv`] shows it when it is the one in front.
  */
-import type { Change, PanelState } from '../../agentUi/types.ts';
+import { ID_IS, LIMITS, type PanelDoc, type PanelState, type WorldOp } from '../../agentUi/panelSchema.ts';
+import type { Change } from '../../agentUi/types.ts';
 import type { UiFrame, UiInput } from '../../world/agentLink.ts';
 import type { MinimalStorage, StoredPanel } from '../contracts.ts';
 import { Changes, type Before } from './changes.ts';
 import { compose, emptyComposed, LAYOUT_PATH, widgetPath, type Composed, type Files } from './composer.ts';
 import { PanelStore, type Effect, type Origin, type Refusal } from './state.ts';
-import { isId, isObject, jsonBytes, LIMITS, prefix, sanitizeText, validateLayout, validateWidget, type Json, type WorldOp } from './validator.ts';
+import { isId, isObject, jsonBytes, prefix, sanitizeText, validateLayout, validateWidget, type Json } from './validator.ts';
 import type { PlayerSide } from '../../ui/guest.ts';
 
 /** Time and timers, so that a test can bring its own. */
@@ -168,10 +169,8 @@ export class Panel {
     return this.changes.pending;
   }
 
-  private document(): Json | null {
-    const panel = this.composed.panel;
-    if (!panel) return null;
-    return { version: 1, revision: this.revision, title: panel.title, layout: panel.layout, widgets: panel.widgets };
+  private document(): PanelDoc | null {
+    return this.composed.panel && { ...this.composed.panel, revision: this.revision };
   }
 
   private fullFrame(): UiFrame {
@@ -261,7 +260,7 @@ export class Panel {
     if (!isId(id)) {
       throw new PanelError(
         'invalid',
-        `"${prefix(sanitizeText(id), 40)}" is not a widget id: a lower-case letter and then up to 31 of a-z, 0-9, _ and -, such as timer`,
+        `"${prefix(sanitizeText(id), 40)}" is not a widget id: ${ID_IS}`,
       );
     }
     checkDocument(doc);
@@ -318,7 +317,7 @@ export class Panel {
 
   /** What `panel_get` tells. */
   report() {
-    const { errors, warnings, widgets, nodeCount } = this.composed;
+    const { errors, warnings, widgets, nodeCount, panel } = this.composed;
     return {
       ok: errors.length === 0,
       errors,
@@ -327,7 +326,8 @@ export class Panel {
       node_count: nodeCount,
       limits: LIMITS,
       refused_actions: [...this.store.refused] satisfies Refusal[],
-      panel: this.document(),
+      // Its widgets are in `documents`, as the agent wrote them.
+      panel: panel && { revision: this.revision, title: panel.title, layout: panel.layout },
       documents: Object.fromEntries(this.files),
       state: this.store.state,
     };

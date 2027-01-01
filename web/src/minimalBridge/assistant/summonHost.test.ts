@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { settle } from '../settle.testhelper.ts';
 import { ASSISTANT_ID, type StartWish, type StateMessage } from '../../persona/instances.ts';
 import type { BridgeMessage, Persona } from '../../world/linkFrames.ts';
 import { COMEBACK_WAIT_MS } from '../acp/comeback.ts';
@@ -16,8 +17,6 @@ const storage = (): MinimalStorage => {
     close: () => {},
   } as unknown as MinimalStorage;
 };
-
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 interface Setup {
   assistant?: () => Persona | null;

@@ -1,0 +1,1062 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vr-lobby.local/protocol/agent-ui.schema.json",
+  "title": "The panel an agent writes for its player",
+  "description": "Generated from web/src/agentUi/panelSchema.ts; do not edit. See agent-ui.md, which also has what goes for all nodes of a widget together.",
+  "$defs": {
+    "file": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/widget"
+        },
+        {
+          "$ref": "#/$defs/layout"
+        }
+      ]
+    },
+    "widget": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "defaults": {
+          "default": {},
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^(?=.{1,64}$)[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){0,3}$"
+          },
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string",
+                "maxLength": 500
+              }
+            ]
+          }
+        },
+        "root": {
+          "$ref": "#/$defs/node"
+        }
+      },
+      "required": [
+        "root"
+      ],
+      "additionalProperties": false
+    },
+    "node": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "column"
+            },
+            "children": {
+              "maxItems": 16,
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/node"
+              }
+            },
+            "gap": {
+              "default": 12,
+              "type": "number",
+              "minimum": 0,
+              "maximum": 64
+            },
+            "padding": {
+              "default": 0,
+              "type": "number",
+              "minimum": 0,
+              "maximum": 64
+            },
+            "justify": {
+              "default": "start",
+              "type": "string",
+              "enum": [
+                "start",
+                "center",
+                "between",
+                "end"
+              ]
+            },
+            "grow": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 8
+            },
+            "width": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 1000
+            },
+            "height": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 1000
+            },
+            "align": {
+              "default": "stretch",
+              "type": "string",
+              "enum": [
+                "start",
+                "center",
+                "end",
+                "stretch"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "children"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "row"
+            },
+            "children": {
+              "maxItems": 16,
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/node"
+              }
+            },
+            "gap": {
+              "default": 12,
+              "type": "number",
+              "minimum": 0,
+              "maximum": 64
+            },
+            "padding": {
+              "default": 0,
+              "type": "number",
+              "minimum": 0,
+              "maximum": 64
+            },
+            "justify": {
+              "default": "start",
+              "type": "string",
+              "enum": [
+                "start",
+                "center",
+                "between",
+                "end"
+              ]
+            },
+            "grow": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 8
+            },
+            "width": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 1000
+            },
+            "height": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 1000
+            },
+            "align": {
+              "default": "center",
+              "type": "string",
+              "enum": [
+                "start",
+                "center",
+                "end",
+                "stretch"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "children"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "spacer"
+            },
+            "size": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 256
+            },
+            "grow": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 8
+            },
+            "width": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 1000
+            },
+            "height": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 1000
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "divider"
+            },
+            "grow": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 8
+            },
+            "width": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 1000
+            },
+            "height": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 1000
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "label"
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "grow": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 8
+            },
+            "width": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 1000
+            },
+            "height": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 1000
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "text"
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "bind": {
+              "type": "string",
+              "pattern": "^(?=.{1,64}$)[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){0,3}$"
+            },
+            "format": {
+              "default": "text",
+              "type": "string",
+              "enum": [
+                "text",
+                "integer",
+                "decimal1",
+                "percent",
+                "duration"
+              ]
+            },
+            "style": {
+              "default": "body",
+              "type": "string",
+              "enum": [
+                "body",
+                "title",
+                "label",
+                "display"
+              ]
+            },
+            "tone": {
+              "default": "ink",
+              "type": "string",
+              "enum": [
+                "ink",
+                "muted",
+                "live",
+                "warn",
+                "danger"
+              ]
+            },
+            "align": {
+              "default": "start",
+              "type": "string",
+              "enum": [
+                "start",
+                "center",
+                "end"
+              ]
+            },
+            "lines": {
+              "default": 3,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8
+            },
+            "grow": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 8
+            },
+            "width": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 1000
+            },
+            "height": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 1000
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "value"
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "bind": {
+              "type": "string",
+              "pattern": "^(?=.{1,64}$)[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){0,3}$"
+            },
+            "format": {
+              "default": "text",
+              "type": "string",
+              "enum": [
+                "text",
+                "integer",
+                "decimal1",
+                "percent",
+                "duration"
+              ]
+            },
+            "style": {
+              "default": "display",
+              "type": "string",
+              "enum": [
+                "display",
+                "title"
+              ]
+            },
+            "tone": {
+              "default": "ink",
+              "type": "string",
+              "enum": [
+                "ink",
+                "muted",
+                "live",
+                "warn",
+                "danger"
+              ]
+            },
+            "align": {
+              "default": "start",
+              "type": "string",
+              "enum": [
+                "start",
+                "center",
+                "end"
+              ]
+            },
+            "grow": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 8
+            },
+            "width": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 1000
+            },
+            "height": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 1000
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "status"
+            },
+            "bind": {
+              "type": "string",
+              "pattern": "^(?=.{1,64}$)[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){0,3}$"
+            },
+            "on": {
+              "default": "live",
+              "type": "string",
+              "enum": [
+                "ink",
+                "muted",
+                "live",
+                "warn",
+                "danger"
+              ]
+            },
+            "off": {
+              "default": "muted",
+              "type": "string",
+              "enum": [
+                "ink",
+                "muted",
+                "live",
+                "warn",
+                "danger"
+              ]
+            },
+            "on_text": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "off_text": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "grow": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 8
+            },
+            "width": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 1000
+            },
+            "height": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 1000
+            }
+          },
+          "required": [
+            "type",
+            "bind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "badge"
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "bind": {
+              "type": "string",
+              "pattern": "^(?=.{1,64}$)[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){0,3}$"
+            },
+            "format": {
+              "default": "text",
+              "type": "string",
+              "enum": [
+                "text",
+                "integer",
+                "decimal1",
+                "percent",
+                "duration"
+              ]
+            },
+            "tone": {
+              "default": "ink",
+              "type": "string",
+              "enum": [
+                "ink",
+                "muted",
+                "live",
+                "warn",
+                "danger"
+              ]
+            },
+            "grow": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 8
+            },
+            "width": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 1000
+            },
+            "height": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 1000
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "progress"
+            },
+            "bind": {
+              "type": "string",
+              "pattern": "^(?=.{1,64}$)[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){0,3}$"
+            },
+            "max": {
+              "default": 1,
+              "anyOf": [
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "bind": {
+                      "type": "string",
+                      "pattern": "^(?=.{1,64}$)[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){0,3}$"
+                    }
+                  },
+                  "required": [
+                    "bind"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "tone": {
+              "default": "ink",
+              "type": "string",
+              "enum": [
+                "ink",
+                "muted",
+                "live",
+                "warn",
+                "danger"
+              ]
+            },
+            "grow": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 8
+            },
+            "width": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 1000
+            },
+            "height": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 1000
+            }
+          },
+          "required": [
+            "type",
+            "bind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "button"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,31}$"
+            },
+            "label": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "tone": {
+              "default": "default",
+              "type": "string",
+              "enum": [
+                "default",
+                "primary",
+                "danger"
+              ]
+            },
+            "action": {
+              "$ref": "#/$defs/action"
+            },
+            "grow": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 8
+            },
+            "width": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 1000
+            },
+            "height": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 1000
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "label",
+            "action"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "toggle"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,31}$"
+            },
+            "bind": {
+              "type": "string",
+              "pattern": "^(?=.{1,64}$)[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){0,3}$"
+            },
+            "label": {
+              "default": "",
+              "type": "string",
+              "maxLength": 60
+            },
+            "action": {
+              "$ref": "#/$defs/action"
+            },
+            "grow": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 8
+            },
+            "width": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 1000
+            },
+            "height": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 1000
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "bind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "slider"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,31}$"
+            },
+            "bind": {
+              "type": "string",
+              "pattern": "^(?=.{1,64}$)[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){0,3}$"
+            },
+            "min": {
+              "type": "number",
+              "minimum": -1000000000,
+              "maximum": 1000000000
+            },
+            "max": {
+              "type": "number",
+              "minimum": -1000000000,
+              "maximum": 1000000000
+            },
+            "step": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 2000000000
+            },
+            "label": {
+              "default": "",
+              "type": "string",
+              "maxLength": 60
+            },
+            "format": {
+              "default": "text",
+              "type": "string",
+              "enum": [
+                "text",
+                "integer",
+                "decimal1",
+                "percent",
+                "duration"
+              ]
+            },
+            "action": {
+              "$ref": "#/$defs/action"
+            },
+            "grow": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 8
+            },
+            "width": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 1000
+            },
+            "height": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 1000
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "bind",
+            "min",
+            "max",
+            "step"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "action": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timer.start"
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^(?=.{1,54}$)[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){0,2}$"
+            },
+            "seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400
+            },
+            "wake": {
+              "type": "string",
+              "maxLength": 500
+            }
+          },
+          "required": [
+            "kind",
+            "key"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timer.pause"
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^(?=.{1,54}$)[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){0,2}$"
+            }
+          },
+          "required": [
+            "kind",
+            "key"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timer.reset"
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^(?=.{1,54}$)[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){0,2}$"
+            },
+            "seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400
+            }
+          },
+          "required": [
+            "kind",
+            "key"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "state.set"
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^(?=.{1,64}$)[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){0,3}$"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "string",
+                  "maxLength": 500
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "key",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "state.add"
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^(?=.{1,64}$)[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){0,3}$"
+            },
+            "value": {
+              "type": "number"
+            },
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "key",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "state.toggle"
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^(?=.{1,64}$)[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){0,3}$"
+            }
+          },
+          "required": [
+            "kind",
+            "key"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "prompt"
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 1000
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "world.invoke"
+            },
+            "op": {
+              "type": "string",
+              "enum": [
+                "play_sound",
+                "spawn",
+                "update",
+                "remove",
+                "say",
+                "rules_load",
+                "rules_unload"
+              ]
+            },
+            "args": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          },
+          "required": [
+            "kind",
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "agent.cancel"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "layout": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "gap": {
+          "default": 16,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 64
+        },
+        "padding": {
+          "default": 24,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 64
+        },
+        "rows": {
+          "minItems": 1,
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "minItems": 1,
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,31}$"
+            }
+          }
+        }
+      },
+      "required": [
+        "rows"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

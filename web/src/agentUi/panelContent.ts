@@ -2,20 +2,8 @@ import { ownerOnly, type BarButton, type UiContent, type UiElement } from '../ui
 import { fitText, type Measure } from '../ui/text.ts';
 import { SPACE, TYPE, type Tone } from '../ui/theme.ts';
 import { permissionAsk, canChoosePermissions, canRestart, canResume } from './hostedView.ts';
-import {
-  PANEL_WIDTH,
-  formatValue,
-  type AgentStatus,
-  type Change,
-  type Format,
-  type HostedAgent,
-  type PanelDoc,
-  type PanelNode,
-  type PanelState,
-  type ProvidersState,
-  type Scalar,
-  type Tone as PanelTone,
-} from './types.ts';
+import type { Format, PanelDoc, PanelNode, PanelState, Scalar, Tone as PanelTone } from './panelSchema.ts';
+import { PANEL_WIDTH, formatValue, type AgentStatus, type Change, type HostedAgent, type ProvidersState } from './types.ts';
 
 /**
  * What the agent panel's window shows: a pure function of the document, the state and the host's own
@@ -183,9 +171,10 @@ function shape(b: Build, n: PanelNode): UiElement {
       return { type: 'Value', value: shown(state, n), caption: '', tone: TONE[n.tone], font: n.style === 'display' ? 'display' : 'figure', align: ALIGN[n.align] };
     case 'status': {
       const on = truthy(valueOf(state, n.bind));
-      const word = on ? n.on_text : n.off_text;
+      const { on_text = 'on', off_text = 'off' } = n;
+      const word = on ? on_text : off_text;
       // Without a word for one of its two sides it says nothing on that side; without any it is a lamp.
-      if (word === '' && (n.on_text !== '' || n.off_text !== '')) return { type: 'Spacer', size: TYPE.body.line };
+      if (word === '' && (on_text !== '' || off_text !== '')) return { type: 'Spacer', size: TYPE.body.line };
       return { type: 'Status', activity: 'dot', detail: '', word, tone: TONE[on ? n.on : n.off] };
     }
     case 'badge':
