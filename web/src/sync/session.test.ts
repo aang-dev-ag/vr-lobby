@@ -257,6 +257,38 @@ describe('two copies of the room', () => {
     part(host, guest);
   });
 
+  it('asks nothing about a part that was on its way as the host reloaded, only about one the guest then moved alone', async () => {
+    vi.useFakeTimers();
+    const [a, b] = [await makeStore(), await makeStore()];
+    let [host, guest] = meet(a, b);
+    await settle();
+    host.world.spawn({ ...ball('gate'), pos: [0, 1, 0] });
+    host.world.spawn({ ...ball('flag'), pos: [0, 1, 0] });
+    await settle();
+    // A script swings them. The host writes down where they are as its page goes; the guest saw them a moment before.
+    for (const id of ['gate', 'flag']) {
+      carry(host.world, id, 2);
+      carry(guest.world, id, 1.5);
+    }
+    host.keeper.savePoses();
+    part(host, guest);
+    guest.keeper.parted();
+    rest(guest, 0);
+    rest(guest, 20_000);
+    expect(places(b)).toEqual(['flag@0,1,0', 'gate@0,1,0']);
+    // Alone, the guest carries one of them elsewhere: a change of theirs, which the host's last place did not see.
+    carry(guest.world, 'flag', 7);
+    rest(guest, 30_000);
+    expect(places(b)).toEqual(['flag@7,1,0', 'gate@0,1,0']);
+    guest.keeper.savePoses();
+    [host, guest] = meet(a, b);
+    await settle();
+    await settle();
+    expect([host, guest].map((p) => p.session!.conflicts().map((c) => `${c.id}.${c.field}`))).toEqual([['flag.pos'], ['flag.pos']]);
+    expect([places(a), places(b)]).toEqual([['flag@2,1,0', 'gate@2,1,0'], ['flag@7,1,0', 'gate@2,1,0']]);
+    part(host, guest);
+  });
+
   it('does not move a thing in the live room to a saved place while the two are together', async () => {
     const a = await makeStore();
     const { world } = load(a, 0, () => {});
