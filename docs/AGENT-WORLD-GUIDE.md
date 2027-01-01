@@ -1101,6 +1101,12 @@ bodies you move push the loose ones.
 - `pos` has to be three finite numbers and `rot`, if given, a quaternion; otherwise it throws. Of several calls for one
   entity in a tick the last one counts. It does not count towards the 200 calls a second.
 - A jump of more than a metre is shown as a jump, without gliding.
+- Move by the `dt` and `time` of the tick, not by `Date.now()` and not by a fixed step per tick: ticks are not evenly
+  spaced, and the page shows each pose at the time of its tick. A simulation with a fixed step of its own sets a pose
+  between its last two steps, by the time left over.
+- A thing that is thrown and falls freely is better left to the engine: a `dynamic` body moves in every frame on both
+  pages and leaves the hand without a pause, where a script hears of the release a moment later. To launch or nudge it
+  use `update` with `linvel`, once; an `update` with `pos` in every tick is a jump in every tick.
 
 The rules in full: [WORLD-PHYSICS.md](WORLD-PHYSICS.md#motion-by-a-script). Here is a pendulum, which the players can take
 and let go of. First the bob:

@@ -1648,7 +1648,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     const { store, runtime, media } = world;
     const host = createRulesHost({
       store,
-      drive: (id, pos, rot) => runtime.drive(id, pos, rot),
+      drive: (id, pos, rot, agoMs) => runtime.drive(id, pos, rot, agoMs),
       players: describePlayers,
       puppet: gatedPuppets(puppets.act, { actors, bodies: agentBodies, front: frontKey, mayMove: (caller, target) => aiLink.mayMove?.(caller, target) ?? true }),
       wake: wakeAgent,
@@ -2463,7 +2463,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     actors.update(dtSec, worldMs);
     world.runtime.step(dtSec, worldMs);
     senses.track(sensedThings(), dtSec, worldMs);
-    rulesHost.update(worldMs);
+    rulesHost.update(world.runtime.timeMs); // Without the jitter of `worldMs`, which scripts would move things by.
     world.view.update(dtSec, listener.pos);
     world.media.sounds.update();
     roomVoices.update({ held: talk.holding, heard: localFace.speaking && voiceOn(), friend: voiceEngine.getRemoteAudioPeak(`peer-${remotePeerId}`) });

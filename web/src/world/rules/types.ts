@@ -129,7 +129,7 @@ export type SandboxFactory = (source: string, events: SandboxEvents) => Sandbox;
 export interface RulesHostOptions {
   store: WorldStore;
   /** `WorldRuntime.drive`. */
-  drive: (id: string, pos: Readonly<Vec3Tuple>, rot: Readonly<QuatTuple>) => boolean;
+  drive: (id: string, pos: Readonly<Vec3Tuple>, rot: Readonly<QuatTuple>, agoMs: number) => boolean;
   /** The same as the agent's `world_get` gives under `players`. */
   players: () => unknown;
   /** Carries out what a script asks of a puppet (world/actors.ts). Throws a `WorldError`. Without it, scripts have no puppets. */

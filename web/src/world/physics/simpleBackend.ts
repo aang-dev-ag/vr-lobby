@@ -216,6 +216,23 @@ class SimBody {
     this.qw = w / len;
     this.updateAxes();
   }
+
+  /** Moves it as far as it gets in `sec` (back, if that is negative) at the speed it has. */
+  advance(sec: number): void {
+    this.px += this.vx * sec;
+    this.py += this.vy * sec;
+    this.pz += this.vz * sec;
+    const { qx, qy, qz, qw } = this;
+    const hx = (this.wx * sec) / 2;
+    const hy = (this.wy * sec) / 2;
+    const hz = (this.wz * sec) / 2;
+    this.setRotation(
+      qx + hx * qw + hy * qz - hz * qy,
+      qy + hy * qw + hz * qx - hx * qz,
+      qz + hz * qw + hx * qy - hy * qx,
+      qw - hx * qx - hy * qy - hz * qz,
+    );
+  }
 }
 
 /** One contact point, with everything the solver needs about it. */
@@ -702,8 +719,9 @@ export class SimpleBackend implements PhysicsBackend {
       body.baseInvIz = 3 / (mass * (hx * hx + hy * hy));
     }
     body.hasTarget = false;
-    this.place(body, pose.pos, pose.rot);
+    // The speed first: a moving body is placed by it.
     this.launch(body, pose.linvel, pose.angvel);
+    this.place(body, pose.pos, pose.rot);
     const moving = body.vx || body.vy || body.vz || body.wx || body.wy || body.wz;
     if (pose.sleeping && !moving) body.asleep = body.type === 'dynamic';
   }
@@ -735,18 +753,6 @@ export class SimpleBackend implements PhysicsBackend {
     }
     this.wakeNeighbours(body);
     this.place(body, pos, rot);
-    if (body.type !== 'dynamic') return;
-    // `readBody` shows a point between the last two substeps, and `pos` is to be that point. A moving
-    // body is put the rest of the substep ahead of it, by the speed it has now, or each correction of
-    // a body that the friend's side owns would cost it up to one substep.
-    const behind = Math.min(1, this.accumulator / H) * H;
-    const ahead = H - behind;
-    body.ox -= body.vx * behind;
-    body.oy -= body.vy * behind;
-    body.oz -= body.vz * behind;
-    body.px += body.vx * ahead;
-    body.py += body.vy * ahead;
-    body.pz += body.vz * ahead;
   }
 
   /** Does nothing to a fixed or kinematic body. */
@@ -848,6 +854,13 @@ export class SimpleBackend implements PhysicsBackend {
     body.savePrevious();
     body.fresh = true;
     body.wake();
+    if (body.type !== 'dynamic') return;
+    // `readBody` shows a point between the last two substeps, and `pos` is to be that point. A moving
+    // body is put the rest of the substep ahead of it, by the speed it has now, or each correction of
+    // a body that the friend's side owns, and each throw, would cost it up to one substep.
+    body.advance(-Math.min(H, this.accumulator));
+    body.savePrevious();
+    body.advance(H);
   }
 
   private launch(body: SimBody, linvel: Readonly<Vec3Tuple>, angvel: Readonly<Vec3Tuple>): void {
@@ -1191,26 +1204,11 @@ export class SimpleBackend implements PhysicsBackend {
     }
     body.savePrevious();
     if (body.asleep) return;
-    const x = body.px + body.vx * H;
-    const y = body.py + body.vy * H;
-    const z = body.pz + body.vz * H;
-    if (!Number.isFinite(x + y + z + body.wx + body.wy + body.wz)) {
+    if (!Number.isFinite(body.px + body.py + body.pz + body.vx + body.vy + body.vz + body.wx + body.wy + body.wz)) {
       body.vx = body.vy = body.vz = body.wx = body.wy = body.wz = 0;
       return;
     }
-    body.px = x;
-    body.py = y;
-    body.pz = z;
-    const { qx, qy, qz, qw } = body;
-    const hx = (body.wx * H) / 2;
-    const hy = (body.wy * H) / 2;
-    const hz = (body.wz * H) / 2;
-    body.setRotation(
-      qx + hx * qw + hy * qz - hz * qy,
-      qy + hy * qw + hz * qx - hx * qz,
-      qz + hz * qw + hx * qy - hy * qx,
-      qw - hx * qx - hy * qy - hz * qz,
-    );
+    body.advance(H);
   }
 
   private advanceGaps(pair: Pair): void {

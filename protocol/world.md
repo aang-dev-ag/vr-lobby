@@ -227,10 +227,14 @@ Offset  Size  Field           Type        Encoding
   through `world_update`.
 - When a body comes to rest, send it a few more times with `sleeping` set (any one packet may be lost),
   then leave it out while it stays there.
+- Packets go out with a frame, up to one frame after they are due. The web client sends where a moving body was when
+  the packet was due, so that the poses are evenly spaced in time. A receiver may rely on this to even out packets that
+  the network held back, by their `seq`, but must also make do with a sender that does not do it.
 - A receiver that simulates the body as well (§3) corrects its copy with each state. There is no time in a
-  packet and none is estimated: set to a state, the copy is as far behind as the packet took, and both engines
-  make the same motion from there. The web client moves the copy a quarter of the way to the pose received, or
-  all the way if it is more than 0.75 m off, and gives it the `linvel` received. It keeps the copy's own spin.
+  packet, and the latency is not estimated: set to a state, the copy is as far behind as packets take on average, and
+  both engines make the same motion from there. The web client moves the copy a quarter of the way to the pose
+  received, or all the way if it is more than 0.75 m off, and gives it the `linvel` received. The spin is not in the
+  packet: it is told from two rotations in a row. What is shown of the copy drifts to the corrected place, without a jump.
   A state with `sleeping` is where the body rests: the copy is put there, at rest, and put back if it moves
   away, until a state without `sleeping` comes or this side takes the body over.
 - A receiver that does not simulate the body shows it at the poses received, a little late (the web client:

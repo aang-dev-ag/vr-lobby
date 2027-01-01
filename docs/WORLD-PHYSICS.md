@@ -157,12 +157,16 @@ added again like its own.
 Each body has an owner, and only the owner sends its states. If both pages run the room's engine, the other page
 simulates the owner's `dynamic` bodies too, as dynamic bodies in its own engine, so that they move and can be hit
 without waiting for the network. Each state received corrects that copy: a part of the way, or all the way if it is
-far off. A body that rests for its owner is put asleep at that pose and kept there. The code is `predictable`,
-`reconcile` and `readPredicted` in [`worldRuntime.ts`](../web/src/world/worldRuntime.ts), and the rules are in
+far off. What is shown does not jump with the correction but drifts there in about a third of a second
+([`easing.ts`](../web/src/world/easing.ts)). A body that rests for its owner is put asleep at that pose and kept there.
+The code is `predictable`, `reconcile` and `readPredicted` in [`worldRuntime.ts`](../web/src/world/worldRuntime.ts), and the rules are in
 [protocol/world.md](../protocol/world.md#3-ownership).
 
 Played back about 100 ms late, as `kinematic` bodies, are: a thing in the friend's hand, a `kinematic` body the friend's
-side moves, and everything on a page that runs `none` or lacks the room's engine.
+side moves, and everything on a page that runs `none` or lacks the room's engine. They are played back by when each
+packet was due to be sent, told from its number, and not by when it came: the network holds some back for longer than
+others ([`playback.ts`](../web/src/world/playback.ts)). When the friend lets go of a thing, this page goes on from their
+newest packet, and what is shown makes up the 100 ms in flight.
 
 When a body of this side hits one of those copies, the engine resolves the hit between two dynamic bodies, and this
 side takes the other body over as it is. Unverified on two real machines as of 2026-12-27.
@@ -203,7 +207,7 @@ body. The code is `drive` in [`worldRuntime.ts`](../web/src/world/worldRuntime.t
 |---|---|
 | What can be moved | Bodies of type `kinematic`, and entities without a `body` |
 | What is refused | `dynamic` and `fixed` bodies (use `update` with `linvel` or `pos`), a thing in either player's hand, an unknown id, numbers that are not finite. Nothing happens and nothing is logged. The script is told the real pose, so that its next `world.get` is right |
-| How it moves | It is shown 45 ms behind the poses, on the line between the two around that time: ticks do not show as steps, and its speed is even at any frame rate (`web/src/world/drivePath.ts`). A jump of more than 1 m is made at once. A position beyond ±30 m is moved to the edge |
+| How it moves | It is shown 45 ms behind the poses, between the two around that time and on a curve through them: ticks do not show as steps, and its speed is even at any frame rate (`web/src/world/drivePath.ts`). A pose counts for the tick it answers; while a script's answers come a frame late or more, it is shown up to 60 ms further behind. A jump of more than 1 m is made at once. A position beyond ±30 m is moved to the edge |
 | What the script reads back | The pose it set last, not the point on the way there |
 | Pushing | With `simple` or `rapier`, a driven body pushes dynamic ones, and sensors notice it. It is not pushed back. It passes through `fixed` and other `kinematic` bodies |
 | When the calls stop | After 0.15 s without one, it rests where it is, and its last poses are sent |
