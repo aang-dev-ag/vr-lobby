@@ -17,6 +17,15 @@ export interface FolderGame extends FolderGameInfo {
   script: string;
   shared?: boolean;
   vars?: Record<string, Scalar>;
+  /** The models, pictures and sounds that come with it as files: they are put into the room before it starts. */
+  assets?: FolderAsset[];
+}
+
+/** A file of a game that is not text, as it was read. */
+export interface FolderAsset {
+  /** Its path in the game's folder. */
+  file: string;
+  data_b64: string;
 }
 
 /** A behavior that comes with a game. */
@@ -42,6 +51,8 @@ export interface BridgeFiles {
   list(path: string): Promise<FolderEntry[] | null>;
   /** The whole file, which has to be UTF-8 text of at most `maxBytes`. */
   text(path: string, maxBytes: number): Promise<string>;
+  /** The whole file of at most `maxBytes`, whatever it holds, in base64. */
+  base64(path: string, maxBytes: number): Promise<string>;
 }
 
 export interface GamesFolder {

@@ -75,6 +75,13 @@ Design: [docs/STORAGE.md](../../docs/STORAGE.md). Built 2026-12-29.
   closed without `pagehide` (or a headset put to sleep) left the part saved in the middle of its swing with no
   `rest`, and the script took that for its base. `check-room-cycles.mjs` showed it ("the browser was closed and
   opened": the gate swings about another place). Now the first move of each thing calls the host's `onChange`, which
-  keeps the sets. Still seen in 2 of 3 runs of that check, not looked into: "the host reloads with the friend
-  there" asks a player to pick between two copies of `rg-gate.pos` and `rg-flag.pos`.
+  keeps the sets.
+- **A host reload asked which place of a moving part to keep** (2027-01-01). Seen in 2 of 3 runs of
+  `check-room-cycles.mjs` ("the host reloads with the friend there": `rg-gate.pos`, `rg-flag.pos`). The host writes
+  down where things are as its page goes, a driven part in the middle of its way. The guest, which `follows` and
+  writes down no places, stopped following at `peerLeft` and a second later wrote down where the part had stopped on
+  its own page: two changes that did not see each other, unless the host was back within that second. Now a page
+  that followed leaves such places be (`RoomKeeper.parted`, `asLeft` in `world/savedRoom.ts`): what stood elsewhere
+  than its saved copy when the host went is written down only once it is moved from there. A thing the guest then
+  moves alone is still a real conflict with the host's last place, as two changes made apart are.
 

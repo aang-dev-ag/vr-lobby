@@ -7,7 +7,7 @@ Each folder here is a game as files ([the games folder](../docs/AGENT-WORLD-GUID
 
 | Folder | Game |
 |---|---|
-| [`bucket-blitz/`](bucket-blitz/main.js) | **Bucket Blitz.** Eight buckets go round on a turntable, and each slap of the red button lets one ball fall from the chute above them. Sink all 50 within 30 seconds. Either player's hand on the button counts, and so do the buttons of the board above it. `vars`: `balls`, `seconds`, `speed` (turns a second), `best`. |
+| [`bucket-blitz/`](bucket-blitz/main.js) | **Bucket Blitz.** Six buckets go round on a turntable in a glass case, and each slap of the red button lets one ball fall from the chute above them; three quick ones just fit into a bucket as it passes. Sink all 50 within 30 seconds. A ball that misses bounces about in the case, runs down the funnel under the table and comes back up the tube. Either player's hand on the button counts, and so do the buttons of the board above it. Its two sounds are made by `make-sounds.mjs`. `vars`: `balls`, `seconds`, `speed` (turns a second), `best`. |
 
 `web/src/world/shippedGames.test.ts` reads every game here as the page's folder reader does, starts it in an empty
 room and plays it, so `pnpm test` in `web/` fails on a game that does not load.
