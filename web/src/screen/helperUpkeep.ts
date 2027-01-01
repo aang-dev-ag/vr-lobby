@@ -4,7 +4,6 @@
  * `desktopAgent.ts`; whether one is wanted at all is the page's to say.
  */
 import {
-  AGENT_LATEST_VERSION,
   HELPER_INSTALLER_FILE,
   installerDownloadName,
   installerVersion,
@@ -14,6 +13,7 @@ import {
   waitForHelper,
   type DesktopAgentClient,
 } from './desktopAgent.ts';
+import { HELPER_VERSION } from './helperMessages.ts';
 
 /** How long a helper may take to answer, and to come back after it replaced itself. */
 const FIND_TIMEOUT_MS = 15_000;
@@ -103,8 +103,8 @@ export function createHelperUpkeep(deps: HelperUpkeepDeps): HelperUpkeep {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const template = await res.text();
       const version = installerVersion(template);
-      if (version < AGENT_LATEST_VERSION) {
-        throw new Error(`version ${AGENT_LATEST_VERSION} is still being published, try again in a few minutes`);
+      if (version < HELPER_VERSION) {
+        throw new Error(`version ${HELPER_VERSION} is still being published, try again in a few minutes`);
       }
       const fileName = installerDownloadName(version);
       const file = personaliseInstaller(template, window.location.origin, window.location.href);

@@ -633,9 +633,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       if (msg.t === 'library') {
         if (!gamesWanted) return;
         programs = sanitizeGames(msg.programs).filter((g) => isProgramId(g.appId));
-        const steamOk = msg.steam && !msg.hiddenUnknown;
+        const steamOk = msg.steam && msg.problem !== 'hidden';
         steamGames = steamOk ? sanitizeGames(msg.games).filter((g) => !isProgramId(g.appId)) : [];
-        shelfHiddenCount = msg.hiddenCount;
+        shelfHiddenCount = msg.hidden;
         shelfProblem = steamOk ? null : msg.steam ? 'Could not check your hidden games' : 'Steam was not found on this PC';
         if (!steamOk && programs.length === 0) {
           shelfCandidates = null;
@@ -666,7 +666,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         if (msg.message) setStatus(`Programs: ${msg.message}`);
         else if (added) setStatus(`Added ${added.name} to your game shelf`);
       } else if (msg.t === 'art') {
-        if (msg.dataUrl) void addLocalCover(msg.id, msg.dataUrl);
+        if (msg.data) void addLocalCover(msg.id, `data:image/jpeg;base64,${msg.data}`);
       } else if (msg.t === 'launched' && !msg.ok) {
         launchProblem = 'This could not be started on this PC.';
       } else if (msg.t === 'voice') {
