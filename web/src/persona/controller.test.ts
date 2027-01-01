@@ -9,7 +9,8 @@ import { createPersonaPeer } from './peer.ts';
 import { loadPersonKey } from './identity.ts';
 import type { StateMessage } from './instances.ts';
 import { CHARACTER_OPENING } from './character.ts';
-import { ARM_MS, createPersonas } from './controller.ts';
+import { createPersonas } from './controller.ts';
+import { ARM_MS } from './prompt.ts';
 import type { FieldInput, FieldOpenOptions } from './field.ts';
 
 /** The windows without their canvases: what each one holds, to be pressed by hand. */

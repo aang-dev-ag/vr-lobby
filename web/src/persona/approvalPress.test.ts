@@ -7,7 +7,8 @@ import * as THREE from 'three';
 import type { PageMessage, Prompt } from '../world/linkFrames.ts';
 import type { UiWindow } from '../ui/window.ts';
 import type { UiWindows } from '../ui/windows.ts';
-import { ARM_MS, createPersonas } from './controller.ts';
+import { createPersonas } from './controller.ts';
+import { ARM_MS } from './prompt.ts';
 
 const PROMPT: Prompt = { id: 7, kind: 'persona', title: 'Allow Riddler?', lines: ['For: you.'], detail: 'Be brief.', warnings: ['It approves by itself.'] };
 const head = new THREE.Vector3(0, 1.6, 0);
