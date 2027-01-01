@@ -1,4 +1,4 @@
-import { SIGNALING_PORT, type SignalingMessage } from '../protocol/packets.ts';
+import { SIGNALING_PORT, type SignalingMessage } from '../protocol/signalingMessages.ts';
 import { NewcomerGate } from './newcomer.ts';
 import {
   FrameDecoder,

@@ -11,7 +11,8 @@
  * grip does nothing else there (`Movable.face`).
  */
 import * as THREE from 'three';
-import type { PlacementItem, Vec3Tuple } from '../protocol/packets.ts';
+import type { PlacementItem } from '../protocol/controlMessages.ts';
+import type { Vec3Tuple } from '../protocol/packets.ts';
 import type { SceneGizmos, ScreenButton } from '../scene/types.ts';
 import { drawThrough, LAYERS } from '../ui/layers.ts';
 import type { GizmoSign, Movable } from '../ui/movable.ts';

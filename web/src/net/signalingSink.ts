@@ -3,7 +3,7 @@
  * and the stream's end. The transport outlives a live update, so it only ever calls a sink, and each build
  * puts its own handlers there.
  */
-import type { SignalingMessage } from '../protocol/packets.ts';
+import type { SignalingMessage } from '../protocol/signalingMessages.ts';
 import type { CallerEvent } from './newcomer.ts';
 import type { SignalingEvents, SignalingRole } from './signaling.ts';
 

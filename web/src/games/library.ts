@@ -9,7 +9,7 @@
  * conclusions from the same two libraries.
  */
 
-import { GAME_LIBRARY_MAX_GAMES, GAME_NAME_MAX_LENGTH } from '../protocol/packets.ts';
+import { GAME_LIBRARY_MAX_GAMES, GAME_NAME_MAX_LENGTH } from '../protocol/controlMessages.ts';
 
 export interface GameEntry {
   appId: number;

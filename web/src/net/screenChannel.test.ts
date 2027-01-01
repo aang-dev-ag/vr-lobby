@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { isControlMessage, type ControlMessage } from '../protocol/packets.ts';
+import { isControlMessage, type ControlMessage } from '../protocol/controlMessages.ts';
 import { ScreenChannel, type FriendScreen, type SharedScreen } from './screenChannel.ts';
 
 function fakeConnection() {

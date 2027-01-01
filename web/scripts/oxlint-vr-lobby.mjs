@@ -37,7 +37,7 @@ export default {
             context.report({
               node,
               message:
-                'web/src production code must not import from tools/. Share contracts via protocol/schema.json and a Vitest parity test (see agents/memory/agent-world.md).',
+                'web/src production code must not import from tools/. Share contracts via the schemas in protocol/ and a Vitest parity test (see agents/memory/agent-world.md).',
             });
           }
         });
@@ -50,7 +50,7 @@ export default {
             context.report({
               node,
               message:
-                'web/src must stay decoupled from crates/ and sidecars/. Share wire formats via protocol/schema.json and protocol/test-vectors.json.',
+                'web/src must stay decoupled from crates/ and sidecars/. Share wire formats via the schemas in protocol/ and protocol/test-vectors.json.',
             });
           }
         });

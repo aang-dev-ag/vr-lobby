@@ -1,5 +1,6 @@
-//! vr-lobby Wire Protocol v1 — exact Rust counterpart to `web/src/protocol/packets.ts`
-//! and `protocol/schema.json`.
+//! The Rust side of what the players' pages say to each other (`protocol/README.md`): the avatar packet as in
+//! `web/src/protocol/packets.ts` and `protocol/schema.json`, and those of the JSON messages
+//! (`protocol/peer-messages.schema.json`) that the crates read.
 
 use std::f64::consts::FRAC_1_SQRT_2;
 
@@ -8,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::arkit52::ARKIT52_COUNT;
 
-pub const PROTOCOL_VERSION: u8 = 1;
+pub const PROTOCOL_VERSION: u8 = 2;
 pub const SIGNALING_PORT: u16 = 100;
 pub const SIGNALING_MAX_FRAME_BYTES: usize = 1_048_576;
 

@@ -1,5 +1,5 @@
 /** The gizmo wired to this room: what it moves, and what the two players tell each other about it. */
-import { PLACEMENT_MAX_ITEMS, type PlacementItem } from '../protocol/packets.ts';
+import { PLACEMENT_MAX_ITEMS, type PlacementItem } from '../protocol/controlMessages.ts';
 import { shares } from '../store/sharing.ts';
 import type { SceneGizmos } from '../scene/types.ts';
 import type { WorldEntity, WorldStore } from '../world/types.ts';

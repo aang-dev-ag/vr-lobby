@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isControlMessage } from '../protocol/packets.ts';
+import { isControlMessage } from '../protocol/controlMessages.ts';
 import {
   ConsoleFlow,
   carryOverChoices,
@@ -278,7 +278,8 @@ describe('game shelf control messages', () => {
   it('validates cartridge', () => {
     const ok = { type: 'cartridge', peer_id: 1, owner_peer_id: 0, app_id: 620, state: 'console', launch: true };
     expect(isControlMessage(ok)).toBe(true);
-    expect(isControlMessage({ ...ok, state: 'held', hand: 'left', launch: undefined })).toBe(true);
+    const { launch: _, ...held } = { ...ok, state: 'held', hand: 'left' };
+    expect(isControlMessage(held)).toBe(true);
     expect(isControlMessage({ ...ok, state: 'thrown' })).toBe(false);
     expect(isControlMessage({ ...ok, hand: 'foot' })).toBe(false);
     expect(isControlMessage({ ...ok, app_id: 1.5 })).toBe(false);

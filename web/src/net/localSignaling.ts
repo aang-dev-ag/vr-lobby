@@ -1,4 +1,4 @@
-import { isSignalingMessage, type SignalingMessage } from '../protocol/packets.ts';
+import { isSignalingMessage, type SignalingMessage } from '../protocol/signalingMessages.ts';
 import { NewcomerGate } from './newcomer.ts';
 import type { SignalingEvents, SignalingRole, SignalingTransport } from './signaling.ts';
 

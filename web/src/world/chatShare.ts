@@ -1,6 +1,11 @@
 import {
-  CHAT_WINDOW_MAX_CHARS, CHAT_WINDOW_MAX_LINES, CHAT_WINDOW_MAX_NAME, CHAT_WINDOW_MAX_TEXT, type ChatWindowLine, type ControlMessage,
-} from '../protocol/packets.ts';
+  CHAT_WINDOW_MAX_CHARS,
+  CHAT_WINDOW_MAX_LINES,
+  CHAT_WINDOW_MAX_NAME,
+  CHAT_WINDOW_MAX_TEXT,
+  type ChatWindowLine,
+  type ControlMessage,
+} from '../protocol/controlMessages.ts';
 import type { ChatMessage } from './agentChat.ts';
 
 type ChatWindowMessage = Extract<ControlMessage, { type: 'chat_window' }>;

@@ -46,12 +46,11 @@ import {
   AVATAR_FLAG_HAS_FACE,
   AVATAR_FLAG_HAS_HANDS,
   AVATAR_FLAG_SPEAKING,
-  GAME_ART_MAX_B64_LENGTH,
   encodeEyeGazeDeg,
   packBlinkFlags,
-  type ControlMessage,
   type WireHands,
 } from './protocol/packets.ts';
+import { GAME_ART_MAX_B64_LENGTH, type ControlMessage } from './protocol/controlMessages.ts';
 import { GameDesk, makeCoverThumbnail } from './games/gameDesk.ts';
 import {
   ConsoleFlow,

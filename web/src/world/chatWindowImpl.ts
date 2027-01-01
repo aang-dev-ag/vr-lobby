@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CHAT_WINDOW_COLS, CHAT_WINDOW_ROWS, type ChatWindowLine } from '../protocol/packets.ts';
+import { CHAT_WINDOW_COLS, CHAT_WINDOW_ROWS, type ChatWindowLine } from '../protocol/controlMessages.ts';
 import { Transcript, Window, type BarButton, type TranscriptLine, type UiContent } from '../ui/elements.ts';
 import { SPACE, TYPE } from '../ui/theme.ts';
 import { TRANSCRIPT_ROW_PX } from '../ui/transcript.ts';

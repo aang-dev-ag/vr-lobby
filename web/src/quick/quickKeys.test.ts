@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fieldTarget, keyboardTarget, type FieldElement, type Keys, type RemoteKeyboard, type TextTarget } from '../audio/dictation.ts';
 import { createFieldInput, fieldKeys } from '../persona/field.ts';
 import type { KeyStroke } from '../protocol/keys.ts';
-import { isPanelMessage } from '../protocol/panel.ts';
+import { isControlMessage } from '../protocol/controlMessages.ts';
 import { createEditHistory, pressOnText, sentenceStart, type EditState } from './editKeys.ts';
 import { createQuickKeys, type QuickSources } from './quickKeys.ts';
 
@@ -228,9 +228,9 @@ describe('where the quick actions go', () => {
 describe('the friend’s field', () => {
   const message = (input: unknown) => ({ type: 'panel_input', peer_id: 1, screen_id: 's1', input });
   it('takes keys, but never the owner’s clipboard', () => {
-    expect(isPanelMessage(message({ kind: 'sentence' }))).toBe(true);
-    expect(isPanelMessage(message({ kind: 'key', key: 'left', shift: true }))).toBe(true);
-    expect(isPanelMessage(message({ kind: 'key', key: 'v', ctrl: true }))).toBe(false);
-    expect(isPanelMessage(message({ kind: 'key', key: 'f4' }))).toBe(false);
+    expect(isControlMessage(message({ kind: 'sentence' }))).toBe(true);
+    expect(isControlMessage(message({ kind: 'key', key: 'left', shift: true }))).toBe(true);
+    expect(isControlMessage(message({ kind: 'key', key: 'v', ctrl: true }))).toBe(false);
+    expect(isControlMessage(message({ kind: 'key', key: 'f4' }))).toBe(false);
   });
 });

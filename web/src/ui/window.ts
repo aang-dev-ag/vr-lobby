@@ -1,6 +1,6 @@
 import type { SoundLevel } from './soundOptions.ts';
 import * as THREE from 'three';
-import type { Placement } from '../protocol/packets.ts';
+import type { Placement } from '../protocol/controlMessages.ts';
 import { openSpot } from '../scene/openSpot.ts';
 import { drawOps, type Ctx2D } from './draw.ts';
 import { asGuest, type GuestInput } from './guest.ts';

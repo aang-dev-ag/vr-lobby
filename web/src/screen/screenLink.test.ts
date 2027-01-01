@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ControlMessage } from '../protocol/packets.ts';
+import type { ControlMessage } from '../protocol/controlMessages.ts';
 import type { ScreenHit } from '../scene/lobbyScene.ts';
 import { createScreenLink } from './screenLink.ts';
 

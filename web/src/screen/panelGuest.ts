@@ -9,7 +9,7 @@
 import type { Keys, TextTarget } from '../audio/dictation.ts';
 import type { FieldInput } from '../persona/field.ts';
 import type { Edit } from '../protocol/keys.ts';
-import type { ControlMessage } from '../protocol/packets.ts';
+import type { ControlMessage } from '../protocol/controlMessages.ts';
 import { isPointerInput, PANEL_TEXT_MAX, type PanelInput } from '../protocol/panel.ts';
 import type { LobbyScene, ScreenHit } from '../scene/lobbyScene.ts';
 import type { SharedElements } from '../ui/share.ts';

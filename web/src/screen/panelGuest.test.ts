@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createFieldInput, type FieldInput } from '../persona/field.ts';
-import { isControlMessage, type ControlMessage } from '../protocol/packets.ts';
+import { isControlMessage, type ControlMessage } from '../protocol/controlMessages.ts';
 import { Button, Field, ownerOnly, Window, type UiContent } from '../ui/elements.ts';
 import { SharedElements } from '../ui/share.ts';
 import { roughMeasure } from '../ui/fonts.ts';

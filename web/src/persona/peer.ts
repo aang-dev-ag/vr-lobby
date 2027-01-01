@@ -2,7 +2,7 @@
  * The two pages' talk about personas (docs/PERSONAS.md §5): JSON messages in chunks over the one
  * control message `persona`, and nothing of the other side's is taken before it proved its key.
  */
-import { PERSONA_CHUNK_CHARS } from '../protocol/packets.ts';
+import { PERSONA_CHUNK_CHARS } from '../protocol/controlMessages.ts';
 import { createPacer, PaceError, type Line, type Pace, type Pacer } from './paced.ts';
 import { proofText, personId, verifyProof, base64url, type PersonKey } from './identity.ts';
 import { isObject, type PeerMessage } from './types.ts';

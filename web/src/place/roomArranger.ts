@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { ChangeBoard } from '../changes/board.ts';
 import { BOARD_BOUNDS, SUMMARY_BOARD_BOUNDS, SUMMARY_PLACEMENT_KEY } from '../changes/boardBounds.ts';
 import { DESK_BOUNDS, DESK_PIVOT, type GameDesk } from '../games/gameDesk.ts';
-import type { ControlMessage, PlacementItem } from '../protocol/packets.ts';
+import type { ControlMessage, PlacementItem } from '../protocol/controlMessages.ts';
 import type { LobbyScene } from '../scene/lobbyScene.ts';
 import type { Movable } from '../ui/movable.ts';
 import type { StandingBoard } from '../ui/standingBoard.ts';

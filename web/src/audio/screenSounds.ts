@@ -4,7 +4,7 @@
  * (audio/pcSound.ts).
  */
 import { echoDuck, echoTailMs, LOOK_MS, PcSoundTurn, pcSoundLine, pcSoundReport, pcSoundTrouble, QUIET_MS, TAIL_MS, type AtStore, type EchoPath, type PcSoundState } from './pcSound.ts';
-import type { PcSoundClaim } from '../protocol/packets.ts';
+import type { PcSoundClaim } from '../protocol/controlMessages.ts';
 import { roomPlaying } from '../ui/roomPlaying.ts';
 import { ScreenSound, type SoundingScreen } from './screenSound.ts';
 import { ScreenSoundSend, splitScreenSound, type SoundOf } from './screenSoundSend.ts';

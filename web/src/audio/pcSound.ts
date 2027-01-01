@@ -7,7 +7,7 @@
  * Who it is, both pages work out from the same two claims.
  */
 
-import { MAX_PC_SOUND_AT as MAX_AT, type PcSoundClaim } from '../protocol/packets.ts';
+import { MAX_PC_SOUND_AT as MAX_AT, type PcSoundClaim } from '../protocol/controlMessages.ts';
 
 /**
  * Whether this page's PC is the one heard. Of two that want it, the one whose player chose last; chosen in the
