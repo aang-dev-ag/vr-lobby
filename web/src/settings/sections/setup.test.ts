@@ -27,7 +27,7 @@ describe('the bridge on the Setup tab', () => {
 });
 
 describe('the line that says what a changed setting waits for', () => {
-  const model = (note: string, problem = ''): ConfigModel => ({ services: { list: [], friend: null, open: null }, layout: { version: 1, wrist: 'quick' }, section: 'setup', settings: [], editing: null, problem, note, query: '' });
+  const model = (note: string, problem = ''): ConfigModel => ({ services: { list: [], friend: null, open: null }, layout: { wrist: 'quick' }, section: 'setup', settings: [], editing: null, problem, note, query: '' });
   const actions = {} as ConfigActions;
 
   /** The lines at the top of the menu, under its search field. */

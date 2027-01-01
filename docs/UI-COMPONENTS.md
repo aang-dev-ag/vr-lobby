@@ -75,6 +75,7 @@ own code only.
 |---|---|
 | `paintButton` (`status`, `arrow`, `dim`), `paintTab` (`icon`, `edge`), `paintPanel` ([paint.ts](../web/src/ui/paint.ts)) | A thing to do, tabs and one-of-several choices, the background |
 | `paintSwitchRow`, `paintStatusPill`, `paintTile`, `paintPicture` (all of a picture, fitted), `paintTitleStrip`, `paintLine` ([controls.ts](../web/src/ui/controls.ts)) | A card with a switch, a line with a coloured dot, a tile with a picture, a title to take hold of, headings and notes |
+| `paintSliderRow`, and for an editor `paintHandle`, `paintOutline`, `paintDropMark` ([controls.ts](../web/src/ui/controls.ts)) | A card with a slider, what a thing is taken hold of by, the line round the chosen one, where a held one would go |
 | `paintIcon` ([icons.ts](../web/src/ui/icons.ts)) | The signs on tabs |
 | `paintValueRows`, `paintGraphs`, `paintFindings`, `paintEmpty` ([readout.ts](../web/src/ui/readout.ts)) | Numbers, lines over time, what is wrong |
 

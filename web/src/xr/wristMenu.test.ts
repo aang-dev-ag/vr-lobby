@@ -6,7 +6,7 @@ import { isControlMessage, type QuatTuple, type Vec3Tuple } from '../protocol/pa
 import type { HandPose } from './hands.ts';
 import { fullMenuState, menuState, settingsMenu } from './menu/menuState.testhelper.ts';
 import { INITIAL_UI, MENU_H, MENU_W, layoutMenu, viewRect, widgetAt, type MenuUi } from './menu/pages.ts';
-import { TAB_PAGES, type MenuState, type MenuTarget, type MenuView } from './menu/types.ts';
+import { TAB_PAGES, type OwnMenu, type OwnPart, type MenuState, type MenuTarget, type MenuView } from './menu/types.ts';
 import { widgetKey, type Widget } from './menu/widgets.ts';
 import { menuPanel, migratePinnedViews, pressMenu, type MenuActions } from './menu/wiring.ts';
 import { WristMenu, backTurnedToFace } from './wristMenu.ts';
@@ -28,6 +28,33 @@ describe('backdrops', () => {
 /** The menu of a player who has every setting in it, on each kind of its Settings page. */
 const SETTINGS_STATES = (['first', 'tab', 'found', 'searching', 'nothing'] as const).map((where) => menuState({ settings: settingsMenu(where) }));
 
+/** A menu of the player's own with every kind of thing on it, in every width, and one that is not there. */
+const OWN: OwnMenu = {
+  tabs: [
+    {
+      id: 't0',
+      label: 'All',
+      parts: [
+        { id: 'p0', width: 'half', kind: 'settings', label: 'All settings' },
+        { id: 'p1', width: 'half', kind: 'find', label: 'Find' },
+        { id: 'p2', width: 'full', kind: 'heading', text: 'Hear' },
+        ...settingsMenu('tab').rows.flatMap((row, i): OwnPart[] => (row.kind === 'heading' ? [] : (row.kind === 'text' ? (['full'] as const) : (['full', 'half', 'third'] as const)).map((width) => ({ id: `r${i}${width}`, width, kind: 'setting' as const, row: 'key' in row ? { ...row, key: `${width}.${row.key}` } : row })))),
+        { id: 'p3', width: 'third', kind: 'space' },
+        { id: 'p4', width: 'third', kind: 'missing', label: 'Gone' },
+        { id: 'p5', width: 'full', kind: 'list', label: 'Games', rows: Array.from({ length: 7 }, (_, i) => ({ kind: 'toggle' as const, key: `games.saved.g${i}`, label: `Game ${i}`, on: false })) },
+      ],
+    },
+    { id: 't1', label: 'Clipboard', parts: [{ id: 'c', width: 'full', kind: 'page', page: 'clipboard', label: 'Clipboard' }] },
+    ...Array.from({ length: 5 }, (_, i) => ({ id: `e${i}`, label: `Empty ${i}`, parts: [] })),
+  ],
+  dock: [
+    { id: 'd0', width: 'half', kind: 'mic' },
+    { id: 'd1', width: 'full', kind: 'talk' },
+    { id: 'd2', width: 'half', kind: 'page', page: 'agent', label: 'Personas' },
+  ],
+  problem: '',
+};
+
 /** Every page in every one of its states, with all that can be on it. */
 function everyLayout(): Array<{ name: string; view: MenuView; widgets: Widget[] }> {
   const out: Array<{ name: string; view: MenuView; widgets: Widget[] }> = [];
@@ -48,11 +75,14 @@ function everyLayout(): Array<{ name: string; view: MenuView; widgets: Widget[] 
     { settingsPage: 1 },
     { settingsPage: 2 },
     { settingsPage: 3 },
+    { ownTab: 1 },
+    { ownTab: 2 },
+    { ownSettings: true },
   ];
   for (const inside of insides) {
     for (const view of VIEWS) {
       for (const page of view === 'menu' ? [...TAB_PAGES, 'status' as const] : [view]) {
-        for (const state of [menuState(), fullMenuState(), ...SETTINGS_STATES]) {
+        for (const state of [menuState(), fullMenuState(), ...SETTINGS_STATES, menuState({ own: OWN }), { ...fullMenuState(), own: OWN, settings: settingsMenu('tab') }]) {
           out.push({ name: `${view}/${page} ${JSON.stringify(inside)}`, view, widgets: layout(view, state, { ...inside, page }) });
         }
       }
@@ -280,6 +310,35 @@ describe('wrist menu layout', () => {
   });
 });
 
+describe('a menu of the player’s own', () => {
+  const state = menuState({ own: OWN });
+
+  it('has their tabs and their bar in place of the room’s, and says nothing of what is gone', () => {
+    const found = layout('menu', state);
+    expect(targets(found).filter((t) => t.startsWith('own_tab:'))).toHaveLength(7);
+    // The status line, and the page that stands in the bar.
+    expect(targets(found).filter((t) => t.startsWith('tab:'))).toEqual(['tab:status', 'tab:agent']);
+    expect(targets(found)).toEqual(expect.arrayContaining(['pull:menu', 'mic', 'talk_to_agent', 'config', 'config_search']));
+    for (let page = 0; page < 12; page++) expect(layout('menu', state, { settingsPage: page }).some((w) => w.kind === 'button' && w.label === 'Gone')).toBe(false);
+  });
+
+  it('puts halves and thirds side by side', () => {
+    const [all, find] = (['config', 'config_search'] as const).map((t) => layout('menu', state).find((w) => w.target === t)!.rect);
+    expect(all!.y).toBe(find!.y);
+    expect(all!.x).toBeLessThan(find!.x);
+  });
+
+  it('shows a page whole where it is alone on a tab, and opens one over the tabs with a way back', () => {
+    expect(targets(layout('menu', state, { ownTab: 1 }))).toContain('clipboard_tab:pictures');
+    const opened = targets(layout('menu', state, { page: 'status' }));
+    expect(opened).toContain('tab:quick');
+    expect(opened).toContain('diag_tab:fix');
+    const settings = targets(layout('menu', { ...state, settings: settingsMenu('first') }, { ownSettings: true }));
+    expect(settings).toContain('tab:quick');
+    expect(settings).toContain('cfg:tab:sound');
+  });
+});
+
 describe('what a press on the menu does', () => {
   it('goes to the app by its kind', () => {
     const calls: string[] = [];
@@ -482,6 +541,26 @@ describe('wrist menu in use', () => {
     menu.press();
     menu.release();
     expect(pressed).toEqual(['clipboard_paste:h0']);
+    menu.dispose();
+  });
+
+  it('has sliders that follow the pointer a step at a time, and tabs of its own', () => {
+    const pressed: MenuTarget[] = [];
+    const volume = { kind: 'number' as const, key: 'sound.v', label: 'Volume', shown: '50 %', down: '40', up: '60', range: { value: 50, min: 0, max: 100, step: 10 } };
+    const own: OwnMenu = { tabs: [{ id: 'a', label: 'A', parts: [{ id: 'v', width: 'full', kind: 'setting', row: volume }] }, { id: 'b', label: 'B', parts: [] }], dock: [], problem: '' };
+    const { menu, press } = open(menuState({ own }), pressed);
+    const { rect } = layout('menu', menuState({ own })).find((w) => w.target === 'slide:sound.v')!;
+    const at = (frac: number): void => menu.pointAtView('menu', { u: (rect.x + rect.w * frac) / MENU_W, v: (rect.y + rect.h / 2) / MENU_H });
+    at(0.5);
+    menu.press();
+    at(0.52);
+    expect(pressed).toEqual([]);
+    at(1);
+    menu.release();
+    expect(pressed).toEqual(['set:sound.v=100']);
+    press('own_tab:1');
+    expect(menu.targetPosition('slide:sound.v')).toBeNull();
+    expect(pressed).toHaveLength(1);
     menu.dispose();
   });
 

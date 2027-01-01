@@ -41,9 +41,9 @@ function element(option: ThingOption, actions: MenuActions): UiElement {
   if (option.kind === 'note') return Label(option.label);
   if (option.kind === 'menu') return { ...Button(`${option.label} ›`, () => actions.open(option.id)), key: option.id } as UiElement;
   if (option.kind === 'button') {
-    const { press, closes } = option;
+    const { press, closes, on, icon } = option;
     const pressed = press && closes ? () => (press(), actions.close()) : press;
-    return { ...Button(option.label, pressed, option.style), key: option.id } as UiElement;
+    return { ...Button(option.label, pressed, option.style), key: option.id, ...(on ? { on } : {}), ...(icon ? { icon } : {}) } as UiElement;
   }
   if (option.kind === 'toggle') return { ...Toggle(option.label, option.value, option.set), key: option.id } as UiElement;
   return {

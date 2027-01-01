@@ -6,29 +6,45 @@
  */
 import { BODY_BOTTOM, BODY_Y, GAP, INNER_W, PAD, button, cell, clampPage, note, pager, row } from './cells.ts';
 import type { MenuTarget, SettingRow, SettingsMenu } from './types.ts';
-import type { Widget } from './widgets.ts';
+import type { Rect, Widget } from './widgets.ts';
 
-const ROW_H = 80;
-const ROW_GAP = 8;
-const HEADING_H = 30;
+export const ROW_H = 80;
+/** Between one line and the next. */
+export const CELL_GAP = 8;
+const ROW_GAP = CELL_GAP;
+export const HEADING_H = 30;
 const LABEL_H = 34;
 const CELL_H = 68;
-const PAGER_H = 64;
+export const PAGER_H = 64;
 /** A choice with more options than fit in so many lines goes on as a further row. */
 const CHOICE_LINES = 4;
 const STEP_W = 110;
+/** In less than a whole line, − and + are this wide. */
+const STEP_NARROW_W = 68;
+/** Less than this between them leaves no room for a slider. */
+const SLIDER_MIN_W = 200;
+/** A letter of an option is about so wide, and the option keeps so much round its name. */
+const LETTER_W = 17;
+const OPTION_PAD = 24;
 /** A short button at the right of a line that is only read. */
 const SIDE_W = 84;
 /** Sub-tabs side by side; more go on in a further line. */
 const SUBS_PER_LINE = 4;
 
 /** Something of a page with its height, placed once it is known where. */
-interface Block {
+export interface Block {
   h: number;
   /** A heading stays with what follows it. */
   heading?: true;
   at: (y: number) => Widget[];
 }
+
+/** Where across the menu something is laid out. */
+export interface Span {
+  x: number;
+  w: number;
+}
+const LINE: Span = { x: PAD, w: INNER_W };
 
 /** How many options stand side by side: fewer where their names are long. */
 function perLine(options: ReadonlyArray<{ name: string }>): number {
@@ -37,8 +53,18 @@ function perLine(options: ReadonlyArray<{ name: string }>): number {
   return options.length <= 4 && longest <= 12 ? options.length : 3;
 }
 
-function choiceBlocks(setting: Extract<SettingRow, { kind: 'choice' }>): Block[] {
+/** A choice without room for its options side by side: pressed, it goes on to the next. */
+function nextChoice(setting: Extract<SettingRow, { kind: 'choice' }>, span: Span): Block[] {
+  const { options } = setting;
+  const now = options.findIndex((o) => o.value === setting.value);
+  const next = options[(now + 1) % Math.max(1, options.length)];
+  return [{ h: ROW_H, at: (y) => [button({ ...span, y, h: ROW_H }, next ? `set:${setting.key}=${next.value}` : null, setting.label, { status: options[now]?.name ?? 'Press to choose', arrow: true })] }];
+}
+
+function choiceBlocks(setting: Extract<SettingRow, { kind: 'choice' }>, span: Span): Block[] {
   const per = perLine(setting.options);
+  const longest = setting.options.reduce((max, o) => Math.max(max, o.name.length), 0);
+  if (span.w < INNER_W / 1.5 && (setting.options.length > per || span.w / per < longest * LETTER_W + OPTION_PAD)) return nextChoice(setting, span);
   const each = per * CHOICE_LINES;
   const blocks: Block[] = [];
   for (let from = 0; from < setting.options.length || from === 0; from += each) {
@@ -48,10 +74,10 @@ function choiceBlocks(setting: Extract<SettingRow, { kind: 'choice' }>): Block[]
     blocks.push({
       h: LABEL_H + lines * (CELL_H + ROW_GAP) - ROW_GAP,
       at: (y) => [
-        { kind: 'text', style: 'body', text: label, rect: row(y, LABEL_H - 4) },
+        { kind: 'text', style: 'body', text: label, rect: { ...span, y, h: LABEL_H - 4 } },
         ...options.map((option, i): Widget => ({
           kind: 'choice',
-          rect: cell(i % per, per, y + LABEL_H + Math.floor(i / per) * (CELL_H + ROW_GAP), CELL_H),
+          rect: cell(i % per, per, y + LABEL_H + Math.floor(i / per) * (CELL_H + ROW_GAP), CELL_H, span.x, span.w),
           target: `set:${setting.key}=${option.value}`,
           label: option.name,
           selected: option.value === setting.value,
@@ -63,41 +89,47 @@ function choiceBlocks(setting: Extract<SettingRow, { kind: 'choice' }>): Block[]
   return blocks;
 }
 
-function blocksOf(setting: SettingRow): Block[] {
+/** A number: a slider to pull along, and − and + for a step at a time. */
+function numberWidgets(setting: Extract<SettingRow, { kind: 'number' }>, r: Rect): Widget[] {
+  const stepW = r.w < INNER_W ? STEP_NARROW_W : STEP_W;
+  const wide = r.w - 2 * (stepW + GAP);
+  const step = (x: number, to: string | null, sign: string): Widget => button({ x, y: r.y, w: stepW, h: r.h }, to === null ? null : `set:${setting.key}=${to}`, sign, { center: true, dim: to === null });
+  const middle: Rect = { ...r, x: r.x + stepW + GAP, w: wide };
+  return [
+    step(r.x, setting.down, '−'),
+    wide < SLIDER_MIN_W
+      ? button(middle, null, setting.label, { status: setting.shown, center: true })
+      : { kind: 'slider', rect: middle, target: `slide:${setting.key}`, label: setting.label, shown: setting.shown, range: setting.range },
+    step(r.x + stepW + 2 * GAP + wide, setting.up, '+'),
+  ];
+}
+
+/** A setting as it is laid out `span` across: the whole line where it is not said. */
+export function blocksOf(setting: SettingRow, span: Span = LINE): Block[] {
+  const row = (y: number, h: number) => ({ ...span, y, h });
   switch (setting.kind) {
     case 'heading':
       return [{ h: HEADING_H, heading: true, at: (y) => [{ kind: 'text', style: 'heading', text: setting.text, rect: row(y, HEADING_H) }] }];
     case 'toggle':
       return [{ h: ROW_H, at: (y) => [{ kind: 'toggle', rect: row(y, ROW_H), target: `set:${setting.key}=${setting.on ? 'off' : 'on'}`, label: setting.label, status: setting.note ?? (setting.on ? 'On' : 'Off'), on: setting.on }] }];
     case 'choice':
-      return choiceBlocks(setting);
-    case 'number': {
-      const wide = INNER_W - 2 * (STEP_W + GAP);
-      const step = (x: number, to: string | null, sign: string): Widget => button({ x, y: 0, w: STEP_W, h: ROW_H }, to === null ? null : `set:${setting.key}=${to}`, sign, { center: true, dim: to === null });
-      return [
-        {
-          h: ROW_H,
-          at: (y) => [
-            button({ x: PAD, y, w: wide, h: ROW_H }, null, setting.label, { status: setting.shown }),
-            ...[step(PAD + wide + GAP, setting.down, '−'), step(PAD + wide + 2 * GAP + STEP_W, setting.up, '+')].map((w) => ({ ...w, rect: { ...w.rect, y } })),
-          ],
-        },
-      ];
-    }
+      return choiceBlocks(setting, span);
+    case 'number':
+      return [{ h: ROW_H, at: (y) => numberWidgets(setting, row(y, ROW_H)) }];
     case 'text':
       // Pressed, it is typed or dictated into; pressed again, what was typed is kept.
       return [{ h: ROW_H, at: (y) => [button(row(y, ROW_H), setting.typing ? 'cfg:done' : `cfg:edit:${setting.key}`, setting.label, { status: setting.typing ? `${setting.value}▍  hold Talk and say it, then press here` : setting.value || 'Press to write', tone: setting.typing ? 'on' : 'plain' })] }];
     case 'action':
-      return [{ h: ROW_H, at: (y) => [button(row(y, ROW_H), `set:${setting.key}=run`, setting.label, { status: setting.note ?? setting.button, arrow: true })] }];
+      return [{ h: ROW_H, at: (y) => [button(row(y, ROW_H), `set:${setting.key}=run`, setting.label, { status: setting.note ?? (setting.button === setting.label ? '' : setting.button), arrow: true })] }];
     default: {
       const side = setting.side ?? [];
-      const wide = INNER_W - side.length * (SIDE_W + GAP);
+      const wide = span.w - side.length * (SIDE_W + GAP);
       return [
         {
           h: ROW_H,
           at: (y) => [
-            button({ x: PAD, y, w: wide, h: ROW_H }, null, setting.label, { status: setting.value, dim: side.length === 0 }),
-            ...side.map((s, i) => button({ x: PAD + wide + GAP + i * (SIDE_W + GAP), y, w: SIDE_W, h: ROW_H }, `set:${s.key}=run`, s.label, { center: true })),
+            button({ x: span.x, y, w: wide, h: ROW_H }, null, setting.label, { status: setting.value, dim: side.length === 0 }),
+            ...side.map((s, i) => button({ x: span.x + wide + GAP + i * (SIDE_W + GAP), y, w: SIDE_W, h: ROW_H }, `set:${s.key}=run`, s.label, { center: true })),
           ],
         },
       ];
@@ -106,8 +138,8 @@ function blocksOf(setting: SettingRow): Block[] {
 }
 
 /** The blocks by page: as many as fit in `room`, a heading never last. */
-function paged(blocks: readonly Block[], room: number): Block[][] {
-  const pages: Block[][] = [[]];
+export function paged<B extends Block>(blocks: readonly B[], room: number): B[][] {
+  const pages: B[][] = [[]];
   let used = 0;
   blocks.forEach((block, i) => {
     const page = pages.at(-1)!;
@@ -155,7 +187,7 @@ export function settingsPage(menu: SettingsMenu, wanted: number): Widget[] {
   }
   const rows: readonly SettingRow[] = !found && !menu.tab && menu.rows.length > 0 ? [{ kind: 'heading', text: 'At hand' }, ...menu.rows] : menu.rows;
   if (found && !menu.searching && rows.length === 0) out.push(note(y + 8, `Nothing found for “${menu.query.trim()}”: say it in other words`));
-  const blocks = rows.flatMap(blocksOf);
+  const blocks = rows.flatMap((row) => blocksOf(row));
   const whole = paged(blocks, BODY_BOTTOM - y);
   // More than fits: the pages are shorter by the row that turns them.
   const pages = whole.length > 1 ? paged(blocks, BODY_BOTTOM - y - PAGER_H - GAP) : whole;

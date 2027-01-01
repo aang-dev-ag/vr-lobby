@@ -140,7 +140,7 @@ function stack(p: Pass, children: readonly UiElement[], x: number, y: number, w:
 function naturalWidth(p: Pass, el: UiElement): number | undefined {
   switch (el.type) {
     case 'Button':
-      return Math.max(BUTTON_MIN_W, p.measure(el.label, TYPE.button) + 72);
+      return el.icon ? SPACE.button : Math.max(BUTTON_MIN_W, p.measure(el.label, TYPE.button) + 72);
     case 'Badge':
       return p.measure(el.text, TYPE.label) + 40;
     case 'Label':
@@ -156,7 +156,13 @@ function naturalWidth(p: Pass, el: UiElement): number | undefined {
 
 function rowWidths(p: Pass, children: readonly UiElement[], inner: number): number[] {
   // Buttons side by side are equally wide: they are a choice.
-  if (children.every((c) => c.type === 'Button')) return children.map(() => inner / children.length);
+  const square = (c: UiElement): boolean => c.type === 'Button' && c.icon !== undefined;
+  if (children.every((c) => c.type === 'Button')) {
+    // Those with a sign are as wide as they are high, and the rest share what is left.
+    const signs = children.filter(square).length;
+    if (signs > 0 && signs < children.length) return children.map((c) => (square(c) ? SPACE.button : (inner - signs * SPACE.button) / (children.length - signs)));
+    return children.map(() => inner / children.length);
+  }
   const natural = children.map((c) => naturalWidth(p, c));
   const fixed = natural.reduce<number>((sum, n) => sum + (n ?? 0), 0);
   const flexible = natural.filter((n) => n === undefined).length;
@@ -235,6 +241,10 @@ function button(p: Pass, el: Extract<UiElement, { type: 'Button' }>, x: number, 
   const region = hit(p, { x, y, w, h, ...keyed(el), ...owned(el), ...(el.press ? { press: el.press } : {}) });
   const fill = CONTROL_FILL[el.on ? 'on' : el.style === 'normal' ? 'plain' : el.style];
   box(p, x, y, w, h, SPACE.radius, fill, region);
+  if (el.icon) {
+    p.ops.push({ op: 'icon', x: x + (w - ICON) / 2, y: y + (h - ICON) / 2, size: ICON, icon: el.icon, color: el.press ? PALETTE.ink : PALETTE.muted });
+    return h;
+  }
   const label = (el.cut === 'middle' ? fitEnds : fitText)(el.label, TYPE.button, w - 32, p.measure);
   text(p, x + w / 2, y + h / 2 + 1, label, TYPE.button, el.press ? PALETTE.ink : PALETTE.muted, 'center');
   return h;

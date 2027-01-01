@@ -18,7 +18,7 @@ const SETTINGS: Setting[] = [
   { key: 'speech.stt', section: 'setup', group: 'In use', label: 'Speech to text', hidden: true, kind: 'toggle', get: () => true, set: () => {} },
   { key: 'services.mine.stt.a.share', section: 'setup', group: 'Sharing', label: 'Share Whisper', service: 'mine.stt.a', kind: 'toggle', get: () => false, set: () => {} },
 ];
-const ONE: MenuLayout = { version: 1, wrist: 'all' };
+const ONE: MenuLayout = { wrist: 'all' };
 const model = (more: Partial<ConfigModel> = {}): ConfigModel => ({
   services: { list: [{ ref: 'mine.stt.a', name: 'Whisper' }] as unknown as ConfigModel['services']['list'], open: null, friend: null },
   layout: ONE,
@@ -45,7 +45,7 @@ describe('the settings as the wrist menu has them', () => {
     expect(sound.rows.map((r) => (r.kind === 'heading' ? r.text : r.kind === 'info' ? r.label : r.key))).toEqual(['Your voice', 'sound.microphone', 'What you hear', 'sound.friend_volume']);
     expect(sound.rows[3]).toMatchObject({ kind: 'choice', value: '100', options: [{ value: '50', name: '50%' }, { value: '100', name: '100%' }] });
     // A number says what a step either way makes of it, and nothing where it ends.
-    expect(wristSettings(model(), 'moving').rows[1]).toEqual({ kind: 'number', key: 'comfort.height_cm', label: 'Your height', shown: '170 cm', down: '169', up: '171' });
+    expect(wristSettings(model(), 'moving').rows[1]).toEqual({ kind: 'number', key: 'comfort.height_cm', label: 'Your height', shown: '170 cm', down: '169', up: '171', range: { value: 170, min: 100, max: 171, step: 1 } });
     state.height = 171;
     expect(wristSettings(model(), 'moving').rows[1]).toMatchObject({ down: '170', up: null });
     state.height = 170;
@@ -109,13 +109,13 @@ describe('the settings as the wrist menu has them', () => {
 
   it('has the buttons beside a line that is only read at its right, and not as rows', () => {
     const settings: Setting[] = [
-      { key: 'layout.item.0', section: 'layout', group: 'On this page', label: '1. All of Sound', kind: 'info', get: () => '9 settings' },
-      { key: 'layout.up.0', section: 'layout', group: 'On this page', label: 'Up', beside: 'layout.item.0', kind: 'action', button: () => '▲', run: () => {} },
-      { key: 'layout.off.0', section: 'layout', group: 'On this page', label: 'Off', beside: 'layout.item.0', kind: 'action', button: () => '×', run: () => {} },
+      { key: 'pc.item.0', section: 'setup', group: 'Bridge', label: '1. All of Sound', kind: 'info', get: () => '9 settings' },
+      { key: 'pc.up.0', section: 'setup', group: 'Bridge', label: 'Up', beside: 'pc.item.0', kind: 'action', button: () => '▲', run: () => {} },
+      { key: 'pc.off.0', section: 'setup', group: 'Bridge', label: 'Off', beside: 'pc.item.0', kind: 'action', button: () => '×', run: () => {} },
     ];
-    expect(wristSettings(model({ settings }), 'layout').rows).toEqual([
-      { kind: 'heading', text: 'On this page' },
-      { kind: 'info', label: '1. All of Sound', value: '9 settings', side: [{ key: 'layout.up.0', label: '▲' }, { key: 'layout.off.0', label: '×' }] },
+    expect(wristSettings(model({ settings }), 'setup').rows).toEqual([
+      { kind: 'heading', text: 'Bridge' },
+      { kind: 'info', label: '1. All of Sound', value: '9 settings', side: [{ key: 'pc.up.0', label: '▲' }, { key: 'pc.off.0', label: '×' }] },
     ]);
   });
 });

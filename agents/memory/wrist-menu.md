@@ -21,6 +21,8 @@ Since 2026-12-30 (player's request: the menu was too cramped): the wrist holds *
 else is in one large config window. Both are made from the config map, [docs/CONFIG.md](../../docs/CONFIG.md)
 (`web/src/settings/`). A new setting goes into the map, not into a page of the wrist menu.
 
+This is Default; a player's own menu holds what they put on it (below).
+
 | Where | Holds |
 |---|---|
 | Home (page id `quick`) | *All settings*, *Find a setting*, and the settings marked `quick` (at most 6 switches fit) |
@@ -77,36 +79,27 @@ rows with `wrap`, so the layout does it at every width, also while the corner is
 Unverified on a headset: pulling the corner in VR, and whether painting the largest canvas (about twice the one it
 opens with) on a changed setting costs a frame. Checked by tests and by pictures of the window at four widths.
 
-## Each player arranges their own menu (2026-12-31, player's request)
+## Each player's own menus and the menu editor (2027-01-01, player's request)
 
-The player does not want settings on the wrist and then other settings in a window that pops up beside it: "it
-should just be one menu that has all the settings… it doesn't need to be a second window that's separate"; sub-pages
-within the wrist menu are fine. The friend may want it otherwise. So the arrangement is a document per player in the
-browser's store ([docs/MENU-LAYOUT.md](../../docs/MENU-LAYOUT.md), `settings/menuLayout.ts`), chosen with
-`menu.arrangement`: `split` (Home page plus the window; still the default, see below), `one` (every setting inside
-the wrist menu, `wrist: 'all'`), or `mine` (their document, written by an agent to `menu.document`).
+A player said the menu was slow for getting exactly what they want, and asked for an editor in VR: pull the menu off,
+press its gizmo, pick a menu or press its pencil. Their decisions: Default cannot be edited; one menu of their own to
+begin with; a plus for more, from a copy or empty; an × on each in the editor. It replaced the Layout tab, the menu
+builder made of settings (2026-12-31). What there is and the format: [docs/MENU-LAYOUT.md](../../docs/MENU-LAYOUT.md).
 
-- With `one`, `MenuState.settings` is set and the first page is *Settings* (`menu/settingsPage.ts`): search, tabs as
-  pages of the same menu (`cfg:tab:<id>`, `cfg:back`), paged with `cfg_page:*`. The data is `settings/wristSettings.ts`,
-  kept by the door (`configDoor.ts` `wrist`), which also holds the search and the field being typed into, so
-  dictation reaches them as it does the window's (`settings.typing()`).
-- *Find a setting* is the same target, `config_search`: `settings.search()` starts the wrist's search for such a
-  player and opens the window for the other.
-- A new setting needs nothing: it is in the room's tabs, under *More* in a player's own, and a row on the wrist.
-- The window's tabs are `arrange()`, not `SECTIONS`; `ConfigModel.section` is a tab id (`settings/menuModel.ts`).
-- I first read "one place" as the window opened from the wrist; that was wrong and was on `main` for a short time.
-- The default is still `split` because none of this is tried on a headset. The player who asked has to choose
-  *One place* (Layout, Look), or tell their Assistant. Ask before making `one` the default for both.
-- `main.ts` is two code lines under its limit (3279): the wrist's settings cost one line there.
+- `MenuState.own` is the player's menu (`settings/profileView.ts`); null is Default, drawn by the code it always had.
+  Both share `menu/voiceButtons.ts` and the rows of `menu/settingsPage.ts`.
+- `menu/ownPage.ts` draws it on the wrist and in the editor. The editor passes `handle`, so the two cannot drift apart.
+- The editor is a pinned panel (`menu_editor`), so it is moved, tilted and shared as a screen is. It is not put back
+  after a reload: its chunk is loaded when it is opened.
+- While something is dragged nothing is repainted but the mark, and that only when it moves. What follows the pointer
+  is the light of the GPU (`lit`).
+- A press inside a pinned panel does not blur a field (`screen/screenLink.ts` returns before), so the editor may keep
+  one; `settings.typing()` and `settings.blur()` cover it.
+- *Where all settings open* (`layout.wrist`) stands apart from the menus. The player wants one menu and no second
+  window; the friend may not. It stays `quick` until somebody has tried `all` on a headset: ask before changing it.
+- `main.ts` is at its limit: a new wire costs a line elsewhere. `settings.menu()` and `settings.change()` take the
+  place of several.
 
-Unverified on a headset: all of it. Checked by tests (every Settings page for overlap and overflow) and by pictures
-of the wrist menu's canvas in headless Chromium.
-
-## The menu builder (2026-12-31)
-
-The owner asked for the menu to be rebuilt around a menu builder, after a picture of another app's layout editor
-(looks, a current panel as ordered lists with move and remove, a palette ticked where placed). It is the **Layout**
-tab, last in every arrangement, made of ordinary settings (`settings/sections/layout.ts`, steps in
-`settings/layoutEdit.ts`), so it cost the entry chunk only the short buttons at the right of a read-only row
-(`xr/menu/settingsPage.ts`). It edits the same per-player document; details in `docs/MENU-LAYOUT.md`. The lines of
-its lists are `listed`: in the menu, not in the search. Left out: sub-tabs of one's own, dragging, and renaming groups.
+Unverified on a headset: all of it, above all how well small handles (about 2.5 cm wide at 1 m) are hit, and whether
+the editor is at a good distance. Checked by tests, and with a mouse in the real page in headless Chromium: gizmo,
+pencil, dragging, adding a menu, switching.

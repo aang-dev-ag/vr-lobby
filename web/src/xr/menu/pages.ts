@@ -1,8 +1,10 @@
 /** Where everything of the wrist menu is: each page as a list of widgets (widgets.ts). Pure functions. */
 import type { DiagTab } from '../../diag/diagnostics.ts';
-import { BODY_BOTTOM, BODY_Y, GAP, INNER_W, MENU_H, MENU_W, PAD, PAGE_H, PAGE_Y, TITLE_H, button, cell, note, pageCount, row } from './cells.ts';
+import { BODY_BOTTOM, BODY_Y, DOCK_H, DOCK_Y, GAP, INNER_W, MENU_H, MENU_W, PAD, PAGE_H, PAGE_Y, TABS_H, TABS_Y, TITLE_H, button, cell, note, pageCount, row } from './cells.ts';
 import { quickPage } from './quickPage.ts';
 import { settingsPage } from './settingsPage.ts';
+import { clampTab, ownBody, ownFrame, wholePage } from './ownPage.ts';
+import { micButton, talkButtons } from './voiceButtons.ts';
 import { ROSTER_UI, rosterPage, type RosterUi } from './rosterPage.ts';
 import { unseenPictures } from './picturesList.ts';
 import { clipboardHint, clipboardPage, type ClipboardUi } from './clipboardPage.ts';
@@ -13,16 +15,15 @@ import {
   type MenuState,
   type MenuTarget,
   type MenuView,
+  type OwnMenu,
 } from './types.ts';
 import type { IconName, Rect, Widget } from './widgets.ts';
 
 
 const HEADER_Y = 16;
 const HEADER_H = 72;
-const TABS_Y = 100;
-const TABS_H = 104;
-const DOCK_Y = 1056;
-const DOCK_H = 112;
+const MIC_W = 290;
+const BACK_W = 200;
 
 export { MENU_H, MENU_W, pageCount };
 
@@ -47,11 +48,14 @@ export interface MenuUi extends ClipboardUi {
   page: MenuPage;
   /** Which page of a long list of settings is shown. */
   settingsPage: number;
+  /** The open tab of a menu of the player's own, and whether All settings is open over it. */
+  ownTab: number;
+  ownSettings: boolean;
   diagTab: DiagTab;
   roster: RosterUi;
 }
 
-export const INITIAL_UI: Readonly<MenuUi> = { page: 'quick', settingsPage: 0, diagTab: 'overview', roster: ROSTER_UI, clipboardTab: 'text', clipboardPage: 0, clipboardView: null, picturePage: 0, pictureView: null };
+export const INITIAL_UI: Readonly<MenuUi> = { page: 'quick', settingsPage: 0, ownTab: 0, ownSettings: false, diagTab: 'overview', roster: ROSTER_UI, clipboardTab: 'text', clipboardPage: 0, clipboardView: null, picturePage: 0, pictureView: null };
 
 export interface LayoutOptions {
   /** Worn on the wrist: what can be pulled off has a grip. */
@@ -98,7 +102,8 @@ function pageBody(page: MenuPage, ui: MenuUi, state: MenuState, options: LayoutO
   return statusPage(state, ui, options);
 }
 
-function header(state: MenuState, ui: MenuUi, worn: boolean): Widget[] {
+/** What the menu is pulled off by, and how the connection is doing. */
+function statusLine(state: MenuState, worn: boolean): Widget[] {
   const out: Widget[] = [];
   const gripW = worn ? 220 : 0;
   if (worn) out.push({ kind: 'grip', rect: { x: PAD, y: HEADER_Y, w: gripW, h: HEADER_H }, target: 'pull:menu', label: 'Pull off' });
@@ -114,6 +119,11 @@ function header(state: MenuState, ui: MenuUi, worn: boolean): Widget[] {
     detail: diagnostics.summary,
     level: diagnostics.level !== 'ok' ? diagnostics.level : friend.connected ? 'ok' : 'warn',
   });
+  return out;
+}
+
+function header(state: MenuState, ui: MenuUi, worn: boolean): Widget[] {
+  const out = statusLine(state, worn);
   TAB_PAGES.forEach((page, i) =>
     out.push({
       kind: 'tab',
@@ -129,27 +139,37 @@ function header(state: MenuState, ui: MenuUi, worn: boolean): Widget[] {
 
 /** The microphone and the talk control: at hand on every page. */
 function dock(state: MenuState): Widget[] {
-  const { mic, dictation } = state;
   const at = (x: number, w: number): Rect => ({ x, y: DOCK_Y, w, h: DOCK_H });
-  const micW = 290;
-  const out: Widget[] = [
-    button(at(PAD, micW), 'mic', mic.paused ? 'Voice paused' : mic.muted ? 'Mic muted' : 'Mic on', {
-      status: mic.paused ? 'A game has your mic' : mic.muted ? 'Press to unmute' : 'Press to mute',
-      tone: mic.paused || mic.muted ? 'off' : 'plain',
-      center: true,
-    }),
+  return [micButton(at(PAD, MIC_W), state), ...talkButtons(at(PAD + MIC_W + GAP, INNER_W - MIC_W - GAP), state)];
+}
+
+/** A page of the room's menu that was opened from a menu of the player's own, with the way back. */
+function openedPage(page: MenuPage, ui: MenuUi, state: MenuState, options: LayoutOptions): Widget[] {
+  return [
+    button({ x: PAD, y: PAGE_Y, w: BACK_W, h: TITLE_H }, 'tab:quick', '‹ Back', { center: true }),
+    { kind: 'text', style: 'body', text: ui.ownSettings ? 'All settings' : titleOf(page, state), rect: { x: PAD + BACK_W + GAP, y: PAGE_Y + 10, w: INNER_W - BACK_W - GAP, h: 36 } },
+    ...pageBody(page, ui, state, options),
   ];
-  const talkX = PAD + micW + GAP;
-  const side = dictation ? 130 : 0;
-  const talkW = MENU_W - PAD - talkX - (dictation ? 2 * (side + GAP) : 0);
-  out.push(button(at(talkX, talkW), 'talk_to_agent', state.talkLabel, { status: state.talkStatus, tone: state.talking ? 'on' : state.agent.on ? 'main' : 'plain', dim: !state.agent.on, center: true }));
-  if (dictation) {
-    out.push(
-      button(at(talkX + talkW + GAP, side), 'dictation_undo', 'Undo', { dim: !dictation.canUndo, center: true }),
-      button(at(MENU_W - PAD - side, side), 'dictation_clear', 'Clear', { center: true }),
-    );
-  }
-  return out;
+}
+
+/** The page of the room's menu that is shown whole now: opened, or alone on the open tab of the player's own menu. Null for none. */
+export function roomPage(ui: MenuUi, state: MenuState): MenuPage | null {
+  if (!state.own || ui.page !== 'quick') return ui.page;
+  if (ui.ownSettings && state.settings) return 'quick';
+  return wholePage(state.own, clampTab(state.own, ui.ownTab));
+}
+
+function ownMenu(own: OwnMenu, ui: MenuUi, state: MenuState, options: LayoutOptions): Widget[] {
+  const tab = clampTab(own, ui.ownTab);
+  const page = roomPage(ui, state);
+  const opened = ui.page !== 'quick' || (ui.ownSettings && Boolean(state.settings));
+  const frame = ownFrame(own, opened ? null : tab, state, { handle: 0 });
+  const body = page === null ? ownBody(own, tab, ui.settingsPage, state, { handle: 0 }).widgets : opened ? openedPage(page, ui, state, options) : [titleStrip(page, ui, state, options), ...pageBody(page, ui, state, options)];
+  return [...statusLine(state, options.worn), ...frame.widgets, ...body];
+}
+
+function titleStrip(page: MenuPage, ui: MenuUi, state: MenuState, options: LayoutOptions): Widget {
+  return { kind: 'grip', rect: row(PAGE_Y, TITLE_H), label: titleOf(page, state), hint: pageHint(page, state, ui), ...(options.worn ? { target: `pull:${page}` as const } : {}) };
 }
 
 /**
@@ -157,15 +177,9 @@ function dock(state: MenuState): Widget[] {
  * wrist), which `ui` then describes the inside of.
  */
 export function layoutMenu(view: MenuView, ui: MenuUi, state: MenuState, options: LayoutOptions): Widget[] {
+  if (view === 'menu' && state.own) return ownMenu(state.own, ui, state, options);
   const page = view === 'menu' ? ui.page : view;
-  const title: Widget = {
-    kind: 'grip',
-    rect: row(PAGE_Y, TITLE_H),
-    label: titleOf(page, state),
-    hint: pageHint(page, state, ui),
-    ...(options.worn ? { target: `pull:${page}` as const } : {}),
-  };
-  const body = [title, ...pageBody(page, ui, state, options)];
+  const body = [titleStrip(page, ui, state, options), ...pageBody(page, ui, state, options)];
   return view === 'menu' ? [...header(state, ui, options.worn), ...body, ...dock(state)] : body;
 }
 

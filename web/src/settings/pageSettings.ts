@@ -1,10 +1,9 @@
 /** The config map of this page: every section, over what main.ts has. */
-import { createRegistry, type Registry, type Setting } from './registry.ts';
+import { createRegistry, type Registry } from './registry.ts';
 import { avatarSettingsSection, restoreAvatarSettings } from './sections/avatar.ts';
 import { bridgeSettings } from './sections/bridge.ts';
 import { gameSettings, type GamesAccess } from './sections/games.ts';
 import { graphicsSettings, type DisplayAccess } from './sections/graphics.ts';
-import { layoutSettings } from './sections/layout.ts';
 import { movingSettings, type ComfortAccess } from './sections/moving.ts';
 import { networkSettings } from './sections/network.ts';
 import { personaSettings, type AgentsAccess } from './sections/personas.ts';
@@ -14,6 +13,7 @@ import { serviceCatalog } from '../services/catalog.ts';
 import { screenSettings, type ScreensAccess } from './sections/screens.ts';
 import { setupSettings, type PcAccess } from './sections/setup.ts';
 import { soundSettings, type SoundAccess } from './sections/sound.ts';
+import { yourMenuSettings } from './sections/yourMenu.ts';
 
 export type PageAccess = RoomAccess &
   GamesAccess &
@@ -22,11 +22,9 @@ export type PageAccess = RoomAccess &
   AgentsAccess &
   PcAccess & { comfort: ComfortAccess; display: DisplayAccess };
 
-/** In the order of the tabs; within a tab the groups have their own order (registry.ts `GROUPS`). */
-export function createPageSettings(page: PageAccess, changed?: () => void): Registry {
+/** `editMenu`: opens the menu editor. In the order of the tabs; within a tab the groups have their own order (registry.ts `GROUPS`). */
+export function createPageSettings(page: PageAccess, editMenu: () => void, changed?: () => void): Registry {
   restoreAvatarSettings();
-  // The menu builder lists every setting there is to put on a page.
-  const all = (): readonly Setting[] => registry.list();
   const registry: Registry = createRegistry(
     [
       () => soundSettings(page.comfort, page),
@@ -36,7 +34,7 @@ export function createPageSettings(page: PageAccess, changed?: () => void): Regi
       () => movingSettings(page.comfort, () => page.el('btn-recenter').click()),
       () => graphicsSettings(page.display),
       () => roomSettings(page),
-      () => layoutSettings(all),
+      () => yourMenuSettings(editMenu),
       () => avatarSettingsSection(),
       () => setupSettings(page),
       networkSettings,

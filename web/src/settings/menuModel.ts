@@ -60,7 +60,7 @@ export function tabShown(tab: MenuTab, wanted: string | undefined): TabShown {
 export function menuOf(model: ConfigModel): { tabs: MenuTab[]; tab: MenuTab; services: MenuTab; shown: TabShown } {
   const tabs = arrange(model.settings, model.layout);
   const tab = tabs.find((one) => one.id === model.section) ?? tabs[0]!;
-  // The services have pages of their own, listed at the end of Setup, or of the last tab where there is no Setup.
+  // The services have pages of their own, listed at the end of Setup, and it is always there.
   return { tabs, tab, services: tabs.find((one) => one.id === 'setup') ?? tabs.at(-1)!, shown: tabShown(tab, model.sub) };
 }
 
@@ -71,10 +71,8 @@ function searched(model: ConfigModel) {
   // Where each stands: its tab and group. Those at hand are found where they are at home.
   const places = placesOf(menu.tabs);
   const placeOf = (s: Setting): { tab: MenuTab; group: string } => places.get(s) ?? (s.beside !== undefined ? places.get(model.settings.find((other) => other.key === s.beside)!) : undefined) ?? { tab: menu.services, group: s.group };
-  // In the order of the menu. The room's own order also has what stands on a service's page in its place.
-  const all = model.layout.tabs ? [...new Set([...places.keys(), ...inMenuOrder(model.settings)])] : inMenuOrder(model.settings);
-  return all
-    .filter((s) => !s.hidden && !s.listed)
+  return inMenuOrder(model.settings)
+    .filter((s) => !s.hidden)
     .map((setting) => {
       const { tab, group } = placeOf(setting);
       return {

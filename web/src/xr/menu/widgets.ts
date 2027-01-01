@@ -4,12 +4,14 @@
  * that one list, so the three cannot disagree. Each kind is painted by a control of ui/.
  */
 import type { DiagTab, DiagView, Level } from '../../diag/diagnostics.ts';
-import { paintLine, paintPicture, paintStatusPill, paintSwitchRow, paintTile, paintTitleStrip } from '../../ui/controls.ts';
+import { paintDropMark, paintHandle, paintLine, paintOutline, paintPicture, paintSliderRow, paintStatusPill, paintSwitchRow, paintTile, paintTitleStrip } from '../../ui/controls.ts';
 import { paintIcon, type IconName } from '../../ui/icons.ts';
 import { paintButton, paintTab, type ControlStyle, type Rect } from '../../ui/paint.ts';
 import { SEVERITY_COLOR } from '../../ui/readout.ts';
 import { DENSE_TYPE, PALETTE, SPACE } from '../../ui/theme.ts';
-import type { MenuTarget, PictureEntry } from './types.ts';
+import type { MenuTarget, NumberRange, PictureEntry } from './types.ts';
+
+import { fractionOf } from './slider.ts';
 
 export type { IconName, Rect };
 
@@ -17,9 +19,13 @@ export type { IconName, Rect };
 export type Tone = 'plain' | 'main' | 'on' | 'off';
 
 export type Widget = { rect: Rect; target?: MenuTarget } & (
-  | { kind: 'button'; label: string; status?: string; tone?: Tone; dim?: boolean; arrow?: boolean; center?: boolean }
+  | { kind: 'button'; label: string; status?: string; tone?: Tone; dim?: boolean; arrow?: boolean; center?: boolean; small?: boolean }
   | { kind: 'toggle'; label: string; status?: string; on: boolean }
   | { kind: 'choice'; label: string; selected: boolean }
+  /** Held, its value follows the pointer across it (slider.ts). */
+  | { kind: 'slider'; label: string; shown: string; range: NumberRange }
+  /** In the menu editor: what a thing is taken hold of by, a line round one, and where a held one would go. */
+  | { kind: 'handle' | 'outline' | 'mark' }
   | { kind: 'tab'; label: string; icon: IconName; active: boolean; }
   /** A picture the player took: a tile to open it by, or (`whole`) all of it. */
   | { kind: 'shot'; label: string; shot: PictureEntry; whole?: boolean }
@@ -52,6 +58,12 @@ export function widgetKey(w: Widget): string {
       return `${at},${w.label},${w.status ?? ''},${w.on ? 1 : 0}`;
     case 'choice':
       return `${at},${w.label},${w.selected ? 1 : 0}`;
+    case 'slider':
+      return `${at},${w.label},${w.shown},${w.range.value}`;
+    case 'handle':
+    case 'outline':
+    case 'mark':
+      return at;
     case 'tab':
       return `${at},${w.label},${w.active ? 1 : 0}`;
     case 'chip':
@@ -85,7 +97,7 @@ function paintOne(ctx: CanvasRenderingContext2D, w: Widget, painters: Painters, 
         dim: w.dim,
         arrow: w.arrow,
         align: w.center ? 'center' : 'left',
-        pad: w.center ? 20 : 24,
+        pad: w.small ? 2 : w.center ? 20 : 24,
         font: DENSE_TYPE.label,
         statusFont: DENSE_TYPE.small,
       });
@@ -93,6 +105,14 @@ function paintOne(ctx: CanvasRenderingContext2D, w: Widget, painters: Painters, 
       return paintSwitchRow(ctx, r, w.label, w.on, { ...look, status: w.status });
     case 'choice':
       return paintTab(ctx, r, w.label, { ...look, active: w.selected, font: DENSE_TYPE.choice, edge: PALETTE.accent });
+    case 'slider':
+      return paintSliderRow(ctx, r, w.label, w.shown, fractionOf(w.range), look);
+    case 'handle':
+      return paintHandle(ctx, r, look);
+    case 'outline':
+      return paintOutline(ctx, r);
+    case 'mark':
+      return paintDropMark(ctx, r);
     case 'tab':
       return paintTab(ctx, r, w.label, { ...look, active: w.active, font: DENSE_TYPE.strong, icon: (c, x, y, color) => paintIcon(c, w.icon, x, y, color) });
     case 'shot':

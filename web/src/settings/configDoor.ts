@@ -11,7 +11,9 @@ import type { ConfigActions } from './configContent.ts';
 import type { ConfigModel, Editing } from './menuModel.ts';
 import { SEARCH } from './search.ts';
 import type { ConfigWindow } from './configWindow.ts';
-import type { SettingsMenu } from '../xr/menu/types.ts';
+import type { OwnMenu, SettingsMenu } from '../xr/menu/types.ts';
+import { currentProfile } from './menuProfiles.ts';
+import { profileView } from './profileView.ts';
 import { wristSettings } from './wristSettings.ts';
 import type { MenuLayout } from './menuLayout.ts';
 import type { Registry, SectionId, Setting } from './registry.ts';
@@ -53,6 +55,7 @@ export function createConfigDoor(page: ConfigDoorPage) {
   /** The tab whose page the wrist menu shows; null: its first page. */
   let wristTab: string | null = null;
   let wristMade: { at: number; menu: SettingsMenu } | null = null;
+  let ownMade: { at: number; menu: OwnMenu | null } | null = null;
   let looked = -Infinity;
 
   const model = (): ConfigModel => {
@@ -62,7 +65,7 @@ export function createConfigDoor(page: ConfigDoorPage) {
 
   const render = (fresh = false): void => {
     // Whatever changed shows on the wrist at once too.
-    wristMade = null;
+    wristMade = ownMade = null;
     if (!window || !content || (!fresh && !window.open)) return;
     const next = model();
     page.shown?.(content.sectionsShown(next));
@@ -251,6 +254,17 @@ export function createConfigDoor(page: ConfigDoorPage) {
   return {
     panel,
     wrist,
+    model,
+    /** The menu of the player's own that is on the wrist, as its settings stand now; null: Default is. */
+    own(nowMs: number): OwnMenu | null {
+      if (!ownMade || nowMs - ownMade.at >= WRIST_MS) {
+        const profile = currentProfile();
+        ownMade = { at: nowMs, menu: profile && profileView(profile, model()) };
+      }
+      return ownMade.menu;
+    },
+    /** What is on the wrist changed: it is looked up anew. */
+    touch: (): void => render(),
     /** Changes a setting as a press in the menu does: why it was not is said in the menu. */
     write: actions.write,
     /** The field being typed into, for the friend who is shown it; null when there is none. */

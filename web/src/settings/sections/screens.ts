@@ -6,7 +6,7 @@ import type { DisplayAccess } from './graphics.ts';
 export interface ScreensAccess {
   forwarded: { menu: () => ScreenMenu; toggleMouse: () => void; toggleSource: (id: string) => void };
   screens: { readonly all: ReadonlyArray<{ id: string; label?: string | undefined }>; prefs: (id: string) => { shared: boolean } };
-  screenControls: { control: (id: string, what: 'share') => void; readonly pcSound: { line: string; take: boolean } | null; readonly pcSoundDetail: string; takePcSound: () => void; readonly pcSoundShared?: boolean; sharePcSound?: () => Promise<void> };
+  screenControls: { control: (id: string, what: 'share' | 'close') => void; readonly pcSound: { line: string; take: boolean } | null; readonly pcSoundDetail: string; takePcSound: () => void; readonly pcSoundShared?: boolean; sharePcSound?: () => Promise<void> };
   display: DisplayAccess;
 }
 

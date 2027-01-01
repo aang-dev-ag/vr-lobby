@@ -69,7 +69,7 @@ export interface FaceOptions<Part extends string> {
   at: (x: number, y: number) => Part | null;
   does: (part: Part) => void;
   /** What a press on `part` is instead of a button: it acts as the trigger goes down. */
-  grabs?: (part: Part) => Grip<Part> | null;
+  grabs?: (part: Part, at: Aim) => Grip<Part> | null;
   /** Lit by the GPU: the one worn on a wrist. */
   worn: boolean;
 }
@@ -122,8 +122,8 @@ export class Face<Part extends string> extends FlatPanel<Part> {
     this.options.does(part);
   }
 
-  protected override grab(part: Part, _at: Aim): Grip<Part> | null {
-    const grip = this.options.grabs?.(part) ?? null;
+  protected override grab(part: Part, at: Aim): Grip<Part> | null {
+    const grip = this.options.grabs?.(part, at) ?? null;
     if (grip) this.dropPress();
     return grip;
   }

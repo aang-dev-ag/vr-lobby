@@ -5,7 +5,9 @@
 import type * as THREE from 'three';
 import type { Movable } from '../ui/movable.ts';
 import type { ScenePanel } from '../ui/scenePanel.ts';
-import type { QuickSetting, SettingsMenu } from '../xr/menu/types.ts';
+import type { PanelSource } from '../screen/pinnedPanels.ts';
+import type { ThingOption } from '../ui/thingOption.ts';
+import type { MenuState } from '../xr/menu/types.ts';
 import type { AgentSettings } from './agentAccess.ts';
 import type { SettingsPage } from './load.ts';
 
@@ -38,15 +40,20 @@ export function createSettings(page: SettingsPage) {
     agents,
     /** The config menu, to the scene. */
     panel,
-    quick: (): readonly QuickSetting[] => made?.quick() ?? [],
-    /** Every setting for the wrist menu, where the player has them in that one place (menuLayout.ts); else null. */
-    wrist: (): SettingsMenu | null => made?.wrist() ?? null,
+    /** What the wrist menu has of them (load.ts `menu`). */
+    menu: (): Pick<MenuState, 'quick' | 'settings' | 'own'> => made?.menu() ?? { quick: [] },
+    /** The menu editor, for a panel of its own in the room; null for another view. */
+    panelSource: (view: string): PanelSource | null => made?.panelSource(view) ?? null,
+    /** What the gizmo of a panel pulled off the wrist offers of the settings. */
+    panelOptions: (id: string): readonly ThingOption[] => made?.panelOptions(id) ?? [],
     /** A press on the wrist menu's Settings page that is the settings' business. */
     wristPress(what: string): void {
       made?.door.wrist.press(what);
     },
-    write(key: string, value: string): void {
-      made?.door.write(key, value);
+    /** `<key>=<value>`, from a press on the wrist menu. */
+    change(what: string): void {
+      const at = what.indexOf('=');
+      made?.door.write(what.slice(0, at), what.slice(at + 1));
     },
     /** Opens or closes the config menu. */
     toggle(): void {
@@ -57,13 +64,13 @@ export function createSettings(page: SettingsPage) {
       return made?.door.field ?? null;
     },
     /** That field's element, for dictation and the quick keys; null while none is typed into. */
-    typing: (): HTMLTextAreaElement | null => made?.door.typing() ?? null,
+    typing: (): HTMLTextAreaElement | null => made?.door.typing() ?? made?.editorTyping() ?? null,
     /** Leaves that field, keeping what was typed. */
     blur(): void {
-      made?.door.blur();
+      made?.blur();
     },
     /** Opens the config menu with its search field typed into; done when it is. */
-    search: (): Promise<void> => ready.then((m) => (m.wrist() ? m.door.wrist.press('search') : m.door.search())),
+    search: (): Promise<void> => ready.then((m) => (m.inWrist() ? m.door.wrist.press('search') : m.door.search())),
     movables: (): Movable[] => made?.door.movables() ?? [],
     groups: (): THREE.Object3D[] => made?.door.groups() ?? [],
     update(head: THREE.Vector3, nowMs: number): void {

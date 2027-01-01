@@ -9,6 +9,12 @@ export const PAD = 24;
 export const GAP = 12;
 export const INNER_W = MENU_W - 2 * PAD;
 
+export const TABS_Y = 100;
+export const TABS_H = 104;
+/** What is at the bottom of every page. */
+export const DOCK_Y = 1056;
+export const DOCK_H = 112;
+
 export const PAGE_Y = 216;
 export const PAGE_H = 828;
 export const TITLE_H = 56;

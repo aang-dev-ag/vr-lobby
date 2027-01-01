@@ -909,6 +909,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     shareChanged: (id) => {
       if (pinned.has(id)) pinned.repaint(id);
     },
+    panelOptions: (id) => settings.panelOptions(id),
     helperConnects: () => getHelperPlan().connect,
     syncHelper: () => syncAgentConnection(),
     status: (text) => setStatus(text),
@@ -985,10 +986,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     // The search field is typed into as it opens, and listened for at once: one press, then say it.
     config_search: () => void settings.search().then(() => talk.idle && talk.toggle()),
     cfg: (what) => settings.wristPress(what),
-    set: (change) => {
-      const at = change.indexOf('=');
-      settings.write(change.slice(0, at), change.slice(at + 1));
-    },
+    set: (change) => settings.change(change),
     ...personasPage.actions,
     ...pictureActions(() => requestPicture),
     clipboard_paste: (id) => talk.dictation.pasteEntry(id),
@@ -1012,7 +1010,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     source: (view) =>
       view === 'hosted'
         ? hostedPanelSource(aiPanel)
-        : menuPanel(view, { state: () => menuState, press: pressWristMenu }),
+        : (settings.panelSource(view) ?? menuPanel(view, { state: () => menuState, press: pressWristMenu })),
     needsKeepalive: (id) => peer?.connectionState === 'connected' && localScreens.prefs(id).shared,
     read: () => migratePinnedViews(readStored(PINNED_KEY)),
     store: (value) => writeStored(PINNED_KEY, value),
@@ -1049,6 +1047,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     stage: lobbyScene,
     ask: (question) => questions.askSetting(question),
     changed: () => menuSync.poke(),
+    panels: () => pinned,
+    menuState: () => menuState,
+    status: (text) => setStatus(text),
     el: $,
     comfort,
     display,
@@ -2273,8 +2274,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     menuState = {
       mic: { muted: micMuted, paused: gameVoice.paused },
       friend: { connected: peer?.connectionState === 'connected', name: remoteDisplayName },
-      quick: settings.quick(),
-      settings: settings.wrist(),
+      ...settings.menu(),
       ...talkMenuText(),
       clipboard: talk.dictation.clipboard(),
       diagnostics: monitor.view,

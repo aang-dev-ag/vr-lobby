@@ -6,7 +6,7 @@ type Plain = Exclude<MenuTarget, `${string}:${string}`>;
 type Kind = Extract<MenuTarget, `${string}:${string}`> extends `${infer K}:${string}` ? K : never;
 
 /** Presses the menu passes on: one with no value of its own, or a kind with what comes after its colon. */
-export type MenuActions = Record<Exclude<Plain, 'clipboard_back' | 'picture_back'>, () => void> &
+export type MenuActions = Record<Exclude<Plain, 'clipboard_back' | 'picture_back' | 'own_settings'>, () => void> &
   Record<Extract<Kind, 'pull' | 'set' | 'cfg' | 'clipboard_paste' | 'roster' | 'clipboard_delete' | 'picture_attach' | 'picture_delete' | 'picture_seen'>, (value: string) => void>;
 
 export function pressMenu(target: MenuTarget, actions: MenuActions): void {

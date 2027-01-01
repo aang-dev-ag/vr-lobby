@@ -10,8 +10,8 @@ three:
   anew: narrow, each control stands under its name and the tabs take two rows; wide, the groups stand side by side.
 - **The Home page of the wrist menu**: the settings marked `quick`.
 
-How the first two are arranged is each player's own: every setting in the wrist menu itself and no window, or as
-described here; which settings are at hand, and in which tabs ([MENU-LAYOUT.md](MENU-LAYOUT.md)). What follows describes the arrangement the room starts with.
+What is on the wrist is each player's own: Default, described here, or a menu they made in the menu editor; and all
+settings open in the wrist menu itself or in the window ([MENU-LAYOUT.md](MENU-LAYOUT.md)).
 
 - **The agents' tools** `settings_get` and `settings_set`, offered to every agent of the player through the Minimal
   Bridge.
@@ -91,11 +91,8 @@ are there only while their thing is: a screen, a bridge, a persona in front.
 | | Games, Art, Experiments, and one for every added folder, each a sub-tab | `games.saved.<name>`, `games.delete.<name>`, `games.move_to.<folder>`, `games.empty.<folder>`; for agents `games.folder.<name>` | |
 | | Folders (on every sub-tab) | `games.new_folder` | |
 
-The last tab, **Layout**, is the menu builder ([MENU-LAYOUT.md](MENU-LAYOUT.md#the-menu-builder)): `menu.arrangement`,
-`layout.wrist`, `layout.reset` (Look); `layout.page`, `layout.item.<n>` with `layout.up.<n>`, `layout.down.<n>`,
-`layout.off.<n>`, `layout.page_name`, `layout.page_earlier`, `layout.page_later`, `layout.page_remove`,
-`layout.new_page` (Pages); `layout.from`, `layout.add_group`, `layout.add_setting`, `layout.add_tab` (Add); for agents
-`menu.document`.
+Room has the group *Your menu* ([MENU-LAYOUT.md](MENU-LAYOUT.md)): `menu.profile`, `menu.edit` and `layout.wrist`; for
+agents `menu.document`.
 
 A tab has **sub-tabs** where its settings name more than one (`Setting.sub`): a row of them under the tab, and only
 the settings of the one picked are shown, followed by those that name none. Assets has one for each folder; the table

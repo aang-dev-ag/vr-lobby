@@ -1,98 +1,97 @@
-# Each player's own menu arrangement
+# Each player's own menus
 
-The two players do not have to have the same menu. How a player's menu is arranged is a small document kept in
-**their own browser's store** ([STORAGE.md](STORAGE.md), with their other settings): it is not shared, not sent to
-the friend, and not in any program that needs an update. Code: [menuLayout.ts](../web/src/settings/menuLayout.ts).
+What is on the wrist is each player's own choice: **Default**, the room's own menu, or one of the menus they made.
+Their menus are kept in **their own browser's store** ([STORAGE.md](STORAGE.md), with their other settings): not shared,
+not sent to the friend, and not in any program that needs an update.
 
-It only arranges. Every setting stays in the config map ([CONFIG.md](CONFIG.md)) under its key, so agents, scripts
-and the search work the same whatever a player's menu looks like.
+A menu only arranges. Every setting stays in the config map ([CONFIG.md](CONFIG.md)) under its key and under
+*All settings*, so agents, scripts and the search work the same whatever a player's menu looks like.
 
 ## Choosing one
 
-*Menu look* (key `menu.arrangement`) on the **Layout** tab, sub-tab **Look**, or said to one's Assistant:
+Pull the wrist menu off and press its gizmo. Its menu has
 
-| Value | Name | What it is |
-|---|---|---|
-| `split` | Wrist and window | The wrist menu's Home page has the settings at hand; *All settings* opens the window with all of them. As the room starts out |
-| `one` | One place | Every setting is in the wrist menu itself, and it opens no other window. Its first page is *Settings*: *Find a setting*, the tabs, and the settings at hand. A tab is a page of the same menu, with *‹ All settings* back, and one longer than the menu goes on with *Next*. What a search finds shows there too. Pulled off the wrist by its title, the page stands in the room |
-| `short` | Short | Every setting in the wrist menu; what is reached for daily on two pages (*Everyday*, *Things*), the rest under *More*. A document like a player's own |
-| `mine` | Custom | The player's document, below: built in the menu builder, or written by their agent. Chosen before there is one, it starts as a copy of the look on show |
+- **Default**, which never changes, so that there is always a menu that works;
+- the player's menus under it (one to begin with, *My menu 1*, a copy of Default), each with a **pencil** to edit it;
+- **+ New menu**: *Start new*, or a copy of Default or of one they have. The new one opens in the editor.
 
-## The menu builder
+The same choice is the setting `menu.profile` (Room, *Your menu*), beside *Edit your menu* (`menu.edit`) and *Where all
+settings open* (`layout.wrist`): in the wrist menu itself (`all`), or in a window (`quick`, as the room starts out).
+Code: [menuProfiles.ts](../web/src/settings/menuProfiles.ts), [menuGizmo.ts](../web/src/settings/menuGizmo.ts),
+[yourMenu.ts](../web/src/settings/sections/yourMenu.ts).
 
-The **Layout** tab is where a player arranges their own menu, in the menu itself
-([sections/layout.ts](../web/src/settings/sections/layout.ts), the steps in
-[layoutEdit.ts](../web/src/settings/layoutEdit.ts)). It is made of settings, so the wrist menu and the window show it
-with the parts they have, and an agent can press it with `settings_set`. It has three sub-tabs:
+## The editor
 
-- **Look**: the looks above, whether all settings are in the wrist menu or in a window, and *Start over*, which takes
-  the player's arrangement away and leaves the menu as the room has it.
-- **Pages**: *Page to build* picks *At hand* (the first page of the wrist menu) or a page. Under it is what is on that
-  page, in order, each with ▲ ▼ and × (take off). Then the page's name, its place among the pages (◀ ▶), *Remove this
-  page* and *Add a page*.
-- **Add**: everything there is to put on the page being built, from one tab of the room's menu at a time: its groups,
-  its single settings, and whole tabs. A thing is marked + and goes to the bottom of the page when pressed; one that is
-  on the page is marked ✓ and is taken off when pressed.
+A panel in front of the player. The menu being edited is the one on the wrist, and changes there as it is edited.
 
-A thing on a page is a whole tab of the room's menu (`@sound/*`), one of its groups (`@sound/Your voice`), or a single
-setting. The first step makes the look the player's own: the document is written from the look on show with the step
-made, kept in their browser, and the menu is arranged by it at once. The friend has their own.
+| Where | What |
+|---|---|
+| Left | The menu, drawn by the code that draws it on the wrist, with a handle (dots) on each tab and thing. A tab that is pressed is gone into; pressed again, or its handle pressed, it is chosen itself. + adds a tab |
+| Right | What there is to put on it: every setting by tab, whole groups, lists, and the parts of the menu itself, with a search. Pressed, a thing goes to the end of the open tab; by its handle it is dragged to its place. While something is chosen, its name, width, order, tab and *Take it off* are here instead |
+| Bottom right | The menus: pressed, one is on the wrist and edited (pressed again: renamed); × deletes it, once asked; + makes a new one |
+| Top | Undo and Redo (kept until the editor is closed), and *Done* |
 
-**Nobody can lock themselves out.** The Layout tab is the last tab of every arrangement and cannot be put on a page
-or taken off. A setting that is on no page is under *More*. The bar with the microphone and Talk is not part of the
-arrangement. *Start over* is always on Layout › Look.
+What is held goes where the green line is when it is let go: before or after another thing, into the bar at the
+bottom, or onto a tab. Let go over the right half it is taken off. Held on ◀ or ▶ it turns the page. Everything a drag
+does can also be done with presses. Names and the search are typed, or dictated with Talk.
 
-## The document (version 1)
+Code: [menuEditor.ts](../web/src/settings/menuEditor.ts) (what it does, a chunk of its own),
+[profileEdit.ts](../web/src/settings/profileEdit.ts) (the steps), [editorPage.ts](../web/src/xr/menu/editorPage.ts)
+(where everything is), [ownPage.ts](../web/src/xr/menu/ownPage.ts) (the menu itself, on the wrist too).
 
-One JSON object, at most 20 000 characters:
+**Nobody can lock themselves out.** The gizmo's menu and Default are always there, and the line at the top with the
+grip is on every menu.
+
+## The document
+
+One JSON object, at most 40 000 characters:
 
 ```json
 {
-  "version": 1,
-  "wrist": "all",
-  "home": ["sound.microphone", "screens.show.*", "comfort.recentre"],
+  "name": "Movie night",
   "tabs": [
-    { "label": "Often", "groups": [
-      { "label": "Hear", "keys": ["sound.friend_volume", "sound.thing.*"] },
-      { "label": "Move", "keys": ["comfort.turning", "comfort.walking"] }
+    { "name": "Often", "items": [
+      { "use": "part:settings", "width": "half" },
+      { "use": "part:find", "width": "half" },
+      { "use": "sound.friend_volume", "name": "Friend" },
+      "screens.show.*"
     ] },
-    { "label": "Screens", "groups": [{ "label": "Show", "keys": ["screens.*"] }] }
-  ]
+    { "name": "Sound", "items": ["@sound/What you hear"] }
+  ],
+  "dock": [{ "use": "part:mic", "width": "half" }, "part:talk"]
 }
 ```
 
 | Field | Means |
 |---|---|
-| `version` | `1` |
-| `wrist` | `"all"`: every setting in the wrist menu itself, as *One place*. `"quick"`: those at hand on the wrist menu's Home page, and all of them in a window, as *Wrist and window*. (`"button"` and `"settings"`, the words of the format's first day, are read as these) |
-| `home` | Optional. The keys at hand, in their order. Without it: those the room marks (`quick`). With `"quick"` the wrist's Home page shows switches, choices and actions only |
-| `tabs` | Optional. The tabs (at most 12), each with groups (at most 12) of keys (at most 60). Without it: the room's own tabs |
+| `name` | What the menu is called, at most 28 characters |
+| `tabs` | 1 to 10, each with a `name` and at most 60 `items` |
+| `dock` | Optional. The bar at the bottom of every tab, at most 4 items, no lists. Without it: Mic and Talk |
+| `use` | The key of a setting; `screens.show.*` for all that begin so, as they come and go; `@sound/Your voice` for a group of the room's settings or `@sound/*` for a whole tab; or a part of the menu: `part:heading`, `space`, `mic`, `talk`, `settings`, `find`, `agent`, `clipboard`, `status` |
+| `width` | `full` (without it), `half` or `third` of a line. A list always takes the whole line |
+| `name` of an item | What it is called on this menu, in place of its own name |
+| `id` | The editor's, on the menu, its tabs and items; made where it is missing |
 
-- A key that ends in `*` takes every setting that begins so, as they come and go (screens, sounds, games).
-- `@sound/Your voice` takes a group of the room's own menu as it is then, and `@sound/*` a whole tab of it. A group
-  whose only key is such a whole tab stands as that tab's own groups under their names, with its sub-tabs.
-- A key that names nothing now is skipped; a group with nothing in it is not shown.
-- **Nothing is lost:** what the tabs leave out stands under a last tab, *More*, also a setting added by a later build.
-- Not arranged by it: what is for agents only (`hidden`), and the services, whose pages are listed on Setup, or on
-  the last tab where there is no Setup.
-- A document that cannot be read is refused with the reason, and one that was kept and cannot be read any more
-  (a later format) leaves the menu as the room has it.
+- A setting that is not there now is not shown on the wrist; the editor shows it dimmed.
+- A page of the menu (Personas, Clipboard, Connection & performance) that is alone on a tab is shown whole there.
+  Beside other things it is a button that opens it.
+- A number has a slider, which is held and follows the pointer, with − and + beside it.
+- A document that cannot be read is refused with the reason.
 
-## Writing one
+## Written by an agent
 
-The player builds it on the Layout tab. Or they tell their agent how they want it, and the agent writes it with
-`settings_set` to the key `menu.document` (for agents only; its help text has the format). Setting it arranges the
-menu by it at once; setting it empty takes it away. `settings_get` has every key there is to arrange.
+An agent writes the document with `settings_set` to `menu.document` (its help text has the format). It changes the menu
+that is on the wrist, or makes a new one and puts it there where that is Default. The player goes on with it in the editor.
 
-## Adding to the format
+## What came before
 
-A new field is optional and has a meaning when absent, so that documents kept in browsers go on. What an older page
-would misread gets `"version": 2`, and the page reads both.
+Until 2027-01-01 there was one arrangement for each player, built on a *Layout* tab of the settings. What was kept of
+it is read once into *My menu 1* and into `layout.wrist` ([legacyLayout.ts](../web/src/settings/legacyLayout.ts)).
 
 ## How the wrist shows every setting
 
-For `"wrist": "all"` the settings give the wrist menu plain data ([wristSettings.ts](../web/src/settings/wristSettings.ts)):
+For `layout.wrist` = `all` the settings give the wrist menu plain data ([wristSettings.ts](../web/src/settings/wristSettings.ts)):
 the tabs, and the rows of the page on show, one for each setting. The wrist menu lays them out with its own parts
-([settingsPage.ts](../web/src/xr/menu/settingsPage.ts)): a switch, a row of options, − and + for a number, a row
-that is typed or dictated into for a text, a button for an action. A setting added to the config map is there
-without anything more. The window is still what the page's *Settings* button opens on a flat screen.
+([settingsPage.ts](../web/src/xr/menu/settingsPage.ts)), which a player's own menu uses too. A setting added to the
+config map is there, and in the editor's list, without anything more. The window is still what the page's *Settings*
+button opens on a flat screen.

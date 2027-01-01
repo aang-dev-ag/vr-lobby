@@ -1,3 +1,4 @@
+import type { StatusIcon } from './status.ts';
 import type { Tone, TYPE } from './theme.ts';
 
 /**
@@ -66,8 +67,9 @@ type ElementKind =
   /**
    * `on`: what it starts or stops goes on now. `key`: the same control from one content to the next, so
    * that a press survives a change that left it where it is; without it every change drops the press.
+   * `icon`: a square button with that sign in place of its label. The lobby's own: agents do not write it.
    */
-  | { type: 'Button'; label: string; style: ButtonStyle; on?: boolean; press?: () => void; key?: string; cut?: Cut }
+  | { type: 'Button'; label: string; style: ButtonStyle; on?: boolean; press?: () => void; key?: string; cut?: Cut; icon?: StatusIcon }
   | { type: 'Toggle'; label: string; on: boolean; set?: (on: boolean) => void; key?: string }
   /**
    * `shown`: the value in words; `step`: it takes only `min` and whole steps from it. `done`: it was let
