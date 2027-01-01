@@ -204,6 +204,49 @@ describe('two copies of the room', () => {
     part(host, guest);
   });
 
+  it('leaves removed what the host takes out while the friend’s word of it is on its way', async () => {
+    vi.useFakeTimers();
+    const [host, guest] = meet(await makeStore(), await makeStore());
+    await settle();
+    // A game started over: its thing goes and comes, and the friend's page writes each one down by itself.
+    for (let n = 0; n < 6; n++) {
+      host.world.spawn(ball('part'));
+      deliver();
+      guest.session!.flush();
+      host.world.remove('part');
+      deliver();
+      expect(live(host)).toEqual([]);
+      await settle();
+      expect([live(host), live(guest), saved(host.store), saved(guest.store)]).toEqual([[], [], [], []]);
+      host.world.spawn(ball('part'));
+      deliver();
+      await settle();
+      expect([live(host), live(guest), saved(host.store), saved(guest.store)]).toEqual([['part:#ff0000'], ['part:#ff0000'], ['part:#ff0000'], ['part:#ff0000']]);
+      host.world.remove('part');
+      deliver();
+      await settle();
+      expect([live(host), live(guest)]).toEqual([[], []]);
+    }
+  });
+
+  it('leaves removed what came and went again before the page looked', async () => {
+    vi.useFakeTimers();
+    const [host, guest] = meet(await makeStore(), await makeStore());
+    host.world.spawn(ball('part'));
+    await settle();
+    // Started over and put away at once; the friend says something of the first one meanwhile.
+    guest.store.opened(ledgerKind).put('room/part', { ...guest.store.opened(ledgerKind).get('room/part')!, dead: ['older'] });
+    host.world.remove('part');
+    host.world.spawn(ball('part'));
+    host.world.remove('part');
+    const said = { t: 'state', kind: 'room', entries: { part: guest.store.opened(ledgerKind).get('room/part') } };
+    host.session!.receive({ type: 'sync', id: 901, part: 0, parts: 1, data: JSON.stringify(said) });
+    expect(live(host)).toEqual([]);
+    deliver();
+    await settle();
+    expect([live(host), live(guest), saved(host.store), saved(guest.store)]).toEqual([[], [], [], []]);
+  });
+
   it('asks nothing when a live update renews a page, and the host’s stands', async () => {
     vi.useFakeTimers();
     const [a, b] = [await makeStore(), await makeStore()];

@@ -73,11 +73,12 @@ const browser = await chromium.launch({
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns'],
 });
 
+// Poses are counted by their bytes: the page asks for the rate once a second too, and each asking starts it from zero.
 const read = (page) =>
   page.evaluate(async () => {
     const d = window.__vrLobbyDiag();
     const t = await Promise.resolve(d.getTelemetry()).catch(() => null);
-    return { build: d.buildId, peer: d.peerState, seen: d.remoteAvatarVisible === true, poses: t?.avatarRxPps ?? 0, voice: t?.audioRxPackets ?? 0 };
+    return { build: d.buildId, peer: d.peerState, seen: d.remoteAvatarVisible === true, poses: t?.avatarRxBytes ?? 0, voice: t?.audioRxPackets ?? 0 };
   });
 
 /** Null once both pages see and hear each other; otherwise what is missing, after `seconds`. */
@@ -89,7 +90,7 @@ async function together(pages, seconds = 30) {
     const after = await Promise.all(pages.map(read));
     missing = after
       .flatMap((s, at) => {
-        const lacks = [s.peer !== 'connected' && `link ${s.peer}`, !s.seen && 'friend not shown', !(s.poses > 0) && 'no poses', !(s.voice > before[at].voice) && 'no voice'].filter(Boolean);
+        const lacks = [s.peer !== 'connected' && `link ${s.peer}`, !s.seen && 'friend not shown', !(s.poses > before[at].poses) && 'no poses', !(s.voice > before[at].voice) && 'no voice'].filter(Boolean);
         return lacks.length > 0 ? [`${at === 0 ? 'host' : 'guest'} (${s.build}): ${lacks.join(', ')}`] : [];
       })
       .join('; ');
