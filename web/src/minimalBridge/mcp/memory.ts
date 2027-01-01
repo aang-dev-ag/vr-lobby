@@ -74,11 +74,11 @@ export async function openMemoryStore({ storage, now = Date.now, onError }: Memo
       if (!line || about.length > MAX_NOTE_ABOUT_CHARS || /[\r\n]/.test(about)) {
         throw new WorldError('invalid', `about is one line of at most ${MAX_NOTE_ABOUT_CHARS} characters: what the note is for`);
       }
-      if (!text.trim()) throw new WorldError('invalid', 'a note needs text; memory_delete takes one away');
+      if (!text.trim()) throw new WorldError('invalid', 'a note needs text; memory_remove takes one away');
       if (text.length > MAX_NOTE_CHARS) throw new WorldError('limit', `a note is at most ${MAX_NOTE_CHARS} characters: keep what matters, or split it`);
       const memory = of(convo);
       const others = memory.notes.filter((n) => n.name !== note);
-      if (others.length >= MAX_NOTES) throw new WorldError('limit', `at most ${MAX_NOTES} notes are kept: take one away with memory_delete`);
+      if (others.length >= MAX_NOTES) throw new WorldError('limit', `at most ${MAX_NOTES} notes are kept: take one away with memory_remove`);
       const kept = { name: note, about: line, text, updated_ms: now() };
       write({ ...memory, name: owner, notes: [...others, kept].sort((a, b) => (a.name < b.name ? -1 : 1)) });
       return kept;

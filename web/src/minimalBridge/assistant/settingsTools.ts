@@ -10,18 +10,17 @@ export const SETTINGS_TOOLS: McpToolDefinition[] = [
   {
     name: 'settings_get',
     description:
-      'Your player’s lobby settings, all of them: each with its key, section, value and, where only some values are possible, the options. "on"/"off" are switches; kind "action" is run with the value "run"; kind "info" can only be read. With `find`, only those whose key, section, group or label has that word.',
-    inputSchema: { type: 'object', properties: { find: { type: 'string' } }, additionalProperties: false },
+      'Your player’s lobby settings, with key, value and options; find: only those with that word. A kind "action" is run with the value "run", "info" can only be read.',
+    inputSchema: { type: 'object', properties: { find: { type: 'string' } } },
   },
   {
     name: 'settings_set',
     description:
-      'Changes one setting from settings_get. A change that opens up something of your player’s (their screen, microphone, keys, control of their computer, what runs unasked) waits for them to press Allow in the room: say so to them first. An empty value clears a text setting.',
+      'Changes one setting. One that opens up something of your player’s (screen, microphone, keys, control of their computer) waits for them to press Allow in the room: tell them first.',
     inputSchema: {
       type: 'object',
       properties: { key: { type: 'string' }, value: { type: 'string' } },
       required: ['key', 'value'],
-      additionalProperties: false,
     },
   },
 ];

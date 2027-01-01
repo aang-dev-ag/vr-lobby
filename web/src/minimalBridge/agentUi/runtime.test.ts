@@ -13,7 +13,7 @@ const timer = widget(
 describe('timers', () => {
   it('counts, pauses, resets and ends by the clock', async () => {
     const h = await harness();
-    await h.ok('ui_set', { id: 'w', doc: timer });
+    await h.ok('panel_set', { id: 'w', doc: timer });
     h.press('start');
     expect(h.state()).toMatchObject({ 't.remaining': 10, 't.running': true });
     h.clock.advance(2500);
@@ -28,14 +28,14 @@ describe('timers', () => {
     h.press('reset');
     expect(h.state()).toMatchObject({ 't.remaining': 5, 't.total': 5, 't.done': false });
     h.press('add');
-    expect((await h.ok('ui_get')).refused_actions.at(-1)).toMatchObject({ kind: 'state.add', node: 'add' });
+    expect((await h.ok('panel_get')).refused_actions.at(-1)).toMatchObject({ kind: 'state.add', node: 'add' });
     expect(h.errors).toEqual([]);
   });
 
   it('goes on from its deadline after a reload', async () => {
     const storage = fakeStorage();
     const first = await harness({ storage });
-    await first.ok('ui_set', { id: 'w', doc: timer });
+    await first.ok('panel_set', { id: 'w', doc: timer });
     first.press('start');
     await first.host.flushed();
     first.host.dispose();
@@ -58,7 +58,7 @@ describe('timers', () => {
     const storage = fakeStorage();
     const onTimerWake = vi.fn();
     const first = await harness({ storage, onTimerWake });
-    await first.ok('ui_set', {
+    await first.ok('panel_set', {
       id: 'w',
       doc: widget(
         button('plain', { kind: 'timer.start', key: 'p', seconds: 5 }),
@@ -143,7 +143,7 @@ describe('timers', () => {
 describe('sendUiInput', () => {
   it('sets what a toggle and a slider are bound to, checked and stepped', async () => {
     const h = await harness();
-    await h.ok('ui_set', {
+    await h.ok('panel_set', {
       id: 'w',
       doc: widget({ type: 'toggle', id: 'mute', bind: 'm' }, { type: 'slider', id: 'volume', bind: 'v', min: 0, max: 1, step: 0.1 }),
     });
@@ -155,14 +155,14 @@ describe('sendUiInput', () => {
     h.press('mute', 1);
     expect(h.state().m).toBe(true);
     h.press('nothing');
-    expect((await h.ok('ui_get')).refused_actions).toHaveLength(2);
+    expect((await h.ok('panel_get')).refused_actions).toHaveLength(2);
     await h.host.flushed();
     expect(h.storage.panels.get('c1')!.state).toEqual({ m: true, v: 1 });
   });
 
   it('sends the panel again for a stale revision and does nothing', async () => {
     const h = await harness();
-    await h.ok('ui_set', { id: 'w', doc: widget(button('up', { kind: 'state.add', key: 'n', value: 1 })) });
+    await h.ok('panel_set', { id: 'w', doc: widget(button('up', { kind: 'state.add', key: 'n', value: 1 })) });
     const count = h.frames.length;
     expect(h.host.sendUiInput({ revision: 0, widget: 'w', node: 'up' })).toBe(true);
     expect(h.frames).toHaveLength(count + 1);
@@ -179,7 +179,7 @@ describe('sendUiInput', () => {
 
   it('refuses a flood', async () => {
     const h = await harness();
-    await h.ok('ui_set', { id: 'w', doc: widget(button('up', { kind: 'state.add', key: 'n', value: 1 })) });
+    await h.ok('panel_set', { id: 'w', doc: widget(button('up', { kind: 'state.add', key: 'n', value: 1 })) });
     for (let i = 0; i < MAX_INPUTS_PER_SECOND + 5; i++) h.press('up');
     expect(h.state().n).toBe(MAX_INPUTS_PER_SECOND);
     h.clock.advance(1000);
@@ -191,7 +191,7 @@ describe('sendUiInput', () => {
     const prompt = vi.fn(() => true);
     const cancel = vi.fn();
     const h = await harness({ prompt, cancel });
-    await h.ok('ui_set', { id: 'w', doc: widget(button('ask', { kind: 'prompt', text: 'hi' }), button('stop', { kind: 'agent.cancel' })) });
+    await h.ok('panel_set', { id: 'w', doc: widget(button('ask', { kind: 'prompt', text: 'hi' }), button('stop', { kind: 'agent.cancel' })) });
     h.press('ask');
     h.press('ask');
     expect(prompt).toHaveBeenCalledExactlyOnceWith('hi', { convo: 'c1' });
@@ -212,14 +212,14 @@ describe('sendUiInput', () => {
     );
     const h = await harness({ invoke });
     const clear = widget(button('go', { kind: 'world.invoke', op: 'clear', args: {} }));
-    expect(await h.refusal('ui_set', { id: 'w', doc: clear })).toContain('op: must be one of');
-    await h.ok('ui_set', { id: 'w', doc: widget(button('go', { kind: 'world.invoke', op: 'spawn', args: { spec: {} } })) });
+    expect(await h.refusal('panel_set', { id: 'w', doc: clear })).toContain('op: must be one of');
+    await h.ok('panel_set', { id: 'w', doc: widget(button('go', { kind: 'world.invoke', op: 'spawn', args: { spec: {} } })) });
     for (let i = 0; i < MAX_INVOKES_IN_FLIGHT + 1; i++) h.press('go');
     expect(invoke).toHaveBeenCalledTimes(MAX_INVOKES_IN_FLIGHT);
     expect(invoke).toHaveBeenCalledWith('spawn', { spec: {} }, { convo: 'c1' });
     fail(new Error('no room'));
     await new Promise((done) => setTimeout(done, 0));
-    expect((await h.ok('ui_get')).refused_actions.at(-1)).toMatchObject({ message: 'spawn failed: no room' });
+    expect((await h.ok('panel_get')).refused_actions.at(-1)).toMatchObject({ message: 'spawn failed: no room' });
     h.press('go');
     expect(invoke).toHaveBeenCalledTimes(MAX_INVOKES_IN_FLIGHT + 1);
   });
@@ -231,10 +231,10 @@ describe('keep and undo', () => {
   it('offers what a turn changed, keeps it over a reload, and undoes it', async () => {
     const storage = fakeStorage();
     const first = await harness({ storage });
-    await first.ok('ui_set', { id: 'w', doc: label('before') });
+    await first.ok('panel_set', { id: 'w', doc: label('before') });
     first.host.beginTurn('c1');
-    await first.ok('ui_set', { id: 'w', doc: label('after') });
-    await first.ok('ui_set', { id: 'x', doc: label('new') });
+    await first.ok('panel_set', { id: 'w', doc: label('after') });
+    await first.ok('panel_set', { id: 'x', doc: label('new') });
     first.host.endTurn('c1');
     expect(first.changes.at(-1)).toMatchObject({ label: 'Added the x widget, updated the w widget' });
     await first.host.flushed();
@@ -244,7 +244,7 @@ describe('keep and undo', () => {
     expect(second.host.agentChange).toEqual(first.changes.at(-1));
     expect(second.host.resolveChange('undo')).toBe(true);
     expect(second.changes.at(-1)).toBeNull();
-    expect((await second.ok('ui_get')).documents).toEqual({ 'widgets/w.json': label('before') });
+    expect((await second.ok('panel_get')).documents).toEqual({ 'widgets/w.json': label('before') });
     expect(second.host.resolveChange('undo')).toBe(false);
     await second.host.flushed();
     expect(storage.panels.get('c1')!.before).toBeUndefined();
@@ -257,18 +257,18 @@ describe('keep and undo', () => {
     expect(h.host.agentChange).toBeNull();
     expect(h.changes.filter(Boolean)).toEqual([]);
     h.host.beginTurn('c1');
-    await h.ok('ui_set', { id: 'w', doc: label('x') });
+    await h.ok('panel_set', { id: 'w', doc: label('x') });
     h.host.endTurn('c1');
     expect(h.host.resolveChange('keep')).toBe(true);
     expect(h.host.agentChange).toBeNull();
-    expect((await h.ok('ui_get')).widgets).toHaveLength(1);
+    expect((await h.ok('panel_get')).widgets).toHaveLength(1);
   });
 
   it('counts a turn the reload cut off', async () => {
     const storage = fakeStorage();
     const first = await harness({ storage });
     first.host.beginTurn('c1');
-    await first.ok('ui_set', { id: 'w', doc: label('x') });
+    await first.ok('panel_set', { id: 'w', doc: label('x') });
     await first.host.flushed();
     const second = await harness({ storage });
     expect(second.host.agentChange).toMatchObject({ label: 'Added the w widget' });
@@ -277,7 +277,7 @@ describe('keep and undo', () => {
   it('takes a turn that starts before the panel is read in order', async () => {
     const h = await harness();
     h.host.beginTurn('c2');
-    await h.call('ui_set', { id: 'w', doc: label('x') }, { id: 's3', bridge: '', tag: 'c2' });
+    await h.call('panel_set', { id: 'w', doc: label('x') }, { id: 's3', bridge: '', tag: 'c2' });
     h.host.endTurn('c2');
     h.host.front('c2');
     await h.host.flushed();
@@ -288,11 +288,11 @@ describe('keep and undo', () => {
 describe('conversations', () => {
   it('shows only the one in front, and never takes a press of another', async () => {
     const h = await harness();
-    await h.ok('ui_set', { id: 'w', doc: widget(button('up', { kind: 'state.add', key: 'n', value: 1 })) });
+    await h.ok('panel_set', { id: 'w', doc: widget(button('up', { kind: 'state.add', key: 'n', value: 1 })) });
     const stale = h.frames.at(-1)!.revision;
     const other = { id: 's3', bridge: '', tag: 'c2' };
     const count = h.frames.length;
-    await h.call('ui_set', { id: 'w', doc: widget(button('up', { kind: 'state.add', key: 'm', value: 1 })) }, other);
+    await h.call('panel_set', { id: 'w', doc: widget(button('up', { kind: 'state.add', key: 'm', value: 1 })) }, other);
     expect(h.frames).toHaveLength(count);
     h.host.front('c2');
     expect(h.frames.at(-1)!.revision).not.toBe(stale);
@@ -305,7 +305,7 @@ describe('conversations', () => {
     const put = vi.spyOn(storage, 'put');
     vi.spyOn(storage, 'get').mockRejectedValue(new Error('blocked'));
     const h = await harness({ storage });
-    expect(await h.refusal('ui_get')).toContain('could not be read');
+    expect(await h.refusal('panel_get')).toContain('could not be read');
     expect(put).not.toHaveBeenCalled();
     expect(h.errors.length).toBeGreaterThan(0);
   });

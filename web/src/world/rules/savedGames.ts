@@ -195,7 +195,7 @@ export function createSavedGames(opts: SavedGamesOptions): SavedGames {
       throw new WorldError('invalid', 'save.tag must be a tag such as "ringtoss": lower-case letters, digits, - and _');
     }
     if (!Array.isArray(assets) || assets.length > SAVED_GAME_MAX_ASSETS || !assets.every((h) => typeof h === 'string' && HASH.test(h))) {
-      throw new WorldError('invalid', `save.assets must be a list of at most ${SAVED_GAME_MAX_ASSETS} hashes from world_upload_asset`);
+      throw new WorldError('invalid', `save.assets must be a list of at most ${SAVED_GAME_MAX_ASSETS} hashes from asset_upload`);
     }
     if (!games.some((g) => g.name === name) && games.length >= SAVED_GAMES_MAX) {
       throw new WorldError('limit', `${SAVED_GAMES_MAX} things are saved already, the most there is room for: forget one with rules_unload and "forget": true`);
@@ -204,7 +204,7 @@ export function createSavedGames(opts: SavedGamesOptions): SavedGames {
     for (const hash of new Set(assets as string[])) {
       const bytes = await opts.assets.read(hash);
       const mime = opts.assets.meta(hash)?.mime;
-      if (!bytes || !mime) throw new WorldError('not_found', `save.assets: the room does not have ${hash}; upload it again with world_upload_asset`);
+      if (!bytes || !mime) throw new WorldError('not_found', `save.assets: the room does not have ${hash}; upload it again with asset_upload`);
       kept.push({ mime, data_b64: toBase64(bytes) });
     }
     const game: SavedGame = { name, title: title.trim(), assets: kept };

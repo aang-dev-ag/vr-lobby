@@ -1,12 +1,12 @@
 /**
  * What the MCP sessions share: who the agents are and whether they
- * are still there, the player's requests that wait for one (`lobby_next_request`), and what happened in
- * the world since it was last asked (`world_events`).
+ * are still there, the player's requests that wait for one (`chat_next`), and what happened in
+ * the world since it was last asked (`world_get_events`).
  *
  * A program that has the lobby among its MCP servers connects whether it means to or not, so a session
  * is an agent of the room only once it has joined: named itself, spoken, or asked for the player. A T3
- * Code thread that gives its id is called by its title and keeps its puppet until it is settled (guests.ts). Which of them the player talks to (`lobby_lead`)
- * and how a task stands (`lobby_task`) is kept here too.
+ * Code thread that gives its id is called by its title and keeps its puppet until it is settled (guests.ts). Which of them the player talks to (`agent_set_lead`)
+ * and how a task stands (`agent_set_task`) is kept here too.
  */
 import { HOSTED_AGENT_ID, type AgentInfo, type AgentRef, type AgentTask } from '../../world/agentChat.ts';
 import type { PlayerRequest } from '../../world/agentLink.ts';
@@ -81,7 +81,7 @@ export interface Delivery {
   for_task?: AgentRef;
 }
 
-/** What a call of `lobby_task` changes. */
+/** What a call of `agent_set_task` changes. */
 export interface TaskChange {
   status?: AgentTask['status'];
   thread?: string;
@@ -118,7 +118,7 @@ export interface LobbyHub extends McpLifecycle {
   caller(session: McpSession, joins?: boolean): Caller;
   isHosted(session: McpSession): boolean;
   /**
-   * `lobby_set_name`: the session joins under this name; with `thread`, as that T3 Code thread's puppet, which
+   * `agent_set_name`: the session joins under this name; with `thread`, as that T3 Code thread's puppet, which
    * is called by the thread's title, so `name` only stands in while that cannot be read. Returns the name.
    */
   rename(session: McpSession, name: string | undefined, thread?: GuestThread): Promise<string>;
@@ -130,11 +130,11 @@ export interface LobbyHub extends McpLifecycle {
   putAway(agent: string): void;
   /** Lets go of the guests whose thread was settled. Runs by itself. */
   checkGuests(): Promise<void>;
-  /** `lobby_task`: the session says how the task of `of` stands (an id or a name), or its own. Throws what is wrong with it. */
+  /** `agent_set_task`: the session says how the task of `of` stands (an id or a name), or its own. Throws what is wrong with it. */
   task(session: McpSession, of: string | undefined, change: TaskChange): AgentRef & AgentTask;
-  /** `lobby_lead`: the session is one of those the player talks to, or no longer is. */
+  /** `agent_set_lead`: the session is one of those the player talks to, or no longer is. */
   lead(session: McpSession, on: boolean): AgentRef & { lead: boolean; leads: AgentRef[] };
-  /** Throws where `agent` may not use `lobby_say` now: others lead, and its player did not speak to it. */
+  /** Throws where `agent` may not use `chat_say` now: others lead, and its player did not speak to it. */
   maySay(agent: string): void;
   /** Whether the player said something to the task `agent` that it has not taken yet. */
   spokenTo(agent: string): boolean;
@@ -178,7 +178,7 @@ interface Agent {
   task?: AgentTask;
   /** Its player spoke to it: until then it may answer, also where other agents lead. */
   maySpeakUntil?: number;
-  /** It has asked what the player says (`lobby_next_request`). */
+  /** It has asked what the player says (`chat_next`). */
   asked?: true;
   /** Its bridge was lost: it is nobody in the room until its session is heard from again. */
   away?: true;
@@ -240,7 +240,7 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
   const waiting: Waiter[] = [];
   let events: unknown[] = [];
   let dropped = 0;
-  /** The ids of the sessions that said they are the ones the player talks to (`lobby_lead`). */
+  /** The ids of the sessions that said they are the ones the player talks to (`agent_set_lead`). */
   let leads: string[] = [];
 
   const byId = (id: string): Agent | undefined => [...agents.values()].find((a) => a.id === id);
@@ -646,10 +646,10 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
         const named = [...agents.values()].filter((a) => a.name === of);
         const found = byId(of) ?? (named.length === 1 ? named[0] : undefined);
         if (!found && named.length > 1) {
-          throw failure('invalid', `more than one agent session is called "${of}": give the id that lobby_set_name returned to it`);
+          throw failure('invalid', `more than one agent session is called "${of}": give the id that agent_set_name returned to it`);
         }
         if (!found) {
-          throw failure('not_found', `no agent session has the id or the name "${of}": it names itself with lobby_set_name, and is gone when its session has ended`);
+          throw failure('not_found', `no agent session has the id or the name "${of}": it names itself with agent_set_name, and is gone when its session has ended`);
         }
         agent = found;
       }
@@ -676,7 +676,7 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
       if (!led(agent) || now() < (byId(agent)?.maySpeakUntil ?? 0)) return;
       throw failure(
         'not_allowed',
-        'Nothing was shown or said. Another agent talks to the player here, and you speak only when spoken to: after the player faces your puppet and speaks to it, take what they said with lobby_next_request and answer with lobby_say within 5 minutes. What you have to tell otherwise goes into a note of lobby_task, or to the agent that started you.',
+        'Nothing was shown or said. Another agent talks to the player here, and you speak only when spoken to: after the player faces your puppet and speaks to it, take what they said with chat_next and answer with chat_say within 5 minutes. What you have to tell otherwise goes into a note of agent_set_task, or to the agent that started you.',
       );
     },
     spokenTo: (agent) => led(agent) && queue.some((d) => d.request.to === agent),

@@ -11,6 +11,7 @@ import { WORLD_ID_PATTERN, WorldError } from '../../world/types.ts';
 import type { MinimalStorage, StoredBehavior } from '../contracts.ts';
 import { BUILT_IN_BEHAVIORS } from './builtInBehaviors.ts';
 import { MAX_ABOUT_CHARS, MAX_BEHAVIORS, MAX_BEHAVIOR_VARS, MAX_SCRIPT_CHARS } from './limits.ts';
+import { withCurrentTools } from './oldNames.ts';
 import { isObject } from './text.ts';
 
 export type BehaviorGames = Pick<GamesFolder, 'behaviors' | 'behavior'>;
@@ -98,7 +99,7 @@ const builtIn = (name: string): Behavior | null =>
 
 const saved = (kept: Kept): Behavior => ({
   name: kept.name,
-  about: kept.description ?? '',
+  about: withCurrentTools(kept.description ?? ''),
   vars: { ...kept.vars },
   built_in: false,
   script: kept.script,

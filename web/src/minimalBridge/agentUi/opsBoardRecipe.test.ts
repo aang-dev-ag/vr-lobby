@@ -46,7 +46,7 @@ describe('GUPPI ops board recipe', () => {
     });
   });
 
-  it('matches recipe formatting, embeds OPS_BOARD_WIDGET, and names only real ui_* tools', () => {
+  it('matches recipe formatting, embeds OPS_BOARD_WIDGET, and names only real panel_* tools', () => {
     for (const heading of ['# Ops board', '## The widget', '## How it works', '## Limits', '## Acceptance checks']) {
       expect(OPS_BOARD_RECIPE).toContain(heading);
     }

@@ -265,7 +265,7 @@ export function createRoomUiImpl(
       withLang((l) => {
         const id = windowId(args.id);
         const code = str(args.code);
-        if (!code) throw new WorldError('invalid', 'code is the window\'s program in openui-lang; window_help says how to write one');
+        if (!code) throw new WorldError('invalid', 'code is the window\'s program in openui-lang; help_read "windows" says how to write one');
         const on = str(args.on);
         if (on !== undefined && !store().get(on)) throw new WorldError('not_found', `there is no entity "${on}" to put the window on`);
         const place = str(args.place);

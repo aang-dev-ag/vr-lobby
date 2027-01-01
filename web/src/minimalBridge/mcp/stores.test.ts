@@ -90,15 +90,15 @@ describe('pictures', () => {
   it('is given to an agent as an image, never as an address', async () => {
     const room = await setup();
     room.replies.screenshot = { mime: 'image/jpeg', data_b64: 'aGVsbG8=', width: 768, height: 576, view: 'top' };
-    const shot = await room.call('lobby_screenshot', { view: 'top' });
+    const shot = await room.call('picture_take', { view: 'top' });
     expect(shot.content[0]).toEqual({ type: 'image', data: 'aGVsbG8=', mimeType: 'image/jpeg' });
     expect(shot.content[1]).toMatchObject({ type: 'text', text: expect.stringContaining('Saved as "pic-1"') });
-    const got = await room.call('lobby_get_picture');
+    const got = await room.call('picture_get');
     expect(got.content[1]).toEqual({ type: 'image', data: 'aGVsbG8=', mimeType: 'image/jpeg' });
     expect(textOf(got)).not.toContain('http');
-    expect(jsonOf(await room.call('lobby_get_picture', { id: 'pic-1', include_data: true })).data_b64).toBe('aGVsbG8=');
-    expect(jsonOf(await room.call('lobby_get_picture', { list: true })).pictures).toHaveLength(1);
-    expect((await room.call('lobby_get_picture', {}, 's2')).isError).toBe(true);
+    expect(jsonOf(await room.call('picture_get', { id: 'pic-1', include_data: true })).data_b64).toBe('aGVsbG8=');
+    expect(jsonOf(await room.call('picture_get', { list: true })).pictures).toHaveLength(1);
+    expect((await room.call('picture_get', {}, 's2')).isError).toBe(true);
     room.frame({ type: 'mcp.session_close', session_id: 's1' });
     await room.pictures.flush();
     expect(await room.storage.list('pictures')).toEqual([]);
@@ -109,7 +109,7 @@ describe('pictures', () => {
     const room = await setup();
     const jpeg = { mime: 'image/jpeg' as const, data_b64: 'aGVsbG8=' };
     room.hub.playerRequest({ text: 'what is this', peer_id: 0, at_ms: 1, picture: jpeg });
-    const result = await room.call('lobby_next_request');
+    const result = await room.call('chat_next');
     expect(result.content.map((c) => c.type)).toEqual(['text', 'image', 'text']);
     expect(jsonOf(result).request).not.toHaveProperty('picture');
     room.dispose();
@@ -184,7 +184,7 @@ describe('behaviors', () => {
     const off = await setup({ readFile: () => Promise.reject(Object.assign(new Error('this bridge does not read files'), { code: 'disabled' })) });
     expect(textOf(await off.call('rules_load', { name: 'a', path: 'a.js' }))).toBe('disabled: this bridge does not read files: send the text itself in script');
     expect(textOf(await off.call('behavior_save', { name: 'a', about: 'x', path: 'a.js' }))).toContain('in script');
-    expect(textOf(await off.call('world_upload_asset', { path: 'a.png' }))).toContain('in data_b64');
+    expect(textOf(await off.call('asset_upload', { path: 'a.png' }))).toContain('in data_b64');
     off.dispose();
   });
 

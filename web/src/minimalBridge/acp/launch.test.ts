@@ -23,7 +23,7 @@ describe('launchOf', () => {
     expect(Object.keys(permission)[0]).toBe('*');
     expect(permission['vr-lobby_*']).toBe('ask');
     expect(permission['vr-lobby_world_spawn']).toBe('allow');
-    expect(permission['vr-lobby_world_upload_asset']).toBeUndefined();
+    expect(permission['vr-lobby_asset_upload']).toBeUndefined();
     expect(launchOf('claude', manifest('claude', true)).env_dirs?.CLAUDE_CONFIG_DIR).toBe('claude-isolated/config');
   });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ROOM_TOOLS } from '../../minimalBridge/mcp/tools.ts';
+import { HELP_TEXTS } from '../../minimalBridge/mcp/help.ts';
 import * as types from '../types.ts';
 import { createWorldStore } from '../worldStore.ts';
 import { createAssetCache, memoryStorage } from './assetCache.ts';
@@ -57,15 +57,8 @@ describe('asset ops', () => {
 
 describe('the room tools', () => {
   it('tell agents the same limits', () => {
-    const tool = (name: string) => ROOM_TOOLS.find((t) => t.name === name)!;
-    const spawn = tool('world_spawn').inputSchema as unknown as { properties: Record<string, { properties: Record<string, object> }> };
-    expect(spawn.properties.model.properties.scale).toMatchObject({ minimum: types.WORLD_MIN_MODEL_SCALE, maximum: types.WORLD_MAX_MODEL_SCALE });
-    expect(spawn.properties.sound.properties.ref_distance).toMatchObject({
-      minimum: types.WORLD_MIN_REF_DISTANCE_M,
-      maximum: types.WORLD_MAX_REF_DISTANCE_M,
-    });
-    const upload = tool('world_upload_asset').description;
+    const upload = HELP_TEXTS.things;
     expect(upload).toContain(`most ${types.WORLD_MAX_MODEL_TRIANGLES} triangles and ${types.WORLD_MAX_MODEL_TEXTURES} `);
-    expect(upload).toContain(`at most ${types.WORLD_MAX_SOUND_S} s.`);
+    expect(upload).toContain(`up to ${types.WORLD_MAX_SOUND_S} s.`);
   });
 });

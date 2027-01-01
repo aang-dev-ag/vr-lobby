@@ -1,5 +1,5 @@
 /**
- * A photo an agent sends (`photo_send`): to the personas of this page it goes into their own pictures and wakes
+ * A photo an agent sends (`picture_send`): to the personas of this page it goes into their own pictures and wakes
  * them; the players, and the friend's personas, are the page's to reach (photos/ops.ts).
  */
 import type { Photo } from '../photos/channel.ts';
@@ -36,7 +36,7 @@ export function createPhotoShare(options: PhotoShareOptions) {
     const stored = options.pictures().save(`convo:${convo}`, { source: 'shared', mime: photo.mime, data_b64: photo.data_b64 });
     if (!stored) return false;
     const note = photo.note ? ` They wrote: ${photo.note}` : '';
-    const text = `${from} sent you a photo: it is "${stored.id}"; call lobby_get_picture with that id to see it.${note}`;
+    const text = `${from} sent you a photo: it is "${stored.id}"; call picture_get with that id to see it.${note}`;
     return options.wakes().fire(convo, { source: 'photo', name: 'photo', text, player });
   };
 

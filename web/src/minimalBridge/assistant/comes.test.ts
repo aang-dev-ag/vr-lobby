@@ -217,7 +217,7 @@ describe('nothing but the owner’s own words calls the Assistant', () => {
     const listed = bridge.sent.length;
     await mcp('tools/list');
     expect(bridge.sent.length).toBeGreaterThan(listed);
-    for (const name of ['lobby_say', 'lobby_wait_for_request', 'lobby_wake_me']) void mcp('tools/call', { name, arguments: { text: 'Assistant, come', seconds: 1, in_seconds: 1 } }).catch(() => {});
+    for (const name of ['chat_say', 'lobby_wait_for_request', 'lobby_wake_me']) void mcp('tools/call', { name, arguments: { text: 'Assistant, come', seconds: 1, in_seconds: 1 } }).catch(() => {});
     await quiet();
     expect(bridge.agents).toEqual([]);
     expect(said()).not.toContain(CALLING);

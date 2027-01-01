@@ -339,30 +339,31 @@ the last few lines of the page's connection log. It holds no names or addresses.
 
 ### Tools
 
+Until 2027-01 some had other names: [TOOL-NAMES.md](TOOL-NAMES.md).
+
 | MCP tool | Op | Minimal arguments (MCP) |
 |---|---|---|
+| `help_read` | MCP only | `{"topic":"things"}`: the manual of one kind of work: `things`, `build`, `windows`, `rules`, `scripts`, `puppet_scripts`, `shared_scripts`, `saving`, `puppets`, `agents` |
 | `world_spawn` | `spawn` | `{"shape":{"kind":"sphere","size":[0.08]}}` |
 | `world_update` | `update` | `{"id":"ball","patch":{"linvel":[0,3,0]}}` |
-| `world_remove` | `remove` | `{"id":"ball"}` |
-| `world_clear` | `clear` | `{}`: removes **everything**, the friend's things too |
+| `world_remove` | `remove`, `clear` | `{"id":"ball"}`; `{"all":true}` removes **everything**, the friend's things too |
 | `world_get` | `get` | `{}` |
 | `room_list` | `room_list` | `{}`: the rooms the players have, and which they are in ([ROOMS.md](ROOMS.md)) |
 | `room_go` | `room_go` | `{"room":"Arcade"}`: takes both players there; a new name makes a new room |
 | `world_set_physics` | `set_physics` | `{"engine":"simple","gravity":[0,-9.81,0]}` |
-| `world_events` | none | `{}`, or `{"max":100}` |
-| `lobby_next_request` | none | `{}`, or `{"timeout_s":50}` |
-| `lobby_say` | `say` | `{"text":"Done."}`, at most 500 characters. Your player sees it under your name and can read it back later, and so can the friend in the conversation's window, unless that is made private. Links and URLs are not allowed in `lobby_say` (put clickable links in your written reply or a window instead). If the player chose an **Agent voice** under Bridge ▸ Configure, it is also spoken, from where your body stands, for both players if they turned voices on |
-| `lobby_set_name` | none | `{"name":"Builder"}`, at most 24 characters: what your player calls you. A T3 Code thread gives `{"thread_id":"…"}` instead and is called by its thread title |
-| `lobby_lead` | none | `{}`: you are an agent the player talks to, and the sessions that do not lead are tasks, which then speak only when spoken to. Several sessions can lead at once (each calls it), and the agent the lobby hosts leads with them. What is said to nobody, and what a task or a lead that never asks does not take, goes to a lead that asks. `{"on":false}` gives it up. Returns `{id, name, lead, leads}` |
-| `lobby_task` | none | `{"status":"finished","note":"Merged."}`: how the task you were started for stands, without speaking; with `"agent":"Builder"`, for the session of that name. [One puppet for each task](EMBODIED-AGENTS.md#3c-one-puppet-for-each-task) |
-| `lobby_screenshot` | `screenshot` | `{}`, or `{"view":"overview","width":1024}`: [look at the room](#looking-at-the-room) |
-| `lobby_get_picture` | none | `{}` for the latest picture, `{"list":true}`, or `{"id":"pic-1","include_data":true}`: download URL or bytes for a recent player picture or screenshot |
-| `window_help` | MCP only | `{}`: how to [write a window](#windows-and-ready-made-objects) |
+| `world_get_events` | none | `{}`, or `{"max":100}` |
+| `chat_next` | none | `{}`, or `{"timeout_s":50}` |
+| `chat_say` | `say` | `{"text":"Done."}`, at most 500 characters. Your player sees it under your name and can read it back later, and so can the friend in the conversation's window, unless that is made private. Links and URLs are not allowed in `chat_say` (put clickable links in your written reply or a window instead). If the player chose an **Agent voice** under Bridge ▸ Configure, it is also spoken, from where your body stands, for both players if they turned voices on |
+| `agent_set_name` | none | `{"name":"Builder"}`, at most 24 characters: what your player calls you. A T3 Code thread gives `{"thread_id":"…"}` instead and is called by its thread title |
+| `agent_set_lead` | none | `{}`: you are an agent the player talks to, and the sessions that do not lead are tasks, which then speak only when spoken to. Several sessions can lead at once (each calls it), and the agent the lobby hosts leads with them. What is said to nobody, and what a task or a lead that never asks does not take, goes to a lead that asks. `{"on":false}` gives it up. Returns `{id, name, lead, leads}` |
+| `agent_set_task` | none | `{"status":"finished","note":"Merged."}`: how the task you were started for stands, without speaking; with `"agent":"Builder"`, for the session of that name. [One puppet for each task](EMBODIED-AGENTS.md#3c-one-puppet-for-each-task) |
+| `picture_take` | `screenshot` | `{}`, or `{"view":"overview","width":1024}`: [look at the room](#looking-at-the-room) |
+| `picture_get` | none | `{}` for the latest picture, `{"list":true}`, or `{"id":"pic-1","include_data":true}`: download URL or bytes for a recent player picture or screenshot |
 | `window_show` | MCP only | `{"id":"build","code":"root = Window(…)"}`, with `"on":"ball"` to stand it above a thing (matching its `+Z` facing without billboarding unless `"billboard":true`), or `"place":"left"` |
 | `window_patch` | MCP only | `{"id":"build","code":"state = Status(\"success\")"}`: only the statements that change |
 | `window_close` | MCP only | `{"id":"build"}`, or `{}` for every agent window |
 | `window_list` | MCP only | `{}` |
-| `world_build` | MCP only | `{}` for the language, `{"code":"root = Scene(…)"}` to build |
+| `world_build` | MCP only | `{"code":"root = Scene(…)"}`; its language is in `help_read` with `"build"` |
 | `puppet_list` | none | `{}`: the [puppets](#puppets-and-a-body-in-the-room), and which is your body |
 | `puppet_spawn` | none | `{"pos":[0,1.2,-0.3]}`, or with `"id":"scout"`, `"name":"Scout"`, `"look_at":[0,0.9,0.6]` |
 | `puppet_move_to` | none | `{"pos":[0.8,1.3,0.4]}` for your own body, or with `"id":"scout"`, `"speed":1.5` |
@@ -373,11 +374,10 @@ the last few lines of the page's connection log. It holds no names or addresses.
 | `puppet_throw` | none | `{"at":[2,0,-1]}`, `{"entity":"goal"}` or `{"player":"mine"}`, with `"speed":6` for a flatter arc |
 | `puppet_reach` | none | `{"at":[0,1.2,0.5]}`; `{"at":null}` takes the hand back |
 | `puppet_catch` | none | `{"tag":"ball"}` or `{"entities":["b1","b2"],"move":true,"speed":2}`; `{"stop":true}` ends it |
-| `puppet_volume` | none | `{"volume":0.5}` to speak half as loud; `{}` asks. Minimal Bridge only |
+| `voice_set` | none | `{"volume":0.5}` to speak half as loud, `{"voice":"…"}` for another voice; `{}` asks |
 | `puppet_sense` | none | `{}` for your body, or `{"id":"scout","radius":6,"tag":"ball"}`: what is around it, how far, to which side, and how it moves |
-| `puppet_voice` | none | `{"voice":"joe"}` for your body, or `{"id":"scout","voice":null}`: the voice it speaks in. Only there if the player's voice program has more than one voice; the tool's description names them |
-| `world_upload_asset` | `asset_put` in examples; `POST /v2/asset` | `{"path":"/home/me/chair.glb"}`: [bring in files](#models-pictures-and-sounds) |
-| `world_assets` | `asset_list` | `{}` |
+| `asset_upload` | `asset_put` in examples; `POST /v2/asset` | `{"path":"/home/me/chair.glb"}`: [bring in files](#models-pictures-and-sounds) |
+| `asset_list` | `asset_list` | `{}` |
 | `world_play_sound` | `play_sound` | `{"id":"bell"}`, or `{"id":"bell","stop":true}` |
 | `rules_load` | `rules_load` | `{"name":"game","rules":[…]}` or `{"name":"game","script":"…"}`: [rules](#rules-that-run-in-the-room) |
 | `rules_unload` | `rules_unload` | `{"name":"game"}` |
@@ -444,14 +444,14 @@ api clear '{}'
 
 ### Listening for requests
 
-Call `lobby_next_request` in a loop. It waits until a player asks you for something and then returns:
+Call `chat_next` in a loop. It waits until a player asks you for something and then returns:
 
 ```json
 { "request": { "text": "make this one blue", "peer_id": 0, "from": { "player": "mine", "name": "Kim" }, "at_ms": 1798351200000, "pointing_at": "ball", "head": { "pos": [-0.62, 1.5, 1.95], "rot": [0, 0, 0, 1] } } }
 ```
 
 or `{"request": null}` when nothing came within `timeout_s` (default 60, at most 300). That is not an error: call it
-again. For each request: look (`world_get`) if you need to, act, say in a sentence what you did (`lobby_say`), listen
+again. For each request: look (`world_get`) if you need to, act, say in a sentence what you did (`chat_say`), listen
 again.
 
 - **`from` says who it is from.** `"mine"` is your owner, the player you belong to; `"friend"` is the other one. `name`
@@ -462,17 +462,17 @@ again.
   bridge sends progress every 10 seconds to a client that asks for it, which keeps some of them waiting. If calls
   fail with a timeout, pass a smaller `timeout_s`, such as 50. A request is not lost to a call that ended early.
 - **`"spoken": true`** is there when the player said it and a speech model wrote it down. Words can be wrong: "read
-  ball" is likely a red one. If a request makes no sense or would remove much, ask with `lobby_say` first. Typed
+  ball" is likely a red one. If a request makes no sense or would remove much, ask with `chat_say` first. Typed
   requests do not have the field.
 - `pointing_at` and `head` can be missing. The entity can be gone by the time you act.
 - If several agents are connected, each request goes to only one of them: the one the player chose, or, when they
-  chose none, the one that has waited longest. Call `lobby_set_name` once, early, with a short name for what you do, so
+  chose none, the one that has waited longest. Call `agent_set_name` once, early, with a short name for what you do, so
   that the player can pick you out of the list. The player sees whether you are listening, and that you received a
-  request, so answer each one with `lobby_say`, if only to say that you are working on it.
+  request, so answer each one with `chat_say`, if only to say that you are working on it.
 
 ### Reading events
 
-`world_events` returns what happened since the last call and forgets it:
+`world_get_events` returns what happened since the last call and forgets it:
 
 ```json
 {
@@ -507,7 +507,7 @@ picked up, load [rules](#rules-that-run-in-the-room): they react within a frame.
 
 ### Looking at the room
 
-`lobby_screenshot` returns a picture, which most agents can look at directly. Use it after building something: numbers
+`picture_take` returns a picture, which most agents can look at directly. Use it after building something: numbers
 do not show that a sign faces the wrong way, or that a house stands in the ground.
 
 | `view` | From | Good for |
@@ -522,13 +522,13 @@ call gives `limit`.
 
 - The shared screens and videos in windows are in it, as the player sees them.
 - Captions and your own player's figure are left out. The friend's avatar is there, and your player's hands in VR.
-- A model that is still loading shows as its shape. If something looks like a plain box, check `world_assets` and take
+- A model that is still loading shows as its shape. If something looks like a plain box, check `asset_list` and take
   another picture.
 - The player sees how many pictures you took, and when.
 
-Over MCP, recent pictures — a picture the player attached with **Show agent**, `lobby_screenshot`, and `ui_screenshot` —
+Over MCP, recent pictures — a picture the player attached with **Show agent**, `picture_take`, and `panel_take_picture` —
 are kept in memory for 15 minutes (up to 16 pictures / 16 MiB) for that session or conversation. Call
-`lobby_get_picture` to get a loopback download `url` (or `data_b64` with `{"include_data": true}`), or pass
+`picture_get` to get a loopback download `url` (or `data_b64` with `{"include_data": true}`), or pass
 `{"list": true}` to list them newest first.
 
 ### Windows and ready-made objects
@@ -539,7 +539,7 @@ was missing ([the components](UI-COMPONENTS.md)).
 
 A window stands in the room in front of your player, who reads, presses, moves, resizes and closes it. Use one for
 what does not fit a caption: a status, a list, numbers, a choice. You write its content in
-[OpenUI Lang](https://github.com/thesysdev/openui); `window_help` gives the components of the page that is running,
+[OpenUI Lang](https://github.com/thesysdev/openui); `help_read` with `"windows"` gives the components of the page that is running,
 so read it rather than relying on this example:
 
 ```
@@ -554,7 +554,7 @@ more = Button("Show failures", @ToAssistant("show the failing tests"), "primary"
 A press on an `@ToAssistant` button reaches you as your player's request. `window_patch` changes some statements and
 leaves the window where it is. `window_show` returns `problems`: what was left out and why. Windows stay fixed by default rather than billboarding to your head: pass `on` (recommended for mini-game scoreboards and controls) to follow an entity's position and horizontal `+Z` facing, and pass `billboard: true` only when you explicitly want it to face each viewer every frame. Both players see your
 windows and use them alike: a press by the friend does what your player's does. Your player can switch one to **Private**
-in the menu of its handle; you cannot. A window with your player's own computer screen in it starts private. Windows are gone when the page is reloaded. These are not the hosted agent's panel (`ui_*`).
+in the menu of its handle; you cannot. A window with your player's own computer screen in it starts private. Windows are gone when the page is reloaded. These are not the hosted agent's panel (`panel_*`).
 
 `world_build` puts usual things into the room without working out sizes and weights: tables, balls, blocks, towers,
 dominoes, pins, lamps and signs. They are ordinary entities that both players can pick up. Without `code` it answers
@@ -575,7 +575,7 @@ the players (top at y = 0.92, z = 0.85 to 1.55) is not solid: put your own table
 ### Puppets and a body in the room
 
 A puppet is a small head that floats in the room. Both players see it. You make one with `puppet_spawn`, send it
-somewhere with `puppet_move_to`, turn its head with `puppet_look_at`, and see from its eyes with `lobby_screenshot` and
+somewhere with `puppet_move_to`, turn its head with `puppet_look_at`, and see from its eyes with `picture_take` and
 `view: "puppet"`. Use one to look at something from close by or from behind, to point something out to the players, or
 as a character in what you build.
 
@@ -601,7 +601,7 @@ as a character in what you build.
   both players: `speaking` (true or false) and `voice`, which is `silent`, `queued` (it has something to say that has
   not begun: its voice is being made, or it waits for its turn or for a player who talks), `speaking` or `paused` (a
   player holds it with the button over its head). `speaking` is true for all but `silent`: from the moment what you
-  said with `lobby_say`, or your answer, is taken to be spoken, through the gaps between its sentences, until
+  said with `chat_say`, or your answer, is taken to be spoken, through the gaps between its sentences, until
   0.6 s after its last sound. `state` does not say it: it is `idle` again as soon as your turn ends, while your
   answer is still being spoken. Where your player has puppets' voices muted it lasts as long as the sound is (the
   friend may hear it); where no voice is set up at all, as long as it takes to read what you said (1.5 to 8 s). A
@@ -612,9 +612,9 @@ as a character in what you build.
   a call from you takes seconds, a script runs every tick.
 
 One puppet is **your body**. You do not ask for it: the room makes it when you join, in the area for agents to your player's side, with your
-name over its head (so call `lobby_set_name` early: until your first tool call you have none), and takes it away when you leave. `puppet_list` names it under
-`yours`. The puppet tools mean it when you give no `id`; `lobby_screenshot` with `view: "puppet"` and no `puppet` sees
-from it; what you say with `lobby_say` appears over its head and is heard from there; and your player talks to you by
+name over its head (so call `agent_set_name` early: until your first tool call you have none), and takes it away when you leave. `puppet_list` names it under
+`yours`. The puppet tools mean it when you give no `id`; `picture_take` with `view: "puppet"` and no `puppet` sees
+from it; what you say with `chat_say` appears over its head and is heard from there; and your player talks to you by
 facing it and holding their talk button. Move it where you are useful, and turn it to whom you speak to. You cannot
 remove it, and there is no need to spawn a puppet to stand for yourself. `yours` is `null` only in the first moment
 after you join, or in a room that is full of puppets. Design and plan: [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md).
@@ -634,7 +634,7 @@ there is no room for a new one.
 
 There are two ways to upload:
 
-- **By path** (MCP): `world_upload_asset` with `{"path":"/home/me/chair.glb"}`. The path is absolute, on the computer
+- **By path** (MCP): `asset_upload` with `{"path":"/home/me/chair.glb"}`. The path is absolute, on the computer
   where the bridge runs. This is the one to use for files.
 - **As data** (MCP): `{"data_b64":"…","mime":"image/png"}`, for something small that you made without saving it.
 
@@ -687,7 +687,7 @@ multiplied by `color`, so leave `color` out. Parts that are see-through in a PNG
 - A friend who joins or reloads hears the loops that are playing for you, from the same place in them, whether
   `autoplay` or `world_play_sound` started them. A sound without `loop` belongs to its moment and is not repeated.
 
-**If something does not show**, call `world_assets`. Each asset has `used_by` (entity ids) and a `state`:
+**If something does not show**, call `asset_list`. Each asset has `used_by` (entity ids) and a `state`:
 
 | `state` | Meaning | What to do |
 |---|---|---|
@@ -781,7 +781,7 @@ games/<folder>/<script files>
 | `in` | Its folder of the Assets tab, such as `art`. Without it `games`; the player can file it elsewhere on the menu |
 | `tag` | Entities with it are removed when the game is stopped. A `g-` tag also gives the game [one gizmo](#gizmos-what-the-players-can-move) |
 | `vars` | First values, as for `rules_load` (at most 64) |
-| `assets` | At most 8 [models, pictures and sounds](#models-pictures-and-sounds) that come with the game: files in its folder or below it, each at most 1 MiB. The page puts them into the room before the script starts, so the script uses each by its hash (the SHA-256 of the file, which `world_upload_asset` also answers with). A file the room does not take leaves the game out |
+| `assets` | At most 8 [models, pictures and sounds](#models-pictures-and-sounds) that come with the game: files in its folder or below it, each at most 1 MiB. The page puts them into the room before the script starts, so the script uses each by its hash (the SHA-256 of the file, which `asset_upload` also answers with). A file the room does not take leaves the game out |
 | `behaviors` | At most 8 [behaviors](#behaviors-scripts-kept-by-name) that come with the game: `name`, `about` (one line of at most 300 characters), `vars` (at most 16) and `script`, a file as above |
 
 ```text
@@ -1019,7 +1019,7 @@ look for a loop that never ends or never waits.
 **What a script cannot do.** It runs in a [sandbox](AGENT-WORLD.md#the-sandbox), on the friend's page too if it is
 shared: no network, no storage, no imports, no
 `eval`, nothing of the page and nothing of the PC. It cannot take pictures, upload assets or ask you anything; to tell you
-something it can `emit` an event, which you read with `world_events`.
+something it can `emit` an event, which you read with `world_get_events`.
 
 #### Shared scripts
 
@@ -1199,7 +1199,7 @@ change.
 | `invalid` | A field is missing, unknown or out of range, the engine is not there, a script does not start, or a file is not what it should be | Correct what the message names |
 | `limit` | A limit is reached: 256 entities, 16 KiB per message, 4 MiB per file, 64 files or 48 MiB, 16 rule sets, 3 pictures a second | The message says which |
 | `exists` | The id is taken | Update that entity, or choose another id. Not for a script that starts over and spawns what it made before: it is given that thing |
-| `not_found` | No entity, asset, rule set or file of that name | `world_get`, `world_assets` or `rules_list`. A player may have removed the entity |
+| `not_found` | No entity, asset, rule set or file of that name | `world_get`, `asset_list` or `rules_list`. A player may have removed the entity |
 | `no_page` | No lobby page is connected | Ask the player to turn the agent on, then try again |
 | `page_gone` | The page closed or reloaded before it answered | `world_get`, then decide whether to repeat |
 | `timeout` | No answer within 5 seconds (30 for an upload): the page is busy or its tab is frozen | It may still be done: `world_get` before repeating |
@@ -1254,7 +1254,7 @@ different ids and can be run one after another in the same room. Running one twi
 
 The ball needs something to lie on, so there is a stand of type `fixed`: nothing moves it, everything collides with
 it. The ball's centre is at the top of the stand (0.9) plus its radius (0.08). `restitution` is how much it bounces.
-Grab it, throw it, and `world_events` has a `grab` and a `release`.
+Grab it, throw it, and `world_get_events` has a `grab` and a `release`.
 
 To launch it yourself:
 
@@ -1281,7 +1281,7 @@ in place, and see-through so that players can aim at it. The posts are ordinary 
 shape: floating text.
 
 Now throw the ball from example 1. The goal reports `{"name":"enter","id":"goal","other":"ball"}`. An agent can keep
-score itself, with a loop over `world_events` about twice a second:
+score itself, with a loop over `world_get_events` about twice a second:
 
 ```text
 for each event of kind "event":
@@ -1380,7 +1380,7 @@ There are no collisions to detect a move with, so follow the players' hands: wai
 ```
 
 The nine squares are at `x` -0.16, 0 and 0.16 and `z` 0.94, 1.1 and 1.26. If a move is not allowed, put the piece back
-and say why with `lobby_say`.
+and say why with `chat_say`.
 
 ### 6. A house, a crate and a chime from files
 
@@ -1400,7 +1400,7 @@ and say why with `lobby_say`.
 ```
 
 An `asset_put` step uploads a file and gets back its hash, which the next steps use. Over MCP that is
-`world_upload_asset` with the file's absolute `path`. The hash
+`asset_upload` with the file's absolute `path`. The hash
 is that of the file's contents, so it can be written down here.
 
 The house is 1.6 m high with its origin at its feet: `scale` makes it 0.32 m, and `offset` puts its feet at the bottom

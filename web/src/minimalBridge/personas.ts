@@ -59,14 +59,14 @@ const MAX_TOOLS = 64;
 /** Between the name of an offer and the name of its tool. */
 const SEPARATOR = '__';
 
-/** The groups the room's own tools are picked in. `lobby_say`, `lobby_voice` and `lobby_next_request` are part of every persona. */
+/** The groups the room's own tools are picked in. `help_read`, `chat_say`, `voice_set` and the `room_*` tools are part of every persona. */
 const GROUPS: ReadonlyArray<ToolGroup & { prefixes: readonly string[] }> = [
-  { id: 'world', label: 'Change the room', prefixes: ['world_'] },
+  { id: 'world', label: 'Change the room', prefixes: ['world_', 'asset_'] },
   { id: 'rules', label: 'Rules and games', prefixes: ['rules_', 'behavior_'] },
   { id: 'windows', label: 'Windows', prefixes: ['window_'] },
   { id: 'puppets', label: 'Puppets', prefixes: ['puppet_'] },
-  { id: 'panel', label: 'Its panel', prefixes: ['ui_'] },
-  { id: 'screenshot', label: 'Pictures of the room', prefixes: ['lobby_screenshot', 'lobby_get_picture', 'photo_'] },
+  { id: 'panel', label: 'Its panel', prefixes: ['panel_'] },
+  { id: 'screenshot', label: 'Pictures of the room', prefixes: ['picture_'] },
 ];
 
 export const roomToolGroups = (): ToolGroup[] => GROUPS.map(({ id, label }) => ({ id, label }));

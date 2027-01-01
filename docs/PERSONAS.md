@@ -171,8 +171,8 @@ ones; the code has more.
 
 ## 7. In the room
 
-**Sharing pictures.** An agent shares a picture it has (`lobby_screenshot`, or one a player sent it) by its id, so
-nothing is uploaded through the model. `photo_frame` hangs it in the room in a frame, for everybody. `photo_send`
+**Sharing pictures.** An agent shares a picture it has (`picture_take`, or one a player sent it) by its id, so
+nothing is uploaded through the model. `picture_frame` hangs it in the room in a frame, for everybody. `picture_send`
 sends it privately: a player gets a caption and finds it under **Clipboard ▸ Pictures** on their wrist menu, marked
 new until they open it, kept in their browser with their own pictures; a persona gets it among its own pictures and
 is woken (at most 6 wakes a minute, against loops). Both come with the "Pictures of the room" tools of a persona.

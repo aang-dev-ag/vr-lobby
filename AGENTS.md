@@ -184,7 +184,8 @@ Before pushing changes to `web/`: `pnpm test && pnpm typecheck && pnpm lint && p
 Two joined pages, this build against the one before, rooms, reloads, screen sound, the emulated headset and the page
 against the real bridge are checked by [`check-two-pages.yml`](.github/workflows/check-two-pages.yml) on every pull
 request and push; each script in `web/scripts/` says at its top how to run it here. The text agents are sent may not grow past
-[`web/tool-budgets.json`](web/tool-budgets.json): shorten it, or put the manual behind a tool that is asked for it.
+[`web/tool-budgets.json`](web/tool-budgets.json): shorten it, or put the manual into `help_read`. How tools are named
+and renamed: [docs/TOOL-NAMES.md](docs/TOOL-NAMES.md).
 Before pushing changes to `minimal-bridge/`: `cargo clippy --locked --all-targets -- -D warnings && cargo nextest run
 --locked && cargo deny check` (in `minimal-bridge/`; without cargo-nextest, `cargo test --locked`), `node
 scripts/check-minimal-bridge.mjs --cargo` from the repo root, and if protocol types changed, `cargo run -p

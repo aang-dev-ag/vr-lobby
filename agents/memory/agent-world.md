@@ -110,7 +110,7 @@ it says otherwise, a point was read from the code.
   `assets`, so a script should build without its sounds when a spawn with one is refused.
 - **The hosted agent (ACP) and its panel (2026-12-27)**, design and what is decided: `docs/ACP-AGENT-UI.md`.
   - `/mcp` takes loopback connections with a loopback `Host` (`protocol/minimal-bridge-v1.md`). The hosted agent's own
-    session is told from others by `?tag=` in the address it is given. Only that session has `ui_*` panel tools
+    session is told from others by `?tag=` in the address it is given. Only that session has `panel_*` panel tools
     (`web/src/minimalBridge/agentUi/tools.ts`).
   - The permission classifier fails closed (`web/src/minimalBridge/acp/permissions.ts`): unknown fields in a
     tool call's `rawInput` cause the player to be asked.
@@ -194,3 +194,15 @@ it says otherwise, a point was read from the code.
   `enableContactEvents` are set. Assumed from Box2D 3 and guarded against, not seen: `b3Body_SetType` makes the body's
   contacts anew, so begin events come a second time, and a kinematic body keeps the velocity `b3Body_SetTargetTransform`
   gave it until it is zeroed. No friction callback is exposed, so friction is the geometric mean.
+
+## The agents' tools (2027-01-01)
+
+- Names are the thing and then what is done with it (`picture_take`, `agent_set_name`). The old ones are mapped in
+  `web/src/minimalBridge/mcp/oldNames.ts`; the table and the rules for a change are in
+  [docs/TOOL-NAMES.md](../../docs/TOOL-NAMES.md). The page's own ops (`window_help`, `ui_screenshot`, `photo_frame`,
+  `puppet_volume`) kept their names: panels that players saved call ops, not tools.
+- All tools together went from 89,000 to about 25,000 characters. What was cut is in `help_read` (`mcp/help.ts`), not
+  gone. A schema shows types, choices and ranges; an id's letters, the three numbers of a point and the fields inside
+  `material`, `body` and so on are checked by the page alone (`world/messages.ts`, `rules/tableRules.ts`).
+- `validate.ts` refuses a property that a schema does not name, so a table need not say `additionalProperties`.
+- Not tried with a real agent: whether each reads the right manual before its first rule set or window.

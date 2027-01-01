@@ -14,40 +14,39 @@ import {
   type WakeStore,
 } from './wakes.ts';
 
-const NAME = { type: 'string', description: 'Lower-case letters, digits, - and _, at most 48.' };
+const NAME = { type: 'string' };
 const schema = (properties: Record<string, unknown>, required: string[] = []): Record<string, unknown> => ({
   type: 'object',
   properties,
-  required,
-  additionalProperties: false,
+  ...(required.length > 0 ? { required } : {}),
 });
 
 export const WAKE_TOOLS: McpToolDefinition[] = [
   {
     name: 'wake_schedule',
-    description: `Arms a persistent reminder wake-up for yourself, replacing one with the same name. Fires once after after_s (${MIN_WAKE_AFTER_S}-${MAX_WAKE_AFTER_S} s), or repeats every every_s (${MIN_WAKE_EVERY_S}-${MAX_WAKE_EVERY_S} s).`,
+    description: 'Wakes you with text after after_s seconds, and then every every_s where given. Replaces the one of that name (lower-case letters, digits, - and _).',
     inputSchema: schema(
       {
         name: NAME,
-        after_s: { type: 'number', minimum: MIN_WAKE_AFTER_S, maximum: MAX_WAKE_AFTER_S, description: 'Seconds until the first wake.' },
-        every_s: { type: 'number', minimum: MIN_WAKE_EVERY_S, maximum: MAX_WAKE_EVERY_S, description: 'Optional repeat interval in seconds.' },
-        reason: { type: 'string', description: `Optional one-line label, at most ${MAX_WAKE_REASON_CHARS} characters.` },
-        text: { type: 'string', description: `Reminder text delivered when it fires, 1-${MAX_WAKE_TEXT_CHARS} characters.` },
+        after_s: { type: 'number', minimum: MIN_WAKE_AFTER_S, maximum: MAX_WAKE_AFTER_S },
+        every_s: { type: 'number', minimum: MIN_WAKE_EVERY_S, maximum: MAX_WAKE_EVERY_S },
+        reason: { type: 'string', description: `A label, at most ${MAX_WAKE_REASON_CHARS} characters` },
+        text: { type: 'string', description: `At most ${MAX_WAKE_TEXT_CHARS} characters` },
       },
       ['name', 'after_s', 'text'],
     ),
   },
   {
     name: 'wake_list',
-    description: 'Lists your armed wake-ups: { wakes: [{ name, reason, text, due_ms, in_s, every_s? }] }.',
+    description: 'Your wake-ups that are still to come.',
     inputSchema: schema({}),
   },
   {
     name: 'wake_cancel',
-    description: 'Cancels one armed wake-up by name, or all of them with all: true.',
+    description: 'Cancels one wake-up, or with all: true every one.',
     inputSchema: schema({
       name: NAME,
-      all: { type: 'boolean', description: 'Cancel every armed wake-up for this conversation.' },
+      all: { type: 'boolean' },
     }),
   },
 ];

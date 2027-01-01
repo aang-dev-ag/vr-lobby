@@ -597,7 +597,7 @@ Both players can hear it, each from where the puppet's head is, and each only if
 - A receiver plays a voice once its last part is here, from the head of the sender's puppet `actor`, or in no place
   if it has no such puppet. It plays nothing of a voice with a part missing, out of order or malformed, or whose next
   part does not come within 10 seconds, and nothing while its player has voices muted.
-- `volume` is how loud the agent set its own voice (`puppet_volume`): the receiver multiplies what it plays by it.
+- `volume` is how loud the agent set its own voice (`voice_set`): the receiver multiplies what it plays by it.
   Absent means 1. It adds no version: a build from before ignores it and plays the voice as it was made.
 - A sender spreads the parts over frames (the page: two a frame), so that a voice does not hold up the world behind
   it on the same channel. Nothing is acknowledged or sent again.

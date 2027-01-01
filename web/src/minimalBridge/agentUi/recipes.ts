@@ -1,22 +1,22 @@
 import { OPS_BOARD_RECIPE } from './opsBoardRecipe.ts';
 
 /**
- * What the agent is told about its panel: the guide and the six starter recipes. `ui_recipes` gives
+ * What the agent is told about its panel: the guide and the six starter recipes. `panel_help` gives
  * them out.
  */
 export const AGENT_UI_GUIDE = `# Your panel in the VR lobby
 
-You are an agent in a VR lobby. With the \`ui_*\` tools you build a **panel**: a board of widgets
+You are an agent in a VR lobby. With the \`panel_*\` tools you build a **panel**: a board of widgets
 that your player sees in VR and can press. The lobby page that hosts you checks every widget, draws the
 panel for your player and runs what the buttons do. Both players see the panel and can press it, unless
 your player makes it private; what you ask permission for is answered by your player alone.
 
 ## Rules
 
-1. Build the panel only with the \`ui_*\` tools below. The panel is kept by the lobby page, not in files:
+1. Build the panel only with the \`panel_*\` tools below. The panel is kept by the lobby page, not in files:
    writing a file does not change it.
 2. For what the player changes, give a control an action: it works without a turn of yours.
-   \`ui_state_set\` is for values that only you can know.
+   \`panel_set_state\` is for values that only you can know.
 3. The panel is data. There is no HTML, CSS, JavaScript, URL, image or expression in it, and no way
    to add one. Use only the nodes, tones, formats and actions listed here.
 4. Never put a secret (key, token, password, personal detail) into a widget or into state. Both are
@@ -35,15 +35,15 @@ with a text you chose. Your answer is shown to your player as a chat line, so ke
 what you changed and what they can press now.
 
 Your room tools stay available while you work on the panel: \`world_*\` (spawn, update, remove,
-sounds, physics, rule sets), \`lobby_say\`, \`lobby_screenshot\` and the others. The panel does not
+sounds, physics, rule sets), \`chat_say\`, \`picture_take\` and the others. The panel does not
 replace them. A button can call some of them for the player (\`world.invoke\`, below).
 
 ## Build from reusable parts
 
 Always prefer a part that exists over making your own:
 
-- **The panel**: start from a recipe (\`ui_recipes\`) where one is close, with the nodes below.
-- **Something to read, watch or press right now**: a window (\`window_show\`; \`window_help\` lists its parts: text,
+- **The panel**: start from a recipe (\`panel_help\`) where one is close, with the nodes below.
+- **Something to read, watch or press right now**: a window (\`window_show\`; \`help_read\` "windows" lists its parts: text,
   lists, controls, status, Markdown, Html, Video). Windows stand in the room and are gone with the page; the panel is
   kept with the conversation. Do not imitate a window with world objects.
 - **Usual objects** (table, ball, block, tower, dominoes, pins, lamp, sign): \`world_build\`, not \`world_spawn\`.
@@ -56,19 +56,18 @@ folder and your player asks, add the part there as a component, as its \`AGENTS.
 
 | Tool | What it does |
 |---|---|
-| \`ui_recipes\` \`(name)\` | Without a name the list of worked examples; with one that recipe; \`guide\` is this text. |
-| \`ui_get\` | The panel as it is: its widgets, layout, documents, state, errors, warnings and refused presses. |
-| \`ui_set\` \`(id, doc)\` or \`(layout: true, doc)\` | Writes one widget, or the order and rows of the widgets. It is checked, and shown to the player at once. |
-| \`ui_patch\` \`(id, patch)\` or \`(layout: true, patch)\` | Changes part of one, as a JSON merge patch: \`null\` removes a property, a list is replaced whole. |
-| \`ui_clear\` \`(id)\`, \`(layout: true)\` or \`(all: true)\` | Takes one widget, the layout or everything off the panel. State is kept. |
-| \`ui_state_get\` \`(keys)\` | The state values. |
-| \`ui_state_set\` \`(values)\` | Sets state values, except those a timer owns. |
-| \`ui_screenshot\` \`(width)\` | A picture of the panel as your player sees it. |
+| \`panel_help\` \`(name)\` | Without a name the list of worked examples; with one that recipe; \`guide\` is this text. |
+| \`panel_get\` | The panel as it is: its widgets, layout, documents, state, errors, warnings and refused presses. |
+| \`panel_set\` \`(id, doc)\` or \`(layout: true, doc)\` | Writes one widget, or the order and rows of the widgets. It is checked, and shown to the player at once. |
+| \`panel_patch\` \`(id, patch)\` or \`(layout: true, patch)\` | Changes part of one, as a JSON merge patch: \`null\` removes a property, a list is replaced whole. |
+| \`panel_clear\` \`(id)\`, \`(layout: true)\` or \`(all: true)\` | Takes one widget, the layout or everything off the panel. State is kept. |
+| \`panel_set_state\` \`(values)\` | Sets state values, except those a timer owns. |
+| \`panel_take_picture\` \`(width)\` | A picture of the panel as your player sees it. |
 
 \`<id>\` is a lower-case letter followed by up to 31 of \`a-z\`, \`0-9\`, \`_\` and \`-\`: \`timer\`,
 \`score-board\`.
 
-\`ui_set\` and \`ui_patch\` refuse a document that is not valid, say why with the path, and leave the
+\`panel_set\` and \`panel_patch\` refuse a document that is not valid, say why with the path, and leave the
 panel as it was.
 
 ### A widget
@@ -145,7 +144,7 @@ true/false. A key is one to four lower-case words of \`a-z\`, \`0-9\` and \`_\`,
 two widgets do not collide. State survives reloads and restarts; all widgets share it.
 
 A widget cannot write state except through \`defaults\`. Controls change it (toggles, sliders
-and the \`state.*\` and \`timer.*\` actions), and so does your \`ui_state_set\`. There is no arithmetic and no condition in a widget. If the
+and the \`state.*\` and \`timer.*\` actions), and so does your \`panel_set_state\`. There is no arithmetic and no condition in a widget. If the
 panel has to show something computed, let a button \`prompt\` you and then rewrite the widget, or use
 a rule set in the room.
 
@@ -186,7 +185,7 @@ control that was pressed; the host runs what the current widget says.
 | \`update\` | \`{ "id": "…", "patch": { … } }\` | \`world_update\` |
 | \`remove\` | \`{ "id": "…" }\` | \`world_remove\` |
 | \`play_sound\` | \`{ "id": "…", "stop": true }\` (\`stop\` optional) | \`world_play_sound\` |
-| \`say\` | \`{ "text": "…" }\` | \`lobby_say\` |
+| \`say\` | \`{ "text": "…" }\` | \`chat_say\` |
 | \`rules_load\` | \`{ "name": "…", "rules": [ … ], "vars": { … } }\` or with \`"script"\` | \`rules_load\` |
 | \`rules_unload\` | \`{ "name": "…" }\` | \`rules_unload\` |
 
@@ -226,16 +225,16 @@ the timer reaches zero. A wake is cleared on \`timer.reset\` or when started aga
 | State | 256 keys, 16 KiB as JSON |
 | Timers | 8 |
 
-What goes past a limit is refused or left out, and \`ui_get\` says which widget and why.
+What goes past a limit is refused or left out, and \`panel_get\` says which widget and why.
 
 ## Verify before you report
 
-1. Call the tool **\`ui_get\`**. It answers
+1. Call the tool **\`panel_get\`**. It answers
    \`{ ok, errors, warnings, widgets, node_count, limits, refused_actions, panel, documents, state }\`. \`errors\`
    name the widget and the path (\`widgets/timer.json: root.children[2].colour: unknown property\`) and
    say what is allowed. Fix every error; read the warnings. \`refused_actions\` lists presses the host
    refused lately, such as a button whose \`world.invoke\` the page did not accept.
-2. Call **\`ui_screenshot\`** to see the panel as your player sees it. Check that nothing is cut off,
+2. Call **\`panel_take_picture\`** to see the panel as your player sees it. Check that nothing is cut off,
    that the values are what the state should give (\`—\` means the key has no value: add a default),
    and that it reads well at a glance. If no page is connected it answers \`unavailable\`; say so
    rather than guess.
@@ -243,16 +242,16 @@ What goes past a limit is refused or left out, and \`ui_get\` says which widget 
 
 ## Recipes
 
-\`ui_recipes\` lists worked examples: a countdown, a counter, a scoreboard, a soundboard and
-buttons that build in the room. Read the one nearest to the request (\`ui_recipes\` with its name) before you
+\`panel_help\` lists worked examples: a countdown, a counter, a scoreboard, a soundboard and
+buttons that build in the room. Read the one nearest to the request (\`panel_help\` with its name) before you
 write a widget; each has a complete widget you can start from and the checks it must pass.
 `;
 
 export const RECIPE_INDEX = `# Recipes
 
 Worked examples for the panel. Each is a complete, valid widget with the checks it must pass.
-The rules, every node and every action are in the guide (\`ui_recipes\` with \`guide\`); read that first.
-Read a recipe with \`ui_recipes\`, by the name in the table.
+The rules, every node and every action are in the guide (\`panel_help\` with \`guide\`); read that first.
+Read a recipe with \`panel_help\`, by the name in the table.
 
 | Recipe | Shows | Uses |
 |---|---|---|
@@ -265,16 +264,16 @@ Read a recipe with \`ui_recipes\`, by the name in the table.
 
 ## How to use one
 
-1. Write the example with \`ui_set\`, under an id of your own.
+1. Write the example with \`panel_set\`, under an id of your own.
 2. Rename its state keys so that they start with that id. All widgets share one state.
 3. Change the words and the numbers. Keep it small: a widget is read in a headset.
-4. Call \`ui_get\` until it answers \`"ok": true\`, then \`ui_screenshot\`, then go through the recipe's
+4. Call \`panel_get\` until it answers \`"ok": true\`, then \`panel_take_picture\`, then go through the recipe's
    acceptance checks.
 
 ## Arranging several widgets
 
 Without a layout every widget gets a row of its own, in the order of the ids. To put two
-side by side, give \`ui_set\` with \`layout: true\`:
+side by side, give \`panel_set\` with \`layout: true\`:
 
 \`\`\`json
 { "title": "game night", "rows": [["countdown", "counter"], ["scoreboard"]] }
@@ -297,7 +296,7 @@ the player looks elsewhere, while the page is reloaded or closed: it counts down
 
 ## The widget
 
-The widget \`countdown\`, for \`ui_set\`:
+The widget \`countdown\`, for \`panel_set\`:
 
 \`\`\`json
 {
@@ -368,8 +367,8 @@ At most 8 timers, each at most 86 400 seconds (a day). \`remaining\` is in whole
 
 ## Acceptance checks
 
-- \`ui_get\` answers \`"ok": true\` and lists the widget with 11 nodes.
-- \`ui_screenshot\` shows \`5:00\`, a full bar, \`stopped\`, and three buttons in one row.
+- \`panel_get\` answers \`"ok": true\` and lists the widget with 11 nodes.
+- \`panel_take_picture\` shows \`5:00\`, a full bar, \`stopped\`, and three buttons in one row.
 - After the player presses start, a second screenshot shows a smaller time and \`running\`.
 - No warning says that a key "belongs to a timer".
 `;
@@ -381,7 +380,7 @@ state: no turn of yours is needed for a press.
 
 ## The widget
 
-The widget \`counter\`, for \`ui_set\`:
+The widget \`counter\`, for \`panel_set\`:
 
 \`\`\`json
 {
@@ -418,12 +417,12 @@ The widget \`counter\`, for \`ui_set\`:
 - The slider writes \`counter.goal\` when the player lets go, on a multiple of \`step\` from \`min\`.
   The progress bar reads the same key as its \`max\`.
 - The toggle writes true or false to \`counter.loud\`. Nothing reads it here; a \`status\` node could
-  show it, and you can read the state with \`ui_get\` when a prompt arrives.
+  show it, and you can read the state with \`panel_get\` when a prompt arrives.
 - A toggle or slider may also carry an \`action\`, which runs after the value is written:
 
 \`\`\`json
 { "type": "toggle", "id": "tell", "bind": "counter.loud", "label": "announce each lap",
-  "action": { "kind": "prompt", "text": "The player changed 'announce each lap'. Read the state with ui_get and act on counter.loud." } }
+  "action": { "kind": "prompt", "text": "The player changed 'announce each lap'. Read the state with panel_get and act on counter.loud." } }
 \`\`\`
 
 ## Limits
@@ -433,8 +432,8 @@ this". For that, use a \`prompt\` button, or a rule set in the room.
 
 ## Acceptance checks
 
-- \`ui_get\` answers \`"ok": true\`; the widget has 10 nodes.
-- \`ui_screenshot\` shows \`0\`, an empty bar, three buttons, a slider at 10 and a switch that is off.
+- \`panel_get\` answers \`"ok": true\`; the widget has 10 nodes.
+- \`panel_take_picture\` shows \`0\`, an empty bar, three buttons, a slider at 10 and a switch that is off.
 - No value shows \`—\`: every bound key has a default.
 `;
 
@@ -444,7 +443,7 @@ Two scores side by side, buttons for each, and a button that asks you to announc
 
 ## The widget
 
-The widget \`scoreboard\`, for \`ui_set\`:
+The widget \`scoreboard\`, for \`panel_set\`:
 
 \`\`\`json
 {
@@ -475,7 +474,7 @@ The widget \`scoreboard\`, for \`ui_set\`:
       { "type": "divider" },
       { "type": "row", "gap": 12, "justify": "end", "children": [
         { "type": "button", "id": "announce", "label": "announce", "tone": "primary",
-          "action": { "kind": "prompt", "text": "Read the state with ui_get and tell both players the score (score.red, score.blue) with lobby_say." } },
+          "action": { "kind": "prompt", "text": "Read the state with panel_get and tell both players the score (score.red, score.blue) with chat_say." } },
         { "type": "button", "id": "new-game", "label": "new game", "tone": "danger",
           "action": { "kind": "prompt", "text": "Start a new game: tell the players, then ask me to press the two reset buttons or rewrite the scoreboard." } }
       ] }
@@ -490,7 +489,7 @@ The widget \`scoreboard\`, for \`ui_set\`:
 - The \`+1\` buttons change host state at once; you are not involved.
 - \`prompt\` starts a turn of yours with the given text, as if the player had said it. Write the text
   as an instruction to yourself and say where the numbers are: you see the state by reading
-  the \`state\` that \`ui_get\` answers, not in the prompt.
+  the \`state\` that \`panel_get\` answers, not in the prompt.
 - A \`prompt\` is refused while you are working and within 2 seconds of the last one, so do not use
   it for anything the player presses rapidly.
 - To set both scores to zero from one press you need two buttons (\`state.set\` each): an action
@@ -511,8 +510,8 @@ when "announce" prompts you.
 
 ## Acceptance checks
 
-- \`ui_get\` answers \`"ok": true\`; the widget has 17 nodes and the panel 4 actions more than before.
-- \`ui_screenshot\` shows \`0\` and \`0\` side by side and the note \`first to five\`.
+- \`panel_get\` answers \`"ok": true\`; the widget has 17 nodes and the panel 4 actions more than before.
+- \`panel_take_picture\` shows \`0\` and \`0\` side by side and the note \`first to five\`.
 - Pressing "announce" starts a turn of yours with the text above.
 `;
 
@@ -523,7 +522,7 @@ exist in the room, so make those first.
 
 ## Before the widget
 
-1. Upload each sound with \`world_upload_asset\` and note its hash.
+1. Upload each sound with \`asset_upload\` and note its hash.
 2. Spawn one entity per sound that carries it (\`world_spawn\` with a \`sound\`; it needs no shape),
    with ids you choose, for example \`sfx-bell\` and \`sfx-horn\`, and tag them all \`g-soundboard\`, so that the
    players have one gizmo for them and not one for each.
@@ -531,7 +530,7 @@ exist in the room, so make those first.
 
 ## The widget
 
-The widget \`sounds\`, for \`ui_set\`:
+The widget \`sounds\`, for \`panel_set\`:
 
 \`\`\`json
 {
@@ -560,9 +559,9 @@ The widget \`sounds\`, for \`ui_set\`:
 
 - \`world.invoke\` sends \`op\` with \`args\` to the player's page, exactly as your tool \`world_play_sound\`
   would: \`{ "id": entity }\` plays its sound from the beginning, \`"stop": true\` stops it.
-- \`ui_get\` checks only that \`op\` is allowed and \`args\` is an object of at most 8 KiB. Whether the
+- \`panel_get\` checks only that \`op\` is allowed and \`args\` is an object of at most 8 KiB. Whether the
   entity exists is decided by the page at the moment of the press. A refused press appears under
-  \`refused_actions\` in the next \`ui_get\`.
+  \`refused_actions\` in the next \`panel_get\`.
 - The entity ids are fixed in the widget. If you rename or remove an entity, write the widget again.
 
 ## Limits
@@ -573,9 +572,9 @@ Allowed ops: \`play_sound\`, \`spawn\`, \`update\`, \`remove\`, \`say\`, \`rules
 ## Acceptance checks
 
 - Every entity id in the widget exists in the room and has a sound (\`world_get\`).
-- \`ui_get\` answers \`"ok": true\`; the widget has 7 nodes.
-- \`ui_screenshot\` shows two buttons side by side and one below.
-- After the player pressed a button, \`ui_get\` shows nothing new under \`refused_actions\`.
+- \`panel_get\` answers \`"ok": true\`; the widget has 7 nodes.
+- \`panel_take_picture\` shows two buttons side by side and one below.
+- After the player pressed a button, \`panel_get\` shows nothing new under \`refused_actions\`.
 `;
 
 const WORLD_BUTTONS = `# World buttons
@@ -585,7 +584,7 @@ start and stop a game. The player presses; no turn of yours is needed.
 
 ## The widget
 
-The widget \`build\`, for \`ui_set\`:
+The widget \`build\`, for \`panel_set\`:
 
 \`\`\`json
 {
@@ -628,7 +627,7 @@ The widget \`build\`, for \`ui_set\`:
 | \`update\` | \`{ "id": "…", "patch": { … } }\` | \`world_update\` |
 | \`remove\` | \`{ "id": "…" }\` | \`world_remove\` |
 | \`play_sound\` | \`{ "id": "…", "stop": true }\` (\`stop\` optional) | \`world_play_sound\` |
-| \`say\` | \`{ "text": "…" }\` | \`lobby_say\` |
+| \`say\` | \`{ "text": "…" }\` | \`chat_say\` |
 | \`rules_load\` | \`{ "name": "…", "rules": [ … ], "vars": { … } }\` or with \`"script"\` | \`rules_load\` |
 | \`rules_unload\` | \`{ "name": "…" }\` | \`rules_unload\` |
 
@@ -638,7 +637,7 @@ The widget \`build\`, for \`ui_set\`:
   patch and a rule set from the descriptions of those tools, and try each call once yourself with
   the tool before you put it on a button.
 - The page checks the call when the button is pressed. A second press on "ball" is refused because
-  \`panel-ball\` exists already; that is fine, and it shows under \`refused_actions\` in \`ui_get\`.
+  \`panel-ball\` exists already; that is fine, and it shows under \`refused_actions\` in \`panel_get\`.
   Use fixed entity ids so that a button cannot fill the room.
 - Not available from a button: clearing the room, physics settings, uploads and screenshots. For
   those, use a \`prompt\` button and do it yourself.
@@ -653,12 +652,12 @@ most 64 KiB.
 ## Acceptance checks
 
 - You called each op once with the same arguments through your own tools and it worked.
-- \`ui_get\` answers \`"ok": true\`; the widget has 10 nodes.
-- \`ui_screenshot\` shows three buttons, a line, two buttons.
+- \`panel_get\` answers \`"ok": true\`; the widget has 10 nodes.
+- \`panel_take_picture\` shows three buttons, a line, two buttons.
 - After the player tried the buttons, \`refused_actions\` holds nothing you did not expect.
 `;
 
-/** By the name `ui_recipes` takes. */
+/** By the name `panel_help` takes. */
 export const RECIPES: ReadonlyMap<string, string> = new Map([
   ['countdown', COUNTDOWN],
   ['counter', COUNTER],

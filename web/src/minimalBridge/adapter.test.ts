@@ -268,7 +268,7 @@ describe('the Minimal Bridge link', () => {
     expect((await prefs())?.agent).toBe('claude');
   });
 
-  it('passes the bridge’s MCP frames on to the room server, without ui_* for outside agents', async () => {
+  it('passes the bridge’s MCP frames on to the room server, without panel_* for outside agents', async () => {
     const { bridge, link, mcp, agent } = await setup();
     await agent();
     bridge.say({ type: 'mcp.session_open', session_id: 's1' });
@@ -280,7 +280,7 @@ describe('the Minimal Bridge link', () => {
     expect(link.agentList.map((a) => a.id)).toContain('acp');
     // It has only connected: a program with the lobby among its servers does that without meaning to.
     expect(link.agentList).toHaveLength(1);
-    await mcp('s1', 'tools/call', { name: 'lobby_set_name', arguments: { name: 'Builder' } });
+    await mcp('s1', 'tools/call', { name: 'agent_set_name', arguments: { name: 'Builder' } });
     expect(link.agentList).toHaveLength(2);
     bridge.say({ type: 'mcp.session_close', session_id: 's1' });
     await vi.waitFor(() => expect(link.agentList).toHaveLength(1));
@@ -288,10 +288,10 @@ describe('the Minimal Bridge link', () => {
 
   it('reads a file for an upload only where the bridge allows it', async () => {
     const allowed = await setup();
-    await allowed.mcp('s1', 'tools/call', { name: 'world_upload_asset', arguments: { path: 'a.png' } });
+    await allowed.mcp('s1', 'tools/call', { name: 'asset_upload', arguments: { path: 'a.png' } });
     expect(allowed.bridge.asked).toContainEqual({ type: 'fs.read', path: 'a.png' });
     const closed = await setup({}, { ...FULL, features: { ...FULL.features, file_read: false } });
-    const refused = await closed.mcp('s1', 'tools/call', { name: 'world_upload_asset', arguments: { path: 'a.png' } });
+    const refused = await closed.mcp('s1', 'tools/call', { name: 'asset_upload', arguments: { path: 'a.png' } });
     expect(refused.isError).toBe(true);
     expect(refused.content?.[0].text).toContain('disabled');
     expect(closed.bridge.asked.some((a) => a.type === 'fs.read')).toBe(false);
@@ -342,7 +342,7 @@ describe('the Minimal Bridge link', () => {
     await vi.waitFor(() => expect(fake.prompt).not.toBeNull());
     expect(fake.prompt!.text).toContain('make a cube');
     expect(fake.prompt!.text).toContain('pointing at the entity "box-1"');
-    expect(fake.prompt!.text).toContain('ui_recipes');
+    expect(fake.prompt!.text).toContain('panel_help');
     expect(fake.prompt!.text).not.toContain('ui_get_guide');
     fake.chunk('Done.');
     fake.finish();
@@ -489,7 +489,7 @@ describe('the Minimal Bridge link', () => {
     await vi.waitFor(() => expect(bridge.agent.prompt?.text).toContain(ASSISTANT_GREETING));
     bridge.say({ type: 'mcp.session_open', session_id: 's1', tag: mcpServerOf(bridge).tag });
     await mcp('s1', 'initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'claude' } });
-    await mcp('s1', 'tools/call', { name: 'lobby_say', arguments: { text: 'Ready.' } });
+    await mcp('s1', 'tools/call', { name: 'chat_say', arguments: { text: 'Ready.' } });
     bridge.agent.chunk('I’m ready.');
     bridge.agent.finish();
     await vi.waitFor(() => expect(link.chat.map((m) => m.text)).toContain('I’m ready.'));
@@ -781,8 +781,8 @@ describe('the agents and voices of a second bridge', () => {
     };
     mac.say({ type: 'mcp.session_open', session_id: 'r1', tag: server.tag });
     await mcp('initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'opencode' } });
-    expect((await mcp('tools/list', {})).tools?.map((t) => t.name)).toContain('ui_recipes');
-    expect((await mcp('tools/call', { name: 'ui_recipes', arguments: {} })).isError).toBeFalsy();
+    expect((await mcp('tools/list', {})).tools?.map((t) => t.name)).toContain('panel_help');
+    expect((await mcp('tools/call', { name: 'panel_help', arguments: {} })).isError).toBeFalsy();
     expect((await mcp('tools/call', { name: 'world_get', arguments: {} })).isError).toBeFalsy();
     expect(primary.sent.some((f) => f.type === 'mcp.response')).toBe(false);
 

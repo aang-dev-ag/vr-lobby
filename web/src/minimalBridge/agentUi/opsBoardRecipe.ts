@@ -101,7 +101,7 @@ export const OPS_BOARD_WIDGET = {
             grow: 1,
             action: {
               kind: 'prompt',
-              text: 'Give a concise status briefing from memory (todo, standing-orders, ops-log) and panel state, then refresh ops.todo_count, ops.top, and ops.active via ui_state_set.',
+              text: 'Give a concise status briefing from memory (todo, standing-orders, ops-log) and panel state, then refresh ops.todo_count, ops.top, and ops.active via panel_set_state.',
             },
           },
           {
@@ -111,7 +111,7 @@ export const OPS_BOARD_WIDGET = {
             grow: 1,
             action: {
               kind: 'prompt',
-              text: 'Read memory note todo, report the top open task in one clipped line, and update ops.top and ops.todo_count via ui_state_set.',
+              text: 'Read memory note todo, report the top open task in one clipped line, and update ops.top and ops.todo_count via panel_set_state.',
             },
           },
           {
@@ -121,7 +121,7 @@ export const OPS_BOARD_WIDGET = {
             grow: 1,
             action: {
               kind: 'prompt',
-              text: 'Archive completed items from todo into ops-log, save both memory notes, and update ops.todo_count and ops.top via ui_state_set.',
+              text: 'Archive completed items from todo into ops-log, save both memory notes, and update ops.todo_count and ops.top via panel_set_state.',
             },
           },
         ],
@@ -137,7 +137,7 @@ timer, and three quick command buttons.
 
 ## The widget
 
-The widget \`ops\`, for \`ui_set\`:
+The widget \`ops\`, for \`panel_set\`:
 
 \`\`\`json
 ${JSON.stringify(OPS_BOARD_WIDGET, null, 2)}
@@ -146,10 +146,10 @@ ${JSON.stringify(OPS_BOARD_WIDGET, null, 2)}
 ## How it works
 
 - \`ops.active\`, \`ops.todo_count\`, and \`ops.top\` belong to your agent: update them with
-  \`ui_state_set\` whenever you change \`todo\` or answer a briefing.
+  \`panel_set_state\` whenever you change \`todo\` or answer a briefing.
 - The \`timer\` key is owned by the host. Only \`timer.total\` and \`timer.remaining\` are given
   defaults so the panel opens at \`5:00\` without warnings; never write \`timer.*\` keys with
-  \`ui_state_set\`.
+  \`panel_set_state\`.
 - \`Start 5m\` resumes the timer or starts a new five-minute countdown when it is unset or at zero,
   and wakes the agent once when the countdown finishes. \`Reset\` stops it, clears any pending wake,
   and restores \`5:00\`.
@@ -164,9 +164,9 @@ This widget uses 1 timer and 5 actions, leaving 11 actions for other widgets.
 
 ## Acceptance checks
 
-- \`ui_get\` answers \`"ok": true\`; the widget has 22 nodes and 5 actions.
+- \`panel_get\` answers \`"ok": true\`; the widget has 22 nodes and 5 actions.
 - No warning mentions a key that "belongs to a timer".
-- \`ui_screenshot\` shows \`NOMINAL\`, \`0\`, \`5:00\`, \`No active orders.\`, two timer buttons, and
+- \`panel_take_picture\` shows \`NOMINAL\`, \`0\`, \`5:00\`, \`No active orders.\`, two timer buttons, and
   three quick command buttons.
 - Pressing \`Start 5m\` counts \`timer.remaining\` down; pressing \`Reset\` restores \`5:00\`.
 `;

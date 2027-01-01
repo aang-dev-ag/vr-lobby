@@ -12,7 +12,7 @@ function guests(stored: StoredGuest[] = []) {
   return { options, link };
 }
 
-const join = { name: 'lobby_set_name', args: { name: 'Mason', thread_id: 't-1' } };
+const join = { name: 'agent_set_name', args: { name: 'Mason', thread_id: 't-1' } };
 
 async function room(stored?: StoredGuest[]) {
   let time = 1_000_000;
@@ -38,7 +38,7 @@ describe('the puppet of a T3 Code thread', () => {
   it('is called by its thread title, and follows a retitle', async () => {
     const r = await room();
     r.link.look.mockResolvedValue({ state: 'working', title: 'Fix the door' });
-    const first = await r.call('lobby_set_name', { thread_id: 't-1' });
+    const first = await r.call('agent_set_name', { thread_id: 't-1' });
     expect(first.content[0]).toMatchObject({ text: expect.stringContaining('"Fix the door"') });
     r.link.look.mockResolvedValue({ state: 'working', title: 'Paint the door' });
     await r.hub.checkGuests();
@@ -54,11 +54,11 @@ describe('the puppet of a T3 Code thread', () => {
   it('turns a numbered puppet into the thread, and asks a numbered one for its name once', async () => {
     const r = await room();
     r.link.look.mockResolvedValue({ state: 'idle', title: 'Fix the door' });
-    const texts = async () => (await r.call('world_events')).content.map((c) => ('text' in c ? c.text : ''));
-    expect((await texts()).at(-1)).toContain('lobby_set_name');
+    const texts = async () => (await r.call('world_get_events')).content.map((c) => ('text' in c ? c.text : ''));
+    expect((await texts()).at(-1)).toContain('agent_set_name');
     expect(r.hub.agents()).toMatchObject([{ name: 'Agent 1' }]);
-    expect((await texts()).join()).not.toContain('lobby_set_name');
-    await r.call('lobby_set_name', { thread_id: 't-1' });
+    expect((await texts()).join()).not.toContain('agent_set_name');
+    await r.call('agent_set_name', { thread_id: 't-1' });
     expect(r.hub.agents()).toMatchObject([{ id: 'a1', name: 'Fix the door' }]);
     r.dispose();
   });
@@ -66,9 +66,9 @@ describe('the puppet of a T3 Code thread', () => {
   it('has a name to go by while the title cannot be read, and needs one without a thread', async () => {
     const r = await room();
     r.link.look.mockRejectedValue(new Error('away'));
-    await r.call('lobby_set_name', { thread_id: 't-1' });
+    await r.call('agent_set_name', { thread_id: 't-1' });
     expect(r.hub.agents()).toMatchObject([{ name: 'T3 thread' }]);
-    expect((await r.call('lobby_set_name', {}, 's2')).isError).toBe(true);
+    expect((await r.call('agent_set_name', {}, 's2')).isError).toBe(true);
     r.dispose();
   });
 
@@ -146,14 +146,14 @@ describe('the puppet of a T3 Code thread', () => {
   it('is there again after a reload', async () => {
     const r = await room([{ thread_id: 't-1', name: 'Mason', session: '\u0000s1' }]);
     expect(r.hub.agents()).toMatchObject([{ name: 'Mason', thread: true }]);
-    await r.call('lobby_say', { text: 'Still here.' });
+    await r.call('chat_say', { text: 'Still here.' });
     expect(r.hub.agents()).toHaveLength(1);
     r.dispose();
   });
 
   it('is there for whoever calls a tool, named or not', async () => {
     const r = await room();
-    await r.call('world_events');
+    await r.call('world_get_events');
     expect(r.hub.agents()).toHaveLength(1);
     await r.call('puppet_look_at', { player: 'mine' });
     expect(r.hub.agents()).toHaveLength(1);

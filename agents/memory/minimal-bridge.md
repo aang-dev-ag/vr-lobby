@@ -23,7 +23,7 @@ the plan's audit of the legacy bridge and its research, not measured on this cod
   without the own-words mark, so they call nobody. No headset.
 - Not carried over from the legacy bridge: answers are spoken when the turn ends, not sentence by sentence as they are
   written; there is no `puppet_voice`, on purpose ([AGENT-LAYERS.md](../../docs/AGENT-LAYERS.md): a voice is a persona's or
-  the player's; `lobby_voice` is the one exception, an agent's own choice for as long as the page lasts); personas are offered no MCP tools (the manifest does not say which endpoint
+  the player's; `voice_set` is the one exception, an agent's own choice for as long as the page lasts); personas are offered no MCP tools (the manifest does not say which endpoint
   speaks MCP).
 
 ## T3 Code (2026-12-30, T3 Code 0.1.19-nightly.20261229)
@@ -159,7 +159,7 @@ the plan's audit of the legacy bridge and its research, not measured on this cod
 - `file_read` (R4) expands `~` itself, in the path asked for and in `roots`, looks for a relative path below each root, and refuses, with one answer, a missing file and one outside the roots. The page does not know the home
   folder or an agent's `cwd`, so a relative path in a link, meant from there, cannot be read.
 - A video socket frame starts with a 9-byte header (protocol §7); do not feed it to a decoder whole.
-- The panel's guide is `ui_recipes` with `name: "guide"`. There is no `ui_get_guide` or `ui_put_widget`, and prompts
+- The panel's guide is `panel_help` with `name: "guide"`. There is no `ui_get_guide` or `ui_put_widget`, and prompts
   must not name them.
 - A conversation's key (`c<n>`) is never given twice (`prefs.conversations`): chat lines, the panel, pictures and the
   body's place are filed under it, and a reopened conversation keeps it. Records with `persona` are persona instances:
@@ -171,27 +171,27 @@ the plan's audit of the legacy bridge and its research, not measured on this cod
   puppet sets `moves: true` in its `run`; a new script op that does goes into `MOVING` (`world/agentBodies.ts`). A rule
   set's owner is `RuleSet.by`, taken from the `by`/`convo` of `rules_load`: whoever loads one for an agent passes both.
 - `sessions.can` false makes the page (`frontOf`, `talkables`) treat the hosted agent as one without conversations and
-  give the agent program itself a body. Keep it true under `personasOnly` (2026-12-30, seen with `lobby_debug`: a
+  give the agent program itself a body. Keep it true under `personasOnly` (2026-12-30, seen with `debug_get`: a
   lone persona's agent that was still starting left a second puppet for the 8 s grace).
 - The `prefs` store is one record with several writers. Change it only with `updatePrefs` (`storage.ts`), which reads,
   changes and writes in turn; writing a cached copy back loses the others' fields.
 - `federation.dispose()` removes the remotes only: whoever made the primary transport disposes it.
 - After another tab upgrades the database (`versionchange`), the storage stays closed and every call rejects.
-- The hosted agent's MCP sessions are known by `?tag=`; one without a tag is an outside agent and gets no `ui_*`.
+- The hosted agent's MCP sessions are known by `?tag=`; one without a tag is an outside agent and gets no `panel_*`.
 - **The in-page hub keeps the legacy hub's rules for agents (2026-12-29, `web/src/minimalBridge/mcp/sessions.ts`).** A
-  session is listed, and so gets a puppet, only from its first tool call (`hub.caller`); `lobby_task` and
-  `lobby_lead` are there with the same answers, several sessions can lead, and the hosted agent leads with them
+  session is listed, and so gets a puppet, only from its first tool call (`hub.caller`); `agent_set_task` and
+  `agent_set_lead` are there with the same answers, several sessions can lead, and the hosted agent leads with them
   (`HostedControl.handOver` in `hosts.ts`, its note in `acp/prompts.ts`). Not ported: a session whose stream closed
   leaving after 20 s, as the page is not told about streams, only `mcp.session_close`. Tested in
   `mcp/leads.test.ts`; not seen in a headset.
 
-## Looking into the running page (`lobby_debug`, 2026-12-30)
+## Looking into the running page (`debug_get`, 2026-12-30)
 
 - A coding agent on a computer of either bridge adds `http://127.0.0.1:47815/mcp` (Streamable HTTP, no token, no
   `?tag=`), or `vr-lobby-minimal-bridge mcp-stdio --url http://127.0.0.1:47815/mcp`. On the computer of a further
   bridge it reaches the page through the forwarding one, while the page is connected (tried 2026-12-30: `initialize`
   and `tools/list` were answered by the page).
-- Call `lobby_debug`: it changes nothing and makes no puppet, which most other tools do. Then `since: <next>` for what
+- Call `debug_get`: it changes nothing and makes no puppet, which most other tools do. Then `since: <next>` for what
   came after. The log is the page's memory (300 events, `web/src/diag/debugLog.ts`): a reload or live update empties
   it, so read it before reloading.
 - Record new events with `debugEvent`, on changes only, and nothing that was said or written, or opens something.

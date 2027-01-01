@@ -23,7 +23,7 @@ export interface AgentRef {
 export interface AgentInfo extends AgentRef {
   /** The program, as it introduced itself (`claude-code`). */
   client?: string;
-  /** It is the puppet of a T3 Code thread (`lobby_set_name` with `thread_id`). */
+  /** It is the puppet of a T3 Code thread (`agent_set_name` with `thread_id`). */
   thread?: true;
   /** A puppet of a thread only: the thread is at work, or owes an answer to what was said to it. */
   working?: true;
@@ -31,7 +31,7 @@ export interface AgentInfo extends AgentRef {
   listening: boolean;
   /** Not heard from for a minute: thinking for long, or gone without saying so. */
   silent?: true;
-  /** What it said of the task it is there for (`lobby_task`): then that is how it is, whatever `listening` says. */
+  /** What it said of the task it is there for (`agent_set_task`): then that is how it is, whatever `listening` says. */
   task?: AgentTask;
 }
 

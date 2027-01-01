@@ -1,4 +1,4 @@
-/** The `ui_*` MCP tools, which only the hosted agent's session has (`protocol/agent-ui.md` §7). */
+/** The `panel_*` MCP tools, which only the hosted agent's session has (`protocol/agent-ui.md` §7). */
 import { CAPTURE_MAX_WIDTH, CAPTURE_MIN_WIDTH } from '../../scene/captureTypes.ts';
 import type { UiScreenshot } from '../../world/agentLink.ts';
 import type { McpToolDefinition, McpToolResult } from '../contracts.ts';
@@ -13,54 +13,44 @@ const object = (properties: Json, required: string[] = []): Json => ({
   type: 'object',
   properties,
   ...(required.length > 0 ? { required } : {}),
-  additionalProperties: false,
 });
 
-const ID = { type: 'string', description: 'The id of a widget: a lower-case letter and then up to 31 of a-z, 0-9, _ and -.' };
-const LAYOUT = { type: 'boolean', description: 'true for the layout instead of a widget.' };
+const ID = { type: 'string', description: 'A widget' };
+const LAYOUT = { type: 'boolean' };
 
 export const UI_TOOLS: readonly McpToolDefinition[] = [
   {
-    name: 'ui_get',
-    description:
-      'Your panel as it is: { ok, errors, warnings, widgets, node_count, limits, refused_actions, panel, documents, state }. Call it after every change. ui_recipes with name "guide" explains the panel.',
+    name: 'panel_get',
+    description: 'Your panel as it is: ok, errors, warnings, widgets, documents and state. Call it after every change.',
     inputSchema: object({}),
   },
   {
-    name: 'ui_set',
-    description:
-      'Writes one whole widget ({ id, doc }) or the layout ({ layout: true, doc }) of your panel. It is checked and shown to the player at once; an invalid document is refused and nothing changes. Read ui_recipes (name "guide") before the first one.',
-    inputSchema: object({ id: ID, layout: LAYOUT, doc: { type: 'object', description: 'The widget file or the layout file.' } }, ['doc']),
+    name: 'panel_set',
+    description: 'Writes one whole widget ({ id, doc }) or the layout ({ layout: true, doc }). It shows at once; an invalid one is refused and changes nothing. Read panel_help "guide" before the first.',
+    inputSchema: object({ id: ID, layout: LAYOUT, doc: { type: 'object' } }, ['doc']),
   },
   {
-    name: 'ui_patch',
-    description:
-      'Changes part of a widget ({ id, patch }) or of the layout ({ layout: true, patch }) as a JSON merge patch: objects are merged, null removes a property, lists are replaced whole. The result is checked like ui_set.',
+    name: 'panel_patch',
+    description: 'Changes part of a widget or the layout by a JSON merge patch: null removes, lists are replaced whole.',
     inputSchema: object({ id: ID, layout: LAYOUT, patch: { type: 'object' } }, ['patch']),
   },
   {
-    name: 'ui_state_get',
-    description: 'The values of the panel state, all of them or those of keys.',
-    inputSchema: object({ keys: { type: 'array', items: { type: 'string' } } }),
-  },
-  {
-    name: 'ui_state_set',
-    description:
-      'Sets state values that widgets bind to: { values: { "score.red": 3 } }. Numbers, texts, true and false. The keys of a timer change only through its timer actions.',
+    name: 'panel_set_state',
+    description: 'Sets values that widgets bind to, such as { "score.red": 3 }; not those of a timer.',
     inputSchema: object({ values: { type: 'object', additionalProperties: { type: ['number', 'string', 'boolean'] } } }, ['values']),
   },
   {
-    name: 'ui_clear',
-    description: 'Takes something off your panel: one widget ({ id }), the layout ({ layout: true }) or everything ({ all: true }). State is kept.',
+    name: 'panel_clear',
+    description: 'Takes off one widget ({ id }), the layout ({ layout: true }) or everything ({ all: true }). State is kept.',
     inputSchema: object({ id: ID, layout: LAYOUT, all: { type: 'boolean' } }),
   },
   {
-    name: 'ui_recipes',
-    description: 'Without a name the list of worked examples; with one that recipe; with "guide" the whole guide to the panel.',
+    name: 'panel_help',
+    description: 'name "guide": the whole guide. Without a name the list of worked examples, with one that example.',
     inputSchema: object({ name: { type: 'string' } }),
   },
   {
-    name: 'ui_screenshot',
+    name: 'panel_take_picture',
     description: 'A picture of your panel as your player sees it.',
     inputSchema: object({ width: { type: 'integer', minimum: CAPTURE_MIN_WIDTH, maximum: CAPTURE_MAX_WIDTH } }),
   },
@@ -105,17 +95,9 @@ function patch({ panel }: UiToolContext, args: Json): McpToolResult {
   if (!isObject(args.patch)) throw new PanelError('invalid', '"patch" must be an object');
   if (jsonBytes(args.patch) === null) throw new PanelError('limit', '"patch" is nested too deeply');
   const before = panel.storedDocument(id);
-  if (before === undefined && id !== null) throw new PanelError('not_found', 'the panel has no widget of that id; ui_get lists them');
+  if (before === undefined && id !== null) throw new PanelError('not_found', 'the panel has no widget of that id; panel_get lists them');
   const doc = merge(before ?? {}, args.patch);
   return json(id === null ? panel.putLayout(doc) : panel.putWidget(id, doc));
-}
-
-function stateGet({ panel }: UiToolContext, args: Json): McpToolResult {
-  const state = panel.state;
-  if (args.keys === undefined) return json({ state });
-  if (!Array.isArray(args.keys)) throw new PanelError('invalid', '"keys" must be a list of state keys');
-  const wanted = new Set(args.keys);
-  return json({ state: Object.fromEntries(Object.entries(state).filter(([key]) => wanted.has(key))) });
 }
 
 function stateSet({ panel }: UiToolContext, args: Json): McpToolResult {
@@ -152,21 +134,20 @@ function screenshot({ panel, screenshot: take }: UiToolContext, args: Json): Mcp
   const summary = [
     `The panel as your player sees it, ${shot.width} x ${shot.height}, revision ${typeof document?.revision === 'number' ? document.revision : 0}.`,
     `Widgets: ${widgets.map((w) => w.id).join(', ') || 'none'}.`,
-    errors.length === 0 ? 'No errors.' : `${errors.length} error(s): call ui_get.`,
+    errors.length === 0 ? 'No errors.' : `${errors.length} error(s): call panel_get.`,
     `State: ${prefix(JSON.stringify(state), MAX_STATE_CHARS)}`,
   ].join(' ');
   return { content: [{ type: 'image', data: shot.data_b64, mimeType: shot.mime }, { type: 'text', text: summary }] };
 }
 
 const HANDLERS = new Map<string, (context: UiToolContext, args: Json) => McpToolResult>([
-  ['ui_get', ({ panel }) => json(panel.report())],
-  ['ui_set', set],
-  ['ui_patch', patch],
-  ['ui_state_get', stateGet],
-  ['ui_state_set', stateSet],
-  ['ui_clear', clear],
-  ['ui_recipes', recipes],
-  ['ui_screenshot', screenshot],
+  ['panel_get', ({ panel }) => json(panel.report())],
+  ['panel_set', set],
+  ['panel_patch', patch],
+  ['panel_set_state', stateSet],
+  ['panel_clear', clear],
+  ['panel_help', recipes],
+  ['panel_take_picture', screenshot],
 ]);
 
 /** Runs one of [`UI_TOOLS`]. A refusal is a result with `isError`. */

@@ -298,7 +298,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     if (request.source === 'voice') notes.push('This was written down from speech, so words may be misheard.');
     for (const picture of pictures) {
       const stored = key === undefined ? null : mcp.pictures.save(`convo:${key}`, { source: 'player', mime: picture.mime, data_b64: picture.data_b64 });
-      if (stored) notes.push(`The player sent a picture of what they saw: it is "${stored.id}"; call lobby_get_picture to see it.`);
+      if (stored) notes.push(`The player sent a picture of what they saw: it is "${stored.id}"; call picture_get to see it.`);
     }
     if (handed) notes.push(handedOverNote(handed.from));
     const delivered = acp?.prompt(request.text, { notes, ...(request.player ? { player: request.player } : {}), ...(key !== undefined ? { convo: key } : {}), ...(wake ? { rules: wake.rules } : {}) });
@@ -484,7 +484,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     tools: (session) => agentUi.tools(session),
     async call(session, name, args, signal): Promise<McpToolResult> {
       const result = await agentUi.call(session, name, args, signal);
-      const image = name === 'ui_screenshot' && !result.isError ? result.content.find((c) => c.type === 'image') : undefined;
+      const image = name === 'panel_take_picture' && !result.isError ? result.content.find((c) => c.type === 'image') : undefined;
       const convo = convoOf(session);
       if (image?.type !== 'image' || convo === null) return result;
       const stored = mcp.pictures.save(pictureOwner(session, { id: HOSTED_AGENT_ID, name: '', convo }), {
@@ -493,7 +493,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
         data_b64: image.data,
       });
       if (!stored) return result;
-      return { ...result, content: [...result.content, { type: 'text', text: `Saved as "${stored.id}"; call lobby_get_picture to fetch or share it.` }] };
+      return { ...result, content: [...result.content, { type: 'text', text: `Saved as "${stored.id}"; call picture_get to fetch or share it.` }] };
     },
   });
   // The player's settings, for every agent of theirs.

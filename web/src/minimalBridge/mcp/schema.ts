@@ -1,11 +1,7 @@
 /** What the tool tables (tools*.ts) are written with. Choices and patterns come from the page's own definitions. */
 import type { Place } from '../../ui/windows.ts';
 import {
-  WORLD_ASSET_PATTERN,
   WORLD_ASSET_TYPES,
-  WORLD_COLOR_PATTERN,
-  WORLD_ENGINE_PATTERN,
-  WORLD_ID_PATTERN,
   type BodyType,
   type ShapeKind,
 } from '../../world/types.ts';
@@ -22,39 +18,51 @@ export const PLACES = values<Place>({ front: true, left: true, right: true });
 export const ASSET_MIMES = Object.keys(WORLD_ASSET_TYPES);
 export const RULE_OPERATORS = ['==', '!=', '<', '<=', '>', '>='];
 
-export const ID_PATTERN = WORLD_ID_PATTERN.source;
-export const COLOR_PATTERN = WORLD_COLOR_PATTERN.source;
-export const ASSET_PATTERN = WORLD_ASSET_PATTERN.source;
-export const ENGINE_PATTERN = WORLD_ENGINE_PATTERN.source;
-
 type Schema = Record<string, unknown>;
-const described = (description: string | undefined, schema: Schema): Schema =>
-  description === undefined ? schema : { description, ...schema };
+const described = (schema: Schema, description: string | undefined): Schema => (description === undefined ? schema : { ...schema, description });
 
-export const id = (description?: string): Schema => described(description, { type: 'string', pattern: ID_PATTERN });
-const numbers = (count: number, description: string | undefined): Schema =>
-  described(description, { minItems: count, maxItems: count, type: 'array', items: { type: 'number' } });
-export const vec3 = (description?: string): Schema => numbers(3, description);
-export const quat = (description?: string): Schema => numbers(4, description);
+/**
+ * What the tables are written with. An agent reads every word of a schema in each conversation, so they hold the
+ * types, choices and ranges that help it write a call. The page checks the rest (an id's letters, the count of
+ * numbers in a point, each field of an entity) and says what was wrong (world/messages.ts).
+ */
+export const text = (description?: string): Schema => described({ type: 'string' }, description);
+export const id = text;
+export const choice = (values: readonly string[], description?: string): Schema => described({ type: 'string', enum: [...values] }, description);
+export const flag = (description?: string): Schema => described({ type: 'boolean' }, description);
+export const number = (description?: string, minimum?: number, maximum?: number): Schema =>
+  described({ type: 'number', ...(minimum !== undefined ? { minimum } : {}), ...(maximum !== undefined ? { maximum } : {}) }, description);
+export const point = (description = '[x, y, z]'): Schema => described({ type: 'array', items: { type: 'number' } }, description);
+export const list = (items: Schema, description?: string): Schema => described({ type: 'array', items }, description);
+/** With `properties`, any other is refused (validate.ts); without, the page looks at what is in it. */
+export const object = (properties?: Record<string, Schema>, required?: readonly string[], description?: string): Schema =>
+  described({ type: 'object', ...(properties ? { properties } : {}), ...(required?.length ? { required: [...required] } : {}) }, description);
 
 /** What the lobby page does itself, rather than as one of its ops. */
 export type Builtin =
-  | 'world_events'
-  | 'lobby_next_request'
-  | 'lobby_say'
-  | 'lobby_voice'
-  | 'lobby_set_name'
-  | 'lobby_task'
-  | 'lobby_lead'
-  | 'world_upload_asset'
-  | 'lobby_screenshot'
-  | 'lobby_get_picture'
-  | 'photo_frame'
-  | 'photo_send'
+  | 'help_read'
+  | 'world_remove'
+  | 'world_get_events'
+  | 'chat_next'
+  | 'chat_say'
+  | 'voice_set'
+  | 'agent_set_name'
+  | 'agent_set_task'
+  | 'agent_set_lead'
+  | 'asset_upload'
+  | 'picture_take'
+  | 'picture_get'
+  | 'picture_frame'
+  | 'picture_send'
   | 'rules_load'
   | 'behavior_list'
   | 'behavior_save'
   | 'behavior_remove';
+
+/** How a client may treat a tool: only looks, or takes something away for good. */
+export const LOOKS = { readOnlyHint: true, openWorldHint: false };
+export const CHANGES = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
+export const TAKES_AWAY = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
 
 export interface PageRun {
   /** The page's op that carries the tool out. */
@@ -75,5 +83,5 @@ export interface PageRun {
 export interface RoomTool extends McpToolDefinition {
   title?: string;
   annotations?: Record<string, unknown>;
-  run: PageRun | { builtin: string };
+  run: PageRun | { builtin: Builtin };
 }

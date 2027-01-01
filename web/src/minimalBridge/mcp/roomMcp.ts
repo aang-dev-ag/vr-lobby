@@ -97,7 +97,7 @@ export async function createRoomMcp(options: RoomMcpOptions): Promise<RoomMcp> {
     // Naming itself is how a thread gets its own puppet back, so that call is let through as it is. Looking into how
     // the page behaves is not acting in the room.
     refuses: async (session, tool) => {
-      if (tool === 'lobby_set_name' || tool === 'lobby_debug') return null;
+      if (tool === 'agent_set_name' || tool === 'debug_get') return null;
       // A process of the page's own acts as its conversation, which may still be on its way back into the room.
       if (session.tag !== undefined && !(await conversationOf(session))) return NOT_IN_ROOM;
       const { id, convo } = hub.caller(session, true);

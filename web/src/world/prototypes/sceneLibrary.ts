@@ -28,7 +28,7 @@ export const sceneLibrary = createLibrary({
     define('Lamp', 'A small glowing lamp', z.object({ at, color })),
     define('Sign', 'A post with words above it', z.object({ at, text: z.string(), color })),
     define('Portal', 'A ring the players step through into another room, which has things, physics and games of its own', z.object({ at, to: z.string().describe('the name of the room it leads to, or "Lobby"; a new name makes a new, empty room'), color })),
-    define('Photo', 'A picture in a frame, hung in the air', z.object({ at, picture: z.string().describe('the hash of an image the room holds (world_assets)'), aspect: z.number().optional().describe('its width over its height'), width: z.number().optional().describe('metres, default 0.4'), caption: z.string().optional(), color, yaw: z.number().optional().describe('degrees it is turned; 0 faces the players') })),
+    define('Photo', 'A picture in a frame, hung in the air', z.object({ at, picture: z.string().describe('the hash of an image the room holds (asset_list)'), aspect: z.number().optional().describe('its width over its height'), width: z.number().optional().describe('metres, default 0.4'), caption: z.string().optional(), color, yaw: z.number().optional().describe('degrees it is turned; 0 faces the players') })),
   ],
 });
 
