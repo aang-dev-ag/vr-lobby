@@ -2,7 +2,9 @@
  * Everything of the config map that is not needed for the page's first download (lazy.ts): the map itself,
  * what the agents and the wrist menu have of it, the config menu, and the way into the menu editor.
  */
+import type * as THREE from 'three';
 import { facing, type Placement } from '../screen/layout.ts';
+import { openSpot } from '../scene/openSpot.ts';
 import { panelScreenId, panelWidth, type PanelSource } from '../screen/pinnedPanels.ts';
 import { serviceCatalog } from '../services/catalog.ts';
 import { services } from '../services/store.ts';
@@ -17,7 +19,7 @@ import { createPageSettings, type PageAccess } from './pageSettings.ts';
 import { quickSettings } from './quick.ts';
 
 export type SettingsPage = PageAccess & {
-  stage: ConfigDoorPage['stage'];
+  stage: ConfigDoorPage['stage'] & { screens: { get(owner: 'local', id: string): { group: THREE.Object3D } | null } };
   /** Asks the player whether an agent may (approval/settingQuestion.ts). */
   ask: (question: Question) => Promise<boolean>;
   /** A setting changed, or the map has arrived. */
@@ -31,8 +33,13 @@ export type SettingsPage = PageAccess & {
 
 /** The menu editor, as screen/pinnedPanels.ts calls a panel. */
 const EDITOR = 'menu_editor';
-/** It opens this far in front of the player, its middle at the height of their eyes: lower, the desk would be in it. */
+/**
+ * It opens this far in front of the player, its middle at the height of their eyes: lower, the desk would be in it.
+ * Where something stands there, as the menu it was opened from does, it goes beside or before that (openSpot.ts).
+ */
 const EDITOR_FAR_M = 1;
+/** It is full of small things to take hold of: less of it may be covered than of a window (openSpot.ts). */
+const EDITOR_COVERED = 0.03;
 
 export function makeSettings(page: SettingsPage) {
   let editors: typeof import('./menuEditor.ts') | null = null;
@@ -46,10 +53,15 @@ export function makeSettings(page: SettingsPage) {
         start = what;
         editor?.open(what);
         const { pos, forward } = page.stage.getListenerPose();
-        const ahead = Math.hypot(forward.x, forward.z) || 1;
-        const at: Placement['pos'] = [pos.x + (forward.x / ahead) * EDITOR_FAR_M, pos.y, pos.z + (forward.z / ahead) * EDITOR_FAR_M];
+        const width = panelWidth(EDITOR);
+        const self = page.stage.screens.get('local', panelScreenId(EDITOR))?.group ?? page.stage.scene;
+        const spot = openSpot(self, { head: pos, forward, turn: 0, distance: EDITOR_FAR_M, y: pos.y, width, height: width * module.EDITOR_ASPECT, covered: EDITOR_COVERED });
+        const heading = Math.atan2(forward.x, -forward.z) + spot.turn;
+        const at: Placement['pos'] = [pos.x + Math.sin(heading) * spot.distance, pos.y, pos.z - Math.cos(heading) * spot.distance];
+        // Nearer, it is smaller by as much: it looks as large, and its handles are as easy to point at.
+        const size = (width * spot.distance) / EDITOR_FAR_M;
         const { yaw } = facing(at, [pos.x, pos.y, pos.z]);
-        if (!page.panels().pin(EDITOR, { pos: at, yaw, pitch: 0, size: panelWidth(EDITOR) })) page.status('No room for the menu editor: close a screen first');
+        if (!page.panels().pin(EDITOR, { pos: at, yaw, pitch: 0, size })) page.status('No room for the menu editor: close a screen first');
       },
       (err: unknown) => console.warn('[vr-lobby] the menu editor is not available:', err),
     );

@@ -22,7 +22,7 @@ Code: [menuProfiles.ts](../web/src/settings/menuProfiles.ts), [menuGizmo.ts](../
 
 ## The editor
 
-A panel in front of the player. The menu being edited is the one on the wrist, and changes there as it is edited.
+A panel in front of the player, or beside or before what stands there, such as the menu it was opened from. The menu being edited is the one on the wrist, and changes there as it is edited.
 
 | Where | What |
 |---|---|

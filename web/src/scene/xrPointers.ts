@@ -5,6 +5,7 @@ import { ScrollLock } from '../xr/gamepad.ts';
 import type { Handedness } from '../xr/hands.ts';
 import { nextTalkButton } from '../xr/talkButton.ts';
 import type { WristMenus } from '../xr/wristMenus.ts';
+import { panelInSight } from './panelStack.ts';
 import { makeLaser } from './pointerMeshes.ts';
 import { rayHoldsAnchor, steadyAim } from './rayHold.ts';
 import type { LobbySceneCallbacks, SceneGizmos, SceneInteractable, ScenePanel, ScreenButton, ScreenHit } from './types.ts';
@@ -144,14 +145,13 @@ export class XRPointers {
       return;
     }
     if (this.aimAtGizmo(side, ps)) return;
-    // The agent's panel is drawn through whatever stands in front of it, so it is also hit through that.
+    // A window in the room goes before what can be grabbed, but not before a screen that stands in front of it.
     // A hand that carries something, or drags on a screen, goes on doing so; one that holds the panel
     // reaches nothing else until it lets go.
     const holdsPanel = this.host.getPanelHeld() === side;
-    const panelDist =
-      holdsPanel || !this.handBusy(side)
-        ? (this.host.agentPanel()?.intersect(ps.rayOrigin, this.tmpDir, holdsPanel) ?? null)
-        : null;
+    let panelDist: number | null = null;
+    if (holdsPanel) panelDist = this.host.agentPanel()?.intersect(ps.rayOrigin, this.tmpDir, true) ?? null;
+    else if (!this.handBusy(side)) panelDist = panelInSight(this.host.agentPanel(), this.host.screens, ps.rayOrigin, this.tmpDir);
     if (panelDist !== null || holdsPanel) {
       ps.hit = null;
       this.host.interactable()?.clearAim(side);

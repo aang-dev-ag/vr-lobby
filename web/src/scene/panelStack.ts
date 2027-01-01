@@ -69,3 +69,19 @@ export class PanelStack implements ScenePanel {
     (this.held ?? this.aimed)?.scroll(dy);
   }
 }
+
+/**
+ * Distance along the ray to `panel` where it is what the player sees there, or null. A screen that stands nearer hides
+ * it and so takes the ray, except from what is drawn over everything.
+ */
+export function panelInSight(
+  panel: ScenePanel | null,
+  screens: { hitTest(origin: THREE.Vector3, direction: THREE.Vector3): { distance: number } | null },
+  origin: THREE.Vector3,
+  direction: THREE.Vector3,
+): number | null {
+  const dist = panel?.intersect(origin, direction) ?? null;
+  if (dist === null || panel?.covers?.(origin, direction)) return dist;
+  const screen = screens.hitTest(origin, direction);
+  return screen && screen.distance < dist ? null : dist;
+}
