@@ -6,7 +6,7 @@ import type { DisplayAccess } from './graphics.ts';
 export interface ScreensAccess {
   forwarded: { menu: () => ScreenMenu; toggleMouse: () => void; toggleSource: (id: string) => void };
   screens: { readonly all: ReadonlyArray<{ id: string; label?: string | undefined }>; prefs: (id: string) => { shared: boolean } };
-  screenControls: { control: (id: string, what: 'share') => void; readonly pcSound: { line: string; take: boolean } | null; readonly pcSoundDetail: string; takePcSound: () => void };
+  screenControls: { control: (id: string, what: 'share') => void; readonly pcSound: { line: string; take: boolean } | null; readonly pcSoundDetail: string; takePcSound: () => void; readonly pcSoundShared?: boolean; sharePcSound?: () => Promise<void> };
   display: DisplayAccess;
 }
 
@@ -27,6 +27,9 @@ const SEND_BITRATE_OPTIONS: readonly Option[] = [
 /** What a player may say of how a screen looks. */
 const SHARP = 'resolution 4k 1440p 1080p 720p blurry fuzzy pixelated text read sharp sharper laggy choppy stutter slow fps frame rate bitrate streaming';
 
+/** Where everything about the sound of shared screens is, in Sound. */
+export const PC_SOUND_GROUP = 'Sound of your screens';
+
 export function screenSettings(page: ScreensAccess): Setting[] {
   const menu = page.forwarded.menu();
   const at = (key: string, group: string, label: string, keywords: string, help?: string) => ({ key: `screens.${key}`, section: 'screens' as const, group, label, keywords, ...(help ? { help } : {}) });
@@ -34,11 +37,12 @@ export function screenSettings(page: ScreensAccess): Setting[] {
   const pcSoundAt = (key: string, label: string, help: string) => ({
     key: `screens.${key}`,
     section: 'sound' as const,
-    group: 'What you hear',
+    group: PC_SOUND_GROUP,
     label,
     help,
-    keywords: 'audio pc computer screen sound music hear silent echo feedback loop friend take live',
+    keywords: 'audio pc computer screen sound music hear silent echo feedback loop friend take live both same time share system',
   });
+  const share = page.screenControls.sharePcSound;
   return [
     {
       ...at('mouse_control', 'Use them', 'PC mouse control', 'pointer click cursor remote desktop computer use keyboard type drive operate', 'Your pointer works as the mouse on a screen shown from your PC'),
@@ -58,15 +62,25 @@ export function screenSettings(page: ScreensAccess): Setting[] {
         confirm: (to) => (to === 'on' ? `It puts “${source.label}” in the room, where your friend sees it` : null),
       }),
     ),
+    ...(share
+      ? [
+          {
+            ...pcSoundAt('pc_sound_share', 'Share this PC’s sound', 'Your friend hears what your PC plays, without the lobby in it: when you both do, both PCs are heard at once. Pick a screen and tick “Also share system audio”. Start it before you enter VR'),
+            kind: 'action' as const,
+            button: () => (page.screenControls.pcSoundShared ? 'Stop' : 'Share'),
+            run: () => void share(),
+          },
+        ]
+      : []),
     ...(page.screenControls.pcSound
       ? [
           {
-            ...pcSoundAt('pc_sound', 'Whose PC is heard', 'One PC’s sound is in the room at a time'),
+            ...pcSoundAt('pc_sound', 'Whose PC is heard', 'Both at once when both share their PC’s sound; else one PC at a time'),
             kind: 'info' as const,
             get: () => page.screenControls.pcSound?.line ?? 'No PC sound is live.',
           },
           {
-            ...pcSoundAt('pc_sound_take', 'Make your PC the one heard', 'Your friend then hears your PC, and you no longer hear theirs'),
+            ...pcSoundAt('pc_sound_take', 'Make your PC the one heard', 'Your friend then hears your PC, and you no longer hear theirs. Not needed once both share their PC’s sound'),
             kind: 'action' as const,
             button: () => (page.screenControls.pcSound?.take ? 'Take' : 'Yours'),
             run: () => page.screenControls.takePcSound(),

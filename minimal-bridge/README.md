@@ -93,6 +93,15 @@ A change holds at once, also for a screen that is already shown, and leaves the 
 Nothing here changes a Windows audio device, and the page never asks the host not to play its own sound. (A trial
 that did, "from the screen", is removed: it left a player hearing nothing on 2026-12-30.)
 
+### Both PCs at once
+
+Press **Share PC Sound** on the lobby's page (or Settings > Sound > "Share this PC's sound") before entering VR,
+pick a screen and tick "Also share system audio". Chrome then captures what the PC plays without the lobby's own
+page in it, and that is sent in place of the host's capture. When both players do this, both PCs are heard at
+once, with nothing turned down and no echo
+([docs/SCREEN-AUDIO-ARCHITECTURE.md §5a](../docs/SCREEN-AUDIO-ARCHITECTURE.md#5a-both-pcs-at-once-the-browsers-capture-which-leaves-the-lobby-out)).
+It needs Chrome 141 or later on Windows or macOS, and is asked anew after a reload. Without it, the rules below hold.
+
 ### One PC's sound in the room at a time
 
 A host captures everything its PC plays, and the lobby plays on that same device: the friend's voice, the agents,

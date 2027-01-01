@@ -4,6 +4,7 @@
 import type { AgentLink } from '../../world/agentLink.ts';
 import type { BridgeSetting } from '../../world/linkFrames.ts';
 import { OFF, ON, type SectionId, type Setting } from '../registry.ts';
+import { PC_SOUND_GROUP } from './screens.ts';
 
 interface Place {
   key: string;
@@ -45,8 +46,8 @@ const FIXED: Readonly<Record<string, Place>> = {
   'video.sound': {
     key: 'screens.sound',
     section: 'sound',
-    group: 'What you hear',
-    help: 'What a screen shown from your PC plays, in the room',
+    group: PC_SOUND_GROUP,
+    help: 'Whether a screen your bridge shows is heard in the room. “Share this PC’s sound” takes its place for your own PC',
     keywords: 'audio video movie film game computer pc music youtube stream hear silent',
     why: whenOn('Your friend then hears what that computer plays'),
   },

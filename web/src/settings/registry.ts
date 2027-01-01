@@ -31,7 +31,7 @@ export type SectionId = (typeof SECTIONS)[number]['id'];
  * these, so that nothing new is lost.
  */
 export const GROUPS: Readonly<Record<SectionId, readonly string[]>> = {
-  sound: ['Your voice', 'What you hear', 'Announcements', 'Volume of each thing', 'When sound goes wrong'],
+  sound: ['Your voice', 'What you hear', 'Sound of your screens', 'Announcements', 'Volume of each thing', 'When sound goes wrong'],
   screens: ['Show in the room', 'Who sees them', 'Use them', 'Picture'],
   personas: ['Talking to them', 'Your personas', 'The persona you face', 'Ask first'],
   games: ['Games', 'Art', 'Experiments', 'Table and shelf', 'Folders'],

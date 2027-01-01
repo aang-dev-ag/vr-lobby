@@ -175,6 +175,106 @@ describe('one PC’s sound in the room at a time', () => {
   });
 });
 
+describe('both PCs heard at once, when neither’s sound has the lobby in it', () => {
+  const ours: ForwardedSound[] = [
+    ['a', track('pc-a'), 'pc'],
+    ['laptop', track('laptop'), 'here'],
+  ];
+  const capture = { track: track('browser'), clean: true };
+
+  it('sends the browser’s capture in place of the bridge’s, as sound without the lobby in it', async () => {
+    const t = setup();
+    t.sounds.set(ours, new Map());
+    t.sounds.share(['w-menu', 'laptop', 'a']);
+    t.sounds.capture(capture);
+    await t.settle();
+    // With a window of the PC, not with a panel of the wrist menu or another computer's screen.
+    expect(t.sounds.toSend('a')).toMatchObject({ soundClean: true });
+    expect(t.sounds.toSend('w-menu')).toBeNull();
+    expect(t.sounds.toSend('laptop')).toEqual({ sound: ours[1][1], soundClean: true });
+    expect(t.sounds.claim).toMatchObject({ want: true, clean: true });
+    // It is never played here again: the PC plays it itself.
+    expect(t.sounds.hears('local', 'a')).toBe(false);
+    // The capture stops: the bridge's is the PC's sound again.
+    t.sounds.capture(null);
+    await t.settle();
+    expect(t.sounds.toSend('a')).toMatchObject({ soundClean: false });
+    expect(t.sounds.claim.clean).toBeUndefined();
+  });
+
+  it('sends and plays at once when the friend’s has none of the lobby in it either, whoever chose last', async () => {
+    for (const host of [false, true]) {
+      for (const at of [0, 5]) {
+        const t = setup(host);
+        t.sounds.set(ours, t.friends([['x', 'friend-pc', true]]));
+        t.sounds.share(['a']);
+        t.sounds.capture(capture);
+        t.sounds.hear({ want: true, at, clean: true });
+        await t.settle();
+        expect(t.sounds.toSend('a')).toMatchObject({ soundClean: true });
+        expect(t.sounds.hears('remote', 'x')).toBe(true);
+        expect(t.sounds.pcSound).toEqual({ line: 'Both PCs are heard at once: your friend hears yours, and you hear theirs.', take: false });
+        expect(t.sounds.state.of).toBe('both');
+      }
+    }
+  });
+
+  it('keeps to one PC at a time while the friend’s sound is a capture of all their PC plays', async () => {
+    for (const said of [null, theirs(true, 0), theirs(true, 5), theirs(false, 5)]) {
+      for (const host of [false, true]) {
+        const t = setup(host);
+        t.sounds.set(ours, t.friends([['x', 'friend-pc', false]]));
+        t.sounds.share(['a']);
+        t.sounds.capture(capture);
+        t.sounds.hear(said);
+        await t.settle();
+        const sends = t.sounds.toSend('a') !== null;
+        const plays = t.sounds.hears('remote', 'x');
+        expect(sends && plays).toBe(false);
+        expect(sends || plays).toBe(true);
+      }
+    }
+  });
+
+  it('never plays a capture of all the friend’s PC while it sends, even from a page that says its sound is without the lobby', async () => {
+    const t = setup();
+    t.sounds.set(ours, t.friends([['x', 'friend-pc', false]]));
+    t.sounds.share(['a']);
+    t.sounds.capture(capture);
+    t.sounds.hear({ want: true, at: 9, clean: true });
+    await t.settle();
+    expect(t.sounds.toSend('a')).not.toBeNull();
+    expect(t.sounds.hears('remote', 'x')).toBe(false);
+  });
+
+  it('takes a capture the browser cannot keep the lobby out of for the PC’s sound as before', async () => {
+    const t = setup(true);
+    t.sounds.set([], t.friends([['x', 'friend-pc', true]]));
+    t.sounds.share(['c1']);
+    t.sounds.capture({ track: track('browser'), clean: false });
+    t.sounds.hear({ want: true, at: 3, clean: true });
+    await t.settle();
+    expect(t.sounds.claim).toMatchObject({ want: true });
+    expect(t.sounds.claim.clean).toBeUndefined();
+    // The friend chose later and is the one heard: this one's waits.
+    expect(t.sounds.toSend('c1')).toBeNull();
+    expect(t.sounds.state.of).toBe('theirs');
+  });
+
+  it('does not cut sound without the lobby in it for a friend whose page is older', async () => {
+    const t = setup(true);
+    t.sounds.set([], new Map());
+    t.sounds.share(['c1']);
+    t.sounds.capture(capture);
+    t.sounds.hear(null);
+    t.room.talking = true;
+    await t.settle();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(t.sounds.toSend('c1')).toMatchObject({ soundClean: true });
+    expect(t.sounds.state.sentCut).toBe(false);
+  });
+});
+
 describe('what a page knows of the PC sound, for saying why it is not heard', () => {
   it('says of the one who sends whether the capture sounds and whether the connection carries it', async () => {
     const t = setup(true);

@@ -34,8 +34,8 @@ Both the sharer's own screens and the friend's are played this way, by one `Scre
 
 ## 2. Where it comes from
 
-Only a screen that the bridge forwards has sound. A window or screen shared through the browser
-(`getDisplayMedia`, [`screenCapture.ts`](../web/src/screen/screenCapture.ts)) is captured without it.
+There are two sources: the bridge, for a screen it forwards (below), and the browser, which captures what the
+PC plays and leaves the lobby's own page out (§5a). The browser's is the one with which both PCs are heard at once.
 
 1. Sunshine or Apollo on the computer captures what it plays.
 2. [`vr-lobby-moonlight`](../sidecars/moonlight/README.md) receives it as Opus (`--audio`) and hands the packets to
@@ -179,6 +179,41 @@ Settings > Sound has two lines for this, which an agent reads with `settings_get
 For that, `pc_sound` carries two more fields: `build`, and `heard` (the receiver's PC sound arrives at the
 sender and has sounded in the last 3 s, `QUIET_MS`). A page says `heard` anew only when it changes.
 
+## 5a. Both PCs at once: the browser's capture, which leaves the lobby out
+
+Since 2027-01-01. The rules of §5 are there because a host's capture holds what the lobby plays. Chrome (141 and
+later, on Windows and macOS) can capture what the PC plays **without the page that asks**: `getDisplayMedia` with
+`audio: { restrictOwnAudio: true }`, `systemAudio: 'include'` and `windowAudio: 'system'`
+([`screenCapture.ts`](../web/src/screen/screenCapture.ts)). Everything else is in it, other tabs of the same
+browser too; the friend's voice, the agents, the room's sounds and the friend's screens, which all play in the
+lobby's page, are not. Such a sound carries nothing back, so nothing can go round and nothing needs to be turned
+down.
+
+- **How a player gets it.** **Share PC Sound** on the page, or Settings > Sound > "Share this PC's sound": the
+  browser's picker opens; the player picks a screen and ticks "Also share system audio". The picture of that
+  capture is small, slow and never shown. Or with a window: "Share Steam Window" asks for the sound too while
+  there is no such capture yet. The picker cannot be shown in VR, so it is started before.
+- **It is the PC's sound**, in place of what the bridge sends of that PC, and goes with the first screen of the
+  PC that the friend sees (a window before a panel of the wrist menu; not another computer's screen, which has
+  its own). The sharer goes on hearing their PC from the PC itself; the page never plays it again.
+- **Whether the lobby is really left out** is what the browser says of the track (`getSettings().restrictOwnAudio`),
+  or that the capture is of another tab, whose sound is only its own. A browser that cannot (an older one, or on
+  Linux) gives a capture of all the PC plays: that one is treated as the bridge's is, by the rules of §5.
+- **To the friend** it is sent with `sound_clean: true`, as another computer's is: every build plays that as it
+  arrives. The page's claim says `clean: true` (`pc_sound`).
+- **Both at once** only when both claims say `clean` (`bothClean`, [`pcSound.ts`](../web/src/audio/pcSound.ts)):
+  then each page sends and plays, no turn is taken, and Settings > Sound says "Both PCs are heard at once".
+  While one of the two is a capture of all its PC plays (or its page is older and does not say), §5 holds for
+  both: one is heard at a time, by the same count. Otherwise the page with the whole capture would send the
+  other's sound back to it.
+- **The rule of §5 still holds without exception:** a page never plays a capture of all the friend's PC plays
+  while it sends its own PC's sound, whatever their claim says.
+- A reload ends the capture (a browser asks the player anew); a live update keeps it.
+
+Checked in Chromium with `check-screen-sound.mjs` (two connections, each PC a graph whose browser capture holds
+only its programs): for 20 s of talk and room sounds each hears the other's PC without a break and nothing comes
+back. **Not checked:** a real `restrictOwnAudio` capture, which Linux does not have, and a headset.
+
 ## 6. Removed: heard from the screen on the sharing PC
 
 Until 2026-12-31 a trial ("On: this PC, from the screen", `?screen-sound=room`) asked the host not to play its
@@ -190,6 +225,13 @@ flag; the page never sends it.
 ## 6a. Checking it in the headset
 
 Two players, each on a PC with a headset, Screen sound "On: this PC's screen" on both.
+
+Both at once (§5a), first: each presses **Share PC Sound** before entering VR, picks a screen and ticks "Also
+share system audio". Both play music: each hears the other's from the other's screen and their own only from
+their PC, once; nobody hears their own voice or music come back, also while both talk; Settings > Sound says
+"Both PCs are heard at once" on both. One presses Stop: one PC is heard, as in the steps below.
+
+One at a time (§5), with no such capture:
 
 1. A shows their screen and plays music: B hears it from A's screen; A hears it only from their own PC, once.
 2. Nobody speaks for a minute: B hears A's music without a break.
@@ -220,10 +262,10 @@ player hears from the lobby.
 
 Ideas from the first design (2026-12-27) that were not carried out. None is planned by a date.
 
-- **Sound of a screen shared through the browser.** Chrome can capture a tab's or the system's sound with
-  `getDisplayMedia`; system sound would include the lobby, as in §5.
-- **A capture that leaves the browser out**, so that the PC's sound has nothing of the lobby in it and both PCs
-  could be heard at once. Considered on 2026-12-31 and not wanted for now.
+- **The sharer hearing their own PC from the screen in the room** instead of from the PC. It needs the PC not
+  to play its own sound, which §6 tried and removed.
+- **A capture by the bridge that leaves the browser out** (Windows process loopback), for both PCs at once
+  without the browser's picker. The browser's own capture does it since 2027-01-01 (§5a).
 - **One mixer** for voice, screens and room sounds.
 - **Speakers that face forward** (a sound cone, quieter from behind the screen), and a speech-clarity dip in the
   screen's sound.

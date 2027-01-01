@@ -19,6 +19,7 @@ to rediscover; it does not replace [NOTES.md](../../NOTES.md) (project history) 
 | [storage-sync.md](storage-sync.md) | Keeping anything in the browser, sharing it with the friend, or touching `web/src/store/`, `web/src/sync/` |
 | [sharing-the-peer-connection.md](sharing-the-peer-connection.md) | Sending anything large from one page to the other |
 | [avatar-v2.md](avatar-v2.md) | Touching `web/src/avatar/`, the face model, the realistic head, or wanting what they cost |
+| [screen-sound.md](screen-sound.md) | Touching the sound of shared screens, or a player says they hear an echo or not the other's PC |
 | [communicator.md](communicator.md) | Touching `communicator/`, or the Rust crates it takes from `crates/` |
 
 ## Rules

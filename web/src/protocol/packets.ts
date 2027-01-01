@@ -144,6 +144,11 @@ export interface PcSoundClaim {
   build?: string;
   /** The receiver's PC sound arrives at this page and has sounded in the last seconds. Absent likewise. */
   heard?: boolean;
+  /**
+   * The sound it shares of its PC has nothing of the lobby in it. When both pages say so, both PCs are heard at
+   * once. A build without it says nothing, and only one PC is heard at a time with it.
+   */
+  clean?: boolean;
 }
 
 /** The most a claim's count is taken to be. */
@@ -156,6 +161,7 @@ export function isPcSoundClaim(value: unknown): value is PcSoundClaim {
   const claim = value as PcSoundClaim | null;
   if (typeof claim !== 'object' || claim === null) return false;
   const said = (claim.build === undefined || (typeof claim.build === 'string' && claim.build.length <= MAX_BUILD_CHARS)) && ['undefined', 'boolean'].includes(typeof claim.heard);
+  if (!['undefined', 'boolean'].includes(typeof claim.clean)) return false;
   return said && typeof claim.want === 'boolean' && Number.isInteger(claim.at) && claim.at >= 0 && claim.at <= MAX_PC_SOUND_AT;
 }
 
