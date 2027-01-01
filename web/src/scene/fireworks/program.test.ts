@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIREWORKS_MS } from './door.ts';
+import { FIREWORKS_MS, NIGHT_SKY_AT_MS, untilNightSky } from './door.ts';
 import { ACTS, buildProgram } from './program.ts';
 import { placeAt, rocket, seeded, type SparkSink } from './shells.ts';
 import { POOL } from './sparks.ts';
@@ -73,5 +73,15 @@ describe('the fireworks show', () => {
     const at = placeAt([0, 0, 0], head.slice(0, 3), head.slice(3, 6), head[8]!, head[9]!, 20 - head[6]!);
     expect(at[0]).toBeCloseTo(30, 3);
     expect(at[1]).toBeCloseTo(100, 3);
+  });
+
+  it('turns the sky to night at 23:51:40 in Chicago on New Year\'s Eve, for a page open within the day before', () => {
+    expect(new Date(NIGHT_SKY_AT_MS).toLocaleString('en-US', { timeZone: 'America/Chicago', hour12: false })).toBe('12/31/2026, 23:51:40');
+    expect(untilNightSky(NIGHT_SKY_AT_MS - 60_000)).toBe(60_000);
+    expect(untilNightSky(NIGHT_SKY_AT_MS)).toBeNull();
+    expect(untilNightSky(NIGHT_SKY_AT_MS + 1)).toBeNull();
+    expect(untilNightSky(NIGHT_SKY_AT_MS - 25 * 3600 * 1000)).toBeNull();
+    // The "2027" of the show then comes at midnight there.
+    expect(NIGHT_SKY_AT_MS + 500_000).toBe(Date.UTC(2027, 0, 1, 6, 0, 0));
   });
 });

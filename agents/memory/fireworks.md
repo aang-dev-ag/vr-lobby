@@ -15,3 +15,7 @@ Player's request on New Year's Eve: a show of 7 to 10 minutes that gets better t
   frame rate during the finale, the size of sparks per eye, and the sound's direction are unmeasured there.
 - The listener of the audio context follows the head only while a friend's voice or another placed sound needs it
   (`setExternalListenerNeed`), so alone in the room the booms come from where the head last was.
+- The show is seen best against `void` (Night Void, the darkest sky, and never baked). Every page shows it when the
+  show starts, each for itself (no message), and it stays afterwards. Player's request, 2026-12-31: the room also
+  turns to it by itself at 23:51:40 in Chicago that night (`NIGHT_SKY_AT_MS` in `door.ts`), a one-time moment that can
+  be taken out after it.

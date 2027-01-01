@@ -1042,7 +1042,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   // Every setting of this player (docs/CONFIG.md): the wrist menu, the config menu and their agents read it.
   /** The fireworks show in the sky, which either player starts for both. */
-  const fireworks = createFireworks(lobbyScene.scene, () => (void voiceEngine.ensureContext(), voiceEngine.audioContext), (on, at_ms) => peer?.sendControl({ type: 'fireworks', on, at_ms }), () => menuSync.poke());
+  const fireworks = createFireworks(lobbyScene.scene, () => (void voiceEngine.ensureContext(), voiceEngine.audioContext), (on, at_ms) => peer?.sendControl({ type: 'fireworks', on, at_ms }), () => menuSync.poke(), () => showBackdrop(DEFAULT_BACKDROP_ID));
   const settings = createSettings({
     stage: lobbyScene,
     ask: (question) => questions.askSetting(question),
