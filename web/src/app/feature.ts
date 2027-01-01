@@ -27,8 +27,8 @@ export interface Feature<Frame, Handed> {
   receive(msg: ControlMessage): boolean;
   peerLeft(): void;
   update(frame: Frame): void;
-  /** Something is under way that a live update would cut off. */
-  readonly busy: boolean;
+  /** Something is under way that a live update would cut off. Left out where nothing can be. */
+  readonly busy?: boolean;
   handOver(): Handed;
   dispose(): void;
 }
