@@ -5,7 +5,7 @@
  * changes that crossed on the way are settled without asking, the host's standing. Messages go over the
  * control channel as `sync`, in chunks. No DOM here.
  */
-import { PERSONA_CHUNK_CHARS } from '../protocol/packets.ts';
+import { PERSONA_CHUNK_CHARS } from '../protocol/controlMessages.ts';
 import type { Collection } from '../store/store.ts';
 import { bury, canonical, conflicts, merge, observe, pick, removed, same, valuesOf, type Entry, type Item } from './ledger.ts';
 import type { Source } from './sources.ts';

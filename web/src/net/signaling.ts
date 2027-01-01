@@ -1,9 +1,5 @@
 import type { CallerEvent } from './newcomer.ts';
-import {
-  SIGNALING_MAX_FRAME_BYTES,
-  isSignalingMessage,
-  type SignalingMessage,
-} from '../protocol/packets.ts';
+import { SIGNALING_MAX_FRAME_BYTES, isSignalingMessage, type SignalingMessage } from '../protocol/signalingMessages.ts';
 
 export type SignalingRole = 'host' | 'guest';
 

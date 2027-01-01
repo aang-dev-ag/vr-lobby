@@ -3,7 +3,7 @@ import { playEarcon } from './earcon.ts';
 import { CUT_MAX_MS, DUCK_DOWN_S, DUCK_GAIN, DUCK_UP_S, echoTailMs, LOOK_MS, QUIET_MS, TAIL_MS, type AtStore } from './pcSound.ts';
 import { AUDIBLE, ScreenSounds, type ForwardedSound, type FriendSound } from './screenSounds.ts';
 import { roomPlaying, roomPlaysWhile } from '../ui/roomPlaying.ts';
-import type { PcSoundClaim } from '../protocol/packets.ts';
+import type { PcSoundClaim } from '../protocol/controlMessages.ts';
 
 /** A track by name, and how loud it is taken to be where it is measured. */
 const track = (name: string): MediaStreamTrack => ({ name, readyState: 'live' }) as unknown as MediaStreamTrack;

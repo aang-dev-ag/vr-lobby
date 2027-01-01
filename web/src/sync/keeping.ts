@@ -4,7 +4,7 @@
  * Without a database, only the placements are sent, as before.
  */
 import type * as THREE from 'three';
-import type { PlacementItem } from '../protocol/packets.ts';
+import type { PlacementItem } from '../protocol/controlMessages.ts';
 import { defineKind } from '../store/store.ts';
 import type { ScenePanel } from '../ui/scenePanel.ts';
 import type { Movable } from '../ui/movable.ts';

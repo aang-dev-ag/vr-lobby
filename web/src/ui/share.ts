@@ -4,7 +4,7 @@
  * point at it and use it as its owner does (`guest`).
  */
 import type * as THREE from 'three';
-import type { Placement } from '../protocol/packets.ts';
+import type { Placement } from '../protocol/controlMessages.ts';
 import type { GuestInput } from './guest.ts';
 import { Mirror, type Picture } from './mirror.ts';
 

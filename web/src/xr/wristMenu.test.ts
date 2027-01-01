@@ -2,7 +2,8 @@ import { Euler, Quaternion, Vector3, NoColorSpace, type ShaderMaterial, type Vec
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EMPTY_VIEW } from '../diag/diagnostics.ts';
 import { BACKDROPS, DEFAULT_BACKDROP_ID, findBackdrop } from '../scene/backdrops.ts';
-import { isControlMessage, type QuatTuple, type Vec3Tuple } from '../protocol/packets.ts';
+import { isControlMessage } from '../protocol/controlMessages.ts';
+import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
 import type { HandPose } from './hands.ts';
 import { fullMenuState, menuState, settingsMenu } from './menu/menuState.testhelper.ts';
 import { INITIAL_UI, MENU_H, MENU_W, layoutMenu, viewRect, widgetAt, type MenuUi } from './menu/pages.ts';

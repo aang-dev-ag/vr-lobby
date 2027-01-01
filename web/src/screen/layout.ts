@@ -2,7 +2,7 @@
  * Where screens stand in the room. Pure math: a placement is what one player moves, what is remembered
  * between visits and what the friend is sent, so both see each screen in the same spot.
  */
-import type { Placement } from '../protocol/packets.ts';
+import type { Placement } from '../protocol/controlMessages.ts';
 
 export type { Placement };
 

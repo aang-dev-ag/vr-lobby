@@ -79,12 +79,6 @@
       }
     },
     {
-      "files": ["src/protocol/packets.ts"],
-      "rules": {
-        "eslint/complexity": ["error", { "max": 61 }]
-      }
-    },
-    {
       "files": ["src/world/worldStore.ts"],
       "rules": {
         "eslint/complexity": ["error", { "max": 50 }]

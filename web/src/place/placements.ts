@@ -2,7 +2,8 @@
  * Where the players have put the things in the room. Each side keeps the whole record in its browser and sends
  * it to the other; of two entries for one thing, the later one counts. No three.js here.
  */
-import { PLACEMENT_KEY_PATTERN, type PlacementItem, type Vec3Tuple } from '../protocol/packets.ts';
+import { PLACEMENT_KEY_PATTERN, type PlacementItem } from '../protocol/controlMessages.ts';
+import type { Vec3Tuple } from '../protocol/packets.ts';
 
 export const PLACEMENTS_KEY = 'vr-lobby.placements';
 /** The most that is remembered; the longest untouched go first. */

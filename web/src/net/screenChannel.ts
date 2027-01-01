@@ -4,7 +4,8 @@
  * together with their tracks. A friend on version 1 gets our first screen only, as `screen_state`.
  */
 import { netLimit } from './limits.ts';
-import { MAX_SHARED_SCREENS, PROTOCOL_VERSION, type ControlMessage, type PcSoundClaim, type Placement, type WireScreen } from '../protocol/packets.ts';
+import { MAX_SHARED_SCREENS, type ControlMessage, type PcSoundClaim, type Placement, type WireScreen } from '../protocol/controlMessages.ts';
+import { PROTOCOL_VERSION } from '../protocol/signalingMessages.ts';
 import {
   DEFAULT_SCREEN_LIMITS,
   SHARE_BITRATE_PROFILES,

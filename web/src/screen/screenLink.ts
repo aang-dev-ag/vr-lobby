@@ -3,7 +3,7 @@
  * is and what it presses, the pointer the friend is shown, our panels they are shown (ui/share.ts) and the
  * use of each other's (panelGuest.ts). main.ts wires it to the scene and the connection.
  */
-import type { ControlMessage } from '../protocol/packets.ts';
+import type { ControlMessage } from '../protocol/controlMessages.ts';
 import type { LobbyScene, ScreenHit } from '../scene/lobbyScene.ts';
 import type { GuestInput } from '../ui/guest.ts';
 import { SharedElements } from '../ui/share.ts';

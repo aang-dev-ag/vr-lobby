@@ -1,0 +1,1347 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vr-lobby.local/protocol/peer-messages.schema.json",
+  "title": "vr-lobby: what the two players' pages say to each other",
+  "description": "Generated from web/src/protocol/signalingMessages.ts and controlMessages.ts; do not edit. What a receiver takes: fields not named here are ignored. README.md says what each means.",
+  "$defs": {
+    "SignalingMessage": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/SignalingHello"
+        },
+        {
+          "$ref": "#/$defs/SignalingIceServers"
+        },
+        {
+          "$ref": "#/$defs/SignalingSdp"
+        },
+        {
+          "$ref": "#/$defs/SignalingIce"
+        },
+        {
+          "$ref": "#/$defs/SignalingBye"
+        }
+      ]
+    },
+    "ControlMessage": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ControlPeerInfo"
+        },
+        {
+          "$ref": "#/$defs/ControlLayoutChange"
+        },
+        {
+          "$ref": "#/$defs/ControlBackdropChange"
+        },
+        {
+          "$ref": "#/$defs/ControlFireworks"
+        },
+        {
+          "$ref": "#/$defs/ControlScreenLimits"
+        },
+        {
+          "$ref": "#/$defs/ControlScreenState"
+        },
+        {
+          "$ref": "#/$defs/ControlScreens"
+        },
+        {
+          "$ref": "#/$defs/ControlVoiceState"
+        },
+        {
+          "$ref": "#/$defs/ControlPointer"
+        },
+        {
+          "$ref": "#/$defs/ControlPanelInput"
+        },
+        {
+          "$ref": "#/$defs/ControlPanelEdit"
+        },
+        {
+          "$ref": "#/$defs/ControlRtcSignal"
+        },
+        {
+          "$ref": "#/$defs/ControlGameLibrary"
+        },
+        {
+          "$ref": "#/$defs/ControlGameArt"
+        },
+        {
+          "$ref": "#/$defs/ControlCartridge"
+        },
+        {
+          "$ref": "#/$defs/ControlRoomTool"
+        },
+        {
+          "$ref": "#/$defs/ControlPlacement"
+        },
+        {
+          "$ref": "#/$defs/ControlChatWindow"
+        },
+        {
+          "$ref": "#/$defs/ControlChatScroll"
+        },
+        {
+          "$ref": "#/$defs/ControlPersona"
+        },
+        {
+          "$ref": "#/$defs/ControlSync"
+        }
+      ]
+    },
+    "SignalingHello": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "hello"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "peer_id": {
+          "type": "number"
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "platform": {
+          "type": "string",
+          "enum": [
+            "web",
+            "steam-frame"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "version",
+        "peer_id",
+        "display_name",
+        "platform"
+      ]
+    },
+    "SignalingIceServers": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "ice_servers"
+        },
+        "iceServers": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "required": [
+        "type",
+        "iceServers"
+      ]
+    },
+    "SignalingSdp": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "sdp"
+        },
+        "sdp_type": {
+          "type": "string",
+          "enum": [
+            "offer",
+            "answer"
+          ]
+        },
+        "sdp": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "sdp_type",
+        "sdp"
+      ]
+    },
+    "SignalingIce": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "ice"
+        },
+        "candidate": {
+          "type": "string"
+        },
+        "sdpMid": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sdpMLineIndex": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "candidate",
+        "sdpMid",
+        "sdpMLineIndex"
+      ]
+    },
+    "SignalingBye": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "bye"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    "ControlPeerInfo": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "peer_info"
+        },
+        "peer_id": {
+          "type": "number"
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "platform": {
+          "type": "string",
+          "enum": [
+            "web",
+            "steam-frame"
+          ]
+        },
+        "seat_index": {
+          "type": "number"
+        },
+        "version": {
+          "type": "number"
+        },
+        "screen_sound": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "peer_id",
+        "display_name",
+        "platform"
+      ]
+    },
+    "ControlLayoutChange": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "layout_change"
+        },
+        "layout": {
+          "type": "string",
+          "enum": [
+            "co-watch",
+            "conversational"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "layout"
+      ]
+    },
+    "ControlBackdropChange": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "backdrop_change"
+        },
+        "backdrop": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]{1,32}$"
+        }
+      },
+      "required": [
+        "type",
+        "backdrop"
+      ]
+    },
+    "ControlFireworks": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "fireworks"
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "at_ms": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 3600000
+        }
+      },
+      "required": [
+        "type",
+        "on",
+        "at_ms"
+      ]
+    },
+    "ControlScreenLimits": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "screen_limits"
+        },
+        "peer_id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "max_pixels": {
+          "type": "integer",
+          "minimum": 64000,
+          "maximum": 16000000
+        },
+        "max_fps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120
+        }
+      },
+      "required": [
+        "type",
+        "peer_id",
+        "max_pixels",
+        "max_fps"
+      ]
+    },
+    "ControlScreenState": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "screen_state"
+        },
+        "peer_id": {
+          "type": "number"
+        },
+        "sharing": {
+          "type": "boolean"
+        },
+        "width": {
+          "type": "number"
+        },
+        "height": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "peer_id",
+        "sharing",
+        "width",
+        "height"
+      ]
+    },
+    "ControlScreens": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "screens"
+        },
+        "peer_id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "screens": {
+          "maxItems": 16,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,40}$"
+              },
+              "mid": {
+                "type": "string",
+                "maxLength": 16
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "width": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 16384
+              },
+              "height": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 16384
+              },
+              "pos": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "minimum": -100,
+                    "maximum": 100
+                  },
+                  {
+                    "type": "number",
+                    "minimum": -100,
+                    "maximum": 100
+                  },
+                  {
+                    "type": "number",
+                    "minimum": -100,
+                    "maximum": 100
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "yaw": {
+                "type": "number",
+                "minimum": -100,
+                "maximum": 100
+              },
+              "pitch": {
+                "type": "number",
+                "minimum": -100,
+                "maximum": 100
+              },
+              "size": {
+                "type": "number",
+                "minimum": 0.2,
+                "maximum": 10
+              },
+              "usable": {
+                "type": "boolean"
+              },
+              "sound_mid": {
+                "type": "string",
+                "maxLength": 16
+              },
+              "sound_clean": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "mid",
+              "label",
+              "width",
+              "height",
+              "pos",
+              "yaw",
+              "pitch",
+              "size"
+            ]
+          }
+        },
+        "pc_sound": {
+          "type": "object",
+          "properties": {
+            "want": {
+              "type": "boolean"
+            },
+            "at": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000000
+            },
+            "build": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "heard": {
+              "type": "boolean"
+            },
+            "clean": {
+              "type": "boolean"
+            },
+            "ask": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "want",
+            "at"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "peer_id",
+        "screens"
+      ]
+    },
+    "ControlVoiceState": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "voice_state"
+        },
+        "peer_id": {
+          "type": "number"
+        },
+        "muted": {
+          "type": "boolean"
+        },
+        "handoff_reason": {
+          "type": "string"
+        },
+        "game_name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "peer_id",
+        "muted"
+      ]
+    },
+    "ControlPointer": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "pointer"
+        },
+        "peer_id": {
+          "type": "number"
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "u": {
+          "type": "number"
+        },
+        "v": {
+          "type": "number"
+        },
+        "screen_owner_peer_id": {
+          "type": "number"
+        },
+        "screen_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,40}$"
+        }
+      },
+      "required": [
+        "type",
+        "peer_id",
+        "visible",
+        "u",
+        "v",
+        "screen_owner_peer_id"
+      ]
+    },
+    "ControlPanelInput": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "panel_input"
+        },
+        "peer_id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "screen_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,40}$"
+        },
+        "input": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "down",
+                    "move",
+                    "up"
+                  ]
+                },
+                "u": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "v": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "kind",
+                "u",
+                "v"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "scroll"
+                },
+                "u": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "v": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "dy": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "kind",
+                "u",
+                "v",
+                "dy"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "cancel"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "insert",
+                    "type"
+                  ]
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              },
+              "required": [
+                "kind",
+                "text"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "erase",
+                    "undo",
+                    "clear",
+                    "done",
+                    "sentence"
+                  ]
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "key"
+                },
+                "key": {
+                  "type": "string",
+                  "enum": [
+                    "backspace",
+                    "delete",
+                    "enter",
+                    "tab",
+                    "escape",
+                    "left",
+                    "right",
+                    "up",
+                    "down",
+                    "home",
+                    "end",
+                    "a",
+                    "c",
+                    "v",
+                    "x",
+                    "y",
+                    "z"
+                  ]
+                },
+                "ctrl": {
+                  "type": "boolean"
+                },
+                "shift": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "kind",
+                "key"
+              ]
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "peer_id",
+        "screen_id",
+        "input"
+      ]
+    },
+    "ControlPanelEdit": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "panel_edit"
+        },
+        "peer_id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "screen_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,40}$"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "keys": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "peer_id"
+      ]
+    },
+    "ControlRtcSignal": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "rtc_signal"
+        },
+        "signal": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "sdp"
+                },
+                "sdp_type": {
+                  "type": "string",
+                  "enum": [
+                    "offer",
+                    "answer"
+                  ]
+                },
+                "sdp": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "sdp_type",
+                "sdp"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "ice"
+                },
+                "candidate": {
+                  "type": "string"
+                },
+                "sdpMid": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "sdpMLineIndex": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "type",
+                "candidate",
+                "sdpMid",
+                "sdpMLineIndex"
+              ]
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "signal"
+      ]
+    },
+    "ControlGameLibrary": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "game_library"
+        },
+        "peer_id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "games": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "app_id": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4294967295
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 128
+              }
+            },
+            "required": [
+              "app_id",
+              "name"
+            ]
+          }
+        }
+      },
+      "required": [
+        "type",
+        "peer_id",
+        "games"
+      ]
+    },
+    "ControlGameArt": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "game_art"
+        },
+        "app_id": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "jpeg_b64": {
+          "type": "string",
+          "maxLength": 40000,
+          "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+        }
+      },
+      "required": [
+        "type",
+        "app_id",
+        "jpeg_b64"
+      ]
+    },
+    "ControlCartridge": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "cartridge"
+        },
+        "peer_id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "owner_peer_id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "app_id": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "shelf",
+            "held",
+            "console"
+          ]
+        },
+        "hand": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right"
+          ]
+        },
+        "launch": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "peer_id",
+        "owner_peer_id",
+        "app_id",
+        "state"
+      ]
+    },
+    "ControlRoomTool": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "room_tool"
+        },
+        "peer_id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "tool": {
+          "type": "string",
+          "enum": [
+            "game_table"
+          ]
+        },
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "peer_id",
+        "tool",
+        "on"
+      ]
+    },
+    "ControlPlacement": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "placement"
+        },
+        "peer_id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "items": {
+          "maxItems": 32,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9:_-]{0,63}$"
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "pos": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "minimum": -1000,
+                        "maximum": 1000
+                      },
+                      {
+                        "type": "number",
+                        "minimum": -1000,
+                        "maximum": 1000
+                      },
+                      {
+                        "type": "number",
+                        "minimum": -1000,
+                        "maximum": 1000
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "yaw": {
+                "type": "number",
+                "minimum": -1000,
+                "maximum": 1000
+              },
+              "from": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "minimum": -1000,
+                    "maximum": 1000
+                  },
+                  {
+                    "type": "number",
+                    "minimum": -1000,
+                    "maximum": 1000
+                  },
+                  {
+                    "type": "number",
+                    "minimum": -1000,
+                    "maximum": 1000
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3
+              }
+            },
+            "required": [
+              "key",
+              "at",
+              "pos",
+              "yaw"
+            ]
+          }
+        }
+      },
+      "required": [
+        "type",
+        "peer_id",
+        "items"
+      ]
+    },
+    "ControlChatWindow": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "chat_window"
+            },
+            "peer_id": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^(c\\d{1,9})?$"
+            },
+            "open": {
+              "type": "boolean",
+              "const": true
+            },
+            "title": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "pos": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": -1000,
+                  "maximum": 1000
+                },
+                {
+                  "type": "number",
+                  "minimum": -1000,
+                  "maximum": 1000
+                },
+                {
+                  "type": "number",
+                  "minimum": -1000,
+                  "maximum": 1000
+                }
+              ],
+              "items": false,
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "yaw": {
+              "type": "number",
+              "minimum": -1000,
+              "maximum": 1000
+            },
+            "lines": {
+              "maxItems": 40,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "agent": {
+                    "type": "boolean"
+                  },
+                  "who": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "id": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "agent",
+                  "who",
+                  "text"
+                ]
+              }
+            },
+            "older": {
+              "type": "boolean"
+            },
+            "size": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "integer",
+                  "minimum": 16,
+                  "maximum": 48
+                },
+                {
+                  "type": "integer",
+                  "minimum": 6,
+                  "maximum": 30
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "up": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          "required": [
+            "type",
+            "peer_id",
+            "key",
+            "open",
+            "title",
+            "pos",
+            "yaw"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "chat_window"
+            },
+            "peer_id": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^(c\\d{1,9})?$"
+            },
+            "open": {
+              "type": "boolean",
+              "const": false
+            }
+          },
+          "required": [
+            "type",
+            "peer_id",
+            "key",
+            "open"
+          ]
+        }
+      ]
+    },
+    "ControlChatScroll": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "chat_scroll"
+        },
+        "peer_id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "owner": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^(c\\d{1,9})?$"
+        },
+        "up": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000
+        }
+      },
+      "required": [
+        "type",
+        "peer_id",
+        "owner",
+        "key",
+        "up"
+      ]
+    },
+    "ControlPersona": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "persona"
+        },
+        "id": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "part": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "parts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "data": {
+          "type": "string",
+          "maxLength": 32768
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "part",
+        "parts",
+        "data"
+      ]
+    },
+    "ControlSync": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "sync"
+        },
+        "id": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "part": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "parts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "data": {
+          "type": "string",
+          "maxLength": 32768
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "part",
+        "parts",
+        "data"
+      ]
+    }
+  }
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHAT_WINDOW_MAX_CHARS, CHAT_WINDOW_MAX_LINES, CHAT_WINDOW_MAX_TEXT, isControlMessage, type ControlMessage } from '../protocol/packets.ts';
+import { CHAT_WINDOW_MAX_CHARS, CHAT_WINDOW_MAX_LINES, CHAT_WINDOW_MAX_TEXT, isControlMessage, type ControlMessage, type ControlOf } from '../protocol/controlMessages.ts';
 import type { ChatMessage } from './agentChat.ts';
 import { ChatShareSender, MAX_KEPT_LINES, mergeLines, sharedLines, type SharedWindow } from './chatShare.ts';
 
@@ -69,10 +69,10 @@ describe('a conversation window shown to the other player', () => {
 
   it('gets its older lines as it is scrolled towards them, and the reader puts them in order', () => {
     const sender = new ChatShareSender();
-    const sent: Array<Extract<ControlMessage, { type: 'chat_window' }>> = [];
+    const sent: Array<Extract<ControlOf<'chat_window'>, { open: true }>> = [];
     const send = (m: ControlMessage): void => {
       expect(isControlMessage(m)).toBe(true);
-      if (m.type === 'chat_window') sent.push(m);
+      if (m.type === 'chat_window' && m.open) sent.push(m);
     };
     const chat = Array.from({ length: 130 }, (_, i) => said(`line ${i}`));
     const at = (i: number): SharedWindow => ({ key: 'c1', title: 'Long', pos: [0, 1, 0], yaw: 0, chat, size: [27, 14], up: 0, topId: chat[i].id });

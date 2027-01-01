@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { ScenePanel } from '../ui/scenePanel.ts';
 import { PanelStack } from '../scene/panelStack.ts';
 import { windowMovable, type Movable } from '../ui/movable.ts';
-import { CHAT_WINDOW_KEY, type ControlMessage } from '../protocol/packets.ts';
+import { CHAT_WINDOW_KEY, type ControlMessage } from '../protocol/controlMessages.ts';
 import { mergeLines, type SharedWindow } from './chatShare.ts';
 import type { ChatWindow, ChatWindowHost } from './chatWindowImpl.ts';
 import type { ChatWindowView } from './chatWindowTypes.ts';

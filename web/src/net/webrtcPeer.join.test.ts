@@ -5,7 +5,7 @@
  * hides (the guest's checks reach the host anyway) and two home networks do not.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SignalingMessage } from '../protocol/packets.ts';
+import type { SignalingMessage } from '../protocol/signalingMessages.ts';
 import type { SharedScreen } from './screenChannel.ts';
 import type { SignalingTransport } from './signaling.ts';
 import { WebRTCPeer } from './webrtcPeer.ts';

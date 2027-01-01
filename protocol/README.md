@@ -1,6 +1,6 @@
-# vr-lobby Wire Protocol v2
+# What the players' pages say to each other (version 2)
 
-Version 2 of the wire contract shared by the static TypeScript client (`web/`) and the Rust crate `crates/proto`, which the Frame Communicator (`communicator/`) and the Minimal Bridge (`minimal-bridge/`) use.
+The wire contract shared by the static TypeScript client (`web/`) and the Rust crate `crates/proto`, which the Frame Communicator (`communicator/`) and the Minimal Bridge (`minimal-bridge/`) use.
 
 ## Versioning
 
@@ -12,6 +12,26 @@ Version 2 of the wire contract shared by the static TypeScript client (`web/`) a
 - A side that speaks version N supports N-1, and refuses anything older with a `bye` that says to update.
 - The version numbers inside single messages and packets (the `magic_ver` low nibble, `world_hello.v`) follow from
   the connection's version: the newer side sends the older form.
+
+### Adding to it
+
+Each JSON message is described once, in [`web/src/protocol/signalingMessages.ts`](../web/src/protocol/signalingMessages.ts)
+or [`controlMessages.ts`](../web/src/protocol/controlMessages.ts). Its TypeScript type, the check a receiver makes and
+[peer-messages.schema.json](peer-messages.schema.json) all come from that one description. To add a field or a message:
+
+1. Ask what the build before does when it gets it. It ignores a field it does not know and drops a message whose `type`
+   it does not know. If nothing is wrong then, add the field as `maybe(...)`, or the message to `CONTROL_SCHEMAS` and
+   the union below it. A field is left out when there is nothing to say; `null` is refused.
+2. If the build before would do something wrong with it, the receiver says in `peer_info` that it can take it: a field
+   `maybe(z.boolean())` named after the ability, as `screen_sound` is. The sender sends the new thing only to a peer
+   that said so, and until `peer_info` is there it takes the peer not to. This needs no new version either.
+3. Only when neither will do, such as when something that is sent today changes its meaning, take a new version number.
+   Never give an existing field another type or wider limits without one: the build before refuses the whole message.
+4. Describe it in the tables below, add it to the example in `web/src/protocol/messages.test.ts`, and run
+   `pnpm protocol:schema` in `web/`. `pnpm test` fails while the schema file is not current, and the `two-peers` check
+   joins this build with the one before.
+
+### What was added, and when
 
 **Version 2** (2026-12-29) adds any number of shared screens: the `screens` message, `pointer.screen_id` and
 `peer_info.version`. To a version 1 peer (older web builds) a version 2 sender shares only its
@@ -28,7 +48,7 @@ The `persona` control message carries the two pages' talk about [personas](../do
 chunks and with a version of its own. A build without personas drops it, so the connection's version stays.
 So does `sync`: a build without it drops it, and goes on getting `placement` and `persona` `def` from the newer side.
 
-See [schema.json](schema.json) for the JSON Schema (Draft 2020-12) covering all signaling and control payloads plus binary packet metadata, and [test-vectors.json](test-vectors.json) for deterministic byte-for-byte test vectors verified by Vitest (and by `cargo test` in `crates/proto`).
+See [peer-messages.schema.json](peer-messages.schema.json) (generated) for the JSON Schema (Draft 2020-12) of all signaling and control messages, [schema.json](schema.json) for the constants, the binary packets and the agent world, and [test-vectors.json](test-vectors.json) for deterministic byte-for-byte test vectors verified by Vitest (and by `cargo test` in `crates/proto`).
 
 The agent world (shared objects and physics that the players' AI agents build) has three data channels of its own, `world`, `world-state` and `world-assets`: see [world.md](world.md). They are an addition; nothing below depends on them.
 
@@ -49,7 +69,7 @@ Every message carried over the E2E-encrypted Tailcat stream (TCP port `100`) use
 - Receivers must reject frames with `length === 0` or `length > 1_048_576` (1 MiB) before allocating.
 - Host listens on port `100` (and closes connections on unexpected ports).
 - Guest dials port `100`, sends `hello`, and waits for host `hello`, optional `ice_servers`, and WebRTC `sdp` offer.
-- Roles in v1: **host** (`peer_id = 0`) is the WebRTC offerer; **guest** (`peer_id = 1`) is the answerer.
+- Roles: **host** (`peer_id = 0`) is the WebRTC offerer; **guest** (`peer_id = 1`) is the answerer.
 
 ### Signaling Message Types
 
@@ -84,7 +104,7 @@ Opened by the host with `{ ordered: true }`. Carries UTF-8 JSON messages (no len
 | `cartridge` | `peer_id` (who acted), `owner_peer_id`, `app_id`, `state` (`"shelf" \| "held" \| "console"`) | `hand` (`"left" \| "right"`), `launch` | A game cartridge was picked up, put back, or pushed into the console |
 | `room_tool` | `peer_id` (who switched it), `tool` (`"game_table"`), `on` (`boolean`) | — | A room tool was switched on or off from the tools menu (worn on the wrist in VR). Applies to both players; the host also sends its current value after `peer_info` |
 | `placement` | `peer_id`, `items` (≤ 32 × `{ key, at, pos, yaw, from? }`) | — | Where things in the room were put. `key` (`^[a-z0-9][a-z0-9:_-]{0,63}$`): `desk`, `board`, `world:<entity id>`; keep ones you do not know. `pos` is the point the thing stands on, `null` for back where it was built; `yaw` radians about the vertical (for `world:` how far it was turned from how it was made, and `from` where it was made). Of two entries for a key the later `at` (ms since 1970) counts. All entries are sent after `peer_info`, then each as it is moved, up to 15 times a second. Builds without it drop the message |
-| `sync` | `id`, `part`, `parts`, `data` | — | The comparison of what both players keep and share ([STORAGE.md §5](../docs/STORAGE.md#5-when-the-two-copies-are-compared)), with a version of its own (1). `data` of all `parts` joined is JSON: `{t:'hello', v, kinds, reply?, again?}`, sent when the channel is up and answered once with `reply: true` (`again: true`: from a build that took over the page while the two were together, so that nothing found in this exchange is asked about; builds before it ignore the field and ask); or `{t:'state', kind, entries}`, `kinds` being `room`, `placement`, `persona` and only those the sender shares. An entry is `{born, dead, fields: {name: {value, v, other?}}}`, `v` a version vector. Builds without it drop the message |
+| `sync` | `id`, `part`, `parts`, `data` | — | The comparison of what both players keep and share ([STORAGE.md §5](../docs/STORAGE.md#5-when-the-two-copies-are-compared)), with a version of its own (1), in `parts` pieces (`part` counts from 0). `data` of all `parts` joined is JSON: `{t:'hello', v, kinds, reply?, again?}`, sent when the channel is up and answered once with `reply: true` (`again: true`: from a build that took over the page while the two were together, so that nothing found in this exchange is asked about; builds before it ignore the field and ask); or `{t:'state', kind, entries}`, `kinds` being `room`, `placement`, `persona` and only those the sender shares. An entry is `{born, dead, fields: {name: {value, v, other?}}}`, `v` a version vector. Builds without it drop the message |
 | `chat_window` | `peer_id` (whose it is), `key` (`^(c[0-9]{1,9})?$`), `open` (`boolean`); with `open: true` also `title` (≤ 80), `pos` (`[x, y, z]` metres in the room), `yaw` (radians) | `lines`: at most 40 of `{ agent, who, text, id? }`, oldest first, ≤ 24000 characters of text together; `size`: `[width in letters' heights 16–48, rows of text 6–30]`; `up`: rows scrolled up from the newest line; `older`: the `lines` are from further back | A window with a conversation between a player and their AI agent, which that player chose to show (off by default, one window at a time). Sent in full once and when what is said changes, without `lines` as the window is moved, resized or scrolled, and with `open: false` when it is no longer shown. As the window is scrolled to within 20 lines of the oldest the receiver has, the 40 before those follow with `older: true`. A receiver orders lines by `id`: the newest replace what it had from their first `id` on, older ones join (it keeps at most 1000). Receivers show it where it stands, to be read only, and drop it when the peer leaves. |
 | `chat_scroll` | `peer_id` (who scrolled), `owner` (whose window), `key`, `up` (rows up from the newest line, ≥ 0) | — | A player scrolled their view of another player's shared window. The owner scrolls theirs to match and tells everyone in its next `chat_window`; a reader ignores `up` for half a second after scrolling themself. |
 

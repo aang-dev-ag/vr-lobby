@@ -2,32 +2,9 @@ import { describe, expect, it } from 'vitest';
 import schema from '../../../protocol/schema.json';
 import vectors from '../../../protocol/test-vectors.json';
 import { ARKIT52, oculusVisemesToArkit52 } from './arkit52.ts';
-import {
-  AVATAR_FLAG_HAS_EYE_GAZE,
-  AVATAR_FLAG_HAS_FACE,
-  AVATAR_FLAG_HAS_HANDS,
-  AVATAR_FLAG_SPEAKING,
-  AVATAR_MAGIC_VER,
-  AVATAR_POSE_PACKET_BYTES,
-  HAND_FINGER_JOINT_COUNT,
-  HAND_JOINTS_BYTES,
-  HAND_JOINT_COUNT,
-  HAND_JOINT_UNIT_MM,
-  HAND_WRIST_BYTES,
-  HANDS_FLAG_LEFT,
-  HANDS_FLAG_LEFT_JOINTS,
-  HANDS_FLAG_RIGHT,
-  HANDS_FLAG_RIGHT_JOINTS,
-  decodeAvatarPacket,
-  decodeSmallestThree,
-  encodeAvatarPacket,
-  encodeSmallestThree,
-  isControlMessage,
-  isNewerSeq,
-  packBlinkFlags,
-  unpackBlinkFlags,
-  type QuatTuple,
-} from './packets.ts';
+import { AVATAR_FLAG_HAS_EYE_GAZE, AVATAR_FLAG_HAS_FACE, AVATAR_FLAG_HAS_HANDS, AVATAR_FLAG_SPEAKING, AVATAR_MAGIC_VER, AVATAR_POSE_PACKET_BYTES, HAND_FINGER_JOINT_COUNT, HAND_JOINTS_BYTES, HAND_JOINT_COUNT, HAND_JOINT_UNIT_MM, HAND_WRIST_BYTES, HANDS_FLAG_LEFT, HANDS_FLAG_LEFT_JOINTS, HANDS_FLAG_RIGHT, HANDS_FLAG_RIGHT_JOINTS, decodeAvatarPacket, decodeSmallestThree, encodeAvatarPacket, encodeSmallestThree, isNewerSeq, packBlinkFlags, unpackBlinkFlags, type QuatTuple } from './packets.ts';
+import { isControlMessage } from './controlMessages.ts';
+import { PROTOCOL_VERSION, SIGNALING_MAX_FRAME_BYTES, SIGNALING_PORT } from './signalingMessages.ts';
 
 function hexToBytes(hex: string): Uint8Array {
   const out = new Uint8Array(hex.length / 2);
@@ -53,7 +30,7 @@ function assertQuatClose(actual: QuatTuple, expected: number[], tol: number): vo
   }
 }
 
-describe('protocol v1 test vectors', () => {
+describe('protocol test vectors', () => {
   it('matches smallest-three quaternion vectors bit-for-bit', () => {
     for (const vec of vectors.quaternion_round_trips) {
       const packed = encodeSmallestThree(vec.input as QuatTuple);
@@ -229,6 +206,9 @@ describe('protocol v1 test vectors', () => {
 
   it('keeps schema x-constants synced with packet constants', () => {
     const c = schema['x-constants'];
+    expect(c.protocolVersion).toBe(PROTOCOL_VERSION);
+    expect(c.signalingPort).toBe(SIGNALING_PORT);
+    expect(c.signalingMaxFrameBytes).toBe(SIGNALING_MAX_FRAME_BYTES);
     expect(c.avatarFlags.hasFace).toBe(AVATAR_FLAG_HAS_FACE);
     expect(c.avatarFlags.hasEyeGaze).toBe(AVATAR_FLAG_HAS_EYE_GAZE);
     expect(c.avatarFlags.speaking).toBe(AVATAR_FLAG_SPEAKING);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SignalingMessage } from '../protocol/packets.ts';
+import type { SignalingMessage } from '../protocol/signalingMessages.ts';
 import { LINK_QUIET_MS, NEWCOMER_MAX_QUEUED, NewcomerGate, linkAlive, type CallerEvent } from './newcomer.ts';
 
 const hello = (name: string): SignalingMessage => ({ type: 'hello', version: 2, peer_id: 1, display_name: name, platform: 'web' });

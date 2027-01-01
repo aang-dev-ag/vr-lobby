@@ -3,7 +3,7 @@
  * read them here and how to take what the other side has. Only what is listed here can ever be synced:
  * approvals, permissions, secrets and conversations have no source.
  */
-import { PLACEMENT_KEY_PATTERN, type PlacementItem } from '../protocol/packets.ts';
+import { PLACEMENT_KEY_PATTERN, type PlacementItem } from '../protocol/controlMessages.ts';
 import { readEntry } from '../persona/types.ts';
 import { ASSISTANT_ID } from '../persona/instances.ts';
 import type { Store } from '../store/store.ts';

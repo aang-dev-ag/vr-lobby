@@ -7,7 +7,7 @@
  * Nothing of this is on the wire: the one who waits has dialled and said hello as always, and is
  * answered later. It works the same with a page of the version before.
  */
-import type { SignalingMessage } from '../protocol/packets.ts';
+import type { SignalingMessage } from '../protocol/signalingMessages.ts';
 
 /**
  * A connection that brought nothing for this long is not alive: no pose, no voice packet, no message.

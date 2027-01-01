@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { isControlMessage, type PlacementItem } from '../protocol/packets.ts';
+import { isControlMessage, type PlacementItem } from '../protocol/controlMessages.ts';
 import { roughMeasure } from '../ui/fonts.ts';
 import { windowMovable, type Movable, type ThingOption } from '../ui/movable.ts';
 import { menuContent } from '../ui/optionsMenu.ts';

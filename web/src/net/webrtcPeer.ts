@@ -2,17 +2,9 @@ import { netLimit } from './limits.ts';
 import { stereoScreenSound } from './stereoSdp.ts';
 import { ScreenChannel, type FriendScreen, type ScreenHandoff, type SharedScreen } from './screenChannel.ts';
 import type { ShareBitrateProfile } from '../screen/shareQuality.ts';
-import {
-  CONTROL_LOW_WATER_BYTES,
-  PROTOCOL_VERSION,
-  decodeAvatarPacket,
-  encodeAvatarPacket,
-  isControlMessage,
-  type AvatarPacket,
-  type ControlMessage,
-  type SignalingMessage,
-  type PcSoundClaim,
-} from '../protocol/packets.ts';
+import { CONTROL_LOW_WATER_BYTES, isControlMessage, type ControlMessage, type PcSoundClaim } from '../protocol/controlMessages.ts';
+import { PROTOCOL_VERSION, type SignalingMessage } from '../protocol/signalingMessages.ts';
+import { decodeAvatarPacket, encodeAvatarPacket, type AvatarPacket } from '../protocol/packets.ts';
 import { utf8Length } from '../world/messages.ts';
 import { decodeBodyStates } from '../world/stateCodec.ts';
 import { ASSETS_LOW_WATER_BYTES } from '../world/assets/assetTransfer.ts';

@@ -5,7 +5,7 @@ import { createSummaryBoard, SUMMARY_TITLE } from '../changes/summaryBoard.ts';
 import { Arranger } from '../place/arranger.ts';
 import { furniture } from '../place/movables.ts';
 import { PlacementBook } from '../place/placements.ts';
-import { isControlMessage } from '../protocol/packets.ts';
+import { isControlMessage } from '../protocol/controlMessages.ts';
 import { roughMeasure } from './fonts.ts';
 import type { StandingBoard } from './standingBoard.ts';
 import { BOARD_M } from './theme.ts';

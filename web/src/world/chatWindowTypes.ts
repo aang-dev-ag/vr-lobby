@@ -1,4 +1,4 @@
-import type { ChatWindowLine } from '../protocol/packets.ts';
+import type { ChatWindowLine } from '../protocol/controlMessages.ts';
 import type { ChatMessage } from './agentChat.ts';
 import type { TraceEntry } from './agentTrace.ts';
 
