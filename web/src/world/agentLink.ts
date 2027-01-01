@@ -3,6 +3,7 @@ import type { AgentSettings } from '../settings/agentAccess.ts';
 import type { TracePiece } from './agentTrace.ts';
 import type { BridgeConfig } from './bridgeSettings.ts';
 import type { VoiceLink } from './voices/voiceLink.ts';
+import type { VoiceTemplateAccess } from './voices/templateLink.ts';
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets';
 import type { BridgeVideoState } from './bridgeVideo.ts';
 import type { BridgeMessage, LinkContentKind, PageMessage, Picture } from './linkFrames.ts';
@@ -60,7 +61,7 @@ export interface PageOps {
   screenshot: { args: { view?: CaptureView; width?: number }; result: Screenshot };
   /** The caller's own voice (world/roomVoices.ts). Without `volume` it only asks. */
   puppet_volume: { args: { volume?: number; agent?: AgentRef; convo?: string }; result: { volume: number } };
-  // Puppets (main.ts `puppetOps`, passed via `asyncOps`; docs/EMBODIED-AGENTS.md).
+  // Puppets (world/puppetOps.ts `ops`, passed via `asyncOps`; docs/EMBODIED-AGENTS.md).
   puppet_list: { args: { convo?: string }; result: { puppets: unknown[]; yours: string | null } };
   puppet_spawn: { args: { id?: string; name?: string; pos: Vec3Tuple; look_at?: Vec3Tuple }; result: { puppet: unknown } };
   puppet_move: { args: { id?: string; pos: Vec3Tuple; speed?: number; convo?: string }; result: { id: string; pos: Vec3Tuple; arrived: boolean; eta_s?: number } };
@@ -412,6 +413,8 @@ export interface AgentLink {
   readonly settingNote: string;
   /** The voices of the player's bridge, and the player's choice among them (voices/voiceLink.ts). */
   readonly voices: VoiceLink;
+  /** Writable voice-cloning servers behind the player's bridge, for recording custom templates. */
+  readonly voiceTemplates?: VoiceTemplateAccess | undefined;
   dispose(): void;
 }
 

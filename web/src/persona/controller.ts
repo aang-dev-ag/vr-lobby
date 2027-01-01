@@ -100,6 +100,8 @@ export interface PersonaOptions {
   friendAgentSays: (body: string | undefined, text: string, named: string) => void;
   /** The approval question came up, or went: the page asks one question of its player at a time. */
   onQuestion?: (up: boolean) => void;
+  /** Opens the Voice recorder window. */
+  recordVoice?: () => void;
   now?: () => number;
 }
 
@@ -644,6 +646,7 @@ export function createPersonas(opts: PersonaOptions) {
       const helper = model.assistant;
       if (helper && !model.running.some((r) => r.id === helper.id)) actions.start(helper);
     },
+    ...(opts.recordVoice ? { recordVoice: opts.recordVoice } : {}),
     allowFriend(persona) {
       commitField();
       if (!opts.sendBridge({ type: 'persona.ask', persona: forBridge(store.get(persona.id) ?? persona), for_friend: true })) note('Your lobby bridge is not connected.');

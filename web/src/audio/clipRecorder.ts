@@ -94,10 +94,12 @@ function scriptTap(ctx: AudioContext, onSamples: (samples: Float32Array) => void
 }
 
 export interface ClipOptions {
-  /** Gets what is recorded as it comes, at `CLIP_RATE`; the last of it during `stop()`. */
+  /** Gets what is recorded as it comes, at `rate`; the last of it during `stop()`. */
   onSamples?: (samples: Float32Array) => void;
   /** Where the recording stops growing; without it, never. */
   maxSeconds?: number;
+  /** Output sample rate in Hz (default `CLIP_RATE`, 16 kHz). */
+  rate?: number;
 }
 
 /**
@@ -109,9 +111,10 @@ export async function recordClip(track: MediaStreamTrack, ctx: AudioContext, opt
   const mic = track.clone();
   mic.enabled = true;
 
-  const resampler = new StreamResampler(ctx.sampleRate);
+  const rate = options.rate ?? CLIP_RATE;
+  const resampler = new StreamResampler(ctx.sampleRate, rate);
   const pieces: Float32Array[] = [];
-  const room = CLIP_RATE * (options.maxSeconds ?? Infinity);
+  const room = rate * (options.maxSeconds ?? Infinity);
   let length = 0;
   let open = true;
   const keep = (samples: Float32Array): void => {

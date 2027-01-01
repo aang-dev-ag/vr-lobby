@@ -109,6 +109,8 @@ export interface PanelActions {
   forget(instance: string, note: string): void;
   /** Starts the default assistant. */
   callAssistant(): void;
+  /** Opens the Voice recorder window to record a custom voice template. */
+  recordVoice?: () => void;
   /** Does one of the things that concern everything; `keepTemplates` spares the personas made from a template. */
   cleanUp(what: CleanUp, keepTemplates: boolean): void;
   /** Puts a variable into the two fields, to be changed. */

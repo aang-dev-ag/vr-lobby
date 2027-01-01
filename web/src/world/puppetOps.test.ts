@@ -20,13 +20,76 @@ function setup() {
 const spec = { id: 'ball', name: 'Keeper', pos: [1, 1, 1], look_at: [0, 1, 0], color: '#ff0000' };
 
 describe('puppetOps', () => {
-  it('passes what a puppet_spawn names on to the actors', () => {
+  it('passes what a puppet_spawn names on to the actors', async () => {
     const { actors, puppets } = setup();
     const spawn = vi.spyOn(actors, 'spawn');
     puppets.act('puppet_spawn', { ...spec, other: 'left out' });
     expect(spawn.mock.calls).toStrictEqual([[spec]]);
-    // The agents' op in main.ts spawns from the same spec.
-    expect(puppets.puppetSpec({ ...spec, other: 'left out' })).toStrictEqual(spec);
+    await puppets.ops.puppet_spawn({ ...spec, id: 'ball-2', other: 'left out' });
+    expect(spawn.mock.calls[1]).toStrictEqual([{ ...spec, id: 'ball-2' }]);
+  });
+
+  it('dispatches agent ops using the caller body by default and rounding poses', async () => {
+    const actors = new Actors({ send: () => {} });
+    const dismiss = vi.fn();
+    const bodyOf = vi.fn(() => 'p1');
+    const puppets = createPuppetActions({
+      actors,
+      bodies: { dismiss },
+      bodyOf,
+      players: () => ({ local: { name: 'A', head: { pos: [0, 1.5, 0], rot: [0, 0, 0, 1] } }, remote: null }),
+      entity: (id) => (id === 'cup' ? { pos: [1, 1.2, 0] } : null),
+      senses: { ready: async () => {}, things: () => ({ things: [], more: 0 }) },
+      things: () => [],
+      gravity: () => 9.81,
+    });
+    const actor = actors.spawn({ id: 'p1', pos: [0, 1.4, -1] });
+    expect(await puppets.ops.puppet_list({})).toMatchObject({ yours: 'p1', puppets: [{ id: actor.id }] });
+
+    const moveTo = vi.spyOn(actors, 'moveTo').mockResolvedValue({ pos: [1.23456, 1.4, -0.98765], arrived: true });
+    expect(await puppets.ops.puppet_move({ pos: [1, 1.4, -1], speed: 2 })).toEqual({ id: 'p1', pos: [1.235, 1.4, -0.988], arrived: true });
+    expect(moveTo).toHaveBeenCalledWith('p1', [1, 1.4, -1], 2);
+
+    const lookAt = vi.spyOn(actors, 'lookAt');
+    await puppets.ops.puppet_look({ entity: 'cup' });
+    expect(lookAt).toHaveBeenCalledWith('p1', [1, 1.2, 0]);
+    await expect(puppets.ops.puppet_look({ entity: 'missing' })).rejects.toThrow('no entity "missing"');
+
+    const grab = vi.spyOn(actors, 'grab').mockResolvedValue({ hand: 'right', holding: 'cup' });
+    bodyOf.mockClear();
+    expect(await puppets.ops.puppet_grab({ entity: 'cup', hand: 'right' })).toEqual({ id: 'p1', hand: 'right', holding: 'cup' });
+    expect(grab).toHaveBeenCalledWith('p1', 'cup', 'right');
+    expect(bodyOf).toHaveBeenCalledTimes(1);
+
+    const release = vi.spyOn(actors, 'release').mockResolvedValue({ hand: 'right', holding: null, released: 'cup' });
+    bodyOf.mockClear();
+    expect(await puppets.ops.puppet_release({ hand: 'right', at: [0, 1, 0] })).toEqual({ id: 'p1', hand: 'right', holding: null, released: 'cup' });
+    expect(release).toHaveBeenCalledWith('p1', 'right', [0, 1, 0]);
+    expect(bodyOf).toHaveBeenCalledTimes(1);
+
+    const throwAt = vi.spyOn(actors, 'throwAt').mockReturnValue({ hand: 'right', holding: null, released: 'cup', velocity: [1.1116, 2.2224, -3.3336], reaches: true });
+    expect(await puppets.ops.puppet_throw({ entity: 'cup', speed: 4 })).toEqual({ id: 'p1', hand: 'right', holding: null, released: 'cup', velocity: [1.112, 2.222, -3.334], reaches: true });
+    expect(throwAt).toHaveBeenCalledWith('p1', [1, 1.2, 0], undefined, 4);
+
+    const reach = vi.spyOn(actors, 'reach').mockReturnValue(actor);
+    expect(await puppets.ops.puppet_reach({ at: [0.2, 1.3, -0.5], hand: 'left' })).toMatchObject({ puppet: { id: 'p1' } });
+    expect(reach).toHaveBeenCalledWith('p1', [0.2, 1.3, -0.5], 'left');
+
+    const setCatch = vi.spyOn(actors, 'setCatch').mockReturnValue(null);
+    expect(await puppets.ops.puppet_catch({ stop: true })).toEqual({ id: 'p1', catches: null });
+    expect(setCatch).toHaveBeenCalledWith('p1', null);
+    const catchArgs = { tag: 'ball' };
+    await puppets.ops.puppet_catch(catchArgs);
+    expect(setCatch).toHaveBeenCalledWith('p1', catchArgs);
+
+    expect(await puppets.ops.puppet_sense({ radius: 5 })).toMatchObject({ id: 'p1', things: [], more: 0 });
+    expect(await puppets.ops.puppet_remove({ id: 'p1' })).toEqual({ removed: 'p1' });
+    expect(dismiss).toHaveBeenCalledWith('p1');
+  });
+
+  it('throws unavailable when an agent op names no puppet and has no body', async () => {
+    const { puppets } = setup();
+    await expect(puppets.ops.puppet_grab({ entity: 'cup' })).rejects.toThrow('no body in the room');
   });
 
   it('answers a script’s puppet_move at once, without waiting for the move', () => {

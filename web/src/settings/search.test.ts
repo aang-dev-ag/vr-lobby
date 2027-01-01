@@ -58,6 +58,7 @@ function settings(): Setting[] {
     talkPick: () => 'puppet',
     setTalkPick: () => {},
     personas: { assistant: () => ({ running: true }), callAssistant: () => {} },
+    openVoiceRecorder: () => {},
     paired: () => true,
     helper: { menuText: () => ({ helperLabel: 'Update helper', helperStatus: 'Up to date' }), update: () => Promise.resolve() },
   } as unknown as PageAccess;
@@ -141,6 +142,7 @@ describe('searching for a setting', () => {
     ['make it think harder', 'agents.effort'],
     ['new persona', 'agents.manage'],
     ['change the AI’s voice', 'agents.manage'],
+    ['record voice', 'agents.record_voice'],
     ['my Steam games aren’t showing up', 'games.load'],
     ['start mini golf', 'games.saved.golf'],
     ['I feel sick', 'comfort.vignette'],

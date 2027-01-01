@@ -41,6 +41,8 @@ import { createPersonaHost, hasRoomTool, type MinimalPersonaHost } from './perso
 import { fromBase64 } from './speech/bytes.ts';
 import { createSpeechDsp, type SpeechDsp } from './speech/dsp.ts';
 import { createSpeechHost } from './speech/sttClient.ts';
+import { createVoiceTemplates } from './voiceTemplates.ts';
+import type { VoiceTemplateAccess } from '../world/voices/templateLink.ts';
 import { createMinimalVideoHost, type MinimalVideoAdapter } from './videoAdapter.ts';
 import { createHttpMcpClient } from './mcpClient.ts';
 import { updatePrefs } from './storage.ts';
@@ -83,6 +85,7 @@ export interface Hosts {
   acp: MinimalAcpHost;
   agentUi: AgentUiPanels;
   speech: SpeechHost;
+  voiceTemplates: VoiceTemplateAccess;
   links: LinkReaderHost;
   ideas: IdeasSource;
   /** Null for a page without personas. */
@@ -556,6 +559,15 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
   }
 
   const links = createLinkReaderHost({ transport: primary });
+  const voiceTemplates = createVoiceTemplates({
+    transport: servers.transport,
+    prefs,
+    refreshVoices: async () => {
+      await catalog.refresh({ voices: true, mcp: false });
+      personas?.refresh();
+    },
+    listen: () => speech.listen(),
+  });
   // Of the federation: the clone may be on a computer this bridge forwards to.
   const ideas = createIdeasRepo(federated);
   const video = createMinimalVideoHost({
@@ -602,6 +614,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     acp: hosted,
     agentUi,
     speech,
+    voiceTemplates,
     links,
     ideas,
     personas,

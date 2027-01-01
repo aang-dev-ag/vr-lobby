@@ -38,6 +38,8 @@ export interface PersonaPage {
   say: (text: string) => void;
   /** The approval question came up, or went. */
   onQuestion?: (up: boolean) => void;
+  /** Opens the Voice recorder window. */
+  recordVoice?: () => void;
 }
 
 export function createPersonaDoor(page: PersonaPage) {
@@ -72,6 +74,7 @@ export function createPersonaDoor(page: PersonaPage) {
           friendAgentSays: page.friendAgentSays,
           ...(page.threads ? { threads: page.threads } : {}),
           ...(page.onQuestion ? { onQuestion: page.onQuestion } : {}),
+          ...(page.recordVoice ? { recordVoice: page.recordVoice } : {}),
         });
         impl.compare(compared);
         return impl;
