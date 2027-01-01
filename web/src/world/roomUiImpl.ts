@@ -36,6 +36,12 @@ interface AgentWindow {
   /** It stands above `on` and goes with it; the player has not carried it elsewhere. */
   follows?: boolean;
   billboard?: boolean;
+  /** Where it was last asked to open (`front`, `left`, `right`). */
+  place?: string;
+  /** The player put it where it stands, by its gizmo: shown again as before, it stays there. */
+  placed?: boolean;
+  /** Where that is, for once the window itself is gone. */
+  at?: { pos: [number, number, number]; yaw: number };
 }
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
@@ -108,11 +114,26 @@ export function createRoomUiImpl(
     return id;
   };
 
-  /** The window is closed, by its player or its agent: it is not there again after a reload. */
+  /**
+   * The window is closed, by its player, its agent or its game ending: it is not there again after a reload. Where
+   * the player had put it is remembered, for when it is shown again: a game that stops and starts, by itself after
+   * an error or from the shelf, has its windows where they were.
+   */
   const forget = (id: string): void => {
-    programs.get(id)?.program.dispose();
+    const open = programs.get(id);
+    const pose = open?.placed ? open.at : undefined;
+    open?.program.dispose();
     programs.delete(id);
-    kept?.delete(id);
+    if (!open || !pose) return kept?.delete(id);
+    kept?.set(id, { code: '', closed: true, placed: true, pose, ...(open.on !== undefined ? { on: open.on } : {}), ...(open.place !== undefined ? { place: open.place } : {}), ...(open.billboard !== undefined ? { billboard: open.billboard } : {}) });
+  };
+
+  /** What a window of this id was like when it was last shown: the one that is open, or what is remembered of one that was closed. */
+  const lastShown = (id: string): Pick<AgentWindow, 'on' | 'place' | 'placed' | 'follows' | 'billboard'> | undefined => {
+    const open = programs.get(id);
+    if (open) return open;
+    const record = kept?.get(id);
+    return record?.closed ? { placed: true, ...(record.on !== undefined ? { on: record.on } : {}), ...(record.place !== undefined ? { place: record.place } : {}), ...(record.billboard !== undefined ? { billboard: record.billboard } : {}) } : undefined;
   };
 
   /** Writes down what a window shows and where it stands, for the page that follows this one. */
@@ -128,6 +149,8 @@ export function createRoomUiImpl(
       ...(open.by !== undefined ? { by: open.by } : {}),
       ...(open.on !== undefined ? { on: open.on } : {}),
       ...(open.billboard !== undefined ? { billboard: open.billboard } : {}),
+      ...(open.place !== undefined ? { place: open.place } : {}),
+      ...(open.placed ? { placed: true } : {}),
       ...(pose ? { pose } : {}),
     });
   };
@@ -137,6 +160,9 @@ export function createRoomUiImpl(
     const open = programs.get(id);
     if (!open) return;
     open.follows = false;
+    open.placed = true;
+    const at = windows.poseOf(id);
+    if (at) open.at = at;
     keep(id);
   };
 
@@ -170,6 +196,33 @@ export function createRoomUiImpl(
       out.set(entity.pos[0], entity.pos[1] + up + (entity.label ? 0.15 : 0), entity.pos[2]);
       return entityYaw(entity.rot) ?? true;
     };
+  };
+
+  /**
+   * Gives a window that is shown what it takes over from the one of its id before, and says whether it stays where
+   * the player put that one (`again`), and where that is if the window is not open (`back`).
+   *
+   * A game that starts over after a reload shows its windows as it did the first time. One the player has put
+   * elsewhere since stays there, as the things of such a game do; naming another thing or place moves it.
+   */
+  const takeOver = (id: string, next: AgentWindow, before: AgentWindow | undefined, asked: { on: string | undefined; place: string | undefined; billboard: boolean | undefined }): { again: boolean; back: AgentWindow['at'] } => {
+    const was = lastShown(id);
+    const again = was?.placed === true && (asked.on === undefined || asked.on === was.on) && (asked.place === undefined || asked.place === was.place);
+    const back = !before && again ? kept?.get(id)?.pose : undefined;
+    // Of the one that is open, or of the closed one it comes back as.
+    const prior = before ?? (again ? was : undefined);
+    const stands = asked.on ?? prior?.on;
+    if (stands !== undefined) next.on = stands;
+    if (before?.screens) next.screens = before.screens;
+    const turns = asked.billboard ?? prior?.billboard;
+    if (turns !== undefined) next.billboard = turns;
+    const place = asked.place ?? prior?.place;
+    if (place !== undefined) next.place = place;
+    if (again) next.placed = true;
+    const at = again ? (before?.at ?? back) : undefined;
+    if (at) next.at = at;
+    next.follows = !again && (asked.on !== undefined || (asked.place === undefined && before?.follows === true));
+    return { again, back };
   };
 
   /** Draws what the program of `id` evaluates to now. Returns what of it was left out. */
@@ -225,17 +278,14 @@ export function createRoomUiImpl(
         // A program that is refused leaves the window as it was.
         const rendered = next.program.load(code);
         before?.program.dispose();
-        const stands = on ?? before?.on;
-        if (stands !== undefined) next.on = stands;
-        if (before?.screens) next.screens = before.screens;
-        const turns = billboard ?? before?.billboard;
-        if (turns !== undefined) next.billboard = turns;
-        next.follows = on !== undefined || (place === undefined && before?.follows === true);
+        const { again, back } = takeOver(id, next, before, { on, place, billboard });
         programs.set(id, next);
         // A new window of an agent the player is away from opens at its puppet, not in the player's face.
         const spot = !before && on === undefined && next.by !== undefined ? presence?.agentSpot(next.by) : null;
-        const anchor: Anchor | undefined = on ? anchorTo(on) : spot ? (out) => (out.set(...spot), true) : undefined;
-        const dropped = draw(l, id, rendered.root, { ...(place ? { place: place as Place } : {}), ...(anchor ? { anchor } : {}), ...(billboard !== undefined ? { billboard } : {}) });
+        const anchor: Anchor | undefined = again ? undefined : on ? anchorTo(on) : spot ? (out) => (out.set(...spot), true) : undefined;
+        const dropped = draw(l, id, rendered.root, { ...(place && !again ? { place: place as Place } : {}), ...(anchor ? { anchor } : {}), ...(billboard !== undefined ? { billboard } : {}) });
+        // One that was closed and is shown as before is back where the player had put it.
+        if (back) windows.place(id, back.pos, back.yaw, next.billboard === true);
         keep(id);
         return { id, problems: [...rendered.problems, ...dropped] };
       }),
@@ -283,8 +333,8 @@ export function createRoomUiImpl(
    */
   const restore = (l: Lang): void => {
     for (const [id, record] of kept?.entries() ?? []) {
-      // Its agent or game was quicker and has shown it again.
-      if (disposed || programs.has(id)) continue;
+      // Its agent or game was quicker and has shown it again; of a closed one only the place is remembered.
+      if (disposed || record.closed || programs.has(id)) continue;
       const next = open(l, id, record.by);
       try {
         const rendered = next.program.load(record.code);
@@ -292,6 +342,11 @@ export function createRoomUiImpl(
         if (follows && !store().get(record.on!)) throw new WorldError('not_found', `the thing "${record.on}" it stood on is gone`);
         if (record.on !== undefined) next.on = record.on;
         if (record.billboard !== undefined) next.billboard = record.billboard;
+        if (record.place !== undefined) next.place = record.place;
+        if (record.placed && record.pose) {
+          next.placed = true;
+          next.at = record.pose;
+        }
         next.follows = follows;
         programs.set(id, next);
         draw(l, id, rendered.root, { ...(follows ? { anchor: anchorTo(record.on!) } : {}), ...(record.billboard !== undefined ? { billboard: record.billboard } : {}) });

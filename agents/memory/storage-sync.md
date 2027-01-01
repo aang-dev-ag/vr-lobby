@@ -61,3 +61,12 @@ Design: [docs/STORAGE.md](../../docs/STORAGE.md). Built 2026-12-29.
   way: `windowMovable`'s `moved` says when. A conversation's window is only marked closed by the player's own close
   (`ChatWindows.close`); one that goes because its conversation did (`remove(key, true)`) is back with it. Checked
   in unit tests only, not in a headset.
+- **A window its game shows again** (2027-01-01, the player's "countdown to midnight" panels went back to their first
+  spot after PR 51). Reproduced in headless Chromium with a script set that shows a ticking window: it came back in
+  place when the script named no place, and went back when the script named `place`, and whenever the set stopped and
+  started (an error with the restart after a reload, or off and on from the shelf), because a set that ends closes
+  its windows and a closed one was forgotten. Now a window the player carried (`placed`) stays where it is when it is
+  shown again with the same `on` and `place`, and of a closed one that place is remembered (`closed` in
+  `vr-lobby.windows.room`). Naming another thing or place moves it. How the player's own panels were made was not
+  seen: they were in their browser.
+
