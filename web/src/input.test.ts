@@ -11,7 +11,7 @@ import {
   stepHoldTrigger,
 } from './scene/xrInputs.ts';
 import { CLICK_HOLD_RAD, rayHoldsAnchor, steadyAim, TREMOR_RAD } from './scene/rayHold.ts';
-import { describeCaptureTarget, encodeAgentInput } from './screen/desktopAgent.ts';
+import { describeCaptureTarget, agentInputMessage } from './screen/desktopAgent.ts';
 import { ScrollLock, nextTriggerState, readThumbstick, readTrigger } from './xr/gamepad.ts';
 import { handPoseToWire, jointsRelativeToWrist, wireToHandPose } from './xr/hands.ts';
 
@@ -316,15 +316,15 @@ describe('desktop agent messages', () => {
   });
 
   it('clamps coordinates and scroll so a peer cannot send out-of-range input', () => {
-    expect(JSON.parse(encodeAgentInput({ action: 'move', u: -3, v: 9 }))).toEqual({ t: 'move', u: 0, v: 1 });
-    expect(JSON.parse(encodeAgentInput({ action: 'down', u: 0.5, v: 0.5 }))).toEqual({
+    expect(agentInputMessage({ action: 'move', u: -3, v: 9 })).toEqual({ t: 'move', u: 0, v: 1 });
+    expect(agentInputMessage({ action: 'down', u: 0.5, v: 0.5 })).toEqual({
       t: 'button',
       u: 0.5,
       v: 0.5,
       button: 'left',
       down: true,
     });
-    expect(JSON.parse(encodeAgentInput({ action: 'scroll', u: 0.5, v: 0.5, dy: 500 })).dy).toBe(10);
+    expect(agentInputMessage({ action: 'scroll', u: 0.5, v: 0.5, dy: 500 })).toMatchObject({ dy: 10 });
   });
 });
 
@@ -358,10 +358,13 @@ describe('helper installer pairing', () => {
     expect(installerVersion('@echo off\r\nsetlocal\r\n')).toBe(0);
   });
 
-  it('expects the helper version that is published with the page', async () => {
-    const { AGENT_LATEST_VERSION } = await import('./screen/desktopAgent.ts');
+  it('speaks the helper version that is published with the page', async () => {
+    const { FROM_HELPER, HELPER_VERSION } = await import('./screen/helperMessages.ts');
     const { default: script } = await import('../../tools/desktop-agent/desktop-agent.ps1?raw');
-    expect(/^\$ProtocolVersion = (\d+)/m.exec(script)?.[1]).toBe(String(AGENT_LATEST_VERSION));
+    expect(/^\$ProtocolVersion = (\d+)/m.exec(script)?.[1]).toBe(String(HELPER_VERSION));
+    // And reads all it says, but for the answers to what this page does not ask yet.
+    const said = new Set([...script.matchAll(/@\{ t = '(\w+)'/g)].map((found) => found[1]));
+    expect([...said].sort()).toEqual([...FROM_HELPER, 'clipboard', 'monitors'].sort());
   });
 
   it('only probes/connects/launches the helper when opted in or given a manual token', async () => {
