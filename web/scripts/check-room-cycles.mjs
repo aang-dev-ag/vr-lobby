@@ -418,22 +418,19 @@ async function restarts(times) {
 }
 
 let step = 0;
+let lampHome = null;
 /** What a player and an agent do between two reloads; each round a little differently. */
 async function play(round) {
   const n = ++step;
   const carry = (key, to, yaw) => call(pages.host, 'carry', { key, to, yaw });
   let problem = await carry(`group:${TAG}`, [0.4 * n - 0.6, 1, -0.3], 0.5 * n);
-  // Turned where it stands: taken somewhere, to learn how far that is, and then as far back, turned. The record
-  // of where the players put it then has it at the spot where it was made, which is where a reload finds it.
-  for (const [key, id, yaw] of [[`group:${DESK}`, 'desk-top', 0.7 * n], ['world:lone-lamp', 'lone-lamp', 0.4 * n]]) {
-    const from = await call(pages.host, 'pose', id);
-    problem ??= await carry(key, [1, 1, 1], 0);
-    problem ??= await carry(key, [1, 1, 1], yaw);
-    const there = await call(pages.host, 'pose', id);
-    problem ??= await carry(key, [1 - (there[0] - from[0]), 1 - (there[1] - from[1]), 1 - (there[2] - from[2])], 0);
-    const back = await call(pages.host, 'pose', id);
-    if (Math.hypot(back[0] - from[0], back[2] - from[2]) > 0.02) problem ??= `"${id}" was to turn where it stands and is ${JSON.stringify(back)}, from ${JSON.stringify(from)}`;
-  }
+  problem ??= await carry(`group:${DESK}`, [0.2 * n - 1, 1, 1], 0.7 * n);
+  // Carried away by a player, and then put back where it was made by an agent, turned: the record of where the
+  // players had it still says "made there, belongs over here", and a reload must not act on it again.
+  lampHome ??= await call(pages.host, 'pose', 'lone-lamp');
+  problem ??= await carry('world:lone-lamp', [1, 1, 1], 0.4 * n);
+  const half = 0.2 * n;
+  await call(pages.host, 'update', { id: 'lone-lamp', patch: { pos: lampHome, rot: [0, Math.sin(half), 0, Math.cos(half)] } });
   if (problem) fail(`round ${round}`, problem);
   await call(pages.host, 'update', { id: 'rg-rung1', patch: { material: { color: n % 2 ? '#101010' : '#f0f0f0', roughness: 0.3 } } });
   await call(pages.host, 'update', { id: 'rg-pts3', patch: { label: { text: `3 (${n})`, size: 0.12 } } });
