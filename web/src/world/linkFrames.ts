@@ -4,6 +4,8 @@
 /**
  * What the player saw, sent along with what they typed or said.
  */
+import type { Photo } from '../photos/channel.ts';
+
 export type Picture = { 
 /**
  * `image/jpeg`.
@@ -157,7 +159,9 @@ export type PageMessage =
   | { "type": "persona.stop", persona_id: string, }
   | { "type": "persona.say", persona_id: string, text: string, }
   | { "type": "persona.lend", req: string, persona: Persona, call: LendCall, }
-  | { "type": "persona.borrowed", lent: Lent, };
+  | { "type": "persona.borrowed", lent: Lent, }
+  /** A photo the friend's page sent to a persona that runs here; it stays inside the page. */
+  | { "type": "persona.photo", persona_id: string, photo: Photo, };
 
 export type StreamState = "idle" | "starting" | "live" | "error";
 

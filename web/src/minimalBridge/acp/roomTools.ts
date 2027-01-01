@@ -30,6 +30,8 @@ export const UNASKED_ROOM_TOOLS: readonly string[] = [
   'puppet_volume',
   'lobby_screenshot',
   'lobby_get_picture',
+  'photo_frame',
+  'photo_send',
   'rules_load',
   'rules_unload',
   'rules_list',

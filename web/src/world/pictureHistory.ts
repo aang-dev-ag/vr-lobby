@@ -15,6 +15,11 @@ export interface SavedPicture {
   /** `Date.now()` when it was taken. */
   at: number;
   picture: Picture;
+  /** Who sent it, for a photo that was not taken here. */
+  from?: string;
+  note?: string;
+  /** Not looked at yet. */
+  unseen?: boolean;
 }
 
 /** Where they are kept. Any call may reject. */
@@ -114,13 +119,21 @@ export class PictureHistory {
     return this.list.find((e) => e.id === id);
   }
 
-  add(picture: Picture, at = Date.now()): string {
-    const entry: HistoryEntry = { id: `p${at.toString(36)}-${(this.serial++).toString(36)}`, at, picture };
+  add(picture: Picture, at = Date.now(), sent?: Pick<SavedPicture, 'from' | 'note' | 'unseen'>): string {
+    const entry: HistoryEntry = { id: `p${at.toString(36)}-${(this.serial++).toString(36)}`, at, picture, ...sent };
     this.list = [entry, ...this.list];
     this.show(entry);
-    this.keep((s) => s.put({ id: entry.id, at, picture }));
+    this.keep((s) => s.put({ id: entry.id, at, picture, ...sent }));
     this.trim();
     return entry.id;
+  }
+
+  seen(id: string): void {
+    const entry = this.get(id);
+    if (!entry?.unseen) return;
+    delete entry.unseen;
+    const { preview: _, ...saved } = entry;
+    this.keep((s) => s.put(saved));
   }
 
   remove(id: string): void {
@@ -141,7 +154,7 @@ export class PictureHistory {
       return;
     }
     const known = new Set(this.list.map((e) => e.id));
-    const old: HistoryEntry[] = saved.filter((s) => !known.has(s.id)).map(({ id, at, picture }) => ({ id, at, picture }));
+    const old: HistoryEntry[] = saved.filter((s) => !known.has(s.id));
     this.list = [...this.list, ...old].sort((a, b) => b.at - a.at);
     this.trim();
     old.forEach((e) => this.show(e));

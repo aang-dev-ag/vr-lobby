@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { givePlayer } from '../photos/channel.ts';
 import { PictureHistory, memoryPictures } from './pictureHistory.ts';
 import { COUNTDOWN_S, HOLD_MS, MAX_ATTACHED, RequestPicture } from './requestPicture.ts';
 
@@ -20,6 +21,17 @@ describe('RequestPicture', () => {
     return { shot, take, said, history };
   };
   const countDown = () => vi.advanceTimersByTimeAsync(COUNTDOWN_S * 1000);
+
+  it('keeps a photo an agent sent, says so, and marks it until it is opened', () => {
+    const { shot, said, history } = make();
+    expect(givePlayer({ ...picture, from: 'Scout', note: 'the tower' })).toBe(true);
+    expect(said).toEqual(['New photo from Scout. Wrist menu, Clipboard, Pictures.']);
+    expect(shot.menu().pictures).toMatchObject([{ from: 'Scout', note: 'the tower', unseen: true, attached: false }]);
+    shot.seen(history.entries[0]!.id);
+    expect(shot.menu().pictures[0]).not.toHaveProperty('unseen');
+    // It does not go with what the player says next.
+    expect(shot.pictures).toEqual([]);
+  });
 
   it('takes the picture after the countdown and holds it until it is sent', async () => {
     const { shot, take } = make();

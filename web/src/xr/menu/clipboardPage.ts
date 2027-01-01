@@ -3,9 +3,12 @@
  * picture they took for their agent, to attach to what they say next (picturesList.ts).
  */
 import { BODY_BOTTOM, BODY_Y, GAP, INNER_W, MENU_W, PAD, button, cell, clampPage, note, pageCount, pager, row } from './cells.ts';
+import { clipPreview } from './clipPreview.ts';
 import { navigatePictures, picturesHint, picturesList, picturesView, type PicturesUi } from './picturesList.ts';
 import type { ClipboardTab, MenuState, MenuTarget } from './types.ts';
 import type { Widget } from './widgets.ts';
+
+export { clipPreview };
 
 /** Where in the Clipboard page the menu is. */
 export interface ClipboardUi extends PicturesUi {
@@ -26,13 +29,6 @@ const PASTE_W = 168;
 const DELETE_W = 92;
 const CLEAR_W = 200;
 const DETAIL_DELETE_W = 220;
-
-/** Surrogate-pair-safe single-line preview clipped to `max` code points. */
-export function clipPreview(text: string, max = 34): string {
-  const chars = Array.from(text);
-  if (chars.length <= max) return text;
-  return `${chars.slice(0, Math.max(0, max - 1)).join('').trimEnd()}…`;
-}
 
 /** Word-wraps `text` into at most `maxLines` lines of up to `width` code points (no canvas measureText needed). */
 export function wrapChars(text: string, width = 50, maxLines = 10): string[] {

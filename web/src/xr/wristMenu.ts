@@ -218,6 +218,8 @@ export class WristMenu {
     const own = this.navigate(target);
     // A press that is passed on can end a question or the choosing, which shows at once too.
     if (own || target.startsWith('roster:')) this.laid = null;
+    const opened = this.state.pictures.find((p) => p.unseen && target === `picture_view:${p.id}`);
+    if (opened) this.onPress(`picture_seen:${opened.id}`);
     if (!own) this.onPress(target);
   }
 
@@ -233,6 +235,8 @@ export class WristMenu {
       ui.clipboardPage = 0;
       ui.pictureView = null;
       ui.picturePage = 0;
+      // A photo that waits is what the page is opened for.
+      if (ui.page === 'clipboard' && this.state.pictures.some((p) => p.unseen)) ui.clipboardTab = 'pictures';
       this.loadDiag('menu');
     } else if (kind === 'diag_tab') {
       ui.diagTab = value as MenuUi['diagTab'];

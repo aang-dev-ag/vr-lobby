@@ -39,7 +39,7 @@ export const PANEL =
   'You can also build your player a panel with the ui_* tools: call ui_recipes with name "guide" before you first do, and check it with ui_get and ui_screenshot.';
 
 const SEEING =
-  'To see what you built, use lobby_screenshot. To get the picture or raw bytes of a recent player picture, lobby_screenshot, or ui_screenshot (for example to upload or share it with another tool), use lobby_get_picture.';
+  'To see what you built, use lobby_screenshot. To get the picture or raw bytes of a recent player picture, lobby_screenshot, or ui_screenshot (for example to upload or share it with another tool), use lobby_get_picture. To show the players a picture of yours, hang it in the room with photo_frame, or send it privately with photo_send (also to other personas); neither needs it uploaded.';
 
 const PUPPETS =
   'Before you write a script that moves a puppet, look at behavior_list: scripts kept by name, such as one that follows a player, which rules_load starts by name; what the friend saved is in it too, and what comes with the games in a games folder. Puppets are heads in the room that both players see and that you move: puppet_spawn makes one, puppet_move_to and puppet_look_at steer it, puppet_grab, puppet_release and puppet_throw use its two hands on grabbable things, puppet_catch has it catch what is thrown to it, and lobby_screenshot with view "puppet" sees from its eyes, which is how to look at something from close by or from the other side. One of them is your own body, which the room gives you when you join, without your asking; puppet_list says which, and the puppet tools mean that one when you name none.';
