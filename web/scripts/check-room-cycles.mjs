@@ -487,8 +487,9 @@ try {
     await check(`${round}: the friend reloads, then the host`, was);
 
     if (dirs.next) {
+      // Both are on the build that was live until now, and each takes the other one in place.
+      live = live === 'new' ? 'next' : 'new';
       for (const role of round % 2 ? ['host', 'guest'] : ['guest', 'host']) {
-        live = live === 'new' ? 'next' : 'new';
         const took = await pages[role].evaluate(() => window.__vrLobbyDiag().applyUpdate());
         if (!took) fail(`round ${round}`, `the ${role}'s page did not take the update`);
         await pages[role].waitForTimeout(1500);
