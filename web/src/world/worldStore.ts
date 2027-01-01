@@ -11,8 +11,6 @@ import { isShell, noteShell } from './shell.ts';
 import {
   applyPatch,
   assertMessageSize,
-  isBesideWorld,
-  nidRange,
   receiveWorldMessage,
   requireShapeForBody,
   validateEntity,
@@ -21,6 +19,8 @@ import {
   validatePatch,
   validatePhysicsConfig,
 } from './messages.ts';
+import { nidRange } from './wire/entity.ts';
+import { isBesideWorld } from './wire/messages.ts';
 import {
   DEFAULT_PHYSICS,
   WORLD_BOUNDS_M,

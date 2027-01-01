@@ -4,13 +4,11 @@
  * the parts that keep, compare and show rooms agree on: how a room is named, under which key a thing of a
  * room is kept, and how a portal says where it leads. No storage, world or DOM here.
  */
-import type { WorldEntity } from '../types.ts';
+import { ROOM_ID_PATTERN, ROOM_NAME_MAX_CHARS, type WorldEntity } from '../types.ts';
 
 /** The room the page starts in, and the one every older build knows as "the room". */
 export const LOBBY = 'lobby';
 export const LOBBY_NAME = 'Lobby';
-export const ROOM_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,39}$/;
-export const ROOM_NAME_MAX_CHARS = 80;
 /** As many rooms are listed and made; a limit against a full storage, not against anybody. */
 export const MAX_ROOMS = 32;
 

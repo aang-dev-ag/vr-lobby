@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import schema from '../../../protocol/schema.json';
+import { schemaFile } from '../protocol/schemaFile.testhelper.ts';
 import { ASSET_CHUNK_HEADER_BYTES, ASSET_CHUNK_MAGIC_VER } from './assets/chunkCodec.ts';
 import {
-  isBesideWorld,
   isWorldMessage,
   parseWorldMessage,
   validateEntity,
@@ -10,10 +10,11 @@ import {
   validatePatch,
   validatePhysicsConfig,
 } from './messages.ts';
-import { ROOM_ID_PATTERN, ROOM_NAME_MAX_CHARS } from './rooms/roomIds.ts';
 import { WORLD_STATE_BODY_BYTES, WORLD_STATE_HEADER_BYTES, WORLD_STATE_MAGIC_VER, WORLD_STATE_MAX_PACKET_BYTES } from './stateCodec.ts';
 import * as types from './types.ts';
 import { WorldError } from './types.ts';
+import { ENTITY_SCHEMAS } from './wire/entity.ts';
+import { BESIDE_SCHEMAS, isBesideWorld, WORLD_SCHEMAS } from './wire/messages.ts';
 
 const ENTITY = { id: 'ball', nid: 7, creator: 0, owner: 1, pos: [0, 1, -2], rot: [0, 0, 0, 1] };
 const PHYSICS = { engine: 'simple', gravity: [0, -9.81, 0] };
@@ -157,10 +158,15 @@ describe('validatePhysicsConfig', () => {
     [{ ...PHYSICS, params: { nested: {} } }, 'physics.params.nested'],
     [{ ...PHYSICS, params: { bad: Infinity } }, 'physics.params.bad'],
     [{ ...PHYSICS, params: { text: 'x'.repeat(201) } }, 'physics.params.text'],
-    [{ ...PHYSICS, params: JSON.parse('{"__proto__": 1}') }, '__proto__'],
+    [{ ...PHYSICS, params: { '2nd': 1 } }, '2nd'],
     [{ ...PHYSICS, params: Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`p${i}`, i])) }, 'at most 16'],
   ])('rejects %j', (physics, mention) => {
     expect(rejection(validatePhysicsConfig, physics)).toContain(mention);
+  });
+
+  it('keeps no setting that would be the prototype of the others', () => {
+    const { params } = validatePhysicsConfig({ ...PHYSICS, params: JSON.parse('{"__proto__": 1, "a": 2}') });
+    expect(Object.entries(params!)).toEqual([['a', 2]]);
   });
 });
 
@@ -303,11 +309,7 @@ describe('behaviors of the friend', () => {
     }
   });
 
-  it('are described alike by the schema, and do not concern the world', () => {
-    const d = schema.$defs;
-    expect(d.WorldMsgBehaviors.properties.parts.maximum).toBe(types.WORLD_SCRIPT_MAX_PARTS);
-    expect(d.WorldMsgBehaviors.properties.part.maximum).toBe(types.WORLD_SCRIPT_MAX_PARTS - 1);
-    expect(d.WorldMsgBehaviorsNeed.properties.req.maximum).toBe(types.WORLD_MAX_REV);
+  it('do not concern the world', () => {
     expect(isBesideWorld(parseWorldMessage(part))).toBe(true);
     expect(isBesideWorld(parseWorldMessage({ type: 'world_reset', rev: 1 }))).toBe(false);
   });
@@ -322,12 +324,6 @@ describe('rooms', () => {
     for (const bad of [{}, { room: 'Not An Id' }, { room: 'a'.repeat(41) }, { room: 'a', go: 'stay' }, { room: 'a', name: 'n'.repeat(81) }, { room: 'a', name: 1 }]) {
       expect(isWorldMessage({ type: 'world_room', ...bad })).toBe(false);
     }
-  });
-
-  it('are described alike by the schema', () => {
-    const d = schema.$defs.WorldMsgRoom.properties;
-    expect(d.room.pattern).toBe(ROOM_ID_PATTERN.source);
-    expect(d.name.maxLength).toBe(ROOM_NAME_MAX_CHARS);
   });
 });
 
@@ -398,16 +394,9 @@ describe('agents with a body', () => {
     // A part of the largest size fits a message.
     const full = { ...part, say: 4294967295, part: types.WORLD_VOICE_MAX_PARTS - 1, parts: types.WORLD_VOICE_MAX_PARTS, actor: 'a'.repeat(48), data: 'A'.repeat(types.WORLD_VOICE_PART_CHARS) };
     expect(JSON.stringify(full).length).toBeLessThanOrEqual(types.WORLD_MAX_MESSAGE_BYTES);
-    const d = schema.$defs;
-    expect(d.WorldMsgVoice.properties.parts.maximum).toBe(types.WORLD_VOICE_MAX_PARTS);
-    expect(d.WorldMsgVoice.properties.part.maximum).toBe(types.WORLD_VOICE_MAX_PARTS - 1);
-    expect(d.WorldMsgVoice.properties.data.maxLength).toBe(types.WORLD_VOICE_PART_CHARS);
   });
 
-  it('are described alike by the schema', () => {
-    const d = schema.$defs;
-    expect(d.WorldMsgActor.properties.name.maxLength).toBe(types.WORLD_MAX_ACTOR_NAME_CHARS);
-    expect(d.WorldMsgActor.properties.state.enum).toEqual([...types.WORLD_ACTOR_STATES]);
+  it('cannot go without saying which', () => {
     expect(isWorldMessage({ type: 'world_actor_gone' })).toBe(false);
   });
 });
@@ -446,40 +435,6 @@ describe('protocol/schema.json', () => {
     });
   });
 
-  it('states the same limits', () => {
-    const d = schema.$defs;
-    expect(d.WorldRev.maximum).toBe(types.WORLD_MAX_REV);
-    expect(d.WorldId.pattern).toBe(types.WORLD_ID_PATTERN.source);
-    expect(d.WorldEngine.pattern).toBe(types.WORLD_ENGINE_PATTERN.source);
-    expect(d.WorldColor.pattern).toBe(types.WORLD_COLOR_PATTERN.source);
-    expect(d.WorldScalars.propertyNames.pattern).toBe(types.WORLD_PARAM_KEY_PATTERN.source);
-    expect(d.WorldScalars.maxProperties).toBe(types.WORLD_MAX_PARAMS);
-    expect(d.WorldPosition.items.maximum).toBe(types.WORLD_BOUNDS_M);
-    expect(d.WorldVelocity.items.maximum).toBe(types.WORLD_MAX_SPEED);
-    expect(d.WorldSize).toMatchObject({ minimum: types.WORLD_MIN_SIZE_M, maximum: types.WORLD_MAX_SIZE_M });
-    expect(d.WorldScale).toMatchObject({ minimum: types.WORLD_MIN_SCALE, maximum: types.WORLD_MAX_SCALE });
-    expect(d.WorldLabel.properties.text.maxLength).toBe(types.WORLD_MAX_LABEL_CHARS);
-    expect(d.WorldTags.maxItems).toBe(types.WORLD_MAX_TAGS);
-    expect(d.WorldBody.properties.mass).toMatchObject({
-      minimum: types.WORLD_MIN_MASS_KG,
-      maximum: types.WORLD_MAX_MASS_KG,
-    });
-    expect(d.WorldPhysics.properties.gravity.items.maximum).toBe(types.WORLD_MAX_GRAVITY);
-    expect(d.WorldAssetHash.pattern).toBe(types.WORLD_ASSET_PATTERN.source);
-    expect(d.WorldMsgScript.properties.parts.maximum).toBe(types.WORLD_SCRIPT_MAX_PARTS);
-    expect(d.WorldMsgScript.properties.part.maximum).toBe(types.WORLD_SCRIPT_MAX_PARTS - 1);
-    expect(d.WorldMsgScript.properties.load.maximum).toBe(types.WORLD_MAX_REV);
-    expect(d.WorldMsgAssetMeta.properties.size.maximum).toBe(types.WORLD_MAX_ASSET_BYTES);
-    expect(d.WorldMsgAssetMeta.properties.mime.enum).toEqual(Object.keys(types.WORLD_ASSET_TYPES));
-    expect(d.WorldModel.properties.scale).toMatchObject({
-      minimum: types.WORLD_MIN_MODEL_SCALE,
-      maximum: types.WORLD_MAX_MODEL_SCALE,
-    });
-    expect(d.WorldSound.properties.ref_distance).toMatchObject({
-      minimum: types.WORLD_MIN_REF_DISTANCE_M,
-      maximum: types.WORLD_MAX_REF_DISTANCE_M,
-    });
-  });
 });
 
 describe('world_actor color', () => {
@@ -488,5 +443,27 @@ describe('world_actor color', () => {
     const parsed = parseWorldMessage({ ...base, color: '#2EC4B6' });
     expect(parsed).toMatchObject({ type: 'world_actor', color: '#2ec4b6' });
     expect(() => parseWorldMessage({ ...base, color: 'teal' })).toThrow(/hex colour/);
+  });
+});
+
+describe('protocol/world-messages.schema.json', () => {
+  it('is what the messages are checked with (`pnpm protocol:schema` writes it)', async () => {
+    const file = schemaFile(
+      {
+        id: 'world-messages.schema.json',
+        title: "vr-lobby: the agent world's messages",
+        description: "Generated from web/src/world/wire/; do not edit. JSON on the reliable 'world' data channel, at most 16384 bytes of UTF-8. An unknown field beside 'type' is ignored; one in an entity, a patch, a physics setting or an event is refused. world.md says what each means, and what holds between fields.",
+      },
+      { WorldMessage: { ...WORLD_SCHEMAS, ...BESIDE_SCHEMAS } },
+      ENTITY_SCHEMAS,
+      {
+        WorldLabelText: { minLength: 1, maxLength: types.WORLD_MAX_LABEL_CHARS },
+        WorldScalarText: { maxLength: types.WORLD_MAX_PARAM_CHARS },
+        WorldScalars: { maxProperties: types.WORLD_MAX_PARAMS },
+        WorldRotation: { description: 'Unit quaternion [x, y, z, w]; its length must be within 0.1 of 1' },
+        WorldShape: { description: 'size: box [x, y, z], sphere [radius], cylinder, capsule and cone [radius, height], torus [radius, tube]' },
+      },
+    );
+    await expect(file).toMatchFileSnapshot('../../../protocol/world-messages.schema.json');
   });
 });

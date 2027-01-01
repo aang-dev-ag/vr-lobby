@@ -626,7 +626,7 @@ API when a second game wants one.
 | Wiring of both, the ops, captions, the picture from a puppet | `web/src/main.ts`, from "Puppets, and the agents whose body one is" |
 | Push-to-talk and dictation: the press, the page's and wrist's texts, the strip in view | [`web/src/world/talkControl.ts`](../web/src/world/talkControl.ts), tests beside it |
 | The view `puppet` | [`web/src/scene/sceneCapture.ts`](../web/src/scene/sceneCapture.ts) |
-| Messages | [`web/src/world/messages.ts`](../web/src/world/messages.ts), `WorldMsgActor` in [`protocol/schema.json`](../protocol/schema.json) |
+| Messages | `WorldMsgActor` in [`web/src/world/wire/messages.ts`](../web/src/world/wire/messages.ts) and [`protocol/world-messages.schema.json`](../protocol/world-messages.schema.json) |
 | Wake-ups | `wakeAgent` in `web/src/main.ts`, `sendWake` in [`agentLink.ts`](../web/src/world/agentLink.ts) and [`adapter.ts`](../web/src/minimalBridge/adapter.ts), [`wakeHub.ts`](../web/src/minimalBridge/wakeHub.ts) |
 | Voice | [`speech/`](../web/src/minimalBridge/speech/ttsClient.ts) in the page's bridge client; [`agentVoice.ts`](../web/src/world/agentVoice.ts), [`voiceShare.ts`](../web/src/world/voiceShare.ts) for the friend, and `speakOp` and `setVoices` in `web/src/main.ts`; the `Voices` button in [`wristMenu.ts`](../web/src/xr/wristMenu.ts) |
 | Senses | [`senses.ts`](../web/src/world/senses.ts), `sensePuppet` in `web/src/main.ts` |

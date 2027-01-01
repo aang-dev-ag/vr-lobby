@@ -17,11 +17,7 @@
  * It never stays on: words that fail or are cut off end it, and so does one that has not moved for
  * `SPEAKING_STALL_MS`.
  */
-import type { WorldEvent, WorldVoiceMessage } from './types.ts';
-
-/** `queued`: it has something to say that has not begun (its voice is being made, or it waits for its turn). */
-export const PUPPET_VOICES = ['silent', 'queued', 'speaking', 'paused'] as const;
-export type PuppetVoice = (typeof PUPPET_VOICES)[number];
+import type { PuppetVoice, WorldEvent, WorldVoiceMessage } from './types.ts';
 
 /** The event a script or an agent hears when a puppet's voice changes: `data` is `{ puppet, voice, speaking }`. */
 export const PUPPET_VOICE_EVENT = 'puppet_voice';

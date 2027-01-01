@@ -17,7 +17,8 @@ The wire contract shared by the static TypeScript client (`web/`) and the Rust c
 
 Each JSON message is described once, in [`web/src/protocol/signalingMessages.ts`](../web/src/protocol/signalingMessages.ts)
 or [`controlMessages.ts`](../web/src/protocol/controlMessages.ts). Its TypeScript type, the check a receiver makes and
-[peer-messages.schema.json](peer-messages.schema.json) all come from that one description. To add a field or a message:
+[peer-messages.schema.json](peer-messages.schema.json) all come from that one description. The agent world's messages are made the same way, in
+[`web/src/world/wire/`](../web/src/world/wire/messages.ts) ([world.md](world.md)). To add a field or a message:
 
 1. Ask what the build before does when it gets it. It ignores a field it does not know and drops a message whose `type`
    it does not know. If nothing is wrong then, add the field as `maybe(...)`, or the message to `CONTROL_SCHEMAS` and
@@ -48,7 +49,7 @@ The `persona` control message carries the two pages' talk about [personas](../do
 chunks and with a version of its own. A build without personas drops it, so the connection's version stays.
 So does `sync`: a build without it drops it, and goes on getting `placement` and `persona` `def` from the newer side.
 
-See [peer-messages.schema.json](peer-messages.schema.json) (generated) for the JSON Schema (Draft 2020-12) of all signaling and control messages, [schema.json](schema.json) for the constants, the binary packets and the agent world, and [test-vectors.json](test-vectors.json) for deterministic byte-for-byte test vectors verified by Vitest (and by `cargo test` in `crates/proto`).
+See [peer-messages.schema.json](peer-messages.schema.json) (generated) for the JSON Schema (Draft 2020-12) of all signaling and control messages, [world-messages.schema.json](world-messages.schema.json) (generated) for those of the agent world, [schema.json](schema.json) for the constants and the binary packets, and [test-vectors.json](test-vectors.json) for deterministic byte-for-byte test vectors verified by Vitest (and by `cargo test` in `crates/proto`).
 
 The agent world (shared objects and physics that the players' AI agents build) has three data channels of its own, `world`, `world-state` and `world-assets`: see [world.md](world.md). They are an addition; nothing below depends on them.
 

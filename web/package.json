@@ -15,7 +15,7 @@
     "check:vr": "node scripts/check-vr.mjs",
     "bench:avatar": "node scripts/bench-avatar.mjs",
     "test": "vitest run",
-    "protocol:schema": "vitest run src/protocol/messages.test.ts --update",
+    "protocol:schema": "vitest run src/protocol/messages.test.ts src/world/messages.test.ts --update",
     "check:hygiene": "node ../scripts/check-hygiene.mjs"
   },
   "dependencies": {
