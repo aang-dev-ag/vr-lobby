@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { QuatTuple, Vec3Tuple } from '../../protocol/packets.ts';
 import type { BodyPose, PhysicsBackend, PhysicsConfig, PhysicsContact, ShapeKind, WorldBody } from '../types.ts';
+import { Box3dBackend, loadBox3d } from './box3dBackend.ts';
+import { DetachedBox3d, type StepPort } from './box3dDetached.ts';
+import { StepServer } from './box3dWorker.ts';
 import { makeBodyPose } from './noneBackend.ts';
 import { createPhysicsBackend, listPhysicsEngines, registerPhysicsBackend } from './registry.ts';
 
@@ -57,8 +60,16 @@ describe('none backend', () => {
   });
 });
 
+// The one that runs on a thread of its own, here with an engine that answers at once.
+registerPhysicsBackend('box3d-detached', async (config) => {
+  const native = await loadBox3d();
+  const server = new StepServer(new Box3dBackend(native, config));
+  const port: StepPort = { send: (request) => port.onAnswer(server.answer(request)), onAnswer: () => {}, onFailed: () => {}, close: () => {} };
+  return new DetachedBox3d(port, config, () => new Box3dBackend(native, config));
+});
+
 /** What every simulating engine must get right. */
-describe.each(['simple', 'rapier', 'box3d'])('%s backend', (engine) => {
+describe.each(['simple', 'rapier', 'box3d', 'box3d-detached'])('%s backend', (engine) => {
   const make = (config: Partial<PhysicsConfig> = {}): Promise<PhysicsBackend> =>
     createPhysicsBackend({ ...EARTH, engine, ...config });
 

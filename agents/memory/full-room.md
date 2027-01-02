@@ -26,3 +26,7 @@ carry it in `protocol/schema.json`. Times below are from Node and headless Chrom
   body used to look through all pairs of the room.
 - **Other engines and physics on the graphics card** were measured or looked into and not taken:
   [docs/WORLD-PHYSICS.md](../../docs/WORLD-PHYSICS.md#box3d-the-usual-engine).
+- **Heavy `box3d` rooms run in a worker, and frames never wait for them** (`box3dWatched.ts`, `box3dDetached.ts`, asked for by the owner, who wants
+  "tons of entities"). A change made while a step is under way is not in its answer, so `Unsent` corrects the answer. A nudge by the
+  friend's packets is sent as a move by so much, since an absolute pose would throw the body back by the time of a step. What is left per moving
+  body on the page is its pose: the store, the view (three.js also works out Euler angles each time a quaternion is set) and the packets.

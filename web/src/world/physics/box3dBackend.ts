@@ -49,9 +49,10 @@ const ROLLING_RESISTANCE = 0.0015;
 /** World steps after a body changed type during which its old touches are not reported again. */
 const MUTE_STEPS = 3;
 
+/** Loaded on first use. */
 let loading: Promise<Native> | null = null;
 
-function loadBox3d(): Promise<Native> {
+export function loadBox3d(): Promise<Native> {
   loading ??= loadNative().catch((err: unknown) => {
     loading = null; // A failed download may work next time.
     throw err;
@@ -83,10 +84,10 @@ interface Entry {
 
 const ZERO: Vec3Tuple = [0, 0, 0];
 
-class Box3dBackend implements PhysicsBackend {
+export class Box3dBackend implements PhysicsBackend {
   readonly engine = 'box3d';
 
-  private readonly native: Native;
+  protected readonly native: Native;
   private readonly room: Room;
   private readonly byId = new Map<string, Entry>();
   private readonly bySlot: (Entry | undefined)[] = [];
@@ -447,9 +448,4 @@ class Box3dBackend implements PhysicsBackend {
       }
     }
   }
-}
-
-/** Loads the engine on first use. */
-export async function createBox3dBackend(config: PhysicsConfig): Promise<PhysicsBackend> {
-  return new Box3dBackend(await loadBox3d(), config);
 }
