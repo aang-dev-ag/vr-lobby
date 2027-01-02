@@ -8,8 +8,8 @@ import { formatClock } from '../audio/dictationHistory.ts';
 import { CAPTURE_MAX_WIDTH } from '../scene/captureTypes.ts';
 import type { LobbyScene } from '../scene/lobbyScene.ts';
 import type { MenuState } from '../xr/menu/types.ts';
-import type { ActorView } from '../world/puppets/actorView.ts';
-import type { Actors } from '../world/puppets/actors.ts';
+import type { PuppetView } from '../world/puppets/puppetView.ts';
+import type { Puppets } from '../world/puppets/puppets.ts';
 import type { AgentLink } from './agentLink.ts';
 import { blobToBase64 } from '../world/base64.ts';
 import type { Picture } from './linkFrames.ts';
@@ -201,8 +201,8 @@ export function createRequestPicture(lobby: {
   room(): {
     lobbyScene: Pick<LobbyScene, 'captureRoom'>;
     world: { view: Pick<WorldView, 'update'> };
-    actors: Pick<Actors, 'shown'>;
-    actorView: Pick<ActorView, 'update'>;
+    puppets: Pick<Puppets, 'shown'>;
+    puppetView: Pick<PuppetView, 'update'>;
   };
   /** Left out of the picture, as the wrist menu is. */
   hidden(): THREE.Object3D[];
@@ -217,7 +217,7 @@ export function createRequestPicture(lobby: {
       return null;
     },
     take: async () => {
-      const { lobbyScene, world, actors, actorView } = lobby.room();
+      const { lobbyScene, world, puppets, puppetView } = lobby.room();
       const shot = await lobbyScene.captureRoom({
         view: 'player',
         width: CAPTURE_MAX_WIDTH,
@@ -225,7 +225,7 @@ export function createRequestPicture(lobby: {
         hide: lobby.hidden(),
         faceLabels: (eye) => {
           world.view.update(0, eye);
-          actorView.update(actors.shown(), eye, performance.now());
+          puppetView.update(puppets.shown(), eye, performance.now());
         },
       });
       return { mime: 'image/jpeg', data_b64: await blobToBase64(shot.jpeg) };

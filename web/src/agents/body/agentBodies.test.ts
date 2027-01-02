@@ -1,7 +1,7 @@
 import { forgetBodyPlaces } from './bodyPlaces.ts';
 import { describe, expect, it } from 'vitest';
 import { debugEvents, debugView } from '../../diag/debugLog.ts';
-import { Actors } from '../../world/puppets/actors.ts';
+import { Puppets } from '../../world/puppets/puppets.ts';
 import { AgentBodies, BODY_GRACE_MS, CLEAR_OF_PLAYER_M, CLEAR_OF_PUPPET_M, MAX_BODIES, bodyOfCaller, calledTo, callerOf, freeSpot, frontOf, gatedPuppets, othersBody, surroundingsOf, targetOp, talkKeyOf, talkables, bodyOp, type Surroundings, type Talkable } from './agentBodies.ts';
 import type { AgentInfo, AgentSessions } from '../agentChat.ts';
 import { MAX_BODY_PLACES, bodyPlaces } from './bodyPlaces.ts';
@@ -25,10 +25,10 @@ const FRIEND: Vec3Tuple = [-0.6, 1.5, 1.9];
 
 function room(more: Partial<Surroundings> = {}) {
   const sent: WorldActorMessage[] = [];
-  const actors = new Actors({ send: (m) => sent.push(m) });
-  const around = (): Surroundings => ({ head: HEAD, seat: [HEAD[0], 0, HEAD[2]], forward: [0, -1], outward: 1, players: [HEAD, FRIEND], puppets: actors.list().map((a) => a.pos), ...more });
-  const bodies = new AgentBodies({ actors, around });
-  return { actors, bodies, sent, around };
+  const puppets = new Puppets({ send: (m) => sent.push(m) });
+  const around = (): Surroundings => ({ head: HEAD, seat: [HEAD[0], 0, HEAD[2]], forward: [0, -1], outward: 1, players: [HEAD, FRIEND], puppets: puppets.list().map((a) => a.pos), ...more });
+  const bodies = new AgentBodies({ puppets, around });
+  return { puppets, bodies, sent, around };
 }
 
 const flat = (a: readonly number[], b: readonly number[]): number => Math.hypot(a[0] - b[0], a[2] - b[2]);
@@ -121,89 +121,89 @@ describe('freeSpot', () => {
 
 describe('AgentBodies', () => {
   it('gives each agent a body when its session appears, named after it, and marks it as an agent\'s', () => {
-    const { actors, bodies, sent } = room();
+    const { puppets, bodies, sent } = room();
     bodies.sync([one('a1', 'Builder')], 0);
     const puppet = bodies.bodyOf('a1')!;
-    expect(actors.get(puppet)).toMatchObject({ name: 'Builder', agent: true, state: 'idle' });
+    expect(puppets.get(puppet)).toMatchObject({ name: 'Builder', agent: true, state: 'idle' });
     expect(bodies.keyOf(puppet)).toBe('a1');
     // The friend's page is told, as of every puppet.
     expect(sent).toEqual([expect.objectContaining({ type: 'world_actor', id: puppet, name: 'Builder', agent: true })]);
     bodies.sync([one('a1', 'Builder'), { key: 'c1', name: 'Chess', convo: 'c1', state: 'working' }], 16);
-    expect(actors.list()).toHaveLength(2);
-    expect(actors.get(bodies.bodyOf('c1')!)!.name).toBe('Chess');
+    expect(puppets.list()).toHaveLength(2);
+    expect(puppets.get(bodies.bodyOf('c1')!)!.name).toBe('Chess');
     // Each faces its player from a place of its own.
-    const [a, b] = actors.list();
+    const [a, b] = puppets.list();
     expect(flat(a.pos, b.pos)).toBeGreaterThanOrEqual(CLEAR_OF_PUPPET_M);
   });
 
   it('does not make a second body for an agent that has one', () => {
-    const { actors, bodies } = room();
+    const { puppets, bodies } = room();
     for (let frame = 0; frame < 5; frame++) bodies.sync([one('a1', 'Builder')], frame * 16);
-    expect(actors.list()).toHaveLength(1);
-    expect(bodies.entries()).toEqual([['a1', actors.list()[0].id]]);
+    expect(puppets.list()).toHaveLength(1);
+    expect(bodies.entries()).toEqual([['a1', puppets.list()[0].id]]);
   });
 
   it('follows the name an agent takes, and what it is doing', () => {
-    const { actors, bodies } = room();
+    const { puppets, bodies } = room();
     bodies.sync([one('a1', 'Agent 1')], 0);
     const puppet = bodies.bodyOf('a1')!;
     bodies.sync([one('a1', 'Chess coach', { state: 'working' })], 16);
-    actors.update(0.016, 16);
-    expect(actors.get(puppet)).toMatchObject({ name: 'Chess coach', state: 'working' });
+    puppets.update(0.016, 16);
+    expect(puppets.get(puppet)).toMatchObject({ name: 'Chess coach', state: 'working' });
     expect(bodies.bodyOf('a1')).toBe(puppet);
   });
 
   it('does not remake a body that was taken away, until it is asked back or its session ends', () => {
-    const { actors, bodies } = room();
+    const { puppets, bodies } = room();
     const list = [one('a1', 'Builder')];
     bodies.sync(list, 0);
     const first = bodies.bodyOf('a1')!;
     bodies.dismiss(first);
-    actors.remove(first);
+    puppets.remove(first);
     bodies.sync(list, 1);
-    expect(actors.list()).toEqual([]);
+    expect(puppets.list()).toEqual([]);
     expect(bodies.anyDismissed).toBe(true);
     expect(bodies.recall('a1')).toBe(true);
     bodies.sync(list, 2);
-    expect(actors.list()).toHaveLength(1);
+    expect(puppets.list()).toHaveLength(1);
 
     const second = bodies.bodyOf('a1')!;
     bodies.dismiss(second);
-    actors.remove(second);
+    puppets.remove(second);
     bodies.sync([], 3);
     bodies.sync(list, 4);
-    expect(actors.list()).toHaveLength(1);
+    expect(puppets.list()).toHaveLength(1);
   });
 
   it('takes the body away when the session has ended, after a wait', () => {
-    const { actors, bodies, sent } = room();
+    const { puppets, bodies, sent } = room();
     bodies.sync([one('a1', 'Builder'), one('a2', 'Painter')], 0);
     const gone = bodies.bodyOf('a2')!;
     bodies.sync([one('a1', 'Builder')], 1000);
     bodies.sync([one('a1', 'Builder')], 1000 + BODY_GRACE_MS - 1);
-    expect(actors.has(gone)).toBe(true);
+    expect(puppets.has(gone)).toBe(true);
     bodies.sync([one('a1', 'Builder')], 1000 + BODY_GRACE_MS);
-    expect(actors.has(gone)).toBe(false);
+    expect(puppets.has(gone)).toBe(false);
     expect(bodies.bodyOf('a2')).toBeUndefined();
     expect(sent.at(-1)).toEqual({ type: 'world_actor_gone', id: gone });
-    expect(actors.list()).toHaveLength(1);
+    expect(puppets.list()).toHaveLength(1);
   });
 
   it('keeps the body where it is for a session that is back within the wait', () => {
-    const { actors, bodies } = room();
+    const { puppets, bodies } = room();
     bodies.sync([one('a1', 'Builder')], 0);
     const puppet = bodies.bodyOf('a1')!;
-    actors.setPose(puppet, [2, 1.4, 0]);
+    puppets.setPose(puppet, [2, 1.4, 0]);
     bodies.sync([], 100);
     bodies.sync([one('a1', 'Builder')], 100 + BODY_GRACE_MS - 1);
     bodies.sync([one('a1', 'Builder')], 100 + BODY_GRACE_MS * 3);
     expect(bodies.bodyOf('a1')).toBe(puppet);
-    expect(actors.get(puppet)!.pos).toEqual([2, 1.4, 0]);
-    expect(actors.list()).toHaveLength(1);
+    expect(puppets.get(puppet)!.pos).toEqual([2, 1.4, 0]);
+    expect(puppets.list()).toHaveLength(1);
   });
 
   it('hands the waiting body to a session that comes back under a new id with the same name', () => {
-    const { actors, bodies } = room();
+    const { puppets, bodies } = room();
     bodies.sync([one('a1', 'Builder'), one('a2', 'Painter')], 0);
     const puppet = bodies.bodyOf('a1')!;
     bodies.sync([one('a2', 'Painter')], 100);
@@ -211,57 +211,57 @@ describe('AgentBodies', () => {
     expect(bodies.bodyOf('a3')).toBe(puppet);
     expect(bodies.bodyOf('a1')).toBeUndefined();
     bodies.sync([one('a2', 'Painter'), one('a3', 'Builder')], 2000 + BODY_GRACE_MS * 2);
-    expect(actors.has(puppet)).toBe(true);
-    expect(actors.list()).toHaveLength(2);
+    expect(puppets.has(puppet)).toBe(true);
+    expect(puppets.list()).toHaveLength(2);
   });
 
   it('does not hand a body to a namesake while its own session is there', () => {
-    const { actors, bodies } = room();
+    const { puppets, bodies } = room();
     bodies.sync([one('a1', 'Builder')], 0);
     bodies.sync([one('a1', 'Builder'), one('a2', 'Builder')], 16);
     expect(bodies.bodyOf('a2')).not.toBe(bodies.bodyOf('a1'));
-    expect(actors.list()).toHaveLength(2);
+    expect(puppets.list()).toHaveLength(2);
   });
 
   it('lets every body wait while the bridge is away, and does not count that time', () => {
-    const { actors, bodies } = room();
+    const { puppets, bodies } = room();
     bodies.sync([one('a1', 'Builder')], 0);
     const puppet = bodies.bodyOf('a1')!;
     bodies.sync(null, 1000);
     bodies.sync(null, 1000 + BODY_GRACE_MS * 10);
-    expect(actors.has(puppet)).toBe(true);
+    expect(puppets.has(puppet)).toBe(true);
     // The bridge is back and knows of no agent yet: the wait starts now.
     const back = 1000 + BODY_GRACE_MS * 10 + 16;
     bodies.sync([], back);
     bodies.sync([], back + BODY_GRACE_MS - 1);
-    expect(actors.has(puppet)).toBe(true);
+    expect(puppets.has(puppet)).toBe(true);
     bodies.sync([one('a1', 'Builder')], back + BODY_GRACE_MS);
     expect(bodies.bodyOf('a1')).toBe(puppet);
   });
 
   it('takes all bodies away at once when the agents are turned off, and leaves other puppets', () => {
-    const { actors, bodies } = room();
-    const loose = actors.spawn({ pos: [0, 1, 0] }).id;
+    const { puppets, bodies } = room();
+    const loose = puppets.spawn({ pos: [0, 1, 0] }).id;
     bodies.sync([one('a1', 'Builder'), one('a2', 'Painter')], 0);
     bodies.clear();
-    expect(actors.list().map((a) => a.id)).toEqual([loose]);
+    expect(puppets.list().map((a) => a.id)).toEqual([loose]);
     expect(bodies.size).toBe(0);
   });
 
   it('makes a body again that something else took away', () => {
-    const { actors, bodies } = room();
+    const { puppets, bodies } = room();
     bodies.sync([one('a1', 'Builder')], 0);
-    actors.remove(bodies.bodyOf('a1')!);
+    puppets.remove(bodies.bodyOf('a1')!);
     bodies.sync([one('a1', 'Builder')], 16);
-    expect(actors.has(bodies.bodyOf('a1')!)).toBe(true);
-    expect(actors.list()).toHaveLength(1);
+    expect(puppets.has(bodies.bodyOf('a1')!)).toBe(true);
+    expect(puppets.list()).toHaveLength(1);
   });
 
   it('gives no more bodies than its share of the puppets, and says who went without', () => {
-    const { actors, bodies } = room();
+    const { puppets, bodies } = room();
     const many = Array.from({ length: MAX_BODIES + 2 }, (_, i) => one(`a${i + 1}`, `Agent ${i + 1}`));
     bodies.sync(many, 0);
-    expect(actors.list()).toHaveLength(MAX_BODIES);
+    expect(puppets.list()).toHaveLength(MAX_BODIES);
     expect(bodies.without).toEqual([`a${MAX_BODIES + 1}`, `a${MAX_BODIES + 2}`]);
     // One leaves for good: the next in line gets a body.
     const fewer = many.slice(1);
@@ -275,7 +275,7 @@ describe('AgentBodies', () => {
   it('hands its bodies to the build that takes over, which has them by the same ids in the same places', () => {
     const before = room();
     before.bodies.sync([one('a1', 'Builder'), one('c1', 'Chess')], 0);
-    before.actors.setPose(before.bodies.bodyOf('c1')!, [2, 1.3, -1]);
+    before.puppets.setPose(before.bodies.bodyOf('c1')!, [2, 1.3, -1]);
     const handed = JSON.parse(JSON.stringify(before.bodies.snapshot()));
     expect(handed).toHaveLength(2);
 
@@ -283,7 +283,7 @@ describe('AgentBodies', () => {
     after.bodies.restore(handed);
     expect(after.bodies.entries()).toEqual(before.bodies.entries());
     for (const [, puppet] of after.bodies.entries()) {
-      const [was, is] = [before.actors.get(puppet)!, after.actors.get(puppet)!];
+      const [was, is] = [before.puppets.get(puppet)!, after.puppets.get(puppet)!];
       expect(is.agent).toBe(true);
       // What is handed over went through JSON, which knows no -0.
       [...was.pos, ...was.rot].forEach((n, i) => expect([...is.pos, ...is.rot][i]).toBeCloseTo(n, 12));
@@ -293,9 +293,9 @@ describe('AgentBodies', () => {
     // Its sessions are still there: nothing is made, nothing goes.
     after.bodies.sync([one('a1', 'Builder'), one('c1', 'Chess')], 0);
     after.bodies.sync([one('a1', 'Builder'), one('c1', 'Chess')], BODY_GRACE_MS * 2);
-    expect(after.actors.list()).toHaveLength(2);
+    expect(after.puppets.list()).toHaveLength(2);
     // A puppet made after them does not take a body's id.
-    expect(after.bodies.entries().map(([, id]) => id)).not.toContain(after.actors.spawn({ pos: [0, 1, 0] }).id);
+    expect(after.bodies.entries().map(([, id]) => id)).not.toContain(after.puppets.spawn({ pos: [0, 1, 0] }).id);
   });
 
   it('lets a handed-over body whose session is not there any more wait, and then go', () => {
@@ -306,17 +306,17 @@ describe('AgentBodies', () => {
     after.bodies.sync(null, 5);
     after.bodies.sync([], 1000);
     after.bodies.sync([], 1000 + BODY_GRACE_MS - 1);
-    expect(after.actors.list()).toHaveLength(1);
+    expect(after.puppets.list()).toHaveLength(1);
     after.bodies.sync([], 1000 + BODY_GRACE_MS);
-    expect(after.actors.list()).toHaveLength(0);
+    expect(after.puppets.list()).toHaveLength(0);
   });
 
   it('takes from another build only what is a body', () => {
-    const { actors, bodies } = room();
+    const { puppets, bodies } = room();
     const good = { key: 'a1', puppet: 'p7', name: 'Builder', pos: [1, 1.4, 1], rot: [0, 0, 0, 1] };
     bodies.restore([null, 7, { key: 'a2' }, { ...good, key: 'a3', pos: [1, 'x', 1] }, { ...good, key: 'a4', puppet: 'Not An Id' }, good, { ...good, key: 'a5' }, good]);
     expect(bodies.entries()).toEqual([['a1', 'p7']]);
-    expect(actors.list()).toHaveLength(1);
+    expect(puppets.list()).toHaveLength(1);
     bodies.restore('nonsense');
     bodies.restore(undefined);
     expect(bodies.size).toBe(1);
@@ -330,9 +330,9 @@ describe('AgentBodies', () => {
 
     const sent: unknown[] = [];
     const heard: unknown[] = [];
-    const actors = new Actors({ send: () => undefined });
-    const bodies = new AgentBodies({ actors, around: before.around, update: { handed, send: (m) => sent.push(m), receive: (m) => heard.push(m) } });
-    expect(actors.list()).toHaveLength(0);
+    const puppets = new Puppets({ send: () => undefined });
+    const bodies = new AgentBodies({ puppets, around: before.around, update: { handed, send: (m) => sent.push(m), receive: (m) => heard.push(m) } });
+    expect(puppets.list()).toHaveLength(0);
     bodies.sync(null, 0);
     expect(bodies.entries()).toEqual(before.bodies.entries());
     expect(heard).toEqual([{ ...theirs[0], type: 'world_actor' }]);
@@ -342,14 +342,14 @@ describe('AgentBodies', () => {
     bodies.clear();
     bodies.sync([one('a1', 'Builder')], 32);
     expect(heard).toHaveLength(1);
-    expect(actors.list()).toHaveLength(1);
+    expect(puppets.list()).toHaveLength(1);
   });
 
   it('after a live update from a build that handed no puppets over, takes its leftovers back from the friend', () => {
     for (const handed of [undefined, { on: true, pairing: null }]) {
       const sent: Array<{ type: string; id: string }> = [];
-      const actors = new Actors({ send: () => undefined });
-      const bodies = new AgentBodies({ actors, around: room().around, update: { handed, send: (m) => sent.push(m), receive: () => undefined } });
+      const puppets = new Puppets({ send: () => undefined });
+      const bodies = new AgentBodies({ puppets, around: room().around, update: { handed, send: (m) => sent.push(m), receive: () => undefined } });
       bodies.sync([one('a1', 'Builder')], 0);
       expect(sent).toHaveLength(WORLD_MAX_ACTORS);
       expect(sent[0]).toEqual({ type: 'world_actor_gone', id: 'p1' });
@@ -368,12 +368,12 @@ describe('AgentBodies', () => {
   });
 
   it('makes none when the room is full of puppets, and makes it once there is room', () => {
-    const { actors, bodies } = room();
-    for (let i = 0; i < WORLD_MAX_ACTORS; i++) actors.spawn({ pos: [i * 0.5, 1, -3] });
+    const { puppets, bodies } = room();
+    for (let i = 0; i < WORLD_MAX_ACTORS; i++) puppets.spawn({ pos: [i * 0.5, 1, -3] });
     bodies.sync([one('a1', 'Builder')], 0);
     expect(bodies.bodyOf('a1')).toBeUndefined();
     expect(bodies.without).toEqual(['a1']);
-    actors.remove('p1');
+    puppets.remove('p1');
     bodies.sync([one('a1', 'Builder')], 16);
     expect(bodies.bodyOf('a1')).toBeDefined();
     expect(bodies.without).toEqual([]);
@@ -460,10 +460,10 @@ describe('calling a body', () => {
 
 describe('a body whose agent was deleted', () => {
   it('goes at once, and the others stay', () => {
-    const { actors, bodies } = room();
+    const { puppets, bodies } = room();
     bodies.sync([one('c1', 'Scout', { home: 'instance:c1' }), one('c2', 'Scout 2', { home: 'instance:c2' })], 0);
     forgetBodyPlaces(['instance:c1']);
-    expect(actors.list().map((a) => a.name)).toEqual(['Scout 2']);
+    expect(puppets.list().map((a) => a.name)).toEqual(['Scout 2']);
   });
 });
 
@@ -473,13 +473,13 @@ describe('where a body was left', () => {
 
   /** One load of the page: its own puppets, on the storage that stays. */
   function load(kept: { value: string | null; away?: string | null }, seat = () => 0) {
-    const actors = new Actors({ send: () => undefined });
+    const puppets = new Puppets({ send: () => undefined });
     const places = bodyPlaces({ read: () => kept.value, write: (v) => (kept.value = v), readAway: () => kept.away ?? null, writeAway: (v) => (kept.away = v) });
-    const around = (): Surroundings => ({ head: HEAD, seat: [HEAD[0], 0, HEAD[2]], forward: [0, -1], outward: 1, players: [HEAD], puppets: actors.list().map((a) => a.pos) });
-    const bodies = new AgentBodies({ actors, around, places, seat });
-    const at = (key: string): Vec3Tuple => actors.get(bodies.bodyOf(key)!)!.pos;
-    const put = (key: string, pos: Vec3Tuple): unknown => actors.setPose(bodies.bodyOf(key)!, pos);
-    return { actors, bodies, at, put };
+    const around = (): Surroundings => ({ head: HEAD, seat: [HEAD[0], 0, HEAD[2]], forward: [0, -1], outward: 1, players: [HEAD], puppets: puppets.list().map((a) => a.pos) });
+    const bodies = new AgentBodies({ puppets, around, places, seat });
+    const at = (key: string): Vec3Tuple => puppets.get(bodies.bodyOf(key)!)!.pos;
+    const put = (key: string, pos: Vec3Tuple): unknown => puppets.setPose(bodies.bodyOf(key)!, pos);
+    return { puppets, bodies, at, put };
   }
 
   // What failed: an extra body that was removed (`puppet_remove`, Put away on its window) stood there again after
@@ -490,19 +490,19 @@ describe('where a body was left', () => {
     before.bodies.sync([chess, darts], 0);
     const taken = before.bodies.bodyOf('c2')!;
     before.bodies.dismiss(taken);
-    before.actors.remove(taken);
+    before.puppets.remove(taken);
 
     const after = load(kept);
     after.bodies.sync([chess, darts], 0);
-    expect(after.actors.list().map((a) => a.name)).toEqual(['Chess']);
+    expect(after.puppets.list().map((a) => a.name)).toEqual(['Chess']);
     expect(after.bodies.anyDismissed).toBe(true);
     expect(after.bodies.recall('c2')).toBe(true);
     after.bodies.sync([chess, darts], 1);
-    expect(after.actors.list().map((a) => a.name)).toEqual(['Chess', 'Darts']);
+    expect(after.puppets.list().map((a) => a.name)).toEqual(['Chess', 'Darts']);
 
     const last = load(kept);
     last.bodies.sync([chess, darts], 0);
-    expect(last.actors.list().map((a) => a.name)).toEqual(['Chess', 'Darts']);
+    expect(last.puppets.list().map((a) => a.name)).toEqual(['Chess', 'Darts']);
   });
 
   it('has a body again once its agent left the room and came back, also on the next page', () => {
@@ -511,14 +511,14 @@ describe('where a body was left', () => {
     before.bodies.sync([chess, darts], 0);
     const taken = before.bodies.bodyOf('c2')!;
     before.bodies.dismiss(taken);
-    before.actors.remove(taken);
+    before.puppets.remove(taken);
     // Put away, and brought back.
     before.bodies.sync([chess], 1);
     before.bodies.sync([chess, darts], 2);
-    expect(before.actors.list().map((a) => a.name)).toEqual(['Chess', 'Darts']);
+    expect(before.puppets.list().map((a) => a.name)).toEqual(['Chess', 'Darts']);
     const after = load(kept);
     after.bodies.sync([chess, darts], 0);
-    expect(after.actors.list().map((a) => a.name)).toEqual(['Chess', 'Darts']);
+    expect(after.puppets.list().map((a) => a.name)).toEqual(['Chess', 'Darts']);
   });
 
   it('is where it is again after the page was loaded anew', () => {
@@ -534,7 +534,7 @@ describe('where a body was left', () => {
 
   it('goes by the conversation, as a restarted bridge numbers them anew', () => {
     const kept = { value: null as string | null };
-    const { bodies, at, put, actors } = load(kept);
+    const { bodies, at, put, puppets } = load(kept);
     bodies.sync([chess, darts], 0);
     put('c1', [-1, 1.3, 0.5]);
     put('c2', [1, 1.3, 0.5]);
@@ -543,12 +543,12 @@ describe('where a body was left', () => {
     bodies.sync([{ ...darts, key: 'c1', convo: 'c1' }, { ...chess, key: 'c2', convo: 'c2' }], 4000);
     expect(at('c1')).toEqual([1, 1.3, 0.5]);
     expect(at('c2')).toEqual([-1, 1.3, 0.5]);
-    expect(actors.list()).toHaveLength(2);
+    expect(puppets.list()).toHaveLength(2);
   });
 
   it('lets the body of a conversation that did not come back leave after the wait, and keeps its place', () => {
     const kept = { value: null as string | null };
-    const { bodies, actors, at, put } = load(kept);
+    const { bodies, puppets, at, put } = load(kept);
     bodies.sync([chess, darts], 0);
     put('c2', [1, 1.3, 0.5]);
     bodies.sync([chess, darts], 2000);
@@ -557,9 +557,9 @@ describe('where a body was left', () => {
     expect(at('c1')).toEqual([1, 1.3, 0.5]);
     bodies.sync([reopened], 3001);
     bodies.sync([reopened], 3001 + BODY_GRACE_MS);
-    expect(actors.list()).toHaveLength(1);
+    expect(puppets.list()).toHaveLength(1);
     bodies.sync([reopened, { ...chess, key: 'c2', convo: 'c2' }], 30_000);
-    expect(actors.list()).toHaveLength(2);
+    expect(puppets.list()).toHaveLength(2);
   });
 
   it('is kept for each seat, as a place is in the room', () => {
@@ -589,10 +589,10 @@ describe('where a body was left', () => {
 });
 
 describe('whose bodies are whose to move', () => {
-  const actors = { get: (id: string) => ({ b1: { id: 'b1', name: 'Claude', agent: true }, b2: { id: 'b2', name: 'Builder', agent: true }, p1: { id: 'p1', name: 'p1' } })[id] ?? null };
+  const puppets = { get: (id: string) => ({ b1: { id: 'b1', name: 'Claude', agent: true }, b2: { id: 'b2', name: 'Builder', agent: true }, p1: { id: 'p1', name: 'p1' } })[id] ?? null };
   const keys: Record<string, string> = { c1: 'b1', a1: 'b2' };
   const bodies = { bodyOf: (key: string) => keys[key] };
-  const deps = { actors, bodies, front: () => 'c1' };
+  const deps = { puppets, bodies, front: () => 'c1' };
   const builder = { id: 'b2', name: 'Builder' };
 
   it('leaves an agent its own body and every spare puppet', () => {
@@ -609,7 +609,7 @@ describe('whose bodies are whose to move', () => {
   });
 
   it('takes the one body of an agent without conversations for that agent\'s', () => {
-    const one = { actors, bodies: { bodyOf: (key: string) => (key === 'acp' ? 'b1' : undefined) }, front: () => '' };
+    const one = { puppets, bodies: { bodyOf: (key: string) => (key === 'acp' ? 'b1' : undefined) }, front: () => '' };
     expect(othersBody({ by: 'acp', convo: 'c1' }, 'b1', one)).toBeNull();
   });
 
@@ -646,7 +646,7 @@ describe('what is written down of bodies', () => {
   const since = (from: number) => debugEvents(100, from).events.filter((e) => e.kind.startsWith('body.'));
 
   it('says when one is made, waits and leaves, and why, once each', () => {
-    const { bodies, actors } = room();
+    const { bodies, puppets } = room();
     const from = debugEvents(1).next;
     bodies.sync([one('a1', 'Builder')], 0);
     bodies.sync([one('a1', 'Builder')], 16);
@@ -659,7 +659,7 @@ describe('what is written down of bodies', () => {
       ['body.removed', 'a1', 'Builder'],
     ]);
     expect(since(from).every((e) => typeof e.why === 'string' && typeof e.puppet === 'string')).toBe(true);
-    expect(actors.list()).toEqual([]);
+    expect(puppets.list()).toEqual([]);
   });
 
   it('shows how the bodies and the puppets are now', () => {

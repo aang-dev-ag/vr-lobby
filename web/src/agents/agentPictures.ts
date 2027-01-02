@@ -13,15 +13,15 @@ import { WorldError } from '../world/types.ts';
 export interface AgentPicturesDeps {
   stage: LobbyScene;
   world: BuiltWorld;
-  puppets: RoomPuppets;
+  roomPuppets: RoomPuppets;
   panel: { screenshot(width: number): UiScreenshot | null };
   /** What stands in the room for the player to read, and in front of everything else. */
   hidden: () => THREE.Object3D[];
   gone: () => boolean;
 }
 
-export function createAgentPictures({ stage, world, puppets, panel, hidden, gone }: AgentPicturesDeps) {
-  const { actors, view: actorView } = puppets;
+export function createAgentPictures({ stage, world, roomPuppets, panel, hidden, gone }: AgentPicturesDeps) {
+  const { puppets, view: puppetView } = roomPuppets;
   const tally = createShotTally(element('ai-shots'), gone);
 
   /** A picture of the panel for the agent that wrote it: only what the player sees on it. */
@@ -33,12 +33,12 @@ export function createAgentPictures({ stage, world, puppets, panel, hidden, gone
 
   /** A picture of the room for the agent. */
   async function ofRoom(view: CaptureView, width: number, who: Record<string, unknown> = {}): Promise<Screenshot> {
-    const from = view === 'puppet' ? puppets.puppetOf(who, who.puppet) : null;
-    const self = from === null ? null : actors.get(from);
+    const from = view === 'puppet' ? roomPuppets.puppetOf(who, who.puppet) : null;
+    const self = from === null ? null : puppets.get(from);
     if (from !== null && !self) throw new WorldError('not_found', `there is no puppet "${from}" of this player's to see from`);
     // Its eyes light up, for both players to see that something looks out of them.
-    if (from !== null) actors.looked(from, performance.now());
-    const own = from === null ? [] : actorView.objectsOf(from);
+    if (from !== null) puppets.looked(from, performance.now());
+    const own = from === null ? [] : puppetView.objectsOf(from);
     const shot = await stage.captureRoom({
       view,
       width,
@@ -47,7 +47,7 @@ export function createAgentPictures({ stage, world, puppets, panel, hidden, gone
       hide: [...hidden(), ...own],
       faceLabels: (eye) => {
         world.view.update(0, eye);
-        actorView.update(actors.shown(), eye, performance.now());
+        puppetView.update(puppets.shown(), eye, performance.now());
       },
       // What the player points at is lit up for the player, not for the agent.
       plain: () => world.view.withoutHighlights(),

@@ -12,8 +12,8 @@ import type { SpatialTemplate } from '../../avatar/spatialTemplate.ts';
 import { readStored, writeStored } from '../../storedSettings.ts';
 import { element } from '../../ui/dom.ts';
 import type { createOwnerQuestions } from '../../approval/ownerQuestions.ts';
-import { Actors } from './actors.ts';
-import { ActorView } from './actorView.ts';
+import { Puppets } from './puppets.ts';
+import { PuppetView } from './puppetView.ts';
 import {
   AgentBodies,
   bodyOfCaller,
@@ -90,7 +90,7 @@ export function createRoomPuppets(deps: RoomPuppetsDeps, handed: PuppetsHandoff 
   };
   const gravity = (): number => Math.max(0, -world.store.physics.gravity[1]);
 
-  const actors = new Actors({
+  const puppets = new Puppets({
     send: sendActor,
     onChange: deps.changed,
     // Hands take things as a player's do (worldInteract.ts): the same claim, the same events, with the puppet named.
@@ -120,8 +120,8 @@ export function createRoomPuppets(deps: RoomPuppetsDeps, handed: PuppetsHandoff 
   const senses = new Senses();
   function* sensedThings(): Generator<SensedThing> {
     const inPuppetsHand = new Map<string, string>();
-    for (const { id } of actors.list()) {
-      for (const entity of Object.values(actors.holding(id))) inPuppetsHand.set(entity, id);
+    for (const { id } of puppets.list()) {
+      for (const entity of Object.values(puppets.holding(id))) inPuppetsHand.set(entity, id);
     }
     const holderOf = (id: string): Holder | undefined => {
       const puppet = inPuppetsHand.get(id);
@@ -148,10 +148,10 @@ export function createRoomPuppets(deps: RoomPuppetsDeps, handed: PuppetsHandoff 
    * first frame.
    */
   const bodies = new AgentBodies({
-    actors,
+    puppets,
     around: surroundings,
     seat: () => session.localPeerId,
-    update: handed === null ? undefined : { handed, send: sendActor, receive: (m: unknown) => actors.handleMessage(m) },
+    update: handed === null ? undefined : { handed, send: sendActor, receive: (m: unknown) => puppets.handleMessage(m) },
   });
 
   /** The room as a new body finds it: its place is in the agents' area, to its player's side away from the friend. */
@@ -159,14 +159,14 @@ export function createRoomPuppets(deps: RoomPuppetsDeps, handed: PuppetsHandoff 
     const { local, remote } = players.describe();
     const inRoom = (seat: number, pos: [number, number, number]): number[] => deps.template.toWorldPose(seat, pos, [0, 0, 0, 1]).position;
     const heads = [local.head.pos, ...(remote ? [remote.head.pos] : [])];
-    return surroundingsOf(session.localPeerId, inRoom, heads, actors.shown().map(({ actor }) => actor.pos));
+    return surroundingsOf(session.localPeerId, inRoom, heads, puppets.shown().map(({ actor }) => actor.pos));
   }
 
   /** The body of the agent an op comes from, if it has one: `convo` and `by` say who that is. */
   const bodyOf = (args: Record<string, unknown>): string | undefined =>
     bodyOfCaller(callerOf(args), bodies, agents.frontKey(), agents.talkable(), agents.target?.id);
 
-  const view = new ActorView(
+  const view = new PuppetView(
     deps.pressed,
     (puppet) => deps.personas().outdated(bodies.keyOf(puppet)),
     { button: (id, own) => voices.pauseButton(id, own), press: (id, own) => voices.pressPause(id, own), tips: () => stage.touchTips() },
@@ -177,8 +177,8 @@ export function createRoomPuppets(deps: RoomPuppetsDeps, handed: PuppetsHandoff 
   const voices = createRoomVoices({
     audio,
     headOf: ({ kind, id }) => {
-      const own = (): WorldActor | null => actors.get(kind === 'puppet' ? id : (bodyOf({ convo: id, by: id }) ?? ''));
-      const actor = kind === 'their' ? actors.shown().find((a) => !a.own && a.actor.id === id)?.actor : own();
+      const own = (): WorldActor | null => puppets.get(kind === 'puppet' ? id : (bodyOf({ convo: id, by: id }) ?? ''));
+      const actor = kind === 'their' ? puppets.shown().find((a) => !a.own && a.actor.id === id)?.actor : own();
       if (actor) return actor.pos;
       // A voice is never heard inside the listener's head. One without a body (it has just joined, or the room is
       // full of puppets) comes from where its body would stand, beside its player; the friend's from the friend.
@@ -193,9 +193,9 @@ export function createRoomPuppets(deps: RoomPuppetsDeps, handed: PuppetsHandoff 
     },
     callerOf,
     bodyOf,
-    hasPuppet: (puppet) => actors.has(puppet),
+    hasPuppet: (puppet) => puppets.has(puppet),
     keyOf: (puppet) => bodies.keyOf(puppet),
-    theirPuppets: () => actors.shown().flatMap(({ actor, own }) => (!own && actor.agent ? [actor] : [])),
+    theirPuppets: () => puppets.shown().flatMap(({ actor, own }) => (!own && actor.agent ? [actor] : [])),
     stored: { read: () => readStored(AGENT_VOICES_KEY), write: (value) => writeStored(AGENT_VOICES_KEY, value) },
     button: element<HTMLButtonElement>('btn-agent-voices'),
     handed: handed?.voices,
@@ -218,18 +218,18 @@ export function createRoomPuppets(deps: RoomPuppetsDeps, handed: PuppetsHandoff 
       const at = hand && palmOf(hand);
       return at && (players.seatToRoom(session.localPeerId, at.pos, at.rot).pos as [number, number, number]);
     });
-    const heads = actors.shown().map(({ actor, own }) => ({ id: actor.id, own, pos: actor.pos }));
+    const heads = puppets.shown().map(({ actor, own }) => ({ id: actor.id, own, pos: actor.pos }));
     for (const { id, own } of slaps.update(palms, heads, nowMs)) voices.slap(id, own);
   }
 
   /** The body of the agent the player speaks to looks at them while they hold the button. */
-  const eyeContact = new EyeContact(actors);
+  const eyeContact = new EyeContact(puppets);
 
   /** Whom a press of the talk control would be for now. Facing counts in VR; on the page there is a list. */
   function talkChoice(): TalkChoice {
     const { pos, forward } = stage.getListenerPose();
     const gaze = stage.inVR ? { head: pos.toArray(), forward: forward.toArray() } : null;
-    return talkChoiceOf(agents.pick, gaze, actors.shown(), view.aimedId, (puppet) => bodies.keyOf(puppet));
+    return talkChoiceOf(agents.pick, gaze, puppets.shown(), view.aimedId, (puppet) => bodies.keyOf(puppet));
   }
 
   /** Every agent that can be talked to has its body, named after it; one whose session has ended loses it. Once a frame. */
@@ -246,7 +246,7 @@ export function createRoomPuppets(deps: RoomPuppetsDeps, handed: PuppetsHandoff 
   }
 
   const actions = createPuppetActions({
-    actors,
+    puppets,
     bodies,
     bodyOf,
     players: players.describe,
@@ -256,13 +256,13 @@ export function createRoomPuppets(deps: RoomPuppetsDeps, handed: PuppetsHandoff 
     things: sensedThings,
     gravity,
   });
-  const gate = { actors, bodies, front: agents.frontKey };
+  const gate = { puppets, bodies, front: agents.frontKey };
 
   /** When each conversation was last woken by a rule set. */
   const wakes = new Map<string, number[]>();
 
   return {
-    actors,
+    puppets,
     bodies,
     view,
     voices,
@@ -300,32 +300,32 @@ export function createRoomPuppets(deps: RoomPuppetsDeps, handed: PuppetsHandoff 
     beforeStep({ dtSec, worldMs }: PuppetFrame): void {
       syncBodies();
       eyeContact.update(deps.talk().spokenTo, players.head().pos as [number, number, number]);
-      actors.update(dtSec, worldMs);
+      puppets.update(dtSec, worldMs);
     },
     afterStep: ({ dtSec, worldMs }: PuppetFrame): void => senses.track(sensedThings(), dtSec, worldMs),
     watchSlaps,
 
     peerJoined(): void {
-      actors.peerJoined();
+      puppets.peerJoined();
       voices.share.peerJoined();
     },
     peerClosed(): void {
-      actors.peerClosed();
+      puppets.peerClosed();
       voices.share.peerClosed();
     },
     /** False when the message is not about puppets. */
-    handleMessage: (msg: unknown): boolean => actors.handleMessage(msg) || voices.share.handleMessage(msg),
+    handleMessage: (msg: unknown): boolean => puppets.handleMessage(msg) || voices.share.handleMessage(msg),
 
     /** Takes the puppets away, and returns what the build that takes over needs. The player's puppets that are nobody's body are lost. */
     stop(): PuppetsHandoff {
       const kept: PuppetsHandoff = {
         bodies: bodies.snapshot(),
-        theirs: actors.shown().flatMap(({ actor, own }) => (own ? [] : [actor])),
+        theirs: puppets.shown().flatMap(({ actor, own }) => (own ? [] : [actor])),
         voices: voices.handOver(),
       };
       // The friend is told that the other puppets are gone. The bodies stay as they are for them: the next build has them again.
-      for (const { id } of actors.list()) if (bodies.keyOf(id) === undefined) actors.remove(id);
-      actors.dispose();
+      for (const { id } of puppets.list()) if (bodies.keyOf(id) === undefined) puppets.remove(id);
+      puppets.dispose();
       view.dispose();
       return kept;
     },

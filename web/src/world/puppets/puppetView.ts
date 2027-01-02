@@ -3,13 +3,13 @@ import type { ScenePanel } from '../../ui/scenePanel.ts';
 import { LAYERS } from '../../ui/layers.ts';
 import { Tag } from '../../ui/tag.ts';
 import { PALETTE } from '../../ui/theme.ts';
-import { handsOf } from './actors.ts';
+import { handsOf } from './puppets.ts';
 import { BodyTouch, type TouchableBody } from '../../agents/body/bodyTouch.ts';
 import type { WorldActor, WorldActorState } from '../types.ts';
 import type { PauseButton } from '../../agents/voices/voicePause.ts';
 
 /**
- * Draws the puppets (actors.ts): a head with a visor and two lit eyes, a body that tapers off below it, the name
+ * Draws the puppets (puppets.ts): a head with a visor and two lit eyes, a body that tapers off below it, the name
  * above. Made to look like a machine, so that nobody takes one for a player. One that is an agent's body is
  * full size and light; one that is nobody's body is smaller and grey. A collar and the top of the body are in the
  * colour of the player it belongs to, as its name is. Two hands float by its sides, or where they are held out.
@@ -39,7 +39,7 @@ const PAUSE_GAP_M = 0.025;
 const PAUSE_HIT_M = 0.055;
 
 /** What the view asks about the voices, and tells them (agents/voices/roomVoices.ts). */
-export interface ActorVoiceButtons {
+export interface PuppetVoiceButtons {
   /** What stands beside that puppet's name now. */
   button: (id: string, own: boolean) => PauseButton;
   /** A player pressed it. */
@@ -82,7 +82,7 @@ interface Figure {
 const ORIGIN = { x: 0, y: 0, z: 0 };
 const figureKey = (figure: { id: string; own: boolean }): string => `${figure.own ? 'own' : 'their'}:${figure.id}`;
 
-export class ActorView implements ScenePanel {
+export class PuppetView implements ScenePanel {
   readonly group = new THREE.Group();
   private readonly figures = new Map<string, Figure>();
   private readonly head = new THREE.SphereGeometry(HEAD_M, 20, 14);
@@ -117,7 +117,7 @@ export class ActorView implements ScenePanel {
   constructor(
     private readonly onPress: (id: string) => boolean,
     private readonly outdated: (id: string) => boolean = () => false,
-    private readonly voice: ActorVoiceButtons | null = null,
+    private readonly voice: PuppetVoiceButtons | null = null,
   ) {
     this.group.name = 'agent-actors';
   }

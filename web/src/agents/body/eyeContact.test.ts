@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACTOR_RETELL_MS, Actors, angleBetween, lookRotation } from '../../world/puppets/actors.ts';
+import { ACTOR_RETELL_MS, Puppets, angleBetween, lookRotation } from '../../world/puppets/puppets.ts';
 import { EyeContact } from './eyeContact.ts';
 import type { QuatTuple, Vec3Tuple } from '../../protocol/packets.ts';
 import type { WorldActorMessage } from '../../world/types.ts';
@@ -7,8 +7,8 @@ import type { WorldActorMessage } from '../../world/types.ts';
 /** This side's puppets, the friend's page that is told of them, and what was sent. */
 function room() {
   const sent: WorldActorMessage[] = [];
-  const friend: Actors = new Actors({ send: () => undefined });
-  const mine = new Actors({
+  const friend: Puppets = new Puppets({ send: () => undefined });
+  const mine = new Puppets({
     send: (m) => {
       sent.push(m);
       friend.handleMessage(JSON.parse(JSON.stringify(m)));
@@ -19,8 +19,8 @@ function room() {
 
 const EYES: Vec3Tuple = [0, 1.5, 0];
 /** How far the puppet's look is from straight at `at`, in radians. */
-const off = (actors: Actors, id: string, at: Vec3Tuple): number => {
-  const a = actors.get(id)!;
+const off = (puppets: Puppets, id: string, at: Vec3Tuple): number => {
+  const a = puppets.get(id)!;
   return angleBetween(a.rot, lookRotation([at[0] - a.pos[0], at[1] - a.pos[1], at[2] - a.pos[2]])!);
 };
 

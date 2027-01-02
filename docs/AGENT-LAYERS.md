@@ -77,7 +77,7 @@ What follows from it (Minimal Bridge code):
 | **Agent** | How to launch or connect, its quirks (asking mode, isolation), models and efforts, tools it can be given | Name, voice, character | Host entry plus the page's adapter |
 | **Persona** | Id, name, character, task instructions, agent + model + effort, voice, tool picks, colour | Commands, secrets, permissions, memories | Page storage, shared by both players |
 | **Instance** | Its name, the persona version it was made from, conversation and history, memory, live process, pause, queue, panel, place in the room | Character, voice, tools of its own: they come from that version | The owner's page storage |
-| **Puppet** | Position, hands, what is shown over it, eye state | Anything about agents (already true of `Actors`) | World state |
+| **Puppet** | Position, hands, what is shown over it, eye state | Anything about agents (already true of `Puppets`) | World state |
 
 ### Rules
 

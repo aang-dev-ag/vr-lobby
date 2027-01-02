@@ -13,7 +13,7 @@ import type { QuatTuple, Vec3Tuple } from '../../protocol/packets.ts';
 import type { WorldScriptMessage, WorldStore } from '../types.ts';
 import type { PlayerSide } from '../../ui/guest.ts';
 
-/** What a script does with puppets (world/puppets/actors.ts): `world.puppet.spawn`, `.move`, `.look`, `.pose`, `.remove`, and its hands' `.grab`, `.release`, `.throw`, `.reach` and `.catch`. */
+/** What a script does with puppets (world/puppets/puppets.ts): `world.puppet.spawn`, `.move`, `.look`, `.pose`, `.remove`, and its hands' `.grab`, `.release`, `.throw`, `.reach` and `.catch`. */
 export const PUPPET_OPS = ['puppet_spawn', 'puppet_move', 'puppet_look', 'puppet_pose', 'puppet_remove', 'puppet_grab', 'puppet_release', 'puppet_throw', 'puppet_reach', 'puppet_catch', 'puppet_sense'] as const;
 export type PuppetOp = (typeof PUPPET_OPS)[number];
 /** What a script does with windows: `world.window.show`, `.patch` and `.close`. */
@@ -132,7 +132,7 @@ export interface RulesHostOptions {
   drive: (id: string, pos: Readonly<Vec3Tuple>, rot: Readonly<QuatTuple>, agoMs: number) => boolean;
   /** The same as the agent's `world_get` gives under `players`. */
   players: () => unknown;
-  /** Carries out what a script asks of a puppet (world/puppets/actors.ts). Throws a `WorldError`. Without it, scripts have no puppets. */
+  /** Carries out what a script asks of a puppet (world/puppets/puppets.ts). Throws a `WorldError`. Without it, scripts have no puppets. */
   puppet?: (op: PuppetOp, args: Record<string, unknown>, caller?: OpCaller) => unknown;
   /**
    * A rule set of this page's own asks the agent whose body `puppet` is to take a turn, with `text` as what it is told.

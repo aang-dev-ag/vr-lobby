@@ -18,7 +18,7 @@ import type { LocalScreens } from '../screen/localScreens.ts';
 import type { PcHelper } from '../screen/pcHelper.ts';
 import type { createScreenLimits } from '../screen/screenLimits.ts';
 import type { MenuTarget } from '../xr/wristMenu.ts';
-import type { PuppetSpec } from '../world/puppets/actors.ts';
+import type { PuppetSpec } from '../world/puppets/puppets.ts';
 import type { createAgentPictures } from '../agents/agentPictures.ts';
 import type { AgentWindows } from '../agents/body/agentWindows.ts';
 import type { BuiltWorld } from '../world/builtWorld.ts';
@@ -49,7 +49,7 @@ export interface PageParts {
   monitor: DiagnosticsMonitor;
   personasPage: ReturnType<typeof createPersonasPage>;
   pictures: ReturnType<typeof createAgentPictures>;
-  puppets: RoomPuppets;
+  roomPuppets: RoomPuppets;
   room: ReturnType<typeof createRoomPlacements>;
   roomUi: ReturnType<typeof createRoomUi>;
   ruleSets: ReturnType<typeof createRuleSets>;
@@ -80,7 +80,7 @@ export function exposePageState(parts: PageParts): void {
     monitor,
     personasPage,
     pictures,
-    puppets,
+    roomPuppets,
     room,
     roomUi,
     ruleSets,
@@ -140,8 +140,8 @@ export function exposePageState(parts: PageParts): void {
       link: { state: agents.link.state, agents: agents.link.agents, list: agents.link.agentList, target: agents.target, pick: agents.pick, nextPick: personasPage.cycle },
       chat: { messages: agents.link.chat, panel: agentWindows.windows.visible },
       /** Agents with a body, and the means to give the conversation that is talked to one, for automated tests. */
-      actors: { shown: puppets.actors.shown(), spawn: (spec: PuppetSpec) => puppets.actors.spawn(spec).id, bodies: Object.fromEntries(puppets.bodies.entries()), without: puppets.bodies.without, eyeContact: puppets.eyeContact.with, windows: agentWindows.diag(), menu: room.arranger.menuFor, call: () => agentWindows.callBody(agents.frontKey()) },
-      voice: { speaking: puppets.voices.agentVoice.speaking, context: voice.engine.audioContext?.state ?? null, on: puppets.voices.on, friendListens: puppets.voices.share.friendListens, picker: { open: voicePicker.picker.open, choices: voicePicker.picker.choices, model: voicePicker.picker.model(), actions: voicePicker.picker.actions, bridge: agents.link.voices.state } },
+      actors: { shown: roomPuppets.puppets.shown(), spawn: (spec: PuppetSpec) => roomPuppets.puppets.spawn(spec).id, bodies: Object.fromEntries(roomPuppets.bodies.entries()), without: roomPuppets.bodies.without, eyeContact: roomPuppets.eyeContact.with, windows: agentWindows.diag(), menu: room.arranger.menuFor, call: () => agentWindows.callBody(agents.frontKey()) },
+      voice: { speaking: roomPuppets.voices.agentVoice.speaking, context: voice.engine.audioContext?.state ?? null, on: roomPuppets.voices.on, friendListens: roomPuppets.voices.share.friendListens, picker: { open: voicePicker.picker.open, choices: voicePicker.picker.choices, model: voicePicker.picker.model(), actions: voicePicker.picker.actions, bridge: agents.link.voices.state } },
       hosted: { agent: agents.link.hostedAgent, change: agents.link.agentChange, panel: hosted.panel.visible, unread: hosted.news.unread },
       video: { sources: agents.link.video.sources.map((s) => s.id), wanted: agents.link.video.wanted, shown: localScreens.all.some((s) => s.forwarded) },
       ids: Array.from(world.store.entities(), (e) => e.id),
@@ -156,7 +156,7 @@ export function exposePageState(parts: PageParts): void {
         /** On the GPU, the whole scene's. */
         memory: { ...stage.renderer.info.memory },
       },
-      talk: { ...talk.snapshot(), choice: puppets.talkChoice() },
+      talk: { ...talk.snapshot(), choice: roomPuppets.talkChoice() },
       screenshots: { ...pictures.shots },
       rules: { sets: ruleSets.host.list(), friend: ruleSets.host.friendSets(), copies: ruleSets.host.copies() },
     },

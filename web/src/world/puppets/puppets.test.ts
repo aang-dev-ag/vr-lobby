@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { ACTOR_LOOK_MS, ACTOR_MOVE_WAIT_MS, Actors, HAND_REACH_M, angleBetween, handRest, handsOf, lookRotation, slerp, throwVelocity, type HandWorld } from './actors.ts';
+import { ACTOR_LOOK_MS, ACTOR_MOVE_WAIT_MS, Puppets, HAND_REACH_M, angleBetween, handRest, handsOf, lookRotation, slerp, throwVelocity, type HandWorld } from './puppets.ts';
 import type { Vec3Tuple } from '../../protocol/packets.ts';
 import { WORLD_MAX_ACTORS, WorldError, type WorldActorMessage } from '../types.ts';
 
 /** Two sides, each of which gets what the other sends at once. */
 function pair() {
   const sent: WorldActorMessage[] = [];
-  const b: Actors = new Actors({ send: () => undefined });
-  const a = new Actors({
+  const b: Puppets = new Puppets({ send: () => undefined });
+  const a = new Puppets({
     send: (m) => {
       sent.push(m);
       b.handleMessage(JSON.parse(JSON.stringify(m)));
@@ -17,7 +17,7 @@ function pair() {
 }
 
 /** Runs both sides for `seconds`, 60 frames in each. */
-function run(sides: Actors[], seconds: number, fromMs = 0): number {
+function run(sides: Puppets[], seconds: number, fromMs = 0): number {
   const frames = Math.round(seconds * 60);
   for (let i = 1; i <= frames; i++) for (const s of sides) s.update(1 / 60, fromMs + (i * 1000) / 60);
   return fromMs + seconds * 1000;
@@ -46,7 +46,7 @@ describe('lookRotation', () => {
   });
 });
 
-describe('Actors', () => {
+describe('Puppets', () => {
   it('shows a puppet to the other side, follows its name, and takes it away', () => {
     const { a, b } = pair();
     a.spawn({ id: 'c1', name: 'Builder', pos: [0, 1.4, 1] });
@@ -223,8 +223,8 @@ function room(things: Record<string, { pos: Vec3Tuple; grabbable?: boolean; inPl
     gravity: () => 9.81,
   };
   const sent: WorldActorMessage[] = [];
-  const b: Actors = new Actors({ send: () => undefined });
-  const a = new Actors({ world, send: (m) => (sent.push(m), void b.handleMessage(JSON.parse(JSON.stringify(m)))) });
+  const b: Puppets = new Puppets({ send: () => undefined });
+  const a = new Puppets({ world, send: (m) => (sent.push(m), void b.handleMessage(JSON.parse(JSON.stringify(m)))) });
   return { a, b, things, held, log, sent };
 }
 

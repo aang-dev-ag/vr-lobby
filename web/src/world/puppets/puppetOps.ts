@@ -1,9 +1,9 @@
 /**
  * What agents and rule scripts (world/rules/scriptSet.ts) do with puppets. `act` is the scripts' way in; `ops` is
- * the agents' ops by name (agents/agentLink.ts `PageOps`). Both ways end in `Actors`, and a new ability belongs in
+ * the agents' ops by name (agents/agentLink.ts `PageOps`). Both ways end in `Puppets`, and a new ability belongs in
  * both. The player's Body button is apart (agents/body/agentWindows.ts).
  */
-import { HAND_REACH_M, shoulders, type Actors, type PuppetSpec } from './actors.ts';
+import { HAND_REACH_M, shoulders, type Puppets, type PuppetSpec } from './puppets.ts';
 import type { AgentBodies } from '../../agents/body/agentBodies.ts';
 import type { PuppetOp } from '../rules/scriptSet.ts';
 import { puppetVoiceFields } from './puppetSpeech.ts';
@@ -23,7 +23,7 @@ export function agentPose(pos: readonly number[], rot: readonly number[]): Agent
 }
 
 export interface PuppetActionsOptions {
-  actors: Actors;
+  puppets: Puppets;
   bodies: Pick<AgentBodies, 'dismiss'>;
   /** The body of the agent an op comes from, if it has one. */
   bodyOf: (args: Record<string, unknown>) => string | undefined;
@@ -39,7 +39,7 @@ export interface PuppetActionsOptions {
   voiceOf?: (id: string, own: boolean) => PuppetVoice;
 }
 
-export function createPuppetActions({ actors, bodies, bodyOf, players: describePlayers, entity: entityOf, senses, things, gravity, voiceOf }: PuppetActionsOptions) {
+export function createPuppetActions({ puppets, bodies, bodyOf, players: describePlayers, entity: entityOf, senses, things, gravity, voiceOf }: PuppetActionsOptions) {
   /** The puppet an op is about: the one it names, or else its agent's own body. */
   function puppetOf(args: Record<string, unknown>, named: unknown = args.id): string {
     if (typeof named === 'string') return named;
@@ -52,12 +52,12 @@ export function createPuppetActions({ actors, bodies, bodyOf, players: describeP
 
   /** What a puppet of this side perceives: things, players and puppets, each with how far and how far to the side. */
   async function sensePuppet(id: string, question: SenseQuestion): Promise<Record<string, unknown>> {
-    if (!actors.has(id)) throw new WorldError('not_found', `there is no puppet "${id}" of this player's`);
+    if (!puppets.has(id)) throw new WorldError('not_found', `there is no puppet "${id}" of this player's`);
     const radius = radiusOf(question);
     await senses.ready();
-    const actor = actors.get(id);
+    const actor = puppets.get(id);
     if (!actor) throw new WorldError('not_found', `the puppet "${id}" was removed`);
-    const holding = actors.holding(id);
+    const holding = puppets.holding(id);
     const face = facing(actor.rot);
     const players = describePlayers() as { local: { name: string; head: AgentPose }; remote: { name: string; head: AgentPose } | null };
     const from = (pos: readonly number[]): Sight => sight(actor.pos, face, pos);
@@ -74,7 +74,7 @@ export function createPuppetActions({ actors, bodies, bodyOf, players: describeP
         { player: 'mine', name: players.local.name, pos: players.local.head.pos, ...from(players.local.head.pos) },
         ...(players.remote ? [{ player: 'friend', name: players.remote.name, pos: players.remote.head.pos, ...from(players.remote.head.pos) }] : []),
       ],
-      puppets: actors
+      puppets: puppets
         .shown()
         .filter(({ actor: other, own }) => !(own && other.id === id))
         .map(({ actor: other, own }) => ({ id: other.id, name: other.name, owner: own ? 'mine' : 'friend', pos: agentPose(other.pos, []).pos, ...(other.agent ? { agent: true } : {}), ...from(other.pos) }))
@@ -84,7 +84,7 @@ export function createPuppetActions({ actors, bodies, bodyOf, players: describeP
   }
 
   function describePuppet(actor: WorldActor): Record<string, unknown> {
-    const holding = actors.holding(actor.id);
+    const holding = puppets.holding(actor.id);
     return {
       id: actor.id,
       name: actor.name,
@@ -93,7 +93,7 @@ export function createPuppetActions({ actors, bodies, bodyOf, players: describeP
       ...puppetVoiceFields(voiceOf?.(actor.id, true) ?? 'silent'),
       ...(actor.agent ? { agent: true } : {}),
       ...(Object.keys(holding).length > 0 ? { holding } : {}),
-      ...(actors.catchOf(actor.id) ? { catches: actors.catchOf(actor.id) } : {}),
+      ...(puppets.catchOf(actor.id) ? { catches: puppets.catchOf(actor.id) } : {}),
     };
   }
 
@@ -102,7 +102,7 @@ export function createPuppetActions({ actors, bodies, bodyOf, players: describeP
    * are and where they look, whose they are, and whether they are speaking. `agent`: it is an agent's body.
    */
   function describeShown(peers: { local: number; remote: number }): Array<Record<string, unknown>> {
-    return actors.shown().map(({ actor, own }) => ({
+    return puppets.shown().map(({ actor, own }) => ({
       id: actor.id,
       name: actor.name,
       peer_id: own ? peers.local : peers.remote,
@@ -110,7 +110,7 @@ export function createPuppetActions({ actors, bodies, bodyOf, players: describeP
       state: actor.state,
       ...puppetVoiceFields(voiceOf?.(actor.id, own) ?? 'silent'),
       ...(actor.agent ? { agent: true } : {}),
-      ...(own && Object.keys(actors.holding(actor.id)).length > 0 ? { holding: actors.holding(actor.id) } : {}),
+      ...(own && Object.keys(puppets.holding(actor.id)).length > 0 ? { holding: puppets.holding(actor.id) } : {}),
     }));
   }
 
@@ -131,11 +131,11 @@ export function createPuppetActions({ actors, bodies, bodyOf, players: describeP
   }
 
   function removePuppet(id: unknown): { removed: string } {
-    const actor = typeof id === 'string' ? actors.get(id) : null;
+    const actor = typeof id === 'string' ? puppets.get(id) : null;
     if (!actor) throw new WorldError('not_found', `there is no puppet ${JSON.stringify(id)} of this player's`);
     // An agent's body too: it stays away until the player asks for it with the Body button.
     bodies.dismiss(actor.id);
-    actors.remove(actor.id);
+    puppets.remove(actor.id);
     return { removed: actor.id };
   }
 
@@ -152,26 +152,26 @@ export function createPuppetActions({ actors, bodies, bodyOf, players: describeP
     const id = String(args.id);
     switch (op) {
       case 'puppet_spawn':
-        return describePuppet(actors.spawn(puppetSpec(args)));
+        return describePuppet(puppets.spawn(puppetSpec(args)));
       case 'puppet_move':
-        void actors.moveTo(id, args.pos, args.speed ?? undefined);
+        void puppets.moveTo(id, args.pos, args.speed ?? undefined);
         return true;
       case 'puppet_look':
-        return describePuppet(actors.lookAt(id, args.at));
+        return describePuppet(puppets.lookAt(id, args.at));
       case 'puppet_pose':
-        return describePuppet(actors.setPose(id, args.pos, args.rot ?? undefined));
+        return describePuppet(puppets.setPose(id, args.pos, args.rot ?? undefined));
       case 'puppet_remove':
         return removePuppet(args.id).removed;
       case 'puppet_grab':
-        return actors.grab(id, args.entity, args.hand);
+        return puppets.grab(id, args.entity, args.hand);
       case 'puppet_release':
-        return actors.release(id, args.hand, args.at);
+        return puppets.release(id, args.hand, args.at);
       case 'puppet_throw':
-        return actors.throwAt(id, args.at, args.hand, args.speed ?? undefined);
+        return puppets.throwAt(id, args.at, args.hand, args.speed ?? undefined);
       case 'puppet_reach':
-        return describePuppet(actors.reach(id, args.at, args.hand));
+        return describePuppet(puppets.reach(id, args.at, args.hand));
       case 'puppet_catch':
-        return actors.setCatch(id, args.order === null ? null : (args.order as Record<string, unknown>));
+        return puppets.setCatch(id, args.order === null ? null : (args.order as Record<string, unknown>));
       case 'puppet_sense':
         return sensePuppet(id, (args.question ?? {}) as SenseQuestion);
     }
@@ -179,33 +179,33 @@ export function createPuppetActions({ actors, bodies, bodyOf, players: describeP
 
   /** What an agent does with puppets, by the name of the op (agents/agentLink.ts `PageOps`). */
   const ops: Record<string, (args: Record<string, unknown>) => Promise<unknown>> = {
-    puppet_list: async (args) => ({ puppets: actors.list().map(describePuppet), yours: bodyOf(args) ?? null }),
-    puppet_spawn: async (args) => ({ puppet: describePuppet(actors.spawn(puppetSpec(args))) }),
+    puppet_list: async (args) => ({ puppets: puppets.list().map(describePuppet), yours: bodyOf(args) ?? null }),
+    puppet_spawn: async (args) => ({ puppet: describePuppet(puppets.spawn(puppetSpec(args))) }),
     puppet_move: async (args) => {
       const id = puppetOf(args);
-      const moved = await actors.moveTo(id, args.pos, args.speed ?? undefined);
+      const moved = await puppets.moveTo(id, args.pos, args.speed ?? undefined);
       return { id, ...moved, pos: agentPose(moved.pos, []).pos };
     },
-    puppet_look: async (args) => ({ puppet: describePuppet(actors.lookAt(puppetOf(args), lookTarget(args))) }),
+    puppet_look: async (args) => ({ puppet: describePuppet(puppets.lookAt(puppetOf(args), lookTarget(args))) }),
     puppet_remove: async (args) => removePuppet(args.id),
     puppet_grab: async (args) => {
       const id = puppetOf(args);
-      return { id, ...(await actors.grab(id, args.entity, args.hand)) };
+      return { id, ...(await puppets.grab(id, args.entity, args.hand)) };
     },
     puppet_release: async (args) => {
       const id = puppetOf(args);
-      return { id, ...(await actors.release(id, args.hand, args.at)) };
+      return { id, ...(await puppets.release(id, args.hand, args.at)) };
     },
     puppet_throw: async (args) => {
       const id = puppetOf(args);
-      const thrown = actors.throwAt(id, lookTarget(args), args.hand, args.speed ?? undefined);
+      const thrown = puppets.throwAt(id, lookTarget(args), args.hand, args.speed ?? undefined);
       return { id, ...thrown, velocity: agentPose(thrown.velocity, []).pos };
     },
-    puppet_reach: async (args) => ({ puppet: describePuppet(actors.reach(puppetOf(args), args.at, args.hand)) }),
+    puppet_reach: async (args) => ({ puppet: describePuppet(puppets.reach(puppetOf(args), args.at, args.hand)) }),
     puppet_sense: async (args) => sensePuppet(puppetOf(args), args),
     puppet_catch: async (args) => {
       const id = puppetOf(args);
-      return { id, catches: actors.setCatch(id, args.stop === true ? null : args) };
+      return { id, catches: puppets.setCatch(id, args.stop === true ? null : args) };
     },
   };
 

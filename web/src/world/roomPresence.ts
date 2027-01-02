@@ -10,7 +10,7 @@ const OVER_M = 0.25;
 
 interface Deps {
   /** Looked up at each call: the page makes its puppets after its UI. */
-  actors: () => {
+  puppets: () => {
     list(): ReadonlyArray<{ id: string }>;
     get(id: string): { pos: Vec3Tuple } | null;
     holding(id: string): Partial<Record<string, string>>;
@@ -25,16 +25,16 @@ interface Deps {
 }
 
 /** What the room's UI asks about who is where (`RoomPresence`). */
-export function roomPresence({ actors, chat, bodyOf, head, isHeld, now = Date.now }: Deps): RoomPresence {
+export function roomPresence({ puppets, chat, bodyOf, head, isHeld, now = Date.now }: Deps): RoomPresence {
   const addressed = (by: string): boolean =>
     chat().some(
       (m) => m.from === 'player' && now() - m.at_ms < ADDRESSED_MS && ((m.taken_by ?? m.agent)?.id === by || (by === HOSTED_AGENT_ID && m.convo !== undefined)),
     );
   return {
-    holds: (id) => isHeld(id) && !actors().list().some((a) => Object.values(actors().holding(a.id)).includes(id)),
+    holds: (id) => isHeld(id) && !puppets().list().some((a) => Object.values(puppets().holding(a.id)).includes(id)),
     agentSpot(by) {
       const puppet = bodyOf(by);
-      const actor = puppet === undefined ? null : actors().get(puppet);
+      const actor = puppet === undefined ? null : puppets().get(puppet);
       if (!actor || addressed(by)) return null;
       const { x, z } = head();
       if (Math.hypot(actor.pos[0] - x, actor.pos[2] - z) <= NEAR_M) return null;

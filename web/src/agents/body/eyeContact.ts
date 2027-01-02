@@ -1,9 +1,9 @@
 import type { Vec3Tuple } from '../../protocol/packets.ts';
-import type { Actors } from '../../world/puppets/actors.ts';
+import type { Puppets } from '../../world/puppets/puppets.ts';
 
 /**
  * Eye contact: while the player holds a control to speak to an agent that has a body, that body looks them in the
- * eyes, and goes back to what it did when they let go. Only then, and only its head (`Actors.setGaze`, which lays
+ * eyes, and goes back to what it did when they let go. Only then, and only its head (`Puppets.setGaze`, which lays
  * it over what the puppet is told and loses none of that).
  *
  * Nothing is kept here but which body it is, and nothing is sent: the page says every frame who is spoken to and
@@ -18,7 +18,7 @@ import type { Actors } from '../../world/puppets/actors.ts';
 export class EyeContact {
   private body: string | null = null;
 
-  constructor(private readonly actors: Pick<Actors, 'setGaze'>) {}
+  constructor(private readonly puppets: Pick<Puppets, 'setGaze'>) {}
 
   /** The body that looks at the player now, if one does. */
   get with(): string | null {
@@ -30,7 +30,7 @@ export class EyeContact {
    * the control; null when they hold none, or that agent has no body. `head`: the player's head in the room.
    */
   update(body: string | null, head: Vec3Tuple): void {
-    if (this.body !== null && this.body !== body) this.actors.setGaze(this.body, null);
-    this.body = body !== null && this.actors.setGaze(body, head) ? body : null;
+    if (this.body !== null && this.body !== body) this.puppets.setGaze(this.body, null);
+    this.body = body !== null && this.puppets.setGaze(body, head) ? body : null;
   }
 }
