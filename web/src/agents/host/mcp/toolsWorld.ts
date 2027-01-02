@@ -51,7 +51,7 @@ export const WORLD_TOOLS: readonly RoomTool[] = [
   {
     name: 'world_spawn',
     title: 'Add an entity',
-    description: 'Adds one entity world_build lacks. Fields: help_read "things".',
+    description: 'One entity world_build lacks. Fields: help_read "things".',
     annotations: CHANGES,
     inputSchema: object({ id: id('a-z, 0-9, - and _'), ...ENTITY }),
     run: { page: 'spawn', under: 'spec' },
@@ -59,7 +59,7 @@ export const WORLD_TOOLS: readonly RoomTool[] = [
   {
     name: 'world_update',
     title: 'Change an entity',
-    description: 'Moves, recolours or launches one entity. Returns it as it then is.',
+    description: 'Moves, recolours or launches one entity. Returns it.',
     annotations: CHANGES,
     inputSchema: object({ id: id(), patch: PATCH }, ['id', 'patch']),
     run: { page: 'update' },
@@ -92,7 +92,7 @@ export const WORLD_TOOLS: readonly RoomTool[] = [
   {
     name: 'world_play_sound',
     title: 'Play or stop a sound',
-    description: 'Plays the sound of an entity from its start, for both players, or stops it.',
+    description: 'Plays the sound of an entity from its start for both players, or stops it.',
     annotations: CHANGES,
     inputSchema: object({ id: id(), stop: flag() }, ['id']),
     run: { page: 'play_sound' },
@@ -108,7 +108,7 @@ export const WORLD_TOOLS: readonly RoomTool[] = [
   {
     name: 'asset_upload',
     title: 'Upload a file',
-    description: 'Brings a model (.glb), picture or sound into the room and returns its hash, for model.asset, material.texture or sound.asset, with a model\'s size in metres. Give path or data_b64 with mime. At most 4 MiB.',
+    description: 'Brings a model (.glb), picture or sound into the room and returns its hash, for model.asset, material.texture or sound.asset, with a model\'s size in metres. Give path or data_b64 with mime.',
     annotations: CHANGES,
     inputSchema: object({
       path: text('Absolute, on your player\'s computer'),
