@@ -1,8 +1,9 @@
 /** Conversations that one player lets the other read: the friend's, as windows in the room, and the telling of ours. */
-import { Group, type Scene } from 'three';
+import { Group, type Scene, type Vector3 } from 'three';
 import type { Session } from '../../app/feature.ts';
 import type { ControlMessage, ControlOf } from '../../protocol/controlMessages.ts';
 import type { ScenePanel } from '../../ui/scenePanel.ts';
+import type { UiWindow } from '../../ui/window.ts';
 import type { ChatShareSender } from './chatShare.ts';
 import type { ChatTraceSender } from './chatTraceShare.ts';
 import type { ChatWindows } from './chatWindow.ts';
@@ -19,9 +20,11 @@ export interface SharedChatsDeps {
   /** The player's own conversation windows. */
   own: Pick<ChatWindows, 'sharedNow' | 'applyScroll'>;
   onLink: (href: string, label: string) => void;
+  /** Where a window over that puppet of the friend's may be (`PuppetView.hangPanel`). */
+  over: (puppet: string, out: Vector3) => boolean;
 }
 
-export function createSharedChats({ session, scene, own, onLink }: SharedChatsDeps) {
+export function createSharedChats({ session, scene, own, onLink, over }: SharedChatsDeps) {
   /** The friend's, where they put them: what draws them is fetched with their first. */
   let theirs: FriendChatWindows | null = null;
   const group = new Group();
@@ -37,13 +40,13 @@ export function createSharedChats({ session, scene, own, onLink }: SharedChatsDe
     triedAt = performance.now();
     import('./friendChatWindows.ts').then((module) => {
       if (disposed || theirs) return;
-      theirs = new module.FriendChatWindows({ onLink });
+      theirs = new module.FriendChatWindows({ onLink, over });
       group.add(theirs.group);
       for (const msg of told.splice(0)) theirs.apply(msg, session.friendName);
       for (const msg of toldTraces.splice(0)) theirs.applyTrace(msg);
     }, (err: unknown) => console.warn('[vr-lobby] the windows of the friend are not available:', err));
   };
-  const windows: ScenePanel & { readonly group: Group; update(): void } = {
+  const windows: ScenePanel & { readonly group: Group; hanging(): Iterable<UiWindow>; update(head: Vector3): void } = {
     group,
     intersect: (origin, direction, holding) => theirs?.intersect(origin, direction, holding) ?? null,
     aim: (origin, direction) => theirs?.aim(origin, direction) ?? null,
@@ -51,8 +54,9 @@ export function createSharedChats({ session, scene, own, onLink }: SharedChatsDe
     press: () => theirs?.press() ?? false,
     release: () => theirs?.release(),
     scroll: (dy) => theirs?.scroll(dy),
-    update() {
-      if (theirs) theirs.update();
+    hanging: () => theirs?.hanging() ?? [],
+    update(head) {
+      if (theirs) theirs.update(head);
       else if (told.length > 0 || toldTraces.length > 0) fetchWindows();
     },
   };

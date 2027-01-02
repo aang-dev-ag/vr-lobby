@@ -199,8 +199,10 @@ would tell the players what it just did.
 - What a persona writes at the end of a turn in which it talked with another stays in its own panel and is not read
   aloud. To tell a player what it found out it uses `chat_say`.
 - Each conversation is kept in the browser under its id (the latest 30) and has **a panel of its own**, which scrolls
-  and which both players see. Closed, it stays hidden; **Talks with personas** in the menu of either persona's gizmo
-  shows it again.
+  and which both players see. It hangs in the middle over those who talk, clear of their own panels, turns to each
+  player from where that player stands, and moves as one joins or leaves. Put elsewhere by its gizmo it stays there;
+  closed there, it goes back between them. Closed between them, it stays hidden; **Talks with personas** in the menu of
+  either persona's gizmo shows it again.
 - The other player's personas are called "Scout (Sam's)" and are reached through their page, which keeps the
   conversation under the same id. Their page from before conversations sends and takes the lines alone.
 - With more than two, both pages keep the whole conversation, and each message (`tell`) says in `members` and `next` who is

@@ -26,6 +26,8 @@ export interface SharedScreen {
   placement: Placement;
   /** The friend can press it and type in it. */
   usable?: boolean;
+  /** It turns to whoever looks at it. */
+  turns?: boolean;
   /** A picture of a window or panel of the room: mostly still, so it takes nothing from what the screens get. */
   mirrored?: boolean;
   /** What the screen plays, for a friend who can take it. */
@@ -45,6 +47,8 @@ export interface FriendScreen {
   stream: MediaStream | null;
   /** We can press it and type in it. */
   usable?: boolean;
+  /** It turns to us. */
+  turns?: boolean;
   /** What it plays. */
   sound?: MediaStreamTrack;
   /** As their page says of `sound`; absent from one that does not say. */
@@ -322,7 +326,7 @@ export class ScreenChannel {
       const soundSender = this.soundSenders.get(s.id);
       const soundMid = soundSender && pc.getTransceivers().find((t) => t.sender === soundSender)?.mid;
       const sound = soundMid ? { sound_mid: soundMid, ...(s.soundClean === undefined ? {} : { sound_clean: s.soundClean }) } : {};
-      const extra = { ...(s.usable ? { usable: true } : {}), ...sound };
+      const extra = { ...(s.usable ? { usable: true } : {}), ...(s.turns ? { turns: true } : {}), ...sound };
       return [{ id: s.id, mid, label: s.label.slice(0, 128), width: s.width, height: s.height, pos, yaw, pitch, size, ...extra }];
     });
     // A friend whose word on theirs is not known is asked for it: this page may be new, as after a live update.
@@ -385,6 +389,7 @@ export class ScreenChannel {
         placement: { pos: s.pos, yaw: s.yaw, pitch: s.pitch, size: s.size },
         stream: this.tracks.get(s.mid)?.stream ?? null,
         ...(s.usable === true ? { usable: true } : {}),
+        ...(s.turns === true ? { turns: true } : {}),
       }));
     } else if (this.friendState) {
       const live = [...this.tracks.values()].find((t) => t.track.readyState === 'live');

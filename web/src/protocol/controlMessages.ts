@@ -97,6 +97,8 @@ const screen = z.object({
   ...standing,
   /** A panel its receiver may press and type in (`panel_input`). Older builds ignore it and only look. */
   usable: maybe(z.boolean()),
+  /** It turns to whoever looks at it, each from where they stand. Older builds ignore it and show it turned as `yaw` and `pitch` say. */
+  turns: maybe(z.boolean()),
   /**
    * The `mid` of the audio section with the screen's sound. Sent only to a receiver that said `screen_sound`
    * in `peer_info`: a build without it would take the section for the voice.
@@ -225,6 +227,8 @@ const chatLine = z.object({
 });
 export type ChatWindowLine = z.infer<typeof chatLine>;
 
+/** What a puppet can be called (`WORLD_ID_PATTERN` in world/wire/limits.ts). */
+const PUPPET_ID = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 const chatKey = matching(CHAT_WINDOW_KEY);
 
 /**
@@ -258,6 +262,11 @@ const chatShown = z.object({
   status: maybe(textUpTo(120)),
   /** Whether the owner enabled shared scrolling on this window (off by default). */
   shared_scroll: maybe(z.boolean()),
+  /**
+   * The sender's puppet whose head it hangs over: it goes with that and turns to each viewer. Older builds ignore it
+   * and show it at `pos`, turned by `yaw`.
+   */
+  over: maybe(matching(PUPPET_ID)),
 });
 /** It is taken away. */
 const chatGone = z.object({ type: z.literal('chat_window'), peer_id: peerId, key: chatKey, open: z.literal(false) });

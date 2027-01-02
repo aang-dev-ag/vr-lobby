@@ -5,7 +5,7 @@ import type { UiContent } from './elements.ts';
 import { windowMovable, type Movable } from './movable.ts';
 import type { Measure } from './text.ts';
 import type { VideoOptions } from './videoPlayer.ts';
-import { UiWindow, type Anchor, type UiWindowOptions } from './window.ts';
+import { UiWindow, type Anchor, type Billboard, type UiWindowOptions } from './window.ts';
 import { onRoom, roomNow } from '../shared/roomNow.ts';
 
 /**
@@ -29,8 +29,8 @@ export interface ShowOptions {
   place?: Place;
   /** Stands above a thing and goes with it. */
   anchor?: Anchor;
-  /** Turn to face each viewer every frame. Default false: windows stay fixed (following an anchor's yaw when given). */
-  billboard?: boolean;
+  /** Turn to face each viewer every frame. Default false: windows stay fixed (following an anchor's yaw when given). `tilt`: see `Billboard`. */
+  billboard?: Billboard;
   /** Whether the friend sees it while its player has said nothing about that; left out: as it was, at first not. */
   shared?: boolean;
   /** It shows something of this player's that it did not before: their press to share it no longer counts. */
@@ -39,6 +39,15 @@ export interface ShowOptions {
   onClose?: () => void;
   /** The player pressed the background or bar where there is no control. */
   onSelect?: () => void;
+}
+
+/** Where the windows of a set belong. */
+export interface WindowHome {
+  /** What its gizmo's menu calls going back. */
+  label: string;
+  /** It was put elsewhere, and can go back. */
+  away(id: string): boolean;
+  back(id: string): void;
 }
 
 interface Open {
@@ -64,8 +73,9 @@ export class UiWindows implements ScenePanel {
     /**
      * For sets that stay with the player: their own questions, pickers and settings, with a size of their own
      * where one is given. `approval` for a question only they may answer. `forBoth`: they can be shared after all.
+     * `home`: one the player put elsewhere goes back there when they close it.
      */
-    private readonly own?: { frame?: 'approval'; widthPx?: number; viewPx?: number; fixedHeight?: boolean; metresPerPx?: number; stickToEnd?: boolean; forBoth?: true; resizable?: 'scale' | 'reflow' | false; limits?: NonNullable<UiWindowOptions['limits']> },
+    private readonly own?: { frame?: 'approval'; widthPx?: number; viewPx?: number; fixedHeight?: boolean; metresPerPx?: number; stickToEnd?: boolean; forBoth?: true; resizable?: 'scale' | 'reflow' | false; limits?: NonNullable<UiWindowOptions['limits']>; home?: WindowHome },
     private readonly onLink?: (href: string, label: string) => void,
     private readonly guestWaits?: () => boolean,
     /** The player put the window of this id down elsewhere. */
@@ -116,7 +126,11 @@ export class UiWindows implements ScenePanel {
       title: () => window.title,
       sharing: { shared: () => window.shared, set: (on) => window.share(on) },
       private: this.own !== undefined && !this.own.forBoth,
-      options: () => [{ kind: 'button', id: 'close', label: 'Close', style: 'danger', press: () => this.close(id, true) }],
+      options: () => {
+        const home = this.own?.home;
+        const press = (): void => void this.close(id, true);
+        return [home?.away(id) ? { kind: 'button', id: 'close', label: home.label, closes: true, press } : { kind: 'button', id: 'close', label: 'Close', style: 'danger', press }];
+      },
       ...(this.onMoved ? { moved: () => this.onMoved?.(id) } : {}),
     });
   }
@@ -192,13 +206,13 @@ export class UiWindows implements ScenePanel {
     this.head.copy(options.head);
     if (options.anchor) {
       entry.turn = null;
-      entry.window.follow(options.anchor, options.head, options.billboard === true);
+      entry.window.follow(options.anchor, options.head, options.billboard ?? false);
     } else if (fresh || options.place) {
       const taken = new Set(this.here().filter((o) => o !== entry).map((o) => o.turn));
       entry.turn = options.place ? TURNS[options.place] : (FREE.find((t) => !taken.has(t)) ?? 0);
       // A tall window hangs no lower than clear of what stands on the game table.
       // An approval is drawn over everything, so it goes where it is asked for and dodges nothing.
-      entry.window.openIn(options.head, options.forward, entry.turn, { dodge: this.own?.frame !== 'approval', billboard: options.billboard === true });
+      entry.window.openIn(options.head, options.forward, entry.turn, { dodge: this.own?.frame !== 'approval', billboard: options.billboard ?? false });
     } else if (options.billboard !== undefined) {
       entry.window.setBillboard(options.billboard, options.head);
     }
@@ -206,9 +220,23 @@ export class UiWindows implements ScenePanel {
     return true;
   }
 
+  /** The window itself, for how large it is and where it stands. */
+  get(id: string): UiWindow | undefined {
+    return this.open.get(id)?.window;
+  }
+
+  /** Whether it goes with the thing it belongs to; not once the player put it elsewhere. */
+  follows(id: string): boolean {
+    return this.open.get(id)?.window.follows === true;
+  }
+
   close(id: string, byPlayer = false): boolean {
     const entry = this.open.get(id);
     if (!entry) return false;
+    if (byPlayer && this.own?.home?.away(id)) {
+      this.own.home.back(id);
+      return false;
+    }
     this.stack.release();
     this.stack.clearAim();
     this.open.delete(id);

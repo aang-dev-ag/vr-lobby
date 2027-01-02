@@ -54,6 +54,18 @@ describe('SharedElements', () => {
     expect(made[0]!.dispose).toHaveBeenCalled();
   });
 
+  it('does not tell of each turn of one that turns to every viewer, which the friend’s page turns itself', () => {
+    let yaw = 0;
+    const turning: Shareable = { ...element({ shared: true }).shareable, shared: true, turns: true, placement: () => ({ pos: [0, 2, 0], yaw, pitch: 0, size: 1 }) };
+    const shared = new SharedElements(() => [turning], () => true, mirrors().of);
+    expect(shared.update(0)).toBe(true);
+    expect(shared.screens[0]!.turns).toBe(true);
+    yaw = 0.1;
+    expect(shared.update(1000)).toBe(false);
+    yaw = 1;
+    expect(shared.update(2000)).toBe(true);
+  });
+
   it('tells of a move at most every 100 ms, and repaints when the picture changed', () => {
     const { state, shareable } = element({ shared: true });
     const { made, of } = mirrors();

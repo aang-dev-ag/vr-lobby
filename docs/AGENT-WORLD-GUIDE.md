@@ -96,7 +96,7 @@ the caption.
 **The conversation.** Above the request box is everything you asked and everything your agents answered, newest at the
 bottom. Next to each of your requests it says where it is: *waiting to be picked up*, *received by Agent 1*, or *not
 delivered*. In VR, each agent has its own: walk up to its puppet and touch the icon over it, or press **Call agent** on the
-wrist menu. The window stands beside the puppet until you close it. The page keeps the latest 1000
+wrist menu. The window hangs over the puppet's head until you close it or put it elsewhere. The page keeps the latest 1000
 lines in the browser, so they are still there after you reload the page.
 
 **More than one agent.** Every agent session that joins the bridge is listed under **To**, next to the request box, as

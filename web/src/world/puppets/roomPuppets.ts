@@ -1,3 +1,4 @@
+import type { Vector3 } from 'three';
 /**
  * The puppets in the room (docs/EMBODIED-AGENTS.md): heads with hands that agents and scripts move and see from.
  * Every agent the player can talk to has one that is its body, with a voice that comes from there. A puppet knows
@@ -14,6 +15,7 @@ import { element } from '../../ui/dom.ts';
 import type { createOwnerQuestions } from '../../approval/ownerQuestions.ts';
 import { Puppets } from './puppets.ts';
 import { PuppetView } from './puppetView.ts';
+import { puppetOfWho, type Who } from './who.ts';
 import {
   AgentBodies,
   bodyOfCaller,
@@ -301,6 +303,11 @@ export function createRoomPuppets(deps: RoomPuppetsDeps, handed: PuppetsHandoff 
     eyeContact,
     bodyOf,
     talkChoice,
+    /** The panel of a talk hangs over this one too (`PuppetView.hangPanel`). */
+    hangPanel(who: Who, out: Vector3): boolean {
+      const found = puppetOfWho(who, puppets, (convo) => bodies.bodyOf(convo));
+      return found !== null && view.hangPanel(found.actor.id, found.own, out);
+    },
     /** Which puppet an op is about; throws when it is not the caller's to move. */
     puppetOf: actions.puppetOf,
     describeShown: actions.describeShown,

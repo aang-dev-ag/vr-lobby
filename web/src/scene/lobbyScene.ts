@@ -667,6 +667,7 @@ export class LobbyScene {
       this.holds.moved = this.screens.layersDirty = false;
       this.xr.configureUnderlayLayers(this.xr.session);
     }
+    this.screens.face(this.getListenerPose().pos);
     this.screens.update(this.renderer, xrFrame ?? null, this.xr.binding);
 
     this.callbacks.onFrame(dtSec, timeMs, xrFrame ?? null, this.xr.binding);

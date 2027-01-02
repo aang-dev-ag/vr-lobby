@@ -64,7 +64,7 @@ export interface AgentWindowsOptions {
   link(): AgentLink;
   on(): boolean;
   puppets: Pick<Puppets, 'get' | 'has' | 'moveTo' | 'lookAt' | 'setPose' | 'remove'>;
-  view(): Pick<PuppetView, 'signPoint'>;
+  view(): Pick<PuppetView, 'signPoint' | 'hangPanel'>;
   bodies(): Pick<AgentBodies, 'bodyOf' | 'keyOf' | 'entries' | 'recall' | 'dismiss' | 'bring'>;
   /** Opens or puts away the menu of a gizmo (place/arranger.ts), by its key. */
   toggleMenu(key: string): void;
@@ -134,7 +134,10 @@ export class AgentWindows {
         if (convo !== undefined) this.o.personas?.refreshFor(convo);
       },
       ...(o.onLink ? { onLink: (href, label) => o.onLink?.(href, label) } : {}),
-    }, o.kept?.store);
+    }, o.kept?.store, {
+      puppetOf: (key) => o.bodies().bodyOf(key),
+      over: (puppet, out) => o.view().hangPanel(puppet, true, out),
+    });
     // An agent that is deleted takes its window's place along, as its body's goes (bodyPlaces.ts).
     if (o.kept) onForgottenHomes((homes) => this.windows.forget(homes));
   }
@@ -319,7 +322,7 @@ export class AgentWindows {
 
   // --- The windows.
 
-  /** A window for each agent that can be talked to, to open beside its body. */
+  /** A window for each agent that can be talked to, to open over its body. */
   private views(): ChatWindowView[] {
     const link = this.o.link();
     const all = link.sessions;
@@ -358,21 +361,21 @@ export class AgentWindows {
     this.windows.set(this.views());
   }
 
-  /** Where the body of an agent is, for its window to stand beside. */
+  /** Where the body of an agent is, for its panel to open toward. */
   private anchorOf = (key: string): THREE.Vector3 | null => {
     const puppet = this.o.bodies().bodyOf(key);
     const actor = puppet === undefined ? null : this.o.puppets.get(puppet);
     return actor ? new THREE.Vector3(...actor.pos) : null;
   };
 
-  /** Opens the window of an agent beside its body; one that has no body has it in front of the player. */
+  /** Opens the window of an agent over its body's head; one that has no body has it in front of the player. */
   open(key: string): void {
     this.refresh();
     const { pos, forward } = this.o.scene.getListenerPose();
-    this.windows.open(key, { head: pos, forward, anchor: this.anchorOf(key) });
+    this.windows.open(key, { head: pos, forward });
   }
 
-  /** The body was pressed with the pointer: it is the one talked to, and its conversation opens beside it. */
+  /** The body was pressed with the pointer: it is the one talked to, and its conversation opens over it. */
   pressBody(puppet: string): boolean {
     const key = this.o.bodies().keyOf(puppet);
     if (key === undefined || !this.o.talkTo(key)) return false;
@@ -383,8 +386,8 @@ export class AgentWindows {
   // --- Calling a body over.
 
   /**
-   * Calls the body of an agent ('' for the one talked to) a step in front of the player. Its window stays where it
-   * is, unless `open` asks for it to come to stand beside the body there.
+   * Calls the body of an agent ('' for the one talked to) a step in front of the player. One put elsewhere
+   * stays there, unless `open` asks for it to come back over the body.
    */
   callBody(agentKey: string, open = false): void {
     const key = agentKey || this.o.talkKey() || '';
@@ -405,9 +408,9 @@ export class AgentWindows {
     }, () => undefined);
   }
 
-  /** Its window comes to stand beside the body. */
+  /** Its window comes to hang over the body. */
   private reopen(key: string): void {
-    this.windows.close(key);
+    this.windows.putAway(key);
     this.open(key);
   }
 
@@ -508,7 +511,7 @@ export class AgentWindows {
       ...(paused ? { paused: true } : {}),
       ...(control === 'stop' ? { stop: () => this.stopAgent(key) } : {}),
       ...(control === 'resume' ? { resume: () => this.resumeAgent(key) } : {}),
-      conversation: { open: shows, toggle: () => (shows ? this.windows.close(key) : this.open(key)) },
+      conversation: { open: shows, toggle: () => (shows ? this.windows.putAway(key) : this.open(key)) },
       ...(convo !== undefined && this.o.talks ? { talks: this.o.talks(convo) } : {}),
       callHere: () => this.callBody(key),
       ...(hosted && link.hostedAgent
@@ -531,6 +534,7 @@ export class AgentWindows {
   /** Takes the body of this conversation or program out of the room. */
   putAway(key: string): void {
     this.o.link().putAway?.(key);
+    this.windows.bodyGone(key);
     const body = this.o.bodies().bodyOf(key);
     if (body === undefined) return;
     this.o.bodies().dismiss(body);
@@ -570,7 +574,7 @@ export class AgentWindows {
     }
     const now = performance.now();
     if (this.stale && now - this.refreshedMs > 200) this.refresh();
-    this.windows.update();
+    this.windows.update(this.o.scene.getListenerPose().pos);
     this.arrive(now);
   }
 

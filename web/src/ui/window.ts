@@ -36,10 +36,6 @@ export const MIN_SCALE = 0.5;
 export const MAX_SCALE = 1.8;
 /** Between the top of a thing and the window that belongs to it. */
 const ANCHOR_GAP_M = 0.08;
-/** A window beside a body: its near edge this far from it, and this much nearer the player. */
-const BESIDE_M = 0.22;
-const NEARER_M = 0.1;
-const BESIDE_BELOW_EYES_M = 0.12;
 /** A window that reflows is as wide and tall as these allow, unless it says otherwise. */
 const LIMITS = { width: [560, 1600], view: [200, 1400] } as const;
 /** And one with HTML in it, which may be a low strip or a wide board. */
@@ -57,6 +53,14 @@ export type WindowPart = 'close' | 'bar' | 'resize' | 'body' | 'scroll' | `bar:$
  * in radians about +Y) unless billboarding is enabled; `true` keeps the facing it opened with.
  */
 export type Anchor = (out: THREE.Vector3) => boolean | number;
+
+/**
+ * Whether it turns to whoever looks at it, every frame: `true` about the vertical only, so that it stays upright;
+ * `tilt` also leans down to them, for one that hangs over their eyes.
+ */
+export type Billboard = boolean | 'tilt';
+/** It leans no further than this (the tangent of the angle), also for somebody right under it. */
+const MAX_LEAN = 1;
 
 export interface UiWindowOptions {
   /** Whether the friend can scroll this window together with its owner (default false). */
@@ -146,7 +150,9 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   private sizing = false;
   private carried = false;
   private anchor: Anchor | null = null;
-  private billboard = false;
+  private billboard: Billboard = false;
+  /** What it followed as it was taken, for a press of its gizmo that does not move it. */
+  private taken: { anchor: Anchor | null; billboard: Billboard } | null = null;
   private anchorFaced = false;
   /** Where it was put, it hangs no lower than this when it grows, as when a picture has arrived. */
   private floor = -Infinity;
@@ -508,6 +514,7 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
 
   /** Taken by its gizmo: it no longer follows a thing, and stays in the hand while its body moves. */
   take(): void {
+    this.taken = { anchor: this.anchor, billboard: this.billboard };
     this.anchor = null;
     this.billboard = false;
     this.anchorFaced = false;
@@ -516,14 +523,19 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
     this.dirty = true;
   }
 
-  /** Let go of. */
-  putDown(): void {
+  /** Let go of. Where it was not `moved`, it goes on following and turning as before. */
+  putDown(moved = true): void {
     this.carried = false;
+    if (!moved && this.taken) {
+      this.anchor = this.taken.anchor;
+      this.billboard = this.taken.billboard;
+    }
+    this.taken = null;
     this.dirty = true;
   }
 
   /** Puts its middle at `at`, facing `head`; it stands upright. It no longer follows a thing. */
-  placeAt(at: THREE.Vector3, head: THREE.Vector3, floor = -Infinity, billboard = false): void {
+  placeAt(at: THREE.Vector3, head: THREE.Vector3, floor = -Infinity, billboard: Billboard = false): void {
     this.anchor = null;
     this.billboard = billboard;
     this.anchorFaced = false;
@@ -536,7 +548,7 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
    * Opens it in front of the player, `turn` radians to their right of `forward`, where nothing else
    * stands: its middle `below` the eyes, and no part of it lower than `lowest` below them.
    */
-  openIn(head: THREE.Vector3, forward: THREE.Vector3, turn: number, { distance = 1.15, below = 0.1, lowest = 0.4, dodge = true, billboard = false } = {}): void {
+  openIn(head: THREE.Vector3, forward: THREE.Vector3, turn: number, { distance = 1.15, below = 0.1, lowest = 0.4, dodge = true, billboard = false as Billboard } = {}): void {
     const flat = Math.hypot(forward.x, forward.z);
     const x = flat > 1e-3 ? forward.x / flat : 0;
     const z = flat > 1e-3 ? forward.z / flat : -1;
@@ -559,13 +571,31 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   }
 
   /** Turns the window to face the viewer every frame when `on`, or leaves it fixed where it is. */
-  setBillboard(on: boolean, head?: THREE.Vector3): void {
+  setBillboard(on: Billboard, head?: THREE.Vector3): void {
     this.billboard = on;
-    if (on && head) this.group.lookAt(head.x, this.group.position.y, head.z);
+    if (on && head) this.turnTo(head);
+  }
+
+  /** It belongs to a thing and goes with it: the player has not put it elsewhere. */
+  get follows(): boolean {
+    return (this.taken ? this.taken.anchor : this.anchor) !== null;
+  }
+
+  /** It turns to each viewer, so that the friend's copy has to turn to them. */
+  get turns(): boolean {
+    return this.billboard !== false;
+  }
+
+  private turnTo(head: THREE.Vector3): void {
+    const { position } = this.group;
+    const away = Math.hypot(head.x - position.x, head.z - position.z);
+    if (away < 1e-3) return;
+    const lean = this.billboard === 'tilt' ? Math.min(MAX_LEAN * away, Math.max(-MAX_LEAN * away, head.y - position.y)) : 0;
+    this.group.lookAt(head.x, position.y + lean, head.z);
   }
 
   /** Stands above a thing and goes with it, until the player moves it. */
-  follow(anchor: Anchor, head: THREE.Vector3, billboard = false): void {
+  follow(anchor: Anchor, head: THREE.Vector3, billboard: Billboard = false): void {
     this.anchor = anchor;
     this.billboard = billboard;
     this.anchorFaced = false;
@@ -575,10 +605,14 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   private track(head: THREE.Vector3): void {
     if (!this.anchor) return;
     const found = this.anchor(this.at);
-    if (found === false) return;
+    if (found === false) {
+      // Its thing is gone: it stays where it is, and still turns.
+      if (this.billboard) this.turnTo(head);
+      return;
+    }
     this.group.position.set(this.at.x, this.at.y + ANCHOR_GAP_M + this.surface.size.h / 2, this.at.z);
     if (this.billboard) {
-      this.group.lookAt(head.x, this.group.position.y, head.z);
+      this.turnTo(head);
     } else if (typeof found === 'number' && Number.isFinite(found)) {
       this.group.rotation.set(0, found, 0);
       this.anchorFaced = true;
@@ -586,22 +620,6 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
       this.group.lookAt(head.x, this.group.position.y, head.z);
       this.anchorFaced = true;
     }
-  }
-
-  /**
-   * Beside the body at `body`, turned to the player, on the side away from `taken`. It stays there, also when
-   * the body moves on.
-   */
-  beside(body: THREE.Vector3, head: THREE.Vector3, taken: ReadonlyArray<THREE.Vector3> = []): void {
-    const dx = body.x - head.x;
-    const dz = body.z - head.z;
-    const len = Math.hypot(dx, dz) || 1;
-    const half = this.widthM / 2;
-    const y = head.y - BESIDE_BELOW_EYES_M;
-    const side = (s: 1 | -1): THREE.Vector3 =>
-      new THREE.Vector3(body.x - (dz / len) * s * (half + BESIDE_M) - (dx / len) * NEARER_M, y, body.z + (dx / len) * s * (half + BESIDE_M) - (dz / len) * NEARER_M);
-    const right = side(1);
-    this.placeAt(taken.some((p) => Math.hypot(p.x - right.x, p.z - right.z) < half) ? side(-1) : right, head);
   }
 
   /**
@@ -638,7 +656,7 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   update(head: THREE.Vector3): void {
     if (!this.carried && !this.sizing) {
       if (this.anchor) this.track(head);
-      else if (this.billboard) this.group.lookAt(head.x, this.group.position.y, head.z);
+      else if (this.billboard) this.turnTo(head);
     }
     this.videos.tick();
     this.videos.group.visible = !this.ask;

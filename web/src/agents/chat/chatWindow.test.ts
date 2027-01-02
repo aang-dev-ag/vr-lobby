@@ -229,6 +229,62 @@ describe('chat windows', () => {
     expect([windows.isOpen('c1'), windows.visible, windows.group.visible, windows.movables()]).toEqual([false, false, false, []]);
   });
 
+  it('hangs over its agent’s head and turns to the player until it is put elsewhere, where closing it puts it back', () => {
+    const at = new THREE.Vector3(1, 1.9, -2);
+    let there = true;
+    const disk = { text: '', read: () => disk.text, write: (text: string) => void (disk.text = text) };
+    const page = () => {
+      const made = new ChatWindows({ onSelect: () => undefined }, disk, { puppetOf: () => (there ? 'ai-1' : undefined), over: (_, out) => (out.copy(at), true) });
+      made.set([view({ home: '0|ada' })]);
+      return made;
+    };
+    const windows = page();
+    windows.open('c1', place());
+    const look = (x: number) => (windows.update(new THREE.Vector3(x, 1.6, 0)), windows.poseOf('c1')!);
+    expect([look(1).pos[0], look(1).pos[2]]).toEqual([1, -2]);
+    expect(look(1).pos[1]).toBeGreaterThan(1.9);
+    expect(look(3).yaw).toBeCloseTo(Math.PI / 4);
+    at.x = 0;
+    expect(look(0).pos[0]).toBe(0);
+    expect(windows.sharedNow()[0]!.over).toBe('ai-1');
+
+    const [movable] = windows.movables();
+    movable!.grab!();
+    movable!.moveTo(new THREE.Vector3(2, 1.2, 2), 0.5);
+    movable!.drop!();
+    expect(look(0)).toMatchObject({ pos: [2, 1.2, 2] });
+    expect(windows.sharedNow()[0]!.over).toBeUndefined();
+    // So it is after a reload too.
+    const after = page();
+    after.update(new THREE.Vector3(0, 1.6, 0));
+    expect(after.poseOf('c1')!.pos).toEqual([2, 1.2, 2]);
+
+    windows.close('c1');
+    expect([windows.isOpen('c1'), look(0).pos[0], look(0).pos[2]]).toEqual([true, 0, -2]);
+    windows.close('c1');
+    expect(windows.isOpen('c1')).toBe(false);
+
+    windows.open('c1', place());
+    there = false;
+    windows.bodyGone('c1');
+    expect(windows.isOpen('c1')).toBe(false);
+  });
+
+  it('hangs the friend’s over their agent’s head, turned to this player', () => {
+    const friend = new FriendChatWindows({ over: (puppet, out) => (out.set(0, 1.9, -2), puppet === 'ai-7') });
+    const told = { type: 'chat_window' as const, peer_id: 1, key: 'c1', open: true as const, title: 'Lamp', pos: [0, 2, -2] as [number, number, number], yaw: 3, lines: [] };
+    const turnFor = (x: number): number => {
+      friend.update(new THREE.Vector3(x, 1.6, 0));
+      const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(friend.group.children[0]!.quaternion);
+      return Math.atan2(normal.x, normal.z);
+    };
+    friend.apply({ ...told, over: 'ai-7' }, 'Abe');
+    expect([turnFor(2), turnFor(-2)].map((n) => Math.round(n * 100) / 100)).toEqual([0.79, -0.79]);
+    // Put elsewhere by its owner, it stands as they turned it; so does one of a page from before.
+    friend.apply(told, 'Abe');
+    expect(turnFor(2)).toBeCloseTo(3);
+  });
+
   it('shows what the other player shares, supports independent or shared scrolling, N-1 payloads, and streamed traces', () => {
     const friend = new FriendChatWindows();
     const lines = long.map((m) => ({ agent: true, who: 'Claude', text: m.text, id: m.id }));

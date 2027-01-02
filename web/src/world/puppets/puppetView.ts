@@ -72,6 +72,8 @@ interface Figure {
   hands: THREE.Mesh[];
   /** Where its gizmo stands: above the name and what it says. */
   signAt: THREE.Vector3;
+  /** A panel with what it says and does hangs over it: nothing but the name stands between. */
+  paneled: boolean;
   /** The puppet's id among its side's, and whether that side is this player's. */
   id: string;
   own: boolean;
@@ -149,8 +151,12 @@ export class PuppetView implements ScenePanel {
       this.mark(figure, actor.busy === true && !figure.said);
       handsOf(actor).forEach((at, i) => figure.hands[i].position.fromArray(at));
       let y = actor.pos[1] + NAME_GAP_M;
+      const { paneled } = figure;
+      figure.paneled = false;
       for (const tag of [figure.namePlate, figure.said?.tag, figure.busy]) {
         if (!tag?.height) continue;
+        tag.mesh.visible = !paneled || tag === figure.namePlate;
+        if (!tag.mesh.visible) continue;
         tag.mesh.position.set(actor.pos[0], y + tag.height / 2, actor.pos[2]);
         tag.face(viewer);
         y += tag.height + 0.02;
@@ -214,6 +220,19 @@ export class PuppetView implements ScenePanel {
   signPoint(id: string): [number, number, number] | null {
     const at = this.figures.get(`own:${id}`)?.signAt;
     return at ? [at.x, at.y, at.z] : null;
+  }
+
+  /**
+   * A panel with what this puppet says hangs over it now (ask once a frame for as long as it does): writes where its
+   * lower edge may be into `out`, clear of the name and the gizmo. False when the puppet is not drawn.
+   */
+  hangPanel(id: string, own: boolean, out: THREE.Vector3): boolean {
+    const figure = this.figures.get(figureKey({ id, own }));
+    if (!figure) return false;
+    figure.paneled = true;
+    const { x, y, z } = figure.group.position;
+    out.set(x, y + NAME_GAP_M + (figure.namePlate?.height ?? 0) + SIGN_GAP_M, z);
+    return true;
   }
 
   /** What a puppet says, over its head for a while: this player's, or one of the friend's (`theirs`). False when it is not drawn. */
@@ -345,7 +364,7 @@ export class PuppetView implements ScenePanel {
       if (!agent) hand.scale.setScalar(0.75);
       this.group.add(hand);
     }
-    const figure: Figure = { group, eyes, shell, name: '', namePlate: null, said: null, busy: null, pause: null, pauseAt: null, hands, signAt: new THREE.Vector3(), id: actor.id, own, agent, color: actor.color };
+    const figure: Figure = { group, eyes, shell, name: '', namePlate: null, said: null, busy: null, pause: null, pauseAt: null, hands, signAt: new THREE.Vector3(), paneled: false, id: actor.id, own, agent, color: actor.color };
     this.figures.set(id, figure);
     this.group.add(group);
     return figure;

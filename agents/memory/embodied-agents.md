@@ -173,6 +173,10 @@ the code unless it says otherwise.
   The page keeps what it needs to open a conversation again (`web/src/agents/host/acp/records.ts`). Puppets
   that are nobody's body are still only in page memory. Seen in headless Chromium with the legacy bridge and
   its mock agent, 2026-12-29; not on the headset.
+- **Windows hang over heads (the owner's decision, 2027-01-02)**: a conversation's window over its agent, a talk's between those
+  who talk (`agents/talks/panels.ts`). `PuppetView.hangPanel` gives the place and hides the speech bubble for that frame, so the
+  windows are updated before `puppetView.update`. Each page turns them to its own player: `over` in `chat_window`, `turns` in `screens`.
+  A kept window without `moved` hangs, also one kept by an earlier build. Seen in a headless browser, not on a headset.
 - **A body owns its conversation window (2026-12-29)**: `agents/body/agentWindows.ts` ties icon, touch (`bodyTouch.ts`), the
   window (`chatWindow.ts`, `chatWindowImpl.ts`; keyed like `AgentBodies`: `c1`, `a1`, `acp`), traces and the panel to a body; `main.ts` only
   wires it. The friend's page accepts only `c1`-style or empty window keys (`CHAT_WINDOW_KEY`), so `sharedKey` maps the

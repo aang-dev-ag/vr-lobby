@@ -51,6 +51,8 @@ export interface SharedWindow {
   title: string;
   status?: string;
   sharedScroll?: boolean;
+  /** Its owner's puppet whose head it hangs over. */
+  over?: string;
   pos: [number, number, number];
   yaw: number;
   chat: readonly ChatMessage[];
