@@ -47,6 +47,12 @@ describe('text to speech', () => {
     ]);
   });
 
+  it('spells for the voice the words it would say wrong', async () => {
+    const fake = fakeTransport({ request: () => ({ ok: true, status: 200, body_b64: WAV }) });
+    await speaker(fake.transport, openai).speak('GUPPI reads JSON');
+    expect(fake.requests.map(sentBody)).toMatchObject([{ input: 'Guppy reads Jason' }]);
+  });
+
   it('wraps the sound of a Wyoming server in a WAV', async () => {
     const fake = fakeTransport({
       stream: (stream) => {

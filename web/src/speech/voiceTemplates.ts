@@ -10,6 +10,7 @@ import type { VoiceTemplateAccess, VoiceTemplateSaved, VoiceTemplateTarget } fro
 import { ttsSources } from './sources.ts';
 import type { MinimalBridgePrefs, MinimalTransport } from '../minimalBridge/contracts.ts';
 import { fromBase64, toBase64 } from '../shared/bytes.ts';
+import { pronounce } from './pronounce.ts';
 import { checkedSound } from './ttsClient.ts';
 import { isObject } from '../shared/json.ts';
 
@@ -141,7 +142,7 @@ export function createVoiceTemplates(opts: VoiceTemplatesOptions): VoiceTemplate
     },
 
     async sample(targetId, voice, text): Promise<Uint8Array> {
-      const body = encoder.encode(JSON.stringify({ input: text, voice, response_format: 'wav' }));
+      const body = encoder.encode(JSON.stringify({ input: pronounce(text), voice, response_format: 'wav' }));
       const response = await opts.transport.request<'http.request'>({
         type: 'http.request',
         id: targetId,
