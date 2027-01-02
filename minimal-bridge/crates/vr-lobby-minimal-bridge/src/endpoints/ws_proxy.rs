@@ -13,7 +13,7 @@ use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async_with_config};
 
 use super::secret::{SecretLookup, present, secret_header};
-use super::{CONNECT_TIMEOUT, StreamGuard, StreamRequest, bad_url, target_url};
+use super::{CONNECT_TIMEOUT, StreamGuard, StreamRequest, bad_url, target_url, unreachable};
 use crate::contracts::{EndpointAuth, EndpointConfig, Refusal, StreamTarget};
 use crate::security::TOKEN_PROTOCOL;
 
@@ -78,7 +78,7 @@ pub(super) async fn connect(
             upstream: Box::new(upstream),
             guard,
         })),
-        _ => Err(Refusal::new("failed", "could not connect to the endpoint")),
+        _ => Err(unreachable()),
     }
 }
 

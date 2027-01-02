@@ -45,16 +45,15 @@ struct Outcome {
     error: Option<String>,
 }
 
-/// A request that is wrong is refused; a run that goes wrong is answered with `ok: false`. `started`
-/// is given the process tree, so that it can be ended from outside.
+/// A request that is wrong is refused; a run that goes wrong is answered with `ok: false`. Dropping
+/// the future ends the program.
 pub async fn run(
     req_id: u32,
     exe: &ExecutableConfig,
     request: Request,
     secrets: Arc<dyn SecretResolver>,
-    started: impl FnOnce(Arc<Tree>),
 ) -> Result<BridgeFrame, Refusal> {
-    let outcome = carry_out(exe, request, secrets, started).await?;
+    let outcome = carry_out(exe, request, secrets).await?;
     let encode = |bytes: Vec<u8>| (!bytes.is_empty()).then(|| BASE64.encode(bytes));
     Ok(BridgeFrame::ExecResult {
         req_id,
@@ -88,7 +87,6 @@ async fn carry_out(
     exe: &ExecutableConfig,
     request: Request,
     secrets: Arc<dyn SecretResolver>,
-    started: impl FnOnce(Arc<Tree>),
 ) -> Result<Outcome, Refusal> {
     let input = decode("input_file_b64", request.input_file_b64)?;
     let stdin = decode("stdin_b64", request.stdin_b64)?;
@@ -125,7 +123,7 @@ async fn carry_out(
     .map_err(|_| Refusal::new("failed", "the program could not be prepared"))??;
     let limit = request.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS);
     let limit = Duration::from_millis(limit.min(MAX_TIMEOUT_MS).into());
-    let mut outcome = execute(command, stdin, limit, started).await?;
+    let mut outcome = execute(command, stdin, limit).await?;
     if uses_file && outcome.error.is_none() {
         collect_file(&path, input.as_deref(), &mut outcome).await;
     }
@@ -171,15 +169,13 @@ async fn execute(
     mut command: Command,
     stdin: Option<Vec<u8>>,
     limit: Duration,
-    started: impl FnOnce(Arc<Tree>),
 ) -> Result<Outcome, Refusal> {
     command.stdin(match stdin {
         Some(_) => std::process::Stdio::piped(),
         None => std::process::Stdio::null(),
     });
     let mut child = command.spawn().map_err(launch::spawn_error)?;
-    let tree = Arc::new(Tree::of(&child));
-    started(tree.clone());
+    let tree = Tree::of(&child);
     let input = child.stdin.take();
     let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
         return Err(Refusal::new("failed", "the program has no pipes"));

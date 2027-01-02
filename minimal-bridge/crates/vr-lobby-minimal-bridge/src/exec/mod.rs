@@ -13,18 +13,18 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use anyhow::{anyhow, bail};
+use anyhow::anyhow;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use tokio::sync::Semaphore;
 use tokio::task::AbortHandle;
 use vr_lobby_minimal_bridge_proto::{ActiveExecHandle, BridgeFrame, PageFrame, TerminalSize};
 
 use self::stdio::Process;
 use crate::contracts::{
-    BridgeState, ExecutableConfig, ExecutableKind, FeatureSeam, FrameSink, locked, random_id,
-    send_error, send_frame,
+    BridgeState, ExecutableConfig, ExecutableKind, FeatureSeam, FrameSink, PageSession, PageSlot,
+    locked, random_id, send_error,
 };
-use crate::process::Tree;
 
 pub use crate::contracts::Refusal;
 
@@ -55,29 +55,16 @@ struct Spawn {
     terminal: Option<TerminalSize>,
 }
 
-struct Run {
-    req_id: u32,
-    task: Option<AbortHandle>,
-    tree: Option<Arc<Tree>>,
-}
-
 #[derive(Default)]
 struct Shared {
-    sink: Option<FrameSink>,
-    /// Counts the connections.
-    connection: u64,
     processes: HashMap<String, Entry>,
     /// Spawns that have yet to give a process.
     starting: usize,
-    runs: HashMap<u64, Run>,
-    next_run: u64,
 }
 
 impl Shared {
-    /// Leaves every process to its grace time and ends the runs, whose answers have nowhere to go.
+    /// Leaves every process to its grace time.
     fn leave(&mut self, shared: &Arc<Mutex<Shared>>) {
-        self.sink = None;
-        self.connection += 1;
         for (handle_id, entry) in &mut self.processes {
             let Some(sender) = entry.sender.take() else {
                 continue;
@@ -92,20 +79,6 @@ impl Shared {
                 expire(&shared, &handle_id, epoch);
             });
             entry.grace = Some(timer.abort_handle());
-        }
-        for (_, run) in self.runs.drain() {
-            run.end();
-        }
-    }
-}
-
-impl Run {
-    fn end(self) {
-        if let Some(tree) = self.tree {
-            tree.kill();
-        }
-        if let Some(task) = self.task {
-            task.abort();
         }
     }
 }
@@ -154,15 +127,27 @@ fn attach(
 
 pub struct ExecFeature {
     pub state: BridgeState,
+    /// Replaced only while `shared` is locked.
+    session: PageSlot,
     shared: Arc<Mutex<Shared>>,
+    runs: Arc<Semaphore>,
 }
 
 impl ExecFeature {
     pub fn new(state: BridgeState) -> Self {
         Self {
             state,
+            session: PageSlot::default(),
             shared: Arc::default(),
+            runs: Arc::new(Semaphore::new(MAX_RUNS)),
         }
+    }
+
+    /// The page came or went. The runs of the one before end, as their answers have nowhere to go.
+    fn end_session(&self, next: Option<FrameSink>) {
+        let mut shared = locked(&self.shared);
+        shared.leave(&self.shared);
+        self.session.replace(next);
     }
 
     fn executable(&self, id: &str, once: bool) -> Result<ExecutableConfig, Refusal> {
@@ -180,7 +165,7 @@ impl ExecFeature {
         Ok(exe.clone())
     }
 
-    fn spawn(&self, sink: FrameSink, req_id: u32, asked: Spawn) -> Result<(), Refusal> {
+    fn spawn(&self, session: PageSession, req_id: u32, asked: Spawn) -> Result<(), Refusal> {
         let mut exe = self.executable(&asked.id, false)?;
         page_env::apply(&mut exe, asked.env, asked.env_dirs)?;
         let cwd = launch::resolve_cwd(&exe, asked.cwd_subpath.as_deref())?;
@@ -189,14 +174,13 @@ impl ExecFeature {
         argv.extend(asked.args_extra);
         let terminal = asked.terminal;
         let handle_id = random_id().map_err(|_| Refusal::new("failed", "no random numbers"))?;
-        let connection = {
+        {
             let mut shared = locked(&self.shared);
             if shared.processes.len() + shared.starting >= MAX_PROCESSES {
                 return Err(Refusal::new("limit", "too many processes are running"));
             }
             shared.starting += 1;
-            shared.connection
-        };
+        }
         let (shared, secrets) = (self.shared.clone(), self.state.secrets.clone());
         tokio::spawn(async move {
             // A secret store may block.
@@ -217,7 +201,7 @@ impl ExecFeature {
                 let mut guard = locked(&shared);
                 guard.starting -= 1;
                 // A page that went never learns the handle: nothing is started for it.
-                if guard.connection != connection {
+                if session.cancel.is_cancelled() {
                     return;
                 }
                 prepared
@@ -243,13 +227,13 @@ impl ExecFeature {
                             grace_ttl,
                             epoch: 0,
                         };
-                        attach(&shared, &mut entry, sink.clone(), 0, Some(first));
+                        attach(&shared, &mut entry, session.sink.clone(), 0, Some(first));
                         guard.processes.insert(handle_id, entry);
                     })
                     .err()
             };
             if let Some(refusal) = refused {
-                let _ = sink.send(refusal.frame(Some(req_id))).await;
+                session.refuse(req_id, refusal);
             }
         });
         Ok(())
@@ -257,37 +241,18 @@ impl ExecFeature {
 
     fn run(
         &self,
-        sink: FrameSink,
+        session: PageSession,
         req_id: u32,
         id: &str,
         request: oneshot::Request,
     ) -> Result<(), Refusal> {
         let exe = self.executable(id, true)?;
-        let mut guard = locked(&self.shared);
-        if guard.runs.len() >= MAX_RUNS {
-            return Err(Refusal::new("limit", "too many commands are running"));
-        }
-        guard.next_run += 1;
-        let number = guard.next_run;
-        let (shared, secrets) = (self.shared.clone(), self.state.secrets.clone());
-        let task = tokio::spawn(async move {
-            let started = |tree| {
-                if let Some(run) = locked(&shared).runs.get_mut(&number) {
-                    run.tree = Some(tree);
-                }
-            };
-            let answer = oneshot::run(req_id, &exe, request, secrets, started)
-                .await
-                .unwrap_or_else(|refusal| refusal.frame(Some(req_id)));
-            locked(&shared).runs.remove(&number);
-            let _ = sink.send(answer).await;
+        let permit = self.runs.clone().try_acquire_owned();
+        let permit = permit.map_err(|_| Refusal::new("limit", "too many commands are running"))?;
+        let secrets = self.state.secrets.clone();
+        session.answer(req_id, permit, async move {
+            oneshot::run(req_id, &exe, request, secrets).await
         });
-        let run = Run {
-            req_id,
-            task: Some(task.abort_handle()),
-            tree: None,
-        };
-        guard.runs.insert(number, run);
         Ok(())
     }
 
@@ -345,16 +310,13 @@ impl ExecFeature {
 
 impl FeatureSeam for ExecFeature {
     fn page_connected(&self, sink: FrameSink) {
-        let mut shared = locked(&self.shared);
-        shared.leave(&self.shared);
-        shared.sink = Some(sink);
+        self.end_session(Some(sink));
     }
 
     /// Answers a refused request itself, so that the `error` frame has its `code`.
     fn page_frame(&self, frame: PageFrame) -> anyhow::Result<()> {
-        let Some(sink) = locked(&self.shared).sink.clone() else {
-            bail!("no page is connected");
-        };
+        let session = self.session.current()?;
+        let sink = session.sink.clone();
         let out = sink.clone();
         let (req_id, done) = match frame {
             PageFrame::ExecSpawn {
@@ -374,7 +336,7 @@ impl FeatureSeam for ExecFeature {
                     env_dirs: env_dirs.unwrap_or_default(),
                     terminal,
                 };
-                (Some(req_id), self.spawn(sink, req_id, asked))
+                (Some(req_id), self.spawn(session, req_id, asked))
             }
             PageFrame::ExecAttach { req_id, handle_id } => {
                 (Some(req_id), self.reattach(sink, req_id, &handle_id))
@@ -401,7 +363,7 @@ impl FeatureSeam for ExecFeature {
             }
             PageFrame::ExecClose { handle_id } => (None, self.close(sink, &handle_id)),
             PageFrame::ExecList { req_id } => {
-                send_frame(&sink, self.list(req_id));
+                session.send(self.list(req_id));
                 (Some(req_id), Ok(()))
             }
             PageFrame::ExecRun {
@@ -418,7 +380,7 @@ impl FeatureSeam for ExecFeature {
                     input_file_b64,
                     timeout_ms,
                 };
-                (Some(req_id), self.run(sink, req_id, &id, request))
+                (Some(req_id), self.run(session, req_id, &id, request))
             }
             _ => return Err(anyhow!("not a frame of exec")),
         };
@@ -429,37 +391,23 @@ impl FeatureSeam for ExecFeature {
     }
 
     fn page_disconnected(&self) {
-        locked(&self.shared).leave(&self.shared);
+        self.end_session(None);
     }
 
     fn cancel(&self, req_id: u32) {
-        let mut shared = locked(&self.shared);
-        let asked: Vec<u64> = shared
-            .runs
-            .iter()
-            .filter(|(_, run)| run.req_id == req_id)
-            .map(|(number, _)| *number)
-            .collect();
-        for number in asked {
-            if let Some(run) = shared.runs.remove(&number) {
-                run.end();
-            }
-        }
+        self.session.cancel(req_id);
     }
 }
 
 impl Drop for ExecFeature {
     fn drop(&mut self) {
         let mut shared = locked(&self.shared);
-        shared.connection += 1;
+        self.session.replace(None);
         for (_, entry) in shared.processes.drain() {
             for task in [entry.sender, entry.grace].into_iter().flatten() {
                 task.abort();
             }
             entry.process.kill();
-        }
-        for (_, run) in shared.runs.drain() {
-            run.end();
         }
     }
 }

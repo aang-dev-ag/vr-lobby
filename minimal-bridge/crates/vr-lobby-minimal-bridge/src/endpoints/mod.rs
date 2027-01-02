@@ -3,6 +3,7 @@
 //! A refused frame is answered here, with its `req_id` and code. Error messages are fixed texts:
 //! an endpoint's URL and secret are never repeated to the page.
 
+mod binary;
 mod http_proxy;
 mod secret;
 mod tcp_proxy;
@@ -271,6 +272,10 @@ fn address(url: &Url) -> Result<(&str, u16), Refusal> {
         return Err(bad_url());
     };
     Ok((host.trim_start_matches('[').trim_end_matches(']'), port))
+}
+
+fn unreachable() -> Refusal {
+    Refusal::new("failed", "could not connect to the endpoint")
 }
 
 fn bad_url() -> Refusal {

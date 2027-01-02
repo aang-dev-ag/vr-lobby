@@ -1,19 +1,17 @@
 //! A stream to a `udp` endpoint: each binary message of the page is a datagram, and each datagram
 //! that comes back is one message.
 
-use axum::extract::ws::{CloseFrame, Message, WebSocket};
+use axum::extract::ws::{Message, WebSocket};
 use bytes::Bytes;
 use futures_util::future::BoxFuture;
 use futures_util::{SinkExt, StreamExt};
 use tokio::net::{UdpSocket, lookup_host};
 
-use super::{StreamGuard, StreamRequest, address, nothing_extra, target_url};
+use super::binary::{CLOSE_NORMAL, end, next};
+use super::{StreamGuard, StreamRequest, address, nothing_extra, target_url, unreachable};
 use crate::contracts::{EndpointConfig, Refusal, StreamTarget};
 
 const MAX_DATAGRAM: usize = 65_535;
-const CLOSE_NORMAL: u16 = 1000;
-/// "Unsupported data": a text message on a stream of datagrams.
-const CLOSE_UNSUPPORTED: u16 = 1003;
 
 struct UdpTarget {
     upstream: UdpSocket,
@@ -41,9 +39,7 @@ pub(super) async fn connect(
     nothing_extra(request)?;
     let url = target_url(endpoint, None, None)?;
     let (host, port) = address(&url)?;
-    let upstream = dial(host, port)
-        .await
-        .ok_or_else(|| Refusal::new("failed", "could not connect to the endpoint"))?;
+    let upstream = dial(host, port).await.ok_or_else(unreachable)?;
     Ok(Box::new(UdpTarget { upstream, guard }))
 }
 
@@ -56,18 +52,15 @@ impl StreamTarget for UdpTarget {
             } = *self;
             let (mut page_tx, mut page_rx) = socket.split();
             let out = async {
-                while let Some(Ok(message)) = page_rx.next().await {
-                    match message {
+                loop {
+                    match next(&mut page_rx).await {
                         // Nobody there is no end: datagrams are not owed an answer.
-                        Message::Binary(datagram) => {
+                        Ok(datagram) => {
                             let _ = upstream.send(&datagram).await;
                         }
-                        Message::Text(_) => return Some(CLOSE_UNSUPPORTED),
-                        Message::Close(_) => break,
-                        Message::Ping(_) | Message::Pong(_) => {}
+                        Err(close) => return close,
                     }
                 }
-                None
             };
             let back = async {
                 let mut buffer = vec![0u8; MAX_DATAGRAM];
@@ -88,16 +81,8 @@ impl StreamTarget for UdpTarget {
                 close = out => close,
                 close = back => close,
             };
-            if close == Some(CLOSE_UNSUPPORTED) {
-                guard.ended.1 = Some("a udp stream takes binary messages only".to_owned());
-            }
-            if let Some(code) = close {
-                let frame = CloseFrame {
-                    code,
-                    reason: guard.ended.1.as_deref().unwrap_or_default().into(),
-                };
-                let _ = page_tx.send(Message::Close(Some(frame))).await;
-            }
+            let unsupported = "a udp stream takes binary messages only";
+            end(&mut page_tx, &mut guard, close, unsupported).await;
         })
     }
 }

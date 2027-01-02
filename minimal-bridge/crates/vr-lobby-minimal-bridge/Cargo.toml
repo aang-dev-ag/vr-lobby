@@ -58,7 +58,6 @@ portable-pty = "0.9"
 keyring-core = "1"
 rpassword = "7"
 serde_path_to_error = "0.1"
-sha2 = "0.10"
 subtle = "2.6"
 tempfile = "3"
 time = { version = "0.3", features = ["parsing"] }
