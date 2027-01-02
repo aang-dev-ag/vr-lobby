@@ -105,7 +105,7 @@ the code unless it says otherwise.
   changed. A wave shaper cannot be told apart from a second gain in the test fakes: they make the limiter's gain
   right after its shaper and keep it apart.
 - **`VoiceShare` is not in the handoff of a live update**, and no hello comes twice. So `world_voice_hears` is
-  repeated every 5 s and `adoptHandoff` calls `voiceShare.peerJoined()`; before 2026-12-28 a page that had updated
+  repeated every 5 s and `adopt` (`live/handover.ts`) calls `voiceShare.peerJoined()`; before 2026-12-28 a page that had updated
   itself never sent its puppets' voices to the friend again until the two reconnected (seen with two headless
   Chromium pages and `applyUpdate()`, not in a headset; nobody listened). Anything else a page learns from one
   message of the friend's needs the same thought.

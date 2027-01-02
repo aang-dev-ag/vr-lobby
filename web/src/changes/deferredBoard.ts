@@ -14,12 +14,12 @@ export class DeferredChangeBoard {
   summaryBoard: StandingBoard | null = null;
   private disposed = false;
 
-  constructor(updated: boolean, scene: THREE.Scene, options: BoardOptions, arrived?: () => void) {
+  constructor(updated: boolean, room: THREE.Object3D, options: BoardOptions, arrived?: () => void) {
     void import('./board.ts')
       .then((mod) => {
         if (this.disposed) return;
         this.board = new mod.ChangeBoard(updated, options);
-        scene.add(this.board.group);
+        room.add(this.board.group);
         arrived?.();
       })
       .catch((err: unknown) => console.warn('[vr-lobby] Could not load the board of changes:', err));
@@ -27,7 +27,7 @@ export class DeferredChangeBoard {
       .then((mod) => {
         if (this.disposed) return;
         this.summaryBoard = mod.createSummaryBoard();
-        scene.add(this.summaryBoard.group);
+        room.add(this.summaryBoard.group);
         arrived?.();
       })
       .catch((err: unknown) => console.warn('[vr-lobby] Could not load the summary board:', err));

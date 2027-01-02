@@ -7,6 +7,7 @@ import type { createPlayerVoice } from '../audio/playerVoice.ts';
 import type { createSharedChats } from '../agents/chat/sharedChats.ts';
 import type { createOwnerQuestions } from '../approval/ownerQuestions.ts';
 import type { createGames } from '../games/games.ts';
+import type { Plugins } from '../plugins/door.ts';
 import type { createRoomPlacements } from '../place/room.ts';
 import type { ControlMessage } from '../protocol/controlMessages.ts';
 import type { createBackdropChoice } from '../scene/backdropChoice.ts';
@@ -28,6 +29,7 @@ export interface FriendEventsDeps {
   games: ReturnType<typeof createGames>;
   keeping: BuiltWorld['keeping'];
   personas: ReturnType<typeof createOwnerQuestions>['personas'];
+  plugins: Plugins;
   room: Pick<ReturnType<typeof createRoomPlacements>, 'receive'>;
   roomPuppets: RoomPuppets;
   ruleSets: ReturnType<typeof createRuleSets>;
@@ -42,13 +44,14 @@ export interface FriendEventsDeps {
 }
 
 export function createFriendEvents(page: FriendEventsDeps) {
-  const { session, avatars, backdrop, fireworks, games, keeping, personas, room, roomPuppets, ruleSets, screenControls, screenLimits, screenLink, sharedChats, voice, world } = page;
+  const { session, avatars, backdrop, fireworks, games, keeping, personas, plugins, room, roomPuppets, ruleSets, screenControls, screenLimits, screenLink, sharedChats, voice, world } = page;
 
   /** The friend's page can hear this one: bring it up to date with how things stand here. */
   function arrived(): void {
     personas.peerArrived();
     sharedChats.peerArrived();
     keeping.peerArrived();
+    plugins.part?.host.peerArrived();
     screenLimits.send();
     backdrop.peerArrived();
     // A friend who comes in during the show sees the rest of it, from the same moment.
@@ -65,6 +68,7 @@ export function createFriendEvents(page: FriendEventsDeps) {
     personas.peerLeft();
     screenLink.peerLeft();
     keeping.peerLeft();
+    plugins.part?.host.peerLeft();
   }
 
   /** `ended`: the lobby is closed too, and not only the connection with this friend. */
@@ -85,6 +89,9 @@ export function createFriendEvents(page: FriendEventsDeps) {
         break;
       case 'sync':
         keeping.receive(msg);
+        break;
+      case 'plugin':
+        plugins.part?.host.receive(msg);
         break;
       case 'layout_change':
         // Seats can no longer be changed. A build from before still can: it is put back.

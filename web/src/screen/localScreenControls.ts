@@ -8,7 +8,7 @@ import type { WebRTCPeer } from '../net/webrtcPeer.ts';
 import type { LobbyScene, ScreenHit } from '../scene/lobbyScene.ts';
 import type { BridgeVideoState } from './bridgeVideo.ts';
 import type { Movable, ThingOption } from '../ui/movable.ts';
-import type { SharedElement } from '../ui/share.ts';
+import type { SharedScreen } from '../net/screenChannel.ts';
 import type { FriendScreen } from '../net/screenChannel.ts';
 import { describeCaptureTarget, type AgentInput, type DesktopAgentClient } from './desktopAgent.ts';
 import { createForwardedScreens, type ForwardedScreensOptions } from './forwardedScreens.ts';
@@ -64,8 +64,8 @@ export interface LocalScreenControlsOptions {
   bridge: Omit<ForwardedScreensOptions, 'onChoose' | 'onMouseChange'>;
   /** What a panel of the wrist menu has in its gizmo's menu besides what every screen has. */
   panelOptions?: (id: string) => readonly ThingOption[];
-  /** What else the friend is to see: elements of the room their player shares (ui/share.ts). */
-  elements: () => readonly SharedElement[];
+  /** What else the friend is to see: elements of the room their player shares (ui/share.ts), and the screens of a plugin (plugins/screens.ts). */
+  elements: () => readonly SharedScreen[];
   /** Why clicks need the helper to be set up first; false when it has not been. */
   helperConnects: () => boolean;
   /** Connects to the helper, or lets go of it, as the screens now need. */

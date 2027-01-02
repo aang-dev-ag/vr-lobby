@@ -780,6 +780,10 @@ export class WebRTCPeer {
         sdp_type: 'offer',
         sdp: pc.localDescription?.sdp ?? offer.sdp ?? '',
       });
+    } catch (err) {
+      // The friend's offer was taken just before, and the state says so only now: ours follows our answer to it.
+      if ((pc.signalingState as RTCSignalingState) !== 'have-remote-offer') throw err;
+      this.offerPending = true;
     } finally {
       this.makingOffer = false;
     }

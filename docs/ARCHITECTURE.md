@@ -83,7 +83,7 @@ connection through `Session`, and finds its own buttons. A new feature starts as
 | `world/builtWorld.ts`, `world/rules/ruleSets.ts` | What is built in the room, and the rule sets, saved games and rooms that run in it |
 | `agents/ownAgents.ts`, `agents/agentsDrawer.ts`, `agents/talk/askAgents.ts`, `world/puppets/roomPuppets.ts` | The link to the player's agents, the page's drawer for them, asking them something, and their puppets |
 | `world/captions.ts`, `agents/agentPictures.ts`, `world/playersInRoom.ts`, `agents/chat/sharedChats.ts` | Lines for the player, pictures for agents, where the players are, conversations the friend may read |
-| `xr/vrButton.ts`, `scene/backdropChoice.ts`, `live/updater.ts`, `live/pageHandoff.ts` | Into VR, the background, swapping in a newer build and what it takes over |
+| `xr/vrButton.ts`, `scene/backdropChoice.ts`, `live/updater.ts`, `live/handover.ts`, `live/pageHandoff.ts` | Into VR, the background, swapping in a newer build, handing the running page to it (in which order) and what it takes over |
 | `diag/telemetryHud.ts`, `diag/pageState.ts` | The numbers on the page, and `__vrLobbyDiag()` for tests |
 
 Where the code of each subject is (the layers of [AGENT-LAYERS.md](AGENT-LAYERS.md)). A `host/` folder runs on the
@@ -96,6 +96,7 @@ computer of the one it belongs to, and is loaded only once a bridge is connected
 | `agents/` | The player's agents on the page: the link's shape (`agentLink.ts`, `linkFrames.ts`), `chat/` (conversation windows), `talk/` (push-to-talk), `body/`, `voices/`; `host/` runs them (`acp/`, `mcp/`, `t3/`) |
 | `persona/` | What the two players share of personas, and their windows (`view/`); `host/` runs them |
 | `agentUi/` | The panel an agent writes, drawn; `host/` keeps and runs it |
+| `plugins/` | Places from a web address, each with its own surroundings ([PLUGINS.md](PLUGINS.md)) |
 | `world/puppets/` | Puppets: heads in the room, whoever moves them |
 
 Two features that need each other are given functions that ask (`() => world`), since one of them is made first. A

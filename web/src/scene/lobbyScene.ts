@@ -81,6 +81,8 @@ export type {
 export class LobbyScene {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene: THREE.Scene;
+  /** The lobby's own sky, floor, lights and furniture, which the room of a plugin may have others in place of (plugins/). */
+  readonly surroundings = new THREE.Group();
   readonly xrRig = new THREE.Group();
   readonly camera: THREE.PerspectiveCamera;
   readonly screens: ScreenRoom;
@@ -298,13 +300,15 @@ export class LobbyScene {
   }
 
   private buildEnvironment(): void {
-    this.scene.add(this.backdrop.group);
+    this.surroundings.name = 'lobby-surroundings';
+    this.scene.add(this.surroundings);
+    this.surroundings.add(this.backdrop.group);
 
     // Soft calm lighting.
-    this.scene.add(new THREE.HemisphereLight(0xaad5f5, 0x0b1524, 1.05));
+    this.surroundings.add(new THREE.HemisphereLight(0xaad5f5, 0x0b1524, 1.05));
     const keyLight = new THREE.DirectionalLight(0xeef6ff, 0.95);
     keyLight.position.set(1.5, 4.0, 2.8);
-    this.scene.add(keyLight);
+    this.surroundings.add(keyLight);
   }
 
   get graphics(): GraphicsProfile { return this.graphicsProfile; }
