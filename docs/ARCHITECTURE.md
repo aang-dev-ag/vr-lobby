@@ -77,13 +77,13 @@ connection through `Session`, and finds its own buttons. A new feature starts as
 
 | Where (`web/src/`) | What |
 | --- | --- |
-| `app/` | The connection with the friend, the lobby's buttons, the two players' heads and hands, the wrist menu and its pulled-off panels, the status line |
+| `app/` | The connection with the friend and what happens as they come, go and speak (`friendEvents.ts`), the lobby's buttons, the two players' heads and hands, the wrist menu and its pulled-off panels, the player's settings, the status line |
 | `audio/playerVoice.ts`, `screen/pcHelper.ts`, `screen/screenLimits.ts` | Voice chat, the Windows helper's connection, how much video this computer takes |
 | `games/games.ts` | The game shelf and the table |
 | `world/builtWorld.ts`, `world/rules/ruleSets.ts` | What is built in the room, and the rule sets, saved games and rooms that run in it |
-| `agents/ownAgents.ts`, `agents/agentsDrawer.ts`, `world/puppets/roomPuppets.ts` | The link to the player's agents, the page's drawer for them, and their puppets |
+| `agents/ownAgents.ts`, `agents/agentsDrawer.ts`, `agents/talk/askAgents.ts`, `world/puppets/roomPuppets.ts` | The link to the player's agents, the page's drawer for them, asking them something, and their puppets |
 | `world/captions.ts`, `agents/agentPictures.ts`, `world/playersInRoom.ts`, `agents/chat/sharedChats.ts` | Lines for the player, pictures for agents, where the players are, conversations the friend may read |
-| `xr/vrButton.ts`, `scene/backdropChoice.ts`, `live/updater.ts` | Into VR, the background, swapping in a newer build |
+| `xr/vrButton.ts`, `scene/backdropChoice.ts`, `live/updater.ts`, `live/pageHandoff.ts` | Into VR, the background, swapping in a newer build and what it takes over |
 | `diag/telemetryHud.ts`, `diag/pageState.ts` | The numbers on the page, and `__vrLobbyDiag()` for tests |
 
 Where the code of each subject is (the layers of [AGENT-LAYERS.md](AGENT-LAYERS.md)). A `host/` folder runs on the

@@ -73,10 +73,10 @@ const ON_RELOAD: Readonly<Record<string, string>> = {
 const sources = import.meta.glob<string>(['../**/*.ts', '!../**/*.test.ts'], { query: '?raw', import: 'default' });
 const fieldsOf = (body: string): string[] => [...body.matchAll(/^ +([A-Za-z]+)\??:/gm)].map((m) => m[1]);
 
-/** The fields of a type that `main.ts` imports for its hand-over, read where the type is declared. */
-async function importedFields(main: string, type: string): Promise<string[]> {
-  const from = new RegExp(`import (?:type )?\\{[^}]*\\b${type}\\b[^}]*\\} from '\\./([^']+)'`).exec(main)?.[1];
-  const source = await sources[`../${from}`]?.();
+/** The fields of a type that the hand-over is made of, read where the type is declared. */
+async function importedFields(handoff: string, type: string): Promise<string[]> {
+  const from = new RegExp(`import (?:type )?\\{[^}]*\\b${type}\\b[^}]*\\} from '(\\.\\./[^']+)'`).exec(handoff)?.[1];
+  const source = await sources[from ?? '']?.();
   const body = new RegExp(`export interface ${type} \\{\\r?\\n([\\s\\S]*?)\\n\\}`).exec(source ?? '')?.[1];
   if (body === undefined) throw new Error(`the fields of ${type} were not found`);
   // Of the interface itself, not of an object inside it.
@@ -85,10 +85,10 @@ async function importedFields(main: string, type: string): Promise<string[]> {
 
 describe('what a live update hands over', () => {
   it('is each accounted for over a reload of the page', async () => {
-    const main = await sources['../main.ts']();
-    const [, parts, own] = /export interface AppHandoff [^{]*\{\r?\n {2}state: ([A-Za-z& ]*)\{\r?\n([\s\S]*?)\n {2}\};/.exec(main) ?? ['', '', ''];
+    const handoff = await sources['./pageHandoff.ts']();
+    const [, parts, own] = /export interface AppHandoff [^{]*\{\r?\n {2}state: ([A-Za-z& ]*)\{\r?\n([\s\S]*?)\n {2}\};/.exec(handoff) ?? ['', '', ''];
     const types = parts.split('&').map((name) => name.trim()).filter(Boolean);
-    const imported = await Promise.all(types.map((type) => importedFields(main, type)));
+    const imported = await Promise.all(types.map((type) => importedFields(handoff, type)));
     const fields = [...imported.flat(), ...fieldsOf(own.replace(/^ {6,}.*$/gm, ''))];
     expect(fields.length).toBeGreaterThan(10);
     expect(fields.filter((field) => !(field in ON_RELOAD))).toEqual([]);

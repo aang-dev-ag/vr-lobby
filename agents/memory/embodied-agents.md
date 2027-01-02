@@ -35,7 +35,7 @@ the code unless it says otherwise.
 - **A voice must never play without a place** (the player, 2026-12-28: it is then heard inside the head). `headOf`
   in `main.ts` therefore never answers null: no body means where the body would stand. `AgentVoice` still has its
   branch for null; do not make it reachable again.
-- **`main.ts` is at oxlint's `max-lines`.** New logic for bodies or talk goes into `agentBodies.ts` or `talkAim.ts`,
+- **`main.ts` is just under the usual `max-lines` and only puts features together.** New logic for bodies or talk goes into `agentBodies.ts` or `talkAim.ts`,
   which are pure and tested, and what puppets can be asked into `puppetOps.ts`; `main.ts` gets the one line that calls it.
 - **A body looks at its player while they hold the talk control, by itself** (2026-12-28, the owner asked for it and
   for nothing more: not at other times, an always-look script was tried and not wanted). An agent or a script has
