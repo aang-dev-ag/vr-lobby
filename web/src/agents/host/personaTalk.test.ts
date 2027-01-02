@@ -72,7 +72,10 @@ describe('a conversation between two personas', () => {
     // Whoever had the first one say it is who the other acts for.
     expect(prompt.mock.calls[0]).toMatchObject(['Shall we build a tower?', { convo: 'c2', player: 'friend', woke: true }]);
     expect(note()).toContain(`"Scout", another persona, said it to you aloud, in the conversation "${conversation}"`);
+    // What it writes until it answers is not for the players.
+    expect([talk.asked('c1'), talk.asked('c2')]).toEqual([false, true]);
     const second = builder('say', { conversation, text: 'Yes. How high?' });
+    expect(talk.asked('c2')).toBe(false);
     expect(await first).toMatchObject({ from: 'Builder', text: 'Yes. How high?' });
     const last = scout('say', { conversation, text: 'To the sky. Bye!', end: true });
     expect(await second).toMatchObject({ from: 'Scout', text: 'To the sky. Bye!', ended: true });

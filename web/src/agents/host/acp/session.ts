@@ -62,7 +62,8 @@ export type SessionEvent =
   | { type: 'changed' }
   /** The request is with the agent: a later page has to know before it can send it again. */
   | { type: 'sent' }
-  | { type: 'reply'; turn: number; text: string; thought: boolean }
+  /** `again`: all that was written in the turn before the page was loaded again. */
+  | { type: 'reply'; turn: number; text: string; thought: boolean; again?: true }
   | { type: 'done'; turn: number; text: string; stop: string }
   | { type: 'trace'; piece: TracePiece }
   | { type: 'title'; title: string }
@@ -995,7 +996,7 @@ export class AcpSession {
     this.turn = turn;
     this.status = 'working';
     void this.awaitTurn(turn, connection.expect(kept.rpc_id));
-    if (kept.text) this.config.emit({ type: 'reply', turn: turn.n, text: kept.text, thought: false });
+    if (kept.text) this.config.emit({ type: 'reply', turn: turn.n, text: kept.text, thought: false, again: true });
     for (const q of live.questions) this.onPermission(q.rpc_id, q.params);
     this.alive();
   }

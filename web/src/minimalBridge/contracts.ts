@@ -406,6 +406,17 @@ export interface AgentUiHost extends Pick<AgentLink, 'agentChange' | 'sendUiInpu
 
 // --- Speech and links.
 
+/** Makes the sound of one part of an answer. `'usual'`: it is said in the player's usual voice; null: not at all. */
+export type SoundProducer = (words: string) => Promise<{ audio_b64: string; mime: string } | 'usual' | null>;
+
+/** One answer, whose parts are said in order. Once its speaker was stopped, nothing more of it is said. */
+export interface SpokenAnswer {
+  /** Resolves once these parts were given to the page, or dropped. In `voice` or by `produce`, else in the usual voice. */
+  say(parts: readonly string[], voice?: string, produce?: SoundProducer): Promise<void>;
+  /** What the page does not have yet is not said. */
+  drop(): void;
+}
+
 /**
  * `listen` gives the page's own `ListenStream`, which keeps the recording until its text is there:
  * give it a `connect` that answers as a Deepgram-style listen socket does, from the speech worker.
@@ -415,6 +426,8 @@ export interface SpeechHost extends Pick<AgentLink, 'canListen'> {
   listen(onText?: (text: string) => void, prefs?: SpeechToTextPrefs): ListenStream | null;
   /** Says what an agent said, sentence by sentence, through `play`; in `voice`, else in the player's usual one. */
   speak(text: string, about?: { agent?: AgentRef; convo?: string }, voice?: string): Promise<void>;
+  /** An answer that is said part by part, as it is written. */
+  answer(about?: { agent?: AgentRef; convo?: string }): SpokenAnswer;
   /** Of one speaker (its conversation's key, or else its agent's id), or of all. */
   stopSpeaking(speaker?: string): void;
   dispose(): void;

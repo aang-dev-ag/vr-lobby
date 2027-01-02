@@ -362,6 +362,9 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
      */
     talkedIn: (convo: string): boolean => talked.has(convo),
 
+    /** Whether its turn is there to answer another persona: what it writes before it does is no word to the players. */
+    asked: (convo: string): boolean => [...talks.values()].some((talk) => sideOf(talk, convo)?.asked === true),
+
     /** A player spoke to an agent: the personas may go on. */
     attended(): void {
       unattended = 0;

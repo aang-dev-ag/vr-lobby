@@ -30,7 +30,10 @@ const openai: TextToSpeechPrefs = { protocol: 'openai-http', source: 'http', voi
 const sentBody = (frame: unknown): Record<string, unknown> =>
   JSON.parse(new TextDecoder().decode(fromBase64((frame as { body_b64: string }).body_b64))) as Record<string, unknown>;
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 describe('text to speech', () => {
   it('says an answer sentence by sentence through an OpenAI server, in the chosen voice', async () => {
@@ -127,5 +130,135 @@ describe('text to speech', () => {
     expect([fixed.getUint32(4, true), fixed.getUint32(40, true), fixed.byteLength]).toEqual([6036, 6000, 6044]);
     expect(() => checkedSound(toBase64(new TextEncoder().encode('<html>')))).toThrow('not a WAV');
     expect(() => checkedSound('')).toThrow('no sound');
+  });
+
+  it('sends separate sequential requests for multi-chunk replies over 150 chars', async () => {
+    const reply =
+      'Status report complete. All primary solar arrays are aligned and generating steady power across every sector. ' +
+      'Coolant loops remain balanced within nominal tolerances after the minor repair earlier today. ' +
+      'Backup communications are tested, verified, and standing by for your next instruction.';
+    const fake = fakeTransport({ request: () => ({ ok: true, status: 200, body_b64: WAV }) });
+    const voices = speaker(fake.transport, openai);
+    await voices.speak(reply, { agent: AGENT, convo: 'c1' });
+    const inputs = fake.requests.map(sentBody).map((b) => b['input']);
+    expect(inputs).toHaveLength(4);
+    expect(inputs[0]).toBe('Status report complete.');
+    expect(inputs.join(' ')).toBe(reply);
+    expect(voices.played).toHaveLength(4);
+  });
+
+  it('supports custom chunk producers with usual fallback, skip on null, and per-speaker stop', async () => {
+    const fake = fakeTransport({ request: () => ({ ok: true, status: 200, body_b64: WAV }) });
+    const voices = speaker(fake.transport, openai);
+    const seen: string[] = [];
+    await voices.answer({ agent: AGENT, convo: 'c1' }).say(
+      ['Own.', 'Skip.', 'Fallback.'],
+      undefined,
+      async (words) => {
+        seen.push(words);
+        if (words === 'Skip.') return null;
+        if (words === 'Fallback.') return 'usual';
+        return { audio_b64: WAV, mime: 'audio/wav' };
+      },
+    );
+    expect(seen).toEqual(['Own.', 'Skip.', 'Fallback.']);
+    expect(fake.requests.map(sentBody).map((b) => b['input'])).toEqual(['Fallback.']);
+    expect(voices.played).toHaveLength(2);
+
+    let releaseFirst = (): void => {};
+    const produced: string[] = [];
+    const pending = voices.answer({ agent: AGENT, convo: 'c1' }).say(
+      ['First.', 'Second.'],
+      undefined,
+      async (words) => {
+        produced.push(words);
+        if (words === 'First.') {
+          await new Promise<void>((resolve) => {
+            releaseFirst = resolve;
+          });
+        }
+        return { audio_b64: WAV, mime: 'audio/wav' };
+      },
+    );
+    voices.stop('c1');
+    releaseFirst();
+    await pending;
+    expect(produced).toEqual(['First.']);
+    expect(voices.played).toHaveLength(2);
+  });
+
+  it('starts long next chunks immediately and pauses before short chunks with long playback headroom', async () => {
+    vi.useFakeTimers();
+    const durations = [1.5, 10.0, 1.5];
+    const requested: string[] = [];
+    const played: number[] = [];
+    const fake = fakeTransport({
+      request: (frame) => {
+        requested.push(String(sentBody(frame)['input']));
+        return { ok: true, status: 200, body_b64: WAV };
+      },
+    });
+    const settings = prefs({ tts: openai });
+    const voices = createSpeaker({
+      transport: fake.transport,
+      dsp: createSpeechDsp(() => null),
+      prefs: () => settings,
+      play: () => {
+        const seconds = durations[played.length] ?? 0;
+        played.push(seconds);
+        return Promise.resolve({ seconds, from: 'body', waiting: 0 });
+      },
+    });
+    const second =
+      'Telemetry confirms clean signal across all primary channels in this sector with backup reserves standing by.';
+    const done = voices.answer({ agent: AGENT, convo: 'c1' }).say(['Short sentence.', second, 'Final short closing.']);
+    await vi.advanceTimersByTimeAsync(0);
+    // Chunk 1 (1.5 s) -> chunk 2 (107 chars) must start immediately; chunk 3 waits while 10 s plays.
+    expect(requested).toEqual(['Short sentence.', second]);
+    expect(played).toEqual([1.5, 10.0]);
+    voices.stop('c1');
+    await done;
+    expect(requested).toEqual(['Short sentence.', second]);
+  });
+
+  it('makes what another has to say in the pauses of an answer, and all a persona says in its own voice', async () => {
+    vi.useFakeTimers();
+    const made: string[] = [];
+    const settings = prefs({ tts: openai });
+    const voices = createSpeaker({
+      transport: fakeTransport().transport,
+      dsp: createSpeechDsp(() => null),
+      prefs: () => settings,
+      play: () => Promise.resolve({ seconds: 20, from: 'body', waiting: 0 }),
+    });
+    const own = (words: string): Promise<{ audio_b64: string; mime: string }> => {
+      made.push(words);
+      return Promise.resolve({ audio_b64: WAV, mime: 'audio/wav' });
+    };
+    void voices.answer({ convo: 'c1' }).say(['A long story.', 'Its end.'], undefined, own);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(made).toEqual(['A long story.']);
+    void voices.answer({ convo: 'c2' }).say(['On it!'], undefined, own);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(made).toEqual(['A long story.', 'On it!']);
+    for (const line of ['1.', '2.', '3.', '4.', '5.']) void voices.answer({ convo: 'c1' }).say([line], undefined, own);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(made.slice(2)).toEqual(['Its end.', '1.', '2.', '3.', '4.', '5.']);
+  });
+
+  it('says nothing more of an answer after a stop or once it is dropped', async () => {
+    const fake = fakeTransport({ request: () => ({ ok: true, status: 200, body_b64: WAV }) });
+    const voices = speaker(fake.transport, openai);
+    const quiet = voices.answer({ convo: 'c1' });
+    await quiet.say(['One.']);
+    voices.stop();
+    await quiet.say(['Two.']);
+    const off = voices.answer({ convo: 'c1' });
+    const saying = off.say(['Three.', 'Four.']);
+    off.drop();
+    await saying;
+    await voices.answer({ convo: 'c1' }).say(['Five.']);
+    expect(voices.played).toHaveLength(2);
+    expect(fake.requests.map(sentBody).map((b) => b['input'])).not.toContain('Four.');
   });
 });

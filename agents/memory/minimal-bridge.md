@@ -21,8 +21,10 @@ the plan's audit of the legacy bridge and its research, not measured on this cod
   for everything that is not the owner's own words (the friend, a window's text, a wake): only those call the
   Assistant (`assistant/summon.ts`). Words the link queues while the adapter chunk still loads are sent later
   without the own-words mark, so they call nobody. No headset.
-- Not carried over from the legacy bridge: answers are spoken when the turn ends, not sentence by sentence as they are
-  written; there is no `puppet_voice`, on purpose ([AGENT-LAYERS.md](../../docs/AGENT-LAYERS.md): a voice is a persona's or
+- Answers are spoken sentence by sentence while they are written (`web/src/agents/host/replyVoice.ts`, 2027-01-02, no
+  real voice server tried). Said once whole instead: greetings, turns in which personas talk to each other, and a turn
+  the page was reloaded in. Every voice goes through one queue (`web/src/speech/ttsClient.ts`), also a persona's own.
+- Not carried over from the legacy bridge: there is no `puppet_voice`, on purpose ([AGENT-LAYERS.md](../../docs/AGENT-LAYERS.md): a voice is a persona's or
   the player's; `voice_set` is the one exception, an agent's own choice for as long as the page lasts); personas are offered no MCP tools (the manifest does not say which endpoint
   speaks MCP).
 
