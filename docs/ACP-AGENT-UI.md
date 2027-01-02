@@ -4,7 +4,7 @@
 > planned was first built in a bridge (the Node `tools/lobby-bridge/`, then the Rust `bridge/`; both are removed).
 > Now the page is the host: `web/src/minimalBridge/acp/` runs the agent over ACP through the
 > [Minimal Bridge](MINIMAL-BRIDGE-PLAN.md), which only starts the program and forwards its lines, and
-> `web/src/minimalBridge/agentUi/` keeps the panel, which the agent writes with `panel_*` tools instead of files.
+> `web/src/agentUi/host/` keeps the panel, which the agent writes with `panel_*` tools instead of files.
 > So "the bridge" below, as ACP host and as host of the panel, is now the page. The handoff to Claude Desktop is
 > gone, and so is the native Frame client that M4 was for. Contract: [protocol/agent-ui.md](../protocol/agent-ui.md).
 > Setting it up: [minimal-bridge/README.md](../minimal-bridge/README.md).

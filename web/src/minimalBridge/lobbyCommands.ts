@@ -3,7 +3,7 @@
  * moment is left to the agent, as ordinary words.
  */
 import type { MinimalAcpHost } from './acp/slots.ts';
-import type { AgentUiPanels } from './agentUi/runtime.ts';
+import type { AgentUiPanels } from '../agentUi/host/runtime.ts';
 import { readVoiceCommand, type VoiceCommand } from '../speech/voiceCommands.ts';
 
 export interface LobbyCommandsOptions {

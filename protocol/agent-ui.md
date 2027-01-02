@@ -4,10 +4,10 @@ Design and reasons: [docs/ACP-AGENT-UI.md](../docs/ACP-AGENT-UI.md). The two kin
 [`web/src/agentUi/panelSchema.ts`](../web/src/agentUi/panelSchema.ts), which their types, their check, the defaults and
 [agent-ui.schema.json](agent-ui.schema.json) (generated, `pnpm protocol:schema`) come from. Examples of what passes, what
 does not and what is composed: [agent-ui-vectors.json](agent-ui-vectors.json), loaded by the tests beside it and in
-`web/src/minimalBridge/agentUi/`.
+`web/src/agentUi/host/`.
 
 The agent writes JSON documents with the `panel_*` MCP tools. The host, which is part of the player's own page
-(`web/src/minimalBridge/agentUi/`), checks them, composes one **panel document** and gives it to the view, which
+(`web/src/agentUi/host/`), checks them, composes one **panel document** and gives it to the view, which
 draws it (`web/src/agentUi/`). The Minimal Bridge has no part in the panel. Nothing here is sent to the friend. The document is data: no scripts, no HTML, no URLs, no expressions.
 
 ## 1. Documents
@@ -141,7 +141,7 @@ There are no bridge frames for the panel any more. Until 2026-12-30 a bridge hos
 ([minimal-bridge-v1.md](minimal-bridge-v1.md)) only starts the agent's program and forwards its lines and the
 inbound `/mcp` calls.
 
-- **Host:** `web/src/minimalBridge/agentUi/` checks and composes the documents, keeps state and timers and runs
+- **Host:** `web/src/agentUi/host/` checks and composes the documents, keeps state and timers and runs
   actions. `web/src/minimalBridge/acp/` runs the agent over ACP: its turns, permission questions, conversations and
   permission modes.
 - **View:** `web/src/agentUi/` draws the panel and the host chrome.

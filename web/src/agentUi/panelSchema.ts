@@ -1,7 +1,7 @@
 /**
  * The panel an agent writes for its player (protocol/agent-ui.md): the widget file and the layout file, each
  * described once. What was checked is complete: what a file leaves out has its default in it. The host checks with
- * these (minimalBridge/agentUi/validator.ts); the view uses the types alone.
+ * these (agentUi/host/validator.ts); the view uses the types alone.
  *
  * An agent reads what is refused, so each part says what it must be. Lengths are UTF-16 code units.
  */

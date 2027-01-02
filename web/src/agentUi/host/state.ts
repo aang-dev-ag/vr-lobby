@@ -10,7 +10,7 @@
  * [`PanelStore.timerRecord`] when [`PanelStore.takeDirty`] says so, and carries out the [`Effect`] a
  * press asks for.
  */
-import { LIMITS, STATE_KEY_IS, type ControlNode, type PanelAction, type PanelState, type Scalar, type WorldOp } from '../../agentUi/panelSchema.ts';
+import { LIMITS, STATE_KEY_IS, type ControlNode, type PanelAction, type PanelState, type Scalar, type WorldOp } from '../panelSchema.ts';
 import { isObject, isScalar, isStateKey, isTimerKey, jsonBytes, prefix, sanitizeText, TIMER_FIELDS, type Json } from './validator.ts';
 import { actingPlayer, type PlayerSide } from '../../ui/guest.ts';
 

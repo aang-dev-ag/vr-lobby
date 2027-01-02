@@ -16,7 +16,7 @@ import { createAcpHost, type MinimalAcpHost } from './acp/slots.ts';
 import { createAgentSetup } from './acp/inspect.ts';
 import { provideAgentSetup } from '../persona/agentSetup.ts';
 import { handedOverNote, wakeContextNote } from './acp/prompts.ts';
-import { createAgentUiHost, type AgentUiPanels } from './agentUi/runtime.ts';
+import { createAgentUiHost, type AgentUiPanels } from '../agentUi/host/runtime.ts';
 import type { FederationManager, LinkReaderHost, McpSession, McpToolResult, MinimalBridgePrefs, MinimalStorage, MinimalTransport, SpeechHost } from './contracts.ts';
 import { createAgentVoices } from './agentVoices.ts';
 import { createFederatedTransport, type FederatedTransport } from './federatedTransport.ts';

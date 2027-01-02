@@ -7,7 +7,7 @@ import { debugEvent } from '../diag/debugLog.ts';
 import { forgetBodyPlaces } from '../world/bodyPlaces.ts';
 import { forgetActivity } from './acp/setup.ts';
 import type { MinimalAcpHost } from './acp/slots.ts';
-import type { AgentUiPanels } from './agentUi/runtime.ts';
+import type { AgentUiPanels } from '../agentUi/host/runtime.ts';
 import type { RoomMcp } from './mcp/roomMcp.ts';
 import type { ThreadWatcher } from './t3/watcher.ts';
 import type { ProactiveWakeHub } from './wakeHub.ts';

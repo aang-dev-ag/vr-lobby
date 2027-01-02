@@ -2,10 +2,10 @@
  * The host of the agent's panels, one per conversation (`protocol/agent-ui.md`). The agent changes its panel through the `panel_*` tools, the player presses its
  * controls, and the one in front is shown through [`AgentUiCallbacks`].
  */
-import type { Change } from '../../agentUi/types.ts';
+import type { Change } from '../types.ts';
 import { CAPTURE_DEFAULT_WIDTH } from '../../scene/captureTypes.ts';
 import type { UiFrame } from '../../world/agentLink.ts';
-import type { AgentUiCallbacks, AgentUiHost, McpSession, MinimalStorage } from '../contracts.ts';
+import type { AgentUiCallbacks, AgentUiHost, McpSession, MinimalStorage } from '../../minimalBridge/contracts.ts';
 import { Panel, PanelError, systemClock, type Clock, type PanelEffects, type PanelEnv } from './panel.ts';
 import { callUiTool, toolError, UI_TOOLS } from './tools.ts';
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SETTINGS_TOOLS } from '../assistant/settingsTools.ts';
 import { MAX_DETAIL_CHARS, MAX_DETAIL_LINES } from '../../agentUi/types.ts';
-import { UI_TOOLS } from '../agentUi/tools.ts';
+import { UI_TOOLS } from '../../agentUi/host/tools.ts';
 import { ROOM_TOOLS } from '../mcp/tools.ts';
 import { memoryToolNames } from '../mcp/toolsMemory.ts';
 import { wakeToolNames } from '../mcp/toolsWakes.ts';

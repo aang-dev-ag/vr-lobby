@@ -20,7 +20,7 @@ it says otherwise, a point was read from the code.
   | The world's constants, `web/src/world/wire/limits.ts`, and its binary packets | `protocol/schema.json` | `messages.test.ts` |
   | Limits of rule sets, `web/src/world/rules/types.ts` | `web/src/minimalBridge/mcp/toolsRules.ts`, in the schema and in prose | Only that its four examples load, by `examples.test.ts` |
   | Bridge protocol, `minimal-bridge/crates/minimal-bridge-proto` | `web/src/minimalBridge/wire.ts` (generated: `export_schema`) | `export_schema --check` in CI, `tsc` |
-  | Panel format, its limits and `formatValue`, `web/src/minimalBridge/agentUi/validator.ts` (strict) | `web/src/agentUi/types.ts` (tolerant) | `protocol/agent-ui-vectors.json`, loaded by the tests of both |
+  | Panel format, its limits and `formatValue`, `web/src/agentUi/host/validator.ts` (strict) | `web/src/agentUi/types.ts` (tolerant) | `protocol/agent-ui-vectors.json`, loaded by the tests of both |
 - **A world message or a part of an entity is one schema in `web/src/world/wire/`** (2027-01-01): type, check, error text and
   `protocol/world-messages.schema.json` come from it (`pnpm protocol:schema` writes the file). The same for the two pages'
   other messages in `web/src/protocol/`. How a field is added: `protocol/README.md`. A new field inside an entity makes
@@ -115,7 +115,7 @@ it says otherwise, a point was read from the code.
 - **The hosted agent (ACP) and its panel (2026-12-27)**, design and what is decided: `docs/ACP-AGENT-UI.md`.
   - `/mcp` takes loopback connections with a loopback `Host` (`protocol/minimal-bridge-v1.md`). The hosted agent's own
     session is told from others by `?tag=` in the address it is given. Only that session has `panel_*` panel tools
-    (`web/src/minimalBridge/agentUi/tools.ts`).
+    (`web/src/agentUi/host/tools.ts`).
   - The permission classifier fails closed (`web/src/minimalBridge/acp/permissions.ts`): unknown fields in a
     tool call's `rawInput` cause the player to be asked.
   - Killing the agent's process group is not over when its leader has exited: descendants that ignore SIGTERM live on in it.
