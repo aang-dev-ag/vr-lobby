@@ -514,7 +514,7 @@ export class AcpSession {
   private async runTurn(turn: Turn, text: string): Promise<void> {
     // It may have changed its mode since the last turn, and be on its way back.
     await this.guard;
-    // Whose turn it is counts for the mode, and is known by now (slots.ts `send`, `settingsOf`).
+    // Whose turn it is counts for the mode, and is known by now (requests.ts `send`, modeControl.ts `modeFor`).
     this.modesChanged();
     while (this.guard) await this.guard;
     if (this.turn !== turn) return;

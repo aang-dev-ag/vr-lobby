@@ -6,7 +6,9 @@ import type { AgentReply } from '../../agentLink.ts';
 import { knowPlayers } from '../../../ui/guest.ts';
 import type { MinimalStorage } from '../../../minimalBridge/contracts.ts';
 import { FakeAgent, FakeBridge, memoryStorage } from './fake.testhelper.ts';
-import { createAcpHost, MAX_INSTANCES, MAX_WAITING, type AcpHostOptions, type MinimalAcpHost } from './slots.ts';
+import type { AcpHostOptions, MinimalAcpHost } from './hostContract.ts';
+import { MAX_WAITING } from './requests.ts';
+import { createAcpHost, MAX_INSTANCES } from './slots.ts';
 
 const hosts: MinimalAcpHost[] = [];
 afterEach(() => {
@@ -434,15 +436,57 @@ describe('conversations', () => {
     await wait(() => expect(agent.prompt?.text).toBe('next 1'));
   });
 
-  it('tells an agent that what a player added during its turn may be done already', async () => {
+  it('stops a busy agent for what a player says, and gives it that at once with what it was at', async () => {
+    const open = vi.fn((_convo: string) => ['Your conversation is still open.']);
+    const p = await opened(undefined, undefined, { stillOpen: open });
+    const agent = await ask(p, 'go and compliment Carl');
+    p.host.prompt('the timer');
+    const say = (text: string, player: 'mine' | 'friend' = 'mine'): boolean => p.host.prompt(text, { said: true, player });
+    const told = (text: string): Promise<void> => vi.waitFor(() => expect(agent.prompt?.text.startsWith(text)).toBe(true));
+    say('start a conversation');
+    await told('start a conversation');
+    expect(agent.received.filter((m) => m.method === 'session/cancel')).toHaveLength(1);
+    expect(agent.prompt?.text).toContain('You were at: "go and compliment Carl".');
+    expect(agent.prompt?.text).toContain('Your conversation is still open.');
+    // Stopped once more: nothing of before is lost, and what comes in pieces is one request.
+    say('and then');
+    say('build a tower');
+    await told('and then\n\nbuild a tower');
+    expect(agent.prompt?.text).toContain('You were at: "go and compliment Carl start a conversation".');
+    agent.finish();
+    await told('the timer');
+    expect(agent.prompt?.text).toBe('the timer');
+    agent.finish();
+    expect(p.host.hostedAgent?.status).not.toBe('error');
+  });
+
+  it('goes on as the friend’s turn where it was theirs that an owner’s words stopped', async () => {
+    const turns: unknown[] = [];
+    const p = await opened(undefined, undefined, { onTurn: (_convo, phase, player) => { if (phase === 'begin') turns.push(player); } });
+    expect(p.host.prompt('theirs', { said: true, player: 'friend' })).toBe(true);
+    const agent = p.bridge.agent;
+    await wait(() => expect(agent.prompt?.text).toContain('theirs'));
+    // Kept while it waits for an OK, and joined by what stops it after that.
+    const question = agent.ask({ kind: 'edit', title: 'Edit notes', locations: [{ path: '/work/notes.txt' }], rawInput: { file_path: '/work/notes.txt', new_string: 'hi' } });
+    await wait(() => expect(p.host.hostedAgent?.permission).toBeDefined());
+    p.host.prompt('wait', { said: true, player: 'mine' });
+    p.host.answerPermission(p.host.hostedAgent!.permission!.id);
+    await wait(() => expect(agent.answerTo(question)).toBeDefined());
+    p.host.prompt('do it in blue', { said: true, player: 'mine' });
+    await wait(() => expect(agent.prompt?.text).toMatch(/^wait\n\ndo it in blue/));
+    expect(turns).toEqual(['friend', 'friend']);
+  });
+
+  it('does not stop an agent that waits for an OK', async () => {
     const p = await opened();
-    const agent = await ask(p, 'go and talk to Carl');
-    p.host.prompt('start a conversation with him', { said: true });
-    p.host.prompt('the timer', {});
+    const agent = await ask(p, 'change the file');
+    agent.ask({ kind: 'edit', title: 'Edit notes', locations: [{ path: '/work/notes.txt' }], rawInput: { file_path: '/work/notes.txt', new_string: 'hi' } });
+    await wait(() => expect(p.host.hostedAgent?.permission).toBeDefined());
+    p.host.prompt('be careful', { said: true, player: 'mine' });
+    expect(p.host.hostedAgent?.permission).toBeDefined();
+    expect(agent.received.map((m) => m.method)).not.toContain('session/cancel');
     agent.finish();
-    await vi.waitFor(() => expect(agent.prompt?.text).toMatch(/^start a conversation with him\n\n.*said while you were still at the request before it/));
-    agent.finish();
-    await vi.waitFor(() => expect(agent.prompt?.text).toBe('the timer'));
+    await wait(() => expect(agent.prompt?.text).toContain('said during the turn before this one'));
   });
 
   it('goes on with what waited once its turn is stopped, as by a slap on its puppet', async () => {

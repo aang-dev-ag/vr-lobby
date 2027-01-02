@@ -12,7 +12,8 @@ import type { AgentSettings } from '../../settings/agentAccess.ts';
 import { assistantPick, keepPick, offeredPick } from '../../persona/host/assistant/runsOn.ts';
 import { createSummoner } from '../../persona/host/assistant/summon.ts';
 import { ASSISTANT_INSTRUCTIONS, assistantPersona } from '../../persona/host/assistant/template.ts';
-import { createAcpHost, type MinimalAcpHost } from './acp/slots.ts';
+import type { MinimalAcpHost } from './acp/hostContract.ts';
+import { createAcpHost } from './acp/slots.ts';
 import { createAgentSetup } from './acp/inspect.ts';
 import { provideAgentSetup } from '../../persona/agentSetup.ts';
 import { handedOverNote, wakeContextNote } from './acp/prompts.ts';
@@ -434,6 +435,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       onAgentReply: (reply) => page.onAgentReply?.(reply),
     },
     onAnswer: (convo, { text, agent }) => chat.add({ from: 'agent', text, agent, convo }),
+    stillOpen: (convo) => talk.stillOpen(convo),
     onTurn: (convo, phase, player) => {
       voices.unhush(convo);
       if (phase === 'begin') {

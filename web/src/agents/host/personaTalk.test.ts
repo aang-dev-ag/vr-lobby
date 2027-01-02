@@ -83,27 +83,6 @@ describe('a conversation between two personas', () => {
     expect((await builder('say', { conversation, text: 'More' })).error).toContain('over');
   });
 
-  it('asks once before one begins again with the same persona, unless a player spoke since', async () => {
-    const { as, talk, later } = setup();
-    const scout = as('c1');
-    const hold = async (): Promise<void> => {
-      const { conversation } = await scout('start', { with: 'Builder' });
-      later(1000);
-      await scout('say', { conversation, text: 'Hello and bye', end: true });
-    };
-    talk.interrupt('c1');
-    await hold();
-    later(1000);
-    // Its next request was said before that conversation was over.
-    talk.begin('c1', 'mine');
-    expect((await scout('start', { with: 'Builder', text: 'Hello' })).error).toContain('just ended');
-    expect((await scout('start', { with: 'Scout 2' })).error).toBeUndefined();
-    await hold();
-    later(1000);
-    talk.interrupt('c1');
-    expect((await scout('start', { with: 'Builder' })).error).toBeUndefined();
-  });
-
   it('only walks where it is asked to', async () => {
     const { as, did } = setup();
     await as('c1')('start', { with: 'Builder' });
@@ -163,6 +142,41 @@ describe('a conversation between two personas', () => {
     expect(shown.at(-1)).toMatchObject({ turn: 'Builder' });
     talk.stopped('c1');
     expect(shown.at(-1)).toMatchObject({ turn: null, ended: true });
+  });
+
+  it('keeps a conversation open for one that a player calls away, with the answer that came meanwhile', async () => {
+    const { as, talk, prompt, busy } = setup();
+    busy.add('c1');
+    const scout = as('c1');
+    const first = scout('start', { with: 'Builder', text: 'Hello' });
+    await settled();
+    talk.interrupt('c1');
+    await first;
+    talk.end('c1');
+    const conversation = 'talk-1';
+    expect(talk.stillOpen('c1')[0]).toContain(`"${conversation}" with Builder is still open`);
+    void as('c2')('say', { conversation, text: 'Hi Scout' });
+    await settled();
+    talk.begin('c1', 'mine');
+    prompt.mockClear();
+    expect(await scout('say', { conversation })).toMatchObject({ text: 'Hi Scout' });
+    expect(prompt).not.toHaveBeenCalled();
+  });
+
+  it('does not say a line whose call was stopped before it was heard, and it is still its turn', async () => {
+    const { as, did, listen } = setup();
+    let silent = (): void => {};
+    listen(new Promise((done) => (silent = done)));
+    const stop = new AbortController();
+    void as('c1')('start', { with: 'Builder', text: 'Hello' }, stop.signal);
+    await settled();
+    stop.abort();
+    silent();
+    await settled();
+    expect(did.filter((d) => d.startsWith('aloud'))).toEqual([]);
+    void as('c1')('start', { with: 'Builder', text: 'Hello again' });
+    await settled();
+    expect(did).toContain('aloud c1 Hello again');
   });
 
   it('is told who is there, and why one does not hear it, before it walks anywhere', async () => {

@@ -1004,8 +1004,7 @@ describe('T3 Code threads', () => {
     link.sendPersona({ type: 'persona.answer', id: last('persona.prompt')!.prompt!.id, allow: true, session: true });
     await vi.waitFor(() => expect(last('persona.state')?.running?.[0]?.convo).toBeDefined());
     link.sendRequest('ahoy');
-    await vi.waitFor(() => expect(bridge.agent.prompt).not.toBeNull());
-    expect(bridge.agent.prompt!.text.includes('call thread_watch')).toBe(true);
+    await vi.waitFor(() => expect(bridge.agent.prompt?.text).toContain('call thread_watch'));
     const opened = bridge.agent.received.find((m) => m.method === 'session/new')!.params as { mcpServers: Array<{ url: string }> };
     bridge.say({ type: 'mcp.session_open', session_id: 'p1', tag: new URL(opened.mcpServers[0]!.url).searchParams.get('tag')! });
     await mcp('p1', 'initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'hosted' } });

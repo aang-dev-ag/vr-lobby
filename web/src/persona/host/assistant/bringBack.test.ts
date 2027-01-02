@@ -3,7 +3,8 @@ import { ASSISTANT_ID, type InstanceState, type StateMessage } from '../../insta
 import type { BridgeMessage, PageMessage } from '../../../agents/linkFrames.ts';
 import type { Persona } from '../../messages.ts';
 import { FakeBridge, memoryStorage } from '../../../agents/host/acp/fake.testhelper.ts';
-import { createAcpHost, type MinimalAcpHost } from '../../../agents/host/acp/slots.ts';
+import type { MinimalAcpHost } from '../../../agents/host/acp/hostContract.ts';
+import { createAcpHost } from '../../../agents/host/acp/slots.ts';
 import { createPersonaHost } from '../personas.ts';
 import { createPersonaStage } from '../personaStage.ts';
 import { assistantPersona } from './template.ts';

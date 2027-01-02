@@ -183,11 +183,8 @@ would tell the players what it just did.
 - The two take turns. A line is read aloud when the one before it has been heard, and then given to the other; who
   speaks out of turn is told to wait. `end: true` marks the last line.
 - A call takes 50 s at most, since many programs give up on a tool after a minute, and is then made again without
-  `text`. An answer that nobody waits for is that persona's next request. A player who speaks to one that waits gets it
-  at once. One that a player stops is out of the conversation, which is over then.
-- One that begins a conversation with the persona it just ended one with, and to which no player has spoken since, is
-  asked once whether another is wanted. What a player says in two goes is two requests, and the second would otherwise
-  hold the same conversation again. Any request said during a turn tells the agent so when it comes up.
+  `text`. An answer that nobody waits for is that persona's next request. A player who speaks to one gets it at once
+  (below), and the conversation stays open for it to go on with. One that a player stops is out of the conversation, which is over then.
 - What a persona writes at the end of a turn in which it talked with another stays in its own panel and is not read
   aloud. To tell a player what it found out it uses `chat_say`.
 - Each conversation is kept in the browser under its id (the latest 30) and has **a panel of its own**, which scrolls
@@ -204,6 +201,13 @@ A program that connected by itself does not have the tools. The parts:
 panels in [agents/talks/](../web/src/agents/talks/door.ts), and the words that tell personas how to talk in `TALKING`
 ([instructions.ts](../web/src/agents/host/mcp/instructions.ts)). Tried in two joined headless pages with scripted
 agents (2027-01-02); not with real agents, a real voice or a headset.
+
+**What a player says stops a busy agent.** Its turn is cancelled, and the words are its next request, before anything a
+script or another agent wants of it. It keeps its conversation, as the session stays; the page tells it that it was
+stopped, what it had been asked, and what it still has open, so that it goes on without doing anything twice. What was
+done stays done. Words that one player says in pieces while it stops are one request. An agent that waits for an OK is
+not stopped: the words come after that turn. A turn of the friend's that goes on this way still asks as theirs.
+([requests.ts](../web/src/agents/host/acp/requests.ts), `keepWords`.)
 
 **Sharing pictures.** An agent shares a picture it has (`picture_take`, or one a player sent it) by its id, so
 nothing is uploaded through the model. `picture_frame` hangs it in the room in a frame, for everybody. `picture_send`

@@ -110,7 +110,7 @@ vr-lobby/
 │   └── videoAdapter.ts                 # Adapts minimal video.* + browser-stored stream settings to BridgeVideo
 ├── web/src/agents/host/                # On demand: adapter.ts (the page's AgentLink), hosts.ts (puts the hosts together)
 │   ├── mcp/                            # server.ts, tools.ts (derived from world/types.ts), sessions.ts, behaviors.ts, pictures.ts
-│   ├── acp/                            # client.ts, slots.ts, modes.ts, options.ts, permissions.ts, prompts.ts
+│   ├── acp/                            # client.ts, slots.ts, processes.ts, requests.ts, modeControl.ts, sessionList.ts, modes.ts, options.ts, permissions.ts, prompts.ts
 │   └── t3/                             # T3 Code's threads
 ├── web/src/agentUi/host/               # On demand: validator.ts, composer.ts, runtime.ts, changes.ts, recipes.ts, tools.ts
 ├── web/src/persona/host/               # On demand: browser-owned persona approvals, instances & P2P borrow/lend, the Assistant

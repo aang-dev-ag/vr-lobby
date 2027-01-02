@@ -5,7 +5,7 @@
  */
 import { ASSISTANT_ID } from '../instances.ts';
 import type { Offers } from '../messages.ts';
-import type { MinimalAcpHost } from '../../agents/host/acp/slots.ts';
+import type { MinimalAcpHost } from '../../agents/host/acp/hostContract.ts';
 import { ASSISTANT_GREETING } from './assistant/template.ts';
 import type { MinimalBridgePrefs, MinimalTransport } from '../../minimalBridge/contracts.ts';
 import { offerId, type OfferCatalog } from './offerCatalog.ts';

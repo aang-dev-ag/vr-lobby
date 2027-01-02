@@ -14,6 +14,15 @@ export interface Waiting {
   context: string;
   /** Who of the two it is from, for when its turn comes (`Slot.player`). */
   player?: PlayerSide;
+  /** A player's own words, in which case `context` is made when its turn comes. */
+  said?: {
+    by?: PlayerSide;
+    notes: string[];
+    /** The turn that was stopped for them, by what was asked in it. */
+    stopped?: string;
+    /** They were said during a turn that went on, as the agent was waiting for an OK. */
+    meanwhile?: true;
+  };
 }
 
 export interface AcpRecord extends StoredSession {

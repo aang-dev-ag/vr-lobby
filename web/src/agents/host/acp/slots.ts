@@ -1,28 +1,30 @@
 /**
  * The hosted agent of the page: which agent is in use, its open conversations (each with a process of
- * its own), the requests that wait for them, and what the page is told. All of it is here:
- * the bridge only runs the processes.
+ * its own), which of them is in front, and what the page is told. The bridge only runs the processes.
+ * What the page may ask of it is in hostContract.ts, how the processes are started in processes.ts, the
+ * requests that wait in requests.ts, the permission modes in modeControl.ts, the list of conversations in
+ * sessionList.ts.
  */
 import type { AgentConfigSelector, HostedAgent, ProvidersState } from '../../../agentUi/types.ts';
-import type { Bring, PutAway, StartWish } from '../../../persona/instances.ts';
-import type { AgentRef, SessionState } from '../../agentChat.ts';
-import { MAX_SESSIONS, type AgentSessions, type SessionInfo } from '../../agentChat.ts';
-import { CLASSIFIER_MODE, confirmWords, type PermissionChoice } from '../../../agentUi/permissionModes.ts';
+import type { PutAway, StartWish } from '../../../persona/instances.ts';
+import type { AgentRef, AgentSessions, SessionState } from '../../agentChat.ts';
+import type { PermissionChoice } from '../../../agentUi/permissionModes.ts';
 import type { PermissionWish } from '../../../agentUi/hostedView.ts';
 import type { Mover } from '../moveGate.ts';
-import type { McpIngressManifest } from '../../../minimalBridge/wire.ts';
-import type { AcpCallbacks, AcpHost, MinimalBridgePrefs, MinimalStorage, MinimalTransport } from '../../../minimalBridge/contracts.ts';
-import { ExecChannel, ExecRouter, openHttpChannel, openSocketChannel, type LineChannel } from './client.ts';
+import type { MinimalBridgePrefs } from '../../../minimalBridge/contracts.ts';
+import type { AcpHostOptions, MinimalAcpHost } from './hostContract.ts';
+import { ModeControl } from './modeControl.ts';
 import { agentSources, providersState, type AgentSource, type ConfigKind } from './options.ts';
-import { anyUnasked, chosenMode, ModeConfirm, modesOf, optionOf, pickerOf, withAllAsking, withChoice, withModes } from './modeChoice.ts';
-import { introductionOf, lobbyContext, withContext, type PromptAbout } from './prompts.ts';
-import { openSetup, playerInstructions, record, wire, type ActivityKind } from './setup.ts';
+import { Processes } from './processes.ts';
+import type { PromptAbout } from './prompts.ts';
+import { record, type ActivityKind } from './setup.ts';
 import { defaultPrefs, updatePrefs } from '../../../minimalBridge/storage.ts';
 import { Records, type AcpRecord } from './records.ts';
+import { MAX_REQUEST_CHARS, Requests } from './requests.ts';
 import { Comeback } from './comeback.ts';
-import { AcpSession, DEFAULT_TIMEOUTS, type LiveState, type PastLine, type SessionEvent, type Timeouts } from './session.ts';
-import { agentRef, isBlank, isBusy, isDown, isUntouched, nameOf, newSlot, openConvo, personaOf, stateOf, viewOf, type PersonaTalk, type Slot } from './slot.ts';
-import type { PlayerSide } from '../../../ui/guest.ts';
+import { DEFAULT_TIMEOUTS, type LiveState, type SessionEvent, type Timeouts } from './session.ts';
+import { SessionList } from './sessionList.ts';
+import { agentRef, isBlank, isBusy, isDown, isUntouched, nameOf, newSlot, personaOf, stateOf, viewOf, type PersonaTalk, type Slot } from './slot.ts';
 import {
   applySuccession,
   buildRecord,
@@ -40,118 +42,32 @@ import {
  * idle conversation of an agent; a persona that was stood up stays until it is put away.
  */
 export const MAX_INSTANCES = 8;
-/** So many requests wait for a busy agent; one more is not delivered. */
-export const MAX_WAITING = 20;
-/** As `MAX_REQUEST_CHARS` and `MAX_SAY_CHARS` of agents/agentLink.ts. */
-const MAX_REQUEST_CHARS = 100_000;
+/** As `MAX_SAY_CHARS` of agents/agentLink.ts. */
 const MAX_SAY_CHARS = 500;
-/** Two failed restarts within this long, and a request no longer starts the agent by itself. */
-const RESTART_WINDOW_MS = 60_000;
 const DEFAULT_IDLE_PARK_MS = 15 * 60_000;
 export const PREFS_KEY = 'prefs';
-const CONTINUE_TEXT = 'Continue where you left off.';
-
-export interface AcpHostOptions {
-  transport: MinimalTransport;
-  storage: MinimalStorage;
-  callbacks: AcpCallbacks;
-  /** What was said in a conversation before it was opened again, told once. */
-  onPast?: (convo: string, lines: PastLine[]) => void;
-  /** The whole answer of a turn, however it ended: `onSay` has only the start of one worth saying. */
-  onAnswer?: (convo: string, answer: { text: string; stop: string; agent: AgentRef }) => void;
-  /** A turn of a conversation began or ended. */
-  onTurn?: (convo: string, phase: 'begin' | 'end', player?: PlayerSide) => void;
-  timeouts?: Partial<Timeouts>;
-  /** A conversation in the background gives up its process after so long without a turn; 0: never. */
-  idleParkMs?: number;
-  /** For agents on several bridges (federatedTransport.ts); without it, the transport's own ingress. */
-  mcpIngressFor?: (source: string) => McpIngressManifest | undefined;
-  /** The agents there are may have changed while the connection stayed. */
-  onManifest?: (listener: () => void) => () => void;
-  /** Every conversation is of a persona: none is made that is not (docs/AGENT-LAYERS.md). */
-  personasOnly?: boolean;
-  /** An agent of a bridge that was taken away. */
-  retired?: (source: string) => boolean;
-  /** What an instance is told before its first request, besides what it is told anyway. */
-  about?: (convo: string) => string;
-  /** `to` takes the place of `from`, before it starts: what the player chose to bring along goes over now. */
-  onSuccessor?: (from: string, to: string, name: string, bring: Bring) => void;
-  /** Reports discovered models and efforts for an agent source (docs/AGENT-LAYERS.md §8, step 7). */
-  onCatalog?: (source: string, options: { models: string[]; efforts: string[] }) => void;
-}
-
-export interface MinimalAcpHost extends AcpHost {
-  /** The conversation whose agent has the MCP sessions of this `?tag=`. */
-  convoOfMcpTag(tag: string): string | null;
-  prompt(text: string, about?: PromptAbout): boolean;
-  /** After a reload: resolves when the one that had the front is there again; null when none is waited for. */
-  readonly returning: Promise<void> | null;
-  /** Who a conversation is heard as; null when it is not open. */
-  agentOf(convo: string): AgentRef | null;
-  /** What it is doing; nothing where the conversation is not open. */
-  stateOfConvo(convo: string): SessionState | undefined;
-  /** Whether any agent here is to run in a mode that does not ask about everything (Bridge, Configure). */
-  readonly anyUnasked: boolean;
-  /** The permission modes to choose among for an agent, and the one chosen; null for one that is not here. */
-  permissionsOf(source: string): AgentConfigSelector | null;
-  /** What they do, in words, for a picker (agentUi/permissionModes.ts). */
-  modesOf(source: string): PermissionChoice[];
-  /**
-   * The owner chooses the permission mode `mode` for every conversation of an agent. One that does not ask
-   * about everything goes on only when they confirm it on the window of the agent in front; false when it
-   * is not among the agent's modes, or there is no window to confirm it on.
-   */
-  choosePermission(source: string, mode: string): boolean;
-  /** What waits for an agent's turn to end, in words for the menu; '' when nothing does. */
-  readonly waitingNote: string;
-  /** What decides the mode of an agent may have changed (an approval of a persona): those that run follow. */
-  syncModes(): void;
-  /** Which instance a conversation is, as the gate for moving others' bodies asks about it (moveGate.ts). */
-  instanceOf(convo: string): Omit<Mover, 'guest'> | null;
-  busy(convo: string): boolean;
-  /** Stops the turn of one conversation, without pausing it. */
-  cancelConvo(convo: string): void;
-  /** Stands up an instance of a persona, with the agent `source`. Rejects when it cannot run. */
-  openPersona(source: string, talk: PersonaTalk, front: boolean, wish?: StartWish): Promise<string>;
-  /** Puts it away: it is kept, to be brought back. */
-  closePersona(convo: string): void;
-  /** Gives an instance a name of the player's own; empty: the one by its persona again. */
-  rename(convo: string, name: string): void;
-  /** A persona's instance takes another model and effort: true where its agent took them as it runs (slotLifecycle.ts). */
-  retune(convo: string, pick: { model?: string | undefined; effort?: string | undefined }): Promise<boolean>;
-  /** What the conversations that are of no persona ran on. */
-  plain(): string[];
-  adopt(source: string, persona: NonNullable<AcpRecord['persona']>): void;
-  /** The instances of personas that are put away, the last one first. */
-  putAway(): PutAway[];
-  /** Deletes the instance of `convo` for good, or without one every conversation. */
-  forget(convo?: string): Forgotten;
-}
-
-const random = (): string => Math.random().toString(36).slice(2, 10);
 
 export function createAcpHost(opts: AcpHostOptions): MinimalAcpHost {
   return new Host(opts);
 }
 
 class Host implements MinimalAcpHost {
-  private readonly router: ExecRouter;
   private readonly records: Records;
   private readonly comeback: Comeback;
   private readonly timeouts: Timeouts;
-  private readonly confirm: ModeConfirm;
+  private readonly processes: Processes;
+  private readonly requests: Requests;
+  private readonly modes: ModeControl;
+  private readonly list: SessionList;
   private readonly off: () => void;
   private readonly parker: ReturnType<typeof setInterval> | undefined;
   private readonly idleParkMs: number;
   private prefs: MinimalBridgePrefs = defaultPrefs();
   private sources: AgentSource[] = [];
   private active: string | null = null;
-  private slots: Slot[] = [];
+  private readonly slots: Slot[] = [];
   private front: string | null = null;
   private serial = 0;
-  private counter = Date.now() % 1_000_000_000;
-  /** The agent's own list of its conversations, as it last gave it. */
-  private listed: SessionInfo[] = [];
   private loaded = false;
   private wanted = false;
   private attaching: Promise<void> | null = null;
@@ -164,11 +80,61 @@ class Host implements MinimalAcpHost {
   private told = { agent: 'null', providers: '', sessions: 'null' };
 
   constructor(private readonly opts: AcpHostOptions) {
-    this.router = new ExecRouter(opts.transport);
     this.records = new Records(opts.storage);
     this.comeback = new Comeback(this.records);
     this.timeouts = { ...DEFAULT_TIMEOUTS, ...opts.timeouts };
-    this.confirm = new ModeConfirm(this.timeouts.confirm, () => this.publish());
+    const { slots, records } = this;
+    const connected = (): boolean => this.connected;
+    const reachable = (source: string): boolean => this.reachable(source);
+    const publish = (): void => this.publish();
+    const changed = (slot: Slot, now?: boolean): void => this.changed(slot, now);
+    const getPrefs = (): MinimalBridgePrefs => this.prefs;
+    this.processes = new Processes({
+      transport: opts.transport,
+      slots,
+      records,
+      timeouts: this.timeouts,
+      kindOf: (source) => this.sources.find((s) => s.id === source)?.kind,
+      getPrefs,
+      modeFor: (slot) => this.modes.modeFor(slot),
+      isDisposed: () => this.disposed,
+      onEvent: (slot, event) => this.onEvent(slot, event),
+      changed,
+      drain: (slot) => this.requests.drain(slot),
+      publish,
+      about: opts.about,
+      mcpIngressFor: opts.mcpIngressFor,
+    });
+    this.requests = new Requests({
+      slots,
+      connected,
+      reachable,
+      launch: (slot) => this.processes.launch(slot),
+      restart: (slot) => this.processes.restart(slot),
+      changed,
+      stillOpen: opts.stillOpen,
+      onTurn: opts.onTurn,
+    });
+    this.modes = new ModeControl(
+      {
+        slots,
+        connected,
+        reachable,
+        frontSlot: () => this.frontSlot,
+        getPrefs,
+        savePrefs: (change) => this.savePrefs(change),
+        publish,
+      },
+      this.timeouts.confirm,
+    );
+    this.list = new SessionList({
+      slots,
+      records,
+      getActive: () => this.active,
+      getFront: () => this.front,
+      personasOnly: opts.personasOnly === true,
+      publish,
+    });
     this.off = opts.transport.onState((state) => {
       if (state === 'connected' && this.wanted) this.attach().catch((e: unknown) => console.warn('the agent could not be taken up again', e));
       this.publish();
@@ -201,32 +167,24 @@ class Host implements MinimalAcpHost {
     const slot = this.connected ? this.frontSlot : undefined;
     if (!slot) return null;
     const agent = viewOf(slot);
-    // Before the agent has said which modes it has: what it had last, with the one chosen.
-    agent.permissions ??= pickerOf(this.prefs, slot.source);
-    const { pending } = this.confirm;
-    if (pending) agent.confirm = { id: pending.id, kind: 'permission_mode', title: confirmWords(pending.choice, pending.source === slot.source ? agent.name : pending.source) };
+    this.modes.show(agent, slot.source);
     return agent;
   }
 
   get anyUnasked(): boolean {
-    return anyUnasked(this.prefs);
+    return this.modes.anyUnasked;
   }
 
   modesOf(source: string): PermissionChoice[] {
-    const live = this.slots.find((s) => s.source === source && s.session)?.session?.permissionModes();
-    return modesOf(this.prefs, source, live);
+    return this.modes.of(source);
   }
 
   permissionsOf(source: string): AgentConfigSelector | null {
-    if (!this.sources.some((s) => s.id === source)) return null;
-    const options = this.modesOf(source);
-    const chosen = chosenMode(this.prefs, source);
-    const current = options.find((o) => o.id === chosen) ?? options.find((o) => !o.confirm) ?? options[0];
-    return current ? { current: current.id, options: options.map(optionOf) } : null;
+    return this.modes.picker(source);
   }
 
   syncModes(): void {
-    for (const slot of this.slots) slot.session?.syncMode();
+    this.modes.sync();
   }
 
   get providers(): ProvidersState {
@@ -241,59 +199,8 @@ class Host implements MinimalAcpHost {
     return this.comeback.returning;
   }
 
-  private titleOf(slot: Slot): string {
-    return slot.title || this.records.get(slot.acpId ?? '')?.title || this.listed.find((s) => s.id === slot.acpId)?.title || '';
-  }
-
-  /** Every conversation known of the agent in use, the last changed first. */
-  private allSessions(): Array<SessionInfo & { archived: boolean }> {
-    if (this.active === null) return [];
-    const rows = new Map<string, SessionInfo & { archived: boolean }>();
-    for (const s of this.listed) {
-      const record = this.records.get(s.id);
-      // The agent knows nothing of personas, and lists theirs with its own.
-      if (!record?.persona && !record?.forgotten) rows.set(s.id, { ...s, archived: record?.archived === true });
-    }
-    for (const r of this.records.of(this.active)) {
-      if (!r.prompted) continue;
-      const known = rows.get(r.id);
-      rows.set(r.id, {
-        id: r.id,
-        title: r.title || known?.title || '',
-        changedMs: Math.max(r.updated_ms, known?.changedMs ?? 0),
-        archived: r.archived,
-      });
-    }
-    return [...rows.values()].sort((a, b) => b.changedMs - a.changedMs);
-  }
-
   get sessions(): AgentSessions | null {
-    if (!this.connected || this.active === null || this.slots.length === 0) return null;
-    const all = this.allSessions();
-    const row = (s: SessionInfo): SessionInfo => {
-      const open = this.slots.find((x) => x.acpId === s.id);
-      return { id: s.id, title: s.title, changedMs: s.changedMs, ...(open ? { state: stateOf(open) } : {}) };
-    };
-    const rows = all.filter((s) => !s.archived).map(row);
-    // A new one is not among them before it was asked something. In front it is "a new conversation";
-    // behind, it needs a row to come back by.
-    for (const slot of this.slots) {
-      // A persona's is listed by the page, from `open`; another agent's is not among this one's.
-      if (slot.persona || slot.source !== this.active || slot.key === this.front || slot.acpId === null || all.some((s) => s.id === slot.acpId)) continue;
-      rows.unshift({ id: slot.acpId, title: 'New conversation', changedMs: slot.updatedMs, state: stateOf(slot) });
-    }
-    const sessions = rows.slice(0, MAX_SESSIONS);
-    const front = this.frontSlot;
-    return {
-      sessions,
-      current: sessions.find((s) => s.id === front?.acpId)?.id ?? null,
-      // Also where no agent can load one: with false the page takes the program for one to talk to, with a body.
-      can: this.opts.personasOnly === true || this.slots.some((s) => s.session?.canLoad === true) || this.slots.length > 1,
-      open: this.slots.map((s) => openConvo(s, this.titleOf(s))),
-      front: this.front,
-      archived: all.filter((s) => s.archived).slice(0, MAX_SESSIONS).map(row),
-      canArchive: true,
-    };
+    return this.connected ? this.list.view() : null;
   }
 
   /** Tells the page what has changed. */
@@ -317,7 +224,7 @@ class Host implements MinimalAcpHost {
     if (slot.acpId === null || !this.slots.includes(slot)) return;
     // One that only stands in until the one that had the front is back is not written down as front.
     const front = slot.key === this.front && !this.comeback.pending;
-    const record = buildRecord(slot, this.titleOf(slot), front, this.records.get(slot.acpId), slot.session?.snapshot() ?? null);
+    const record = buildRecord(slot, this.list.titleOf(slot), front, this.records.get(slot.acpId), slot.session?.snapshot() ?? null);
     this.records.put(record, now);
   }
 
@@ -336,7 +243,7 @@ class Host implements MinimalAcpHost {
     this.publish();
   }
 
-  // --- Processes.
+  // --- Opening and closing.
 
   private newKey(): string {
     const conversations = ++this.serial;
@@ -366,119 +273,6 @@ class Host implements MinimalAcpHost {
     }
     this.slots.splice(this.comeback.placeIn(this.slots, slot.key), 0, slot);
     return slot;
-  }
-
-  /** What its persona sets. The plain persona of an agent goes by what the player chose for that agent. */
-  private settingsOf(slot: Slot): { introduction?: string | undefined; model?: string | undefined; effort?: string | undefined; mode: () => string | null } {
-    const { persona } = slot;
-    const introduction = introductionOf(persona, [playerInstructions(slot.source), this.opts.about?.(slot.key) ?? ''].filter(Boolean).join('\n'));
-    const friends = (): boolean => this.slot(slot.key)?.player === 'friend';
-    // The owner's choice for this agent (Bridge, Configure): everything that runs on it, but never in a turn of
-    // the friend's, which is asked about.
-    const ofAgent = (): string | null => (friends() ? null : chosenMode(this.prefs, slot.source));
-    // A persona runs in a mode of its own where its owner allowed it one.
-    if (persona) {
-      const raw = persona.mode;
-      // A function asks the approvals itself; a plain mode is the owner's own, so it does not reach a friend's turn.
-      const own = typeof raw === 'function' ? raw : () => (friends() ? null : raw);
-      return { introduction, model: persona.model, effort: persona.effort, mode: () => own() ?? ofAgent() };
-    }
-    const chosen = this.prefs.agent === slot.source ? this.prefs : undefined;
-    return { introduction, model: chosen?.model, effort: chosen?.effort, mode: ofAgent };
-  }
-
-  private session(slot: Slot, channel: LineChannel, tag: string): AcpSession {
-    slot.channel = channel instanceof ExecChannel ? channel : null;
-    const { introduction, model, effort, mode } = this.settingsOf(slot);
-    const session: AcpSession = new AcpSession(channel, {
-      introduction,
-      name: slot.source,
-      providerId: slot.source,
-      ingress: this.opts.mcpIngressFor ? this.opts.mcpIngressFor(slot.source) : this.opts.transport.manifest?.mcp_ingress,
-      tag,
-      timeouts: this.timeouts,
-      defaultModel: model,
-      defaultEffort: effort,
-      mode,
-      tap: (to, line) => wire(nameOf(slot), to, line),
-      next: () => ++this.counter,
-      emit: (event) => {
-        // What an earlier process still says does not count.
-        if (slot.session === session && !this.disposed) this.onEvent(slot, event);
-      },
-    });
-    slot.session = session;
-    return session;
-  }
-
-  private async connect(source: string): Promise<LineChannel> {
-    // Before the process: what it is started with and told comes from there.
-    await openSetup();
-    const kind = this.sources.find((s) => s.id === source)?.kind;
-    if (kind === 'ws') return openSocketChannel(this.opts.transport, source);
-    if (kind === 'http') return openHttpChannel(this.opts.transport, source);
-    return ExecChannel.spawn(this.router, source);
-  }
-
-  /** Starts the agent of a conversation, for the first time or again. Resolves with whether it is ready. */
-  private launch(slot: Slot): Promise<boolean> {
-    if (slot.launching) return slot.launching;
-    slot.parked = false;
-    const start = async (): Promise<boolean> => {
-      const before = slot.acpId;
-      let resume = slot.fresh && !slot.prompted ? null : before;
-      for (;;) {
-        slot.session?.close();
-        slot.session = null;
-        slot.failure = null;
-        const channel = await this.connect(slot.source);
-        if (!this.slots.includes(slot) || this.disposed) {
-          channel.close();
-          return false;
-        }
-        const session = this.session(slot, channel, `acp-${random()}`);
-        const ready = await session.start(resume);
-        if (ready) {
-          slot.acpId = session.sessionId;
-          // A persona's instance goes on in the new session: the old one is not another instance.
-          if (slot.persona && before !== null && before !== slot.acpId) this.records.delete(before);
-          return true;
-        }
-        if (!session.diedLoading || resume === null) return false;
-        // Once more with a fresh one: not every agent survives opening an old session.
-        resume = null;
-      }
-    };
-    const launching = start()
-      .catch((e: unknown) => {
-        slot.failure = { code: 'spawn', message: (e instanceof Error ? e.message : String(e)).slice(0, 400) };
-        return false;
-      })
-      .then((ready) => {
-        slot.launching = null;
-        if (!this.slots.includes(slot)) return false;
-        this.changed(slot, true);
-        if (ready) this.drain(slot);
-        return ready;
-      });
-    slot.launching = launching;
-    this.publish();
-    return launching;
-  }
-
-  /** Only ever for something the player did. */
-  private async restart(slot: Slot): Promise<void> {
-    const ready = await this.launch(slot);
-    if (ready) {
-      slot.restartFailedAt = null;
-      slot.onlyWhenTold = false;
-      return;
-    }
-    const now = Date.now();
-    slot.onlyWhenTold = slot.restartFailedAt !== null && now - slot.restartFailedAt < RESTART_WINDOW_MS;
-    slot.restartFailedAt = now;
-    if (slot.onlyWhenTold) slot.waiting = [];
-    else this.drain(slot);
   }
 
   private closeSlot(slot: Slot): void {
@@ -522,13 +316,10 @@ class Host implements MinimalAcpHost {
     const { callbacks } = this.opts;
     const front = slot.key === this.front;
     switch (event.type) {
-      case 'changed': {
-        // What it offers is kept, to be chosen among before it has started the next time.
-        const offered = slot.session?.permissionModes() ?? [];
-        if (withModes(this.prefs, slot.source, offered)) this.savePrefs((prefs) => withModes(prefs, slot.source, offered) ?? prefs);
+      case 'changed':
+        this.modes.keepOffered(slot);
         this.onStatus(slot);
         break;
-      }
       case 'sent':
         this.changed(slot, true);
         break;
@@ -582,7 +373,7 @@ class Host implements MinimalAcpHost {
     }
     this.changed(slot);
     // Not from within what the session is doing now.
-    if (status === 'idle' && slot.waiting.length) queueMicrotask(() => this.drain(slot));
+    if (status === 'idle' && slot.waiting.length) queueMicrotask(() => this.requests.drain(slot));
   }
 
   private note(text: string): void {
@@ -607,58 +398,10 @@ class Host implements MinimalAcpHost {
     this.opts.onTurn?.(slot.key, 'end');
     // At once: a page loaded now must not say this again.
     this.changed(slot, true);
-    this.refresh(slot);
-  }
-
-  private refresh(slot: Slot): void {
-    slot.session
-      ?.list()
-      .then((rows) => {
-        if (!rows || slot.source !== this.active) return;
-        this.listed = rows.map((r) => ({ id: r.id, title: r.title, changedMs: r.updated_ms }));
-        this.publish();
-      })
-      .catch((e: unknown) => console.warn('the conversations could not be listed', e));
+    this.list.refresh(slot);
   }
 
   // --- Requests.
-
-  /** Gives the agent the oldest waiting request if it is idle; starts it again for it if it is gone. */
-  private drain(slot: Slot): void {
-    if (!this.slots.includes(slot) || slot.paused || slot.waiting.length === 0 || !this.connected || !this.reachable(slot.source)) return;
-    if (slot.parked) {
-      void this.launch(slot);
-      return;
-    }
-    if (slot.launching) return;
-    if (isDown(slot)) {
-      if (slot.onlyWhenTold) slot.waiting = [];
-      else void this.restart(slot);
-      return;
-    }
-    const next = slot.waiting[0];
-    if (!slot.session || slot.session.status !== 'idle' || slot.session.busy) return;
-    slot.waiting.shift();
-    if (this.send(slot, next.text, next.context, next.player)) this.changed(slot);
-    else slot.waiting.unshift(next);
-  }
-
-  private send(slot: Slot, text: string, context: string, player?: PlayerSide): boolean {
-    const before = slot.prompted;
-    // Set first as well: what the turn asks at once is decided by whom it is from.
-    slot.player = player;
-    // Set first: what the turn says at once is saved with it.
-    slot.prompted = true;
-    slot.title ||= text === CONTINUE_TEXT ? '' : text.replace(/\s+/g, ' ').slice(0, 80);
-    slot.activeAt = Date.now();
-    slot.updatedMs = Date.now();
-    if (slot.session?.prompt(withContext(text, context))) {
-      this.opts.onTurn?.(slot.key, 'begin', player);
-      return true;
-    }
-    slot.prompted = before;
-    return false;
-  }
 
   prompt(text: string, about: PromptAbout = {}): boolean {
     const said = text.trim().slice(0, MAX_REQUEST_CHARS);
@@ -666,24 +409,7 @@ class Host implements MinimalAcpHost {
     if (!said || !slot || this.disposed) return false;
     this.used ||= about.rules === undefined;
     this.log(slot, 'asked', about.rules === undefined ? said : `(rule set ${about.rules}) ${said}`);
-    const { player } = about;
-    const context = lobbyContext(about);
-    // What the player says themselves ends a pause; a rule set's wake does not.
-    if (slot.paused && about.rules === undefined && slot.waiting.length === 0 && !isBusy(viewOf(slot).status) && !isDown(slot)) {
-      slot.paused = false;
-      slot.interrupted = false;
-    }
-    const now = !slot.paused && slot.waiting.length === 0 && this.connected && this.reachable(slot.source) && !slot.parked;
-    if (now && this.send(slot, said, context, player)) {
-      this.changed(slot);
-      return true;
-    }
-    if (slot.waiting.length >= MAX_WAITING) return false;
-    const meanwhile = about.said === true && ['working', 'waiting-permission'].includes(viewOf(slot).status);
-    slot.waiting.push({ text: said, context: meanwhile ? lobbyContext({ ...about, meanwhile }) : context, ...(player ? { player } : {}) });
-    this.changed(slot);
-    this.drain(slot);
-    return true;
+    return this.requests.take(slot, said, about);
   }
 
   // --- What the player presses.
@@ -700,10 +426,10 @@ class Host implements MinimalAcpHost {
     // The list and the agent shown are those of the one the player turned to.
     if (!slot.persona && slot.source !== this.active) {
       this.active = slot.source;
-      this.listed = [];
-      this.refresh(slot);
+      this.list.clear();
+      this.list.refresh(slot);
     }
-    if (slot.parked) void this.launch(slot);
+    if (slot.parked) void this.processes.launch(slot);
     this.opts.callbacks.onAgentReply?.(slot.lastReply ?? { turn: 0, text: '', done: true });
     this.changed(slot, true);
   }
@@ -730,10 +456,10 @@ class Host implements MinimalAcpHost {
       this.bring(open);
       return true;
     }
-    if (id !== null && !this.allSessions().some((s) => s.id === id)) return false;
+    if (id !== null && !this.list.all().some((s) => s.id === id)) return false;
     if (!this.makeRoom()) return false;
     const slot = this.makeSlot(id);
-    void this.launch(slot);
+    void this.processes.launch(slot);
     this.bring(slot);
     return true;
   }
@@ -747,7 +473,7 @@ class Host implements MinimalAcpHost {
   }
 
   archiveSession(id: string, archived: boolean): boolean {
-    const known = this.allSessions().find((s) => s.id === id);
+    const known = this.list.all().find((s) => s.id === id);
     if (!this.connected || this.active === null || !known || known.archived === archived) return false;
     const open = archived ? this.slots.find((s) => s.acpId === id) : undefined;
     if (open && (open.waiting.length > 0 || isBusy(viewOf(open).status))) {
@@ -772,46 +498,21 @@ class Host implements MinimalAcpHost {
     const slot = this.connected ? this.frontSlot : undefined;
     if (!slot || !isDown(slot)) return false;
     slot.paused = false;
-    void this.restart(slot);
+    void this.processes.restart(slot);
     return true;
   }
 
   stopConvo(key?: string): boolean {
     const slot = this.connected ? this.slot(key ?? this.front) : undefined;
     if (!slot) return false;
-    if (isDown(slot)) return true;
-    slot.paused = true;
-    if (slot.session?.busy) {
-      slot.interrupted = true;
-      slot.session.cancel();
-    }
-    this.changed(slot, true);
+    this.requests.pause(slot);
     return true;
   }
 
   resumeConvo(key?: string): boolean {
     const slot = this.connected ? this.slot(key ?? this.front) : undefined;
     if (!slot) return false;
-    const goOn = (): void => {
-      slot.waiting.unshift({ text: CONTINUE_TEXT, context: lobbyContext({ resumed: true }) });
-    };
-    const { paused, interrupted } = slot;
-    const down = isDown(slot);
-    const empty = slot.waiting.length === 0;
-    slot.paused = false;
-    slot.interrupted = false;
-    slot.onlyWhenTold = false;
-    if (isBusy(viewOf(slot).status)) {
-      // Behind a turn that is still winding down.
-      if (paused && interrupted && empty) goOn();
-    } else if (down) {
-      if (empty && (interrupted || slot.prompted)) goOn();
-      void this.restart(slot);
-    } else if (interrupted && empty) {
-      goOn();
-    }
-    this.changed(slot);
-    this.drain(slot);
+    this.requests.resume(slot);
     return true;
   }
 
@@ -830,7 +531,7 @@ class Host implements MinimalAcpHost {
     const before = this.frontSlot;
     if (before && before !== there && isBlank(before)) this.closeSlot(before);
     else if (before) this.save(before);
-    this.listed = [];
+    this.list.clear();
     this.active = id;
     this.prefer(id);
     if (there) this.bring(there);
@@ -869,48 +570,12 @@ class Host implements MinimalAcpHost {
     return this.connected && (this.frontSlot?.session?.answerPermission(id, optionId) ?? false);
   }
 
-  /**
-   * The owner chooses a permission mode for the agent in front (`mode`), answers the confirmation of one
-   * (`id`), or has every agent ask again (`on: false`). A mode that does not ask about everything goes on
-   * only with the confirmation, which is shown on the agent's window.
-   */
-  setPermissionMode({ on, id, permissionId, mode }: PermissionWish): boolean {
-    if (!this.connected) return false;
-    const front = this.frontSlot;
-    if (!on) {
-      // A no to the confirmation changes nothing else.
-      if (this.confirm.pending) this.confirm.drop();
-      else this.savePrefs(withAllAsking);
-    } else if (id !== undefined) {
-      const taken = this.confirm.take(id);
-      if (!taken) return false;
-      this.savePrefs((prefs) => withChoice(prefs, taken.source, taken.choice));
-      if (permissionId !== undefined) front?.session?.allowWaiting(permissionId);
-    } else {
-      // Without a mode: the agent's own `auto` one, which the old switch stands for.
-      return front !== undefined && this.choosePermission(front.source, mode ?? CLASSIFIER_MODE);
-    }
-    // Every agent that runs follows it now, not at its next start.
-    this.syncModes();
-    this.publish();
-    return true;
+  setPermissionMode(wish: PermissionWish): boolean {
+    return this.modes.set(wish);
   }
 
   choosePermission(source: string, mode: string): boolean {
-    const choice = this.connected ? this.modesOf(source).find((m) => m.id === mode) : undefined;
-    if (!choice) return false;
-    if (!choice.confirm) {
-      this.confirm.drop();
-      this.savePrefs((prefs) => withChoice(prefs, source, choice));
-      this.syncModes();
-    } else {
-      // The question is shown on the window of the agent in front, which has to be one that could ask something.
-      const status = this.frontSlot ? viewOf(this.frontSlot).status : 'stopped';
-      if (status !== 'idle' && status !== 'working' && status !== 'waiting-permission') return false;
-      this.confirm.ask(source, choice);
-    }
-    this.publish();
-    return true;
+    return this.modes.choose(source, mode);
   }
 
   convoOfMcpTag(tag: string): string | null {
@@ -984,12 +649,12 @@ class Host implements MinimalAcpHost {
     // Standing one up again starts it afresh: what was stopped, or waited, when it left is not taken up.
     if (!live) Object.assign(slot, { paused: false, interrupted: false, waiting: [] });
     const resume = async (id: string, process: LiveState): Promise<boolean> => {
-      await this.takeLive(slot, id, process);
-      this.drain(slot);
+      await this.processes.takeLive(slot, id, process);
+      this.requests.drain(slot);
       return true;
     };
     const awaited = this.comeback.awaits(wish.instance);
-    const launched = kept && live ? resume(kept.id, live) : this.launch(slot);
+    const launched = kept && live ? resume(kept.id, live) : this.processes.launch(slot);
     // One that comes back by itself (`quiet`) takes the front only if it had it, or nobody has it yet.
     if (front) {
       if (awaited) this.comeback.taken();
@@ -1077,7 +742,7 @@ class Host implements MinimalAcpHost {
     else if (this.active !== null && this.reachable(this.active)) await this.recover(running);
     this.publish();
     const front = this.frontSlot;
-    if (front) this.refresh(front);
+    if (front) this.list.refresh(front);
   }
 
   private async running(): Promise<string[]> {
@@ -1102,14 +767,14 @@ class Host implements MinimalAcpHost {
     if (wanted !== undefined && arrived.has(wanted) && this.active !== wanted && canReplaceActive(this.used, this.slots)) {
       for (const slot of [...this.slots]) if (isBlank(slot)) this.closeSlot(slot);
       if (!this.frontSlot?.persona) this.front = null;
-      this.listed = [];
+      this.list.clear();
       this.active = wanted;
     }
     this.active ??= this.sources.find((s) => s.id === wanted)?.id ?? this.sources[0]?.id ?? null;
     if (this.active !== null && this.reachable(this.active) && !this.slots.some((s) => !s.persona && s.source === this.active)) await this.recover(running);
     this.publish();
     const front = this.frontSlot;
-    if (front) this.refresh(front);
+    if (front) this.list.refresh(front);
   }
 
   /** What was open of a bridge that was taken away is closed; what is kept of it stays. */
@@ -1122,7 +787,7 @@ class Host implements MinimalAcpHost {
     }
     if (this.active !== null && retired(this.active)) {
       this.active = null;
-      this.listed = [];
+      this.list.clear();
     }
   }
 
@@ -1135,20 +800,11 @@ class Host implements MinimalAcpHost {
       if (only ? !only.has(slot.source) : slot.source.includes('/') && !this.reachable(slot.source)) continue;
       const { channel, session } = slot;
       if (channel && session && session.status !== 'error') {
-        if (running.includes(channel.handleId)) await this.replay(channel, session);
+        if (running.includes(channel.handleId)) await this.processes.replay(channel, session);
         else session.lost('it did not outlive the connection');
       }
       if (session) this.opts.callbacks.onTrace?.(slot.key, session.trace(), true);
-      this.drain(slot);
-    }
-  }
-
-  private async replay(channel: ExecChannel, session: AcpSession): Promise<void> {
-    try {
-      const { truncated } = await channel.attach();
-      if (truncated) console.warn('some of what the agent said while the page was away is lost');
-    } catch (e) {
-      session.lost(e instanceof Error ? e.message : String(e));
+      this.requests.drain(slot);
     }
   }
 
@@ -1164,18 +820,10 @@ class Host implements MinimalAcpHost {
         this.front = slot.key;
         this.active = record.source;
       }
-      await this.takeLive(slot, record.id, live);
+      await this.processes.takeLive(slot, record.id, live);
     }
     if (this.front === null) this.openFront();
-    for (const slot of this.slots) this.drain(slot);
-  }
-
-  /** Goes on with the process that ran a conversation before the page was loaded again. */
-  private async takeLive(slot: Slot, id: string, live: LiveState): Promise<void> {
-    const channel = ExecChannel.of(this.router, live.handle_id, live.seq);
-    const session = this.session(slot, channel, live.tag);
-    session.restore(id, live);
-    await this.replay(channel, session);
+    for (const slot of this.slots) this.requests.drain(slot);
   }
 
   /** Puts a conversation in front: the one the player was in last, or a new one. */
@@ -1195,7 +843,7 @@ class Host implements MinimalAcpHost {
     if (!open && !this.makeRoom()) return;
     const slot = open ?? this.makeSlot(last?.id ?? null);
     this.front = slot.key;
-    if (!open) void this.launch(slot);
+    if (!open) void this.processes.launch(slot);
     this.publish();
   }
 
@@ -1206,11 +854,11 @@ class Host implements MinimalAcpHost {
     this.disposed = true;
     this.comeback.dispose();
     clearInterval(this.parker);
-    this.confirm.drop();
+    this.modes.dispose();
     this.off();
     this.offManifest?.();
     // The processes stay for the next page, within their grace time.
     for (const slot of this.slots) slot.session?.detach();
-    this.router.dispose();
+    this.processes.dispose();
   }
 }
