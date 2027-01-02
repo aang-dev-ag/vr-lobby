@@ -7,7 +7,7 @@ import type { EntitySpec } from '../types.ts';
  * sharing with the friend are what they are for anything else in the room. `at` is the point a thing
  * stands on, the middle of its underside: what goes on a table is put at the table's height.
  *
- * Like the window components, their arguments only ever grow at the end (docs/COMMON-UI.md §5.2).
+ * Like the window components, their arguments only ever grow at the end (docs/UI-COMPONENTS.md, "Rules of the library").
  */
 
 export const PROTOTYPE_TAG = 'proto';

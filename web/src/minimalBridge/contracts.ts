@@ -1,5 +1,5 @@
 /**
- * What the parts of the Minimal Bridge client share (docs/MINIMAL-BRIDGE-PLAN.md §4, W1 to W6). The
+ * What the parts of the Minimal Bridge client share (docs/MINIMAL-BRIDGE-PLAN.md). The
  * bridge only forwards, so everything else happens in the page, behind these interfaces. The
  * adapter puts them together into the `AgentLink` that the rest of the page already knows.
  *
@@ -18,7 +18,7 @@ import type { BridgeFrame, Manifest, PageFrame } from './wire.ts';
 
 export const MINIMAL_DB_NAME = 'vr-lobby.minimal-bridge.v1';
 
-// --- W1: transport, federation and storage.
+// --- Transport, federation and storage.
 
 /** The frames with a `req_id`, and what answers each. A refusal is an `error` frame, and rejects. */
 export interface MinimalReplies {
@@ -300,7 +300,7 @@ export interface MinimalBridgePrefs {
   remotes: RemoteBridge[];
 }
 
-// --- W2: the MCP server the bridge forwards to.
+// --- The MCP server the bridge forwards to.
 
 export interface McpSession {
   id: string;
@@ -341,7 +341,7 @@ export interface McpIngressHost {
   dispose(): void;
 }
 
-// --- W3: the ACP client and its conversations.
+// --- The ACP client and its conversations.
 
 export type AcpCallbacks = Pick<AgentLinkOptions, 'onSay' | 'onHostedAgent' | 'onProviders' | 'onTrace' | 'onAgentReply' | 'onSessions'>;
 
@@ -371,7 +371,7 @@ export interface AcpHost
   dispose(): void;
 }
 
-// --- W4: the agent's panel.
+// --- The agent's panel.
 
 export type AgentUiCallbacks = Pick<AgentLinkOptions, 'onUi' | 'onAgentChange' | 'takeUiScreenshot'>;
 
@@ -382,7 +382,7 @@ export interface AgentUiHost extends Pick<AgentLink, 'agentChange' | 'sendUiInpu
   dispose(): void;
 }
 
-// --- W5: speech and links.
+// --- Speech and links.
 
 /**
  * `listen` gives the page's own `ListenStream`, which keeps the recording until its text is there:
@@ -411,7 +411,7 @@ export interface LinkReaderHost extends Pick<AgentLink, 'canFetchLinks' | 'fetch
   dispose(): void;
 }
 
-// --- W6: personas and video.
+// --- Personas and video.
 
 export type PersonaCallbacks = Pick<AgentLinkOptions, 'onPersona' | 'onPersonaBridge'>;
 

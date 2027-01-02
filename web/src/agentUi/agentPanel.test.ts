@@ -29,7 +29,7 @@ describe('AgentPanel', () => {
   const over = (h: Opened): unknown => (h.window() as unknown as { over: unknown }).over;
   const lowerEdge = ({ ui }: Opened): number => ui.obstacle!.top - ui.mesh!.scale.y;
 
-  it('draws no text under 1° and no target under 5 cm where it opens (docs/ACP-AGENT-UI.md §8.4)', async () => {
+  it('draws no text under 1° and no target under 5 cm where it opens (docs/ACP-AGENT-UI.md, "Legibility")', async () => {
     const h = await opened();
     const check = (): void => {
       const { ops } = h.inside().layout;

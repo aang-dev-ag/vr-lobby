@@ -1,5 +1,5 @@
 //! The interfaces shared by the modules, frozen before they are written
-//! (docs/MINIMAL-BRIDGE-PLAN.md, §3.2 and §4): the configuration, secrets, the two WebSocket
+//! (docs/MINIMAL-BRIDGE-PLAN.md, §3.2): the configuration, secrets, the two WebSocket
 //! handoffs and the seam by which the page's connection drives each feature.
 
 mod config_types;

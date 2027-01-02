@@ -7,7 +7,7 @@ import type { Tone, TYPE } from './theme.ts';
  * text and never read as anything else.
  *
  * The set only grows: nothing changes its meaning or goes away, because an agent's program written
- * against it has to keep working (docs/COMMON-UI.md §5.2).
+ * against it has to keep working (docs/UI-COMPONENTS.md, "Rules of the library").
  */
 
 export const LIBRARY_VERSION = 2;

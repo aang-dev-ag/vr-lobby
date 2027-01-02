@@ -1,4 +1,4 @@
-//! `mcp-stdio --url <url>`: for an agent that only speaks stdio. Wave 1, R3.
+//! `mcp-stdio --url <url>`: for an agent that only speaks stdio.
 //!
 //! One JSON-RPC message a line, each posted to the bridge's `/mcp` as it is. Requests run side by
 //! side, so that a long one holds up nothing; the page's notifications come over the `GET` stream.

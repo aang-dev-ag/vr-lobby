@@ -3,12 +3,10 @@
 What it is and how it works is in [docs/AGENT-WORLD.md](../../docs/AGENT-WORLD.md). This note holds the traps. Unless
 it says otherwise, a point was read from the code.
 
-- **The earlier bridges are removed:** the JavaScript/Node one (`tools/lobby-bridge/`, 2026-12-29) and the Rust
-  `bridge/` (protocol v2, 2026-12-30). Do not rely on them or recreate them. Points below that are dated 2026-12-27
-  or 2026-12-28 and speak of "the bridge" were seen with the Rust one; where the page does the same thing now, the
-  point names the file.
+- Points dated 2026-12-27 or 2026-12-28 that speak of "the bridge" were seen with an earlier one, since removed; where
+  the page does the same thing now, the point names the file.
 - **Agents:** `web/src/agents/host/` is the single source of truth for tool
-  schemas, agent UI, chat and behaviors (nothing is repeated in Rust), and the handoff to Claude Desktop is gone. See
+  schemas, agent UI, chat and behaviors; nothing is repeated in Rust. See
   [minimal-bridge.md](minimal-bridge.md).
 - **Two things are called "agent".** In `web/src/main.ts`, `agent*` identifiers mean the desktop helper
   (`tools/desktop-agent`, mouse input). The players' AI agent uses `ai*` there and `agentLink` in `world/`.
@@ -77,7 +75,7 @@ it says otherwise, a point was read from the code.
   - In `agentLink.ts`, state, count and list are all set before `onStatus` or `onAgents` is called. `main.ts` drops the
     chosen agent when the link is `connected` and the list lacks it, so a callback that saw the new state with the old
     list would drop it on every reconnect.
-  - Checked on 2026-12-27 in headless Chromium against the legacy bridge and two MCP clients: addressing, "received by",
+  - Checked on 2026-12-27 in headless Chromium with two MCP clients: addressing, "received by",
     names on captions, an agent leaving, the log after a reload; and with `iwer` (emulated Quest 3 controllers): the two
     wrist-menu buttons and the panel in the room. Not on a headset: whether the panel is readable and well placed.
 - **Worktrees for subagents started from an old `main` on 2026-12-27**, not from the branch being worked on. They had to be
@@ -166,17 +164,11 @@ it says otherwise, a point was read from the code.
   Node run and the cost of a screenshot on a real GPU. A headless Chromium run on 2026-12-27 (two tabs, software
   rendering, the bridge of the time, emulated VR for one grab) passed; `docs/AGENT-WORLD.md` §13 lists what it covered.
 
-- **Hosted Claude agent on Windows, 2026-12-27** (legacy bridge, started from Node with a scripted page, not a headset): `--acp-agent claude` starts through `npx` and `cmd.exe`, three requests sent at once ran in order, the room's tools asked nothing, a shell command asked once and not at all with auto-approve on. `session/list` answers `{ sessionId, cwd, title, updatedAt }` for the workspace; switching conversations (`session_open`, or by voice) restarts the agent with the chosen id in `.session.json` and each kept its own memory. The page's chooser and the voice commands were not tried in a browser or headset.
+- **Hosted Claude agent on Windows, 2026-12-27** (through an earlier bridge): it starts through `npx` and `cmd.exe`, and `session/list` answers `{ sessionId, cwd, title, updatedAt }` for its folder. With the real adapter one conversation waited on a permission question while another answered from its own memory, and `session/load` replayed the earlier turns.
 
 - **One Claude Code conversation in two programs does not sync, 2026-12-27** (two `claude-agent-acp` processes on one session id, in a scratch folder): each keeps its own copy in memory, neither saw the other's turns, and a third that loaded it afterwards had one side's turns only (the other's were not in what it recalled). So the chooser lists the bridge's workspace only, though `session/list` without `cwd` returns every local session, the desktop app's included. Offering those would need a fork per client, or the user's word that the app does not have it open. Not tried against the desktop app itself. The list on the VR panel was seen in `preview.html` (samples `conversation-list`, `conversation-named`), not in a headset.
 
-- **Several conversations at once, 2026-12-27** (legacy bridge; the page's `web/src/agents/host/acp/slots.ts` has the slots now, up to 8): it kept up to 4 "slots", each an ACP host process with its own session and queue; one is in front and gets the page's frames, the others only change their row's `state` in `sessions` and make the lobby say "… is done" / "… asks for permission". Run with the real Claude adapter from a scripted page: one conversation waited on a permission question while another answered from its own memory, and the question was answered after switching to it. Not tried: the page's list in a browser, a headset, four at once, memory use (each slot is an `npx` adapter plus a Claude process), two slots editing `ui/` in the same moment. There is no idle timeout yet: a slot lives until it is the one evicted or the bridge stops (docs/VR-SESSION-MANAGER.md §3 is not built).
-
 - **Conversation windows in VR, 2026-12-27**: `web/src/agents/chat/chatWindow.ts` replaced `chatPanel.ts`: one window per open conversation (`sessions.open`, lines by `convo`), every message whole, scrolled with the stick, moved by its bar, pressed to talk to it (`session_open` with `key`). They and the agent's panel share the scene's one panel pointer through `scene/panelStack.ts`. Tried with a mouse in `src/agents/chat/chatWindowPreview.html` (draw, scroll, drag, select) and with unit tests; not in a headset, and not against a live bridge in a browser. Windows are local to the player: nothing of them is sent to the friend. A caption is still cut at 500 characters and the line under the agent's name on its panel is one line; the whole answer is in the window.
-
-- **A folder and panel per new conversation; notices; history, 2026-12-27** (legacy bridge): a conversation started as new runs in `<workspace>/conversations/<stamp>-<hex>/` with its own panel state; `hosted/` asks `session/list` for the workspace and each such folder (12 newest) and remembers where each session lives. Seen with the real Claude adapter from a scripted page: a widget written in a new conversation showed only while that one was in front, and `session/load` replayed the earlier turns, which became `past` lines with the bridge's own prefix removed. Replies go to the page as `say` with `reply: true`; the page shows "… replied in …" unless the window is in view (`ChatWindows.looksAt`), which was not tried in a headset. The bridge restarts into the last conversation of the workspace itself, not into a folder one. The panel in VR does not open by itself when a conversation first writes a widget.
-
-- **Archive and the provider merge, 2026-12-27** (legacy bridge): a slot keeps the provider it was made with, and selecting a provider closes every slot. Archiving is the bridge's own (`.archived.json` in the workspace, `acp.session_archive`), since ACP has no such call. Since 2026-12-28 the bridge does not start in an archived conversation (archiving also forgets `.session.json`): it starts a new one.
 
 - **Who a request is from, 2026-12-30** (the owner's ask): every way into an agent is stamped with the player
   (`web/src/ui/guest.ts`). `guestActing()` is only true synchronously, so the stamp is stored where the answer comes

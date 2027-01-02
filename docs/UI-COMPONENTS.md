@@ -1,8 +1,8 @@
 # Reusable components of the room
 
 The rule is in [AGENTS.md](../AGENTS.md#guardrail-build-from-the-reusable-components): **use a component; where there
-is none, build it as one and then use it.** This page says what there is and how one is added. Why it is built this
-way: [COMMON-UI.md](COMMON-UI.md).
+is none, build it as one and then use it.** This page says what there is, how one is added, and [why it is built this
+way](#why-it-is-built-this-way).
 
 ## What there is
 
@@ -232,6 +232,69 @@ second component that is nearly the same.
 **An object**: a function in `builders.ts` that returns entity specs, `at` being the point it stands on; a `define` and a
 case in `sceneLibrary.ts`; a test.
 
-**Rules of both languages** ([COMMON-UI.md §5.2](COMMON-UI.md)): arguments are by position, so only append them, and
-never rename, reorder or remove a component: an agent's program and an older page have to go on working. Data only,
-never anything that runs, and nothing fetched without the player pressing for it.
+## Rules of the library
+
+- **The host owns the frame and the place.** An agent picks content and may hint at a place (in front, to a side, on an
+  object). The player moves, resizes and closes. Permission questions and host controls cannot be written or imitated by
+  an agent.
+- **Arguments are by position, so only append them**, and never rename, reorder or remove a component: an agent's
+  program and a page one version back have to go on working. A set that may grow (such as what a `Status` is doing) is a
+  string with a generic fallback, not an enum: an older page drops the whole element over an enum value it does not know.
+- **Data only, never anything that runs**, and nothing fetched without the player pressing for it. Text is drawn, not
+  interpreted. `Html` is cleaned and then loaded as an SVG picture, which the browser gives no script and no network; it
+  is never put into the page's document.
+- **Our own limits** on elements, depth, text and update rate; OpenUI sets none. A program can grow without bound when
+  it is evaluated, so the page sizes it first ([program.ts](../web/src/ui/openui/program.ts)).
+- **Wrapped.** Features import `ui/`, never `lang-core`, so that the language or the renderer can be replaced.
+- **Agents name screens, they do not supply them**, under the same sharing and screenshot rules as everywhere.
+- 3D objects stay world entities ([world.md](../protocol/world.md)), which have physics, owners and sync. A UI element
+  can be attached to one.
+
+## Look and place
+
+**Text size** is a letter's height per distance, in dmm (millimetres per metre): **never below 20, status and labels 24,
+running text 24 to 28.** [Android XR](https://developer.android.com/design/ui/xr/guides/visual-design) asks for about 12
+at the least; [a study on Quest and Go](https://arxiv.org/abs/2004.01545) found people chose 16 to 18 for longer text and
+27 to 32 for a few words, with contrast of 7:1 or more. The Index has fewer pixels, hence the higher floor. Not yet
+settled with a test card in a headset.
+
+**Status** is one vocabulary with a drawn icon, a word and a tone: listening, transcribing, typing, thinking, reading,
+searching, editing, running, fetching, speaking, needs you, done, problem, connecting, muted.
+
+**Place.** About the player (mic, words, connection): in view, low, following loosely, 33° below eye level. About a
+thing: on or above it. Out of view and needing the player: a short notice in view. A
+[study of 24 players](https://www.medien.ifi.lmu.de/pubdb/publications/pub/rzayev2019notificationin/rzayev2019notificationin.pdf)
+found notices fixed to the view the most noticed and most intrusive, and notices on a wall the most missed. Few windows
+open by themselves.
+
+## How agents and rule sets use it
+
+- `help_read` ("windows") returns instructions generated from the library of the running page, so they always match.
+  `window_show`, `window_patch` and `window_close` carry the program as text; the page draws it and returns what it
+  dropped and why, so that the agent can correct itself.
+- A press on an `@ToAssistant` button becomes a request to the agent. `EventButton("Reset", "reset")`, with optional data
+  such as `{span: $span}`, works without the agent: it emits that event, under a name of the agent's own, to the rule sets
+  loaded on the player's page. Use it where a rule can do the job; `@ToAssistant` is for what takes thought.
+- A rule script opens windows of its own with `world.window.show(id, code, { on })`, in the same language. They close
+  with the set, so a saved game has its windows wherever it is started, without an agent.
+- A shared window goes to the friend as video, one more screen over the channel screens use, and the friend presses it on
+  that picture ([share.ts](../web/src/ui/share.ts), [mirror.ts](../web/src/ui/mirror.ts)).
+
+## Why it is built this way
+
+Decided 2026-12-29 (`IDEA-22`), after every element had been drawing itself: ten files held 84 colour literals, and a
+player in VR missed most status messages.
+
+- **[OpenUI](https://github.com/thesysdev/openui) as the language**: a library with schemas, the agent's instructions
+  generated from it, a compact text that can be patched, and a core without React or DOM. Tried in Node: a cut-off
+  program still gives a valid tree, and an older library drops or ignores what it does not know and says so.
+  [A2UI](https://github.com/a2ui-project/a2ui) was more protocol than one page needs and wordier for agents; growing our
+  own JSON meant designing streaming and patching ourselves. OpenUI is young, so its version is pinned.
+- **Our own Canvas 2D renderer**: it shows any script through system fonts and adds nothing.
+  [`@pmndrs/uikit`](https://github.com/pmndrs/uikit) has only Latin letters in its default font, and HTML-in-Canvas needs
+  a newer Chrome than our floor. Both can be looked at again behind the same library.
+- **The agent's panel keeps its JSON** ([agent-ui.md](../protocol/agent-ui.md)), drawn with the same elements.
+- The language and the windows are fetched only when first needed.
+
+Not built: menus and lists as elements, images in windows, a preview page with every component. Not seen in a headset
+when it was written: text sizes, and how notices feel.

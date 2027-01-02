@@ -112,8 +112,7 @@ the code unless it says otherwise.
 - **A muted page is sent no voice**: `world_voice_hears` gates `world_voice`. Keep that when touching
   `voiceShare.ts`: it is the listener's own switch, and saves sending what is not played.
 - **An agent's voice of its own is the page's** (`web/src/persona/host/agentVoices.ts`, tool
-  `voice_set`): it is the agent's alone, changes no persona and lasts as long as the page. The legacy bridge's
-  `puppet_voice` went with it (2026-12-30).
+  `voice_set`): it is the agent's alone, changes no persona and lasts as long as the page.
 - **The Voices window (2026-12-29)**: `web/src/agents/voices/` (`voicePicker.ts` is the door in the main bundle,
   `pickerWindow.ts` and `pickerView.ts` are fetched on first opening; `describe.ts` reads accent and gender off a
   name, `knownVoices.json` holds what a name does not say, each with its source). The owner asked for it twice
@@ -121,7 +120,7 @@ the code unless it says otherwise.
   feature, not something an agent draws. Traps:
   - **It has no voices to choose from at present.** It asks a `VoiceLink` of the bridge link, and the Minimal
     Bridge client gives `NO_VOICE_LINK` (`web/src/agents/host/adapter.ts`; docs/AGENT-LAYERS.md §4 says what is
-    meant to come). Only the legacy bridge had one. `syncVoices` and `SETTLE_MS` (`choices.ts`) were written
+    meant to come). Only an earlier bridge had one. `syncVoices` and `SETTLE_MS` (`choices.ts`) were written
     for that bridge, which kept voices by puppet id and forgot them: what lasts is the page's
     `vr-lobby.puppetVoices` (by `Talkable.home`).
   - **A sample is only played while the player has voices on**, and is not sent to the friend otherwise. Keep
@@ -134,8 +133,8 @@ the code unless it says otherwise.
     model cards and datasets say none (looked up 2026-12-29). Add a line with a source to `knownVoices.json`.
   - `main.ts` gave its voice block to `agents/voices/roomVoices.ts` to stay under its line limit; new voice code goes there.
   - Nobody has heard a real voice through it or tried it in a
-    headset (the script that ran it against the legacy bridge, `check-voice-picker.mjs`, was removed on 2026-12-30); the wrist menu's Agent page got one more row, and its three rows of model choices are 62 px high now.
-- **What was heard** (2026-12-28, the legacy Rust bridge): real sound from wyoming-piper, Kokoro-FastAPI and macOS `say`
+    headset; the wrist menu's Agent page got one more row, and its three rows of model choices are 62 px high now.
+- **What was heard** (2026-12-28, an earlier bridge): real sound from wyoming-piper, Kokoro-FastAPI and macOS `say`
   reached a stand-in page, directly and through an endpoint on the same computer. Nobody has listened to it in the
   lobby: where it seems to come from in a headset is untried. The Windows System.Speech recipe has not been run.
 - **Traps of the engines:** Kokoro-FastAPI streams WAVs with a length of 0xFFFFFFFF (`web/src/speech/ttsClient.ts` has to cope with it; `ttsClient.test.ts`);

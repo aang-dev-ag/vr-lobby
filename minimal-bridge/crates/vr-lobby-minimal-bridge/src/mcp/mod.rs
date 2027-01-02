@@ -1,5 +1,5 @@
 //! The transparent MCP ingress: JSON-RPC from loopback clients to the page and back, without
-//! looking into it. Wave 1, R3.
+//! looking into it.
 //!
 //! What a message holds means something to the page alone. The bridge looks only at the envelope,
 //! to know whether a `POST` waits for an answer.
