@@ -57,7 +57,7 @@ What the joined pieces say is in [persona-messages.schema.json](persona-messages
 
 See [peer-messages.schema.json](peer-messages.schema.json) (generated) for the JSON Schema (Draft 2020-12) of all signaling and control messages, [world-messages.schema.json](world-messages.schema.json) (generated) for those of the agent world, [schema.json](schema.json) for the constants and the binary packets, and [test-vectors.json](test-vectors.json) for deterministic byte-for-byte test vectors verified by Vitest (and by `cargo test` in `crates/proto`).
 
-The agent world (shared objects and physics that the players' AI agents build) has three data channels of its own, `world`, `world-state` and `world-assets`: see [world.md](world.md). They are an addition; nothing below depends on them.
+The agent world (shared objects and physics that the players' AI agents build) has three data channels of its own, `world`, `world-state` and `world-assets`: see [world.md](world.md). They are an addition; nothing below depends on them. So is `files`, for files one player offers the other: see [files.md](files.md).
 
 What a lobby client and the local lobby bridge (`minimal-bridge/`) say to each other is not part of this contract and
 never reaches the other player: see [minimal-bridge-v1.md](minimal-bridge-v1.md), with the generated schema
@@ -94,7 +94,7 @@ Opened by the host with `{ ordered: true }`. Carries UTF-8 JSON messages (no len
 
 | `type` | Required Fields | Optional Fields | Notes |
 |---|---|---|---|
-| `peer_info` | `peer_id`, `display_name`, `platform` (`"web" \| "steam-frame"`) | `seat_index`, `version`, `screen_sound` | Roster/metadata sync & updates. `version` repeats `hello.version`, for a page that updated itself in place and never saw the `hello` |
+| `peer_info` | `peer_id`, `display_name`, `platform` (`"web" \| "steam-frame"`) | `seat_index`, `version`, `screen_sound`, `files` | Roster/metadata sync & updates. `version` repeats `hello.version`, for a page that updated itself in place and never saw the `hello`. `files: true`: the sender takes the data channel `files` ([files.md](files.md)) |
 | `layout_change` | `layout` (`"co-watch" \| "conversational"`) | — | Deprecated: there is one seating, side by side. A current build sends it only to answer an older one with `co-watch` |
 | `backdrop_change` | `backdrop` (`^[a-z0-9-]{1,32}$`) | — | The lobby's background, shared by everyone; either player may change it. The host also sends it after `peer_info`. Ignore ids you do not know. Web ids: `void` (default), `swirls`, `synthwave`, `nebula`, `ink-mountains`, `stained-glass`, `aurora`, `marble` |
 | `fireworks` | `on` (`boolean`), `at_ms` (`0..3600000`) | — | The fireworks show in the sky, for everyone; either player starts or ends it. `on: true` starts it `at_ms` milliseconds into the show (`0` when it was just started; a page also sends it, with how far it is, to a friend who comes in during the show), and a page already that far (within 1.5 s) changes nothing. `on: false` ends it. It adds no version: builds without it drop the message, and their player sees no show |
