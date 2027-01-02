@@ -92,7 +92,7 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
   /** Screens' sound (audio/screenSounds.ts), loaded when there is first some. */
   let sounds: ScreenSounds | null = null;
   let soundsLoading = false;
-  let ourSounds: ForwardedSound[] = [];
+  let allSounds: ForwardedSound[] = [];
   let friendSounds = new Map<string, FriendSound>();
   /** The player chose something that makes this PC the one heard, before its sound was there to say so. */
   let takeSound = false;
@@ -106,8 +106,12 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
     onChoose: (id) => {
       resume = resume.filter((other) => other !== id);
       // The player shows a screen: with sound, their PC is then the one heard (audio/pcSound.ts).
-      if (!opts.bridge.video().wanted.includes(id)) takeSound = true;
+      if (opts.bridge.video().wanted.includes(id)) return;
+      takeSound = true;
+      screens.bring(bridgeScreenId(id));
     },
+    elsewhere: (id) => !screens.isHere(bridgeScreenId(id)),
+    bring: (id) => bring(bridgeScreenId(id)),
     onMouseChange: () => {
       refreshControl();
       renderBridgeButtons();
@@ -126,7 +130,7 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
     (screen.forwarded ? controllable(screen) : agent.canPoint(describeCaptureTarget(screen.track.label, screen.track.getSettings())));
 
   /** A panel of the wrist menu is never typed into or clicked on a computer. */
-  const windows = (): LocalScreen[] => screens.all.filter((s) => !s.panel);
+  const windows = (): LocalScreen[] => screens.here.filter((s) => !s.panel);
   const focused = (): LocalScreen | undefined => windows().find((s) => s.id === focusedScreen) ?? windows()[0];
 
   /**
@@ -137,12 +141,14 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
     const live = (sound: CapturedSound | null | undefined): CapturedSound | null => (sound?.track.readyState === 'live' ? sound : null);
     const own = live(opts.sink.pcSound);
     if (own) return own;
-    for (const screen of screens.all) if (live(screen.sound)) return screen.sound!;
+    for (const screen of screens.here) if (live(screen.sound)) return screen.sound!;
     return null;
   }
 
   function applySounds(): void {
     const capture = captured();
+    // One that stands in another room is not heard in this one.
+    const ourSounds = allSounds.filter(([id]) => screens.isHere(id));
     if (sounds) {
       sounds.set(ourSounds, friendSounds);
       sounds.capture(capture && { track: capture.track, clean: capture.clean });
@@ -207,7 +213,7 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
   /** Each player can click only the screens they share themselves; says on each whether that works. */
   function refreshControl(): void {
     opts.scene.screens.controllable.clear();
-    for (const screen of screens.all) {
+    for (const screen of screens.here) {
       const can = controllable(screen);
       if (can) opts.scene.screens.controllable.add(screen.id);
       let hint: string;
@@ -253,8 +259,9 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
         row.className = 'screen-row';
         const name = document.createElement('span');
         name.textContent = screen.label;
-        const { shared } = screens.prefs(screen.id);
-        const toggle = button(shared ? 'Shared' : 'Private', () => control(screen.id, 'share'));
+        const here = screens.isHere(screen.id);
+        const shared = here && screens.prefs(screen.id).shared;
+        const toggle = button(!here ? 'Bring here' : shared ? 'Shared' : 'Private', () => control(screen.id, 'share'));
         toggle.classList.toggle('active', shared);
         row.append(name, toggle, button('Remove', () => control(screen.id, 'close')));
         return row;
@@ -274,7 +281,7 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
     applySounds();
     opts.scene.screens.set(
       'local',
-      screens.all.map((s) => {
+      screens.here.map((s) => {
         const { shared, placement } = screens.prefs(s.id);
         return { id: s.id, stream: s.stream, canvasSource: s.canvasSource, label: s.label, placement, chrome: { shared }, aspect: s.panel ? s.width / s.height : undefined };
       }),
@@ -285,11 +292,19 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
     renderList();
   }
 
+  function bring(id: string): void {
+    screens.bring(id);
+    render();
+  }
+
   function control(id: string, what: 'share' | 'close'): void {
     const screen = screens.get(id);
     if (!screen) return;
-    if (what === 'share') screens.toggleShared(id);
-    else {
+    // One that stands in another room comes here, for the friend to see.
+    if (what === 'share') {
+      if (screens.isHere(id) || !screens.prefs(id).shared) screens.toggleShared(id);
+      screens.bring(id);
+    } else {
       screens.remove(id);
       // A forwarded one is let go at the bridge, and not asked for again.
       if (screen.forwarded && screen.sourceId !== undefined) {
@@ -374,7 +389,7 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
 
   /** Our screens, for their gizmos (place/). */
   function movables(): Movable[] {
-    const own = screens.all.map((s) => {
+    const own = screens.here.map((s) => {
       let movable = moving.get(s.id);
       if (!movable) moving.set(s.id, (movable = movableOf(s.id)));
       return movable;
@@ -504,6 +519,7 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
         const handle = await startSteamWindowCapture(() => opts.sink.onEnded(id), captured() === null);
         // Chrome labels a captured window with its own id ("window:123:0"), which names nothing to a player.
         const label = /^(window|screen|web-contents-media-stream):/.test(handle.track.label) || !handle.track.label ? `Window ${id.slice(1)}` : handle.label;
+        screens.bring(id);
         if (!screens.add({ ...handle, label, id })) return handle.stop();
         focusedScreen = id;
         if (handle.sound) {
@@ -606,7 +622,7 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
 
     /** The bridge's list or one of its pictures changed. */
     onBridgeVideo(video: BridgeVideoState): void {
-      ourSounds = video.pictures.flatMap((p) => (p.audio ? [[bridgeScreenId(p.source.id), p.audio, p.audioHere ? 'here' : 'pc'] as const] : []));
+      allSounds = video.pictures.flatMap((p) => (p.audio ? [[bridgeScreenId(p.source.id), p.audio, p.audioHere ? 'here' : 'pc'] as const] : []));
       applySounds();
       let changed = false;
       for (const { stream, track, source } of video.pictures) {

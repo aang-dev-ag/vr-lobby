@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import type { ScenePanel } from '../../ui/scenePanel.ts';
 import { PanelStack } from '../../scene/panelStack.ts';
 import { windowMovable, type Movable } from '../../ui/movable.ts';
-import { CHAT_WINDOW_KEY, type ControlMessage } from '../../protocol/controlMessages.ts';
-import { mergeLines, type SharedWindow } from './chatShare.ts';
+import { CHAT_WINDOW_KEY } from '../../protocol/controlMessages.ts';
+import type { SharedWindow } from './chatShare.ts';
 import type { ChatWindow, ChatWindowHost } from './chatWindowImpl.ts';
 import type { ChatWindowView } from './chatWindowTypes.ts';
 import { keepsAny, type KeptStore } from '../../live/keptStore.ts';
+import { onRoom, roomNow } from '../../shared/roomNow.ts';
+import { keptKey, readKeptKey } from '../../world/rooms/roomIds.ts';
 import type { KeptChatWindow, KeptRecords, WindowPose } from '../../live/keptWindows.ts';
 
 export type { ChatWindowView };
@@ -64,7 +66,8 @@ const mayRetry = (): boolean => !loading && performance.now() - failedAt > RETRY
 
 /**
  * The conversations with the player's agents as windows in the room, for VR, where the page around the canvas
- * cannot be seen. Each belongs to one agent: it opens beside that agent's body, stays where it is in the room when
+ * cannot be seen. They stay in the room they were opened in, and each room has a window of its own for a
+ * conversation (docs/ROOMS.md). Each belongs to one agent: it opens beside that agent's body, stays where it is in the room when
  * the body moves, and can be carried elsewhere by its gizmo (place/), whose menu also has its share switch.
  */
 export class ChatWindows implements ScenePanel {
@@ -85,6 +88,10 @@ export class ChatWindows implements ScenePanel {
   /** What each conversation's window is kept under (`ChatWindowView.home`), also once the conversation is gone. */
   private readonly homes = new Map<string, string>();
   private records: KeptRecords<KeptChatWindow> | null = null;
+  /** The windows of conversations that are kept under nothing yet, by their room and key: for this page only. */
+  private readonly homeless = new Map<string, KeptChatWindow>();
+  private room = roomNow();
+  private readonly stopListening: () => void;
 
   /** `keptIn`: where the browser keeps how the windows stood and which were open, across a reload of the page (live/keptWindows.ts). */
   constructor(callbacks: {
@@ -98,6 +105,7 @@ export class ChatWindows implements ScenePanel {
     this.group.name = 'agent-chats';
     this.group.visible = false;
     this.selected = (key) => callbacks.onSelect(key);
+    this.stopListening = onRoom((room) => this.enter(room));
     this.host = {
       shared: (key) => this.isShared(key),
       onSelect: (key) => callbacks.onSelect(key),
@@ -110,6 +118,13 @@ export class ChatWindows implements ScenePanel {
       onResize: (key) => this.keepAll(key),
       ...(callbacks.onLink ? { onLink: (href, label) => callbacks.onLink?.(href, label) } : {}),
     };
+  }
+
+  /** The players went to another room: the windows of the one they left stay there, and those of this one are back. */
+  private enter(room: string): void {
+    for (const key of [...this.windows.map((w) => w.key), ...this.asked.keys()]) this.remove(key, true);
+    this.room = room;
+    this.restore();
   }
 
   /** What is kept of the windows; null until what reads it has come, with what draws them. */
@@ -162,7 +177,7 @@ export class ChatWindows implements ScenePanel {
       const view = this.views.find((v) => v.key === key);
       if (!view) continue;
       const before = this.keptOf(key);
-      const made = new impl.ChatWindow(view, this.host, { size: this.sizes.get(key) ?? before?.size, show: this.shows.get(key) ?? before?.show });
+      const made = new impl.ChatWindow(view, this.host, { size: before?.size ?? this.sizes.get(key), show: this.shows.get(key) ?? before?.show });
       const { window } = made;
       if (place.kept) {
         window.setPose(place.kept.pos, place.kept.yaw);
@@ -199,14 +214,16 @@ export class ChatWindows implements ScenePanel {
 
   private keptOf(key: string): KeptChatWindow | undefined {
     const home = this.homes.get(key);
-    return home === undefined ? undefined : this.places?.get(home);
+    return (home === undefined ? undefined : this.places?.get(keptKey(this.room, home))) ?? this.homeless.get(keptKey(this.room, key));
   }
 
   /** Writes down where a window stands and how it is, for the page that follows this one. */
   private keep(w: ChatWindow, open: boolean): void {
     const home = this.homes.get(w.key);
-    if (home === undefined) return;
-    this.places?.set(home, { ...w.pose(), open, size: w.size, show: { ...w.show }, ...(this.privateKeys.has(w.key) ? { private: true } : {}) });
+    const record: KeptChatWindow = { ...w.pose(), open, size: w.size, show: { ...w.show }, ...(this.privateKeys.has(w.key) ? { private: true } : {}) };
+    if (home === undefined) return void this.homeless.set(keptKey(this.room, w.key), record);
+    this.homeless.delete(keptKey(this.room, w.key));
+    this.places?.set(keptKey(this.room, home), record);
   }
 
   /** Writes down the open windows as they are now, or the one of `key`: after what changes them without closing or moving one. */
@@ -231,6 +248,8 @@ export class ChatWindows implements ScenePanel {
       else w.set(view);
     }
     for (const key of [...this.homes.keys()]) if (!views.some((v) => v.key === key)) this.homes.delete(key);
+    // Its key may be another conversation's the next time.
+    for (const id of [...this.homeless.keys()]) if (!views.some((v) => readKeptKey(id).id === v.key)) this.homeless.delete(id);
     this.restore();
   }
 
@@ -356,146 +375,9 @@ export class ChatWindows implements ScenePanel {
   }
 
   dispose(): void {
+    this.stopListening();
     this.asked.clear();
     for (const w of this.windows.splice(0)) w.dispose();
-    this.group.removeFromParent();
-  }
-}
-
-/** A window another player shares, as they last told of it. */
-interface Theirs {
-  view: ChatWindowView;
-  pos: [number, number, number];
-  yaw: number;
-}
-
-/**
- * The windows the other player shares, as they stand in the room: read and scrolled here, but theirs. They show
- * whether or not the player's own windows do.
- */
-export class FriendChatWindows implements ScenePanel {
-  readonly group = new THREE.Group();
-  private readonly told = new Map<string, Theirs>();
-  private readonly windows = new Map<string, ChatWindow>();
-  private readonly stack = new PanelStack(() => [...this.windows.values()].map((w) => w.window));
-  /** Scrolled here, and not yet told to their owner. */
-  private readonly scrolled = new Map<string, number>();
-  private toldAt = -Infinity;
-  private readonly host: ChatWindowHost;
-
-  constructor(callbacks: { onLink?(href: string, label: string): void } = {}) {
-    this.group.name = 'friend-chats';
-    const none = (): void => undefined;
-    this.host = {
-      shared: () => false,
-      onSelect: none,
-      onClose: none,
-      onStop: none,
-      onResume: none,
-      onCome: none,
-      onPanel: none,
-      onScroll: (key, up) => this.scrolled.set(key, up),
-      ...(callbacks.onLink ? { onLink: (href, label) => callbacks.onLink?.(href, label) } : {}),
-    };
-  }
-
-  get count(): number {
-    return this.told.size;
-  }
-
-  /** A `chat_window` message of the other player, already checked. `owner`: their name. */
-  apply(message: Extract<ControlMessage, { type: 'chat_window' }>, owner: string): void {
-    const { key } = message;
-    if (!message.open || !message.pos || message.yaw === undefined) {
-      this.told.delete(key);
-      this.windows.get(key)?.dispose();
-      this.windows.delete(key);
-      return;
-    }
-    const before = this.told.get(key)?.view;
-    if (!before && this.told.size >= PLACES.length) return; // No more than the player themself can open.
-    const size = message.size ?? before?.size;
-    const up = message.up ?? before?.up;
-    const view: ChatWindowView = {
-      key, title: message.title ?? '', mark: '', selected: false, chat: before?.chat ?? [], owner,
-      lines: message.lines ? mergeLines(before?.lines ?? [], message.lines, message.older === true) : before?.lines ?? [],
-      ...(size !== undefined ? { size } : {}),
-      ...(up !== undefined ? { up } : {}),
-    };
-    this.told.set(key, { view, pos: message.pos, yaw: message.yaw });
-    this.make(key);
-  }
-
-  /** Makes or changes the window of `key`, now or once what draws it has arrived. */
-  private make(key: string): void {
-    const theirs = this.told.get(key);
-    if (!theirs) return;
-    if (!impl) {
-      loadChatWindows().then(() => this.make(key), () => undefined);
-      return;
-    }
-    let w = this.windows.get(key);
-    if (w) w.set(theirs.view);
-    else {
-      w = new impl.ChatWindow(theirs.view, this.host);
-      this.windows.set(key, w);
-      this.group.add(w.window.group);
-    }
-    w.window.setPose(theirs.pos, theirs.yaw);
-  }
-
-  /** What the reader scrolled since this was last asked, for the windows' owner: at most 10 times a second. */
-  takeScrolls(nowMs: number): Array<{ key: string; up: number }> {
-    if (this.scrolled.size === 0 || nowMs - this.toldAt < 100) return [];
-    this.toldAt = nowMs;
-    const out = [...this.scrolled].map(([key, up]) => ({ key, up: Math.round(up * 100) / 100 }));
-    this.scrolled.clear();
-    return out;
-  }
-
-  /** The other player has gone. */
-  clear(): void {
-    this.scrolled.clear();
-    this.told.clear();
-    for (const w of this.windows.values()) w.dispose();
-    this.windows.clear();
-    this.stack.clearAim();
-    this.stack.release();
-  }
-
-  /** Call once a frame. */
-  update(): void {
-    // One that could not be fetched: they may not tell of it again for long.
-    if (this.told.size > this.windows.size && !impl && mayRetry()) for (const key of this.told.keys()) this.make(key);
-    for (const w of this.windows.values()) w.window.update(NO_HEAD);
-  }
-
-  intersect(origin: THREE.Vector3, direction: THREE.Vector3, holding = false): number | null {
-    return this.stack.intersect(origin, direction, holding);
-  }
-
-  aim(origin: THREE.Vector3, direction: THREE.Vector3): number | null {
-    return this.stack.aim(origin, direction);
-  }
-
-  clearAim(): void {
-    this.stack.clearAim();
-  }
-
-  press(): boolean {
-    return this.stack.press();
-  }
-
-  release(): void {
-    this.stack.release();
-  }
-
-  scroll(dy: number): void {
-    this.stack.scroll(dy);
-  }
-
-  dispose(): void {
-    this.clear();
     this.group.removeFromParent();
   }
 }

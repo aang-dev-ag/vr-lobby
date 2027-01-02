@@ -120,7 +120,7 @@ export function createRecorderWindow(deps: RecorderWindowDeps): RecorderWindow {
   });
 
   const render = (fresh = false): void => {
-    if (disposed || (!windows.has(WINDOW_ID) && !fresh)) return;
+    if (disposed || (!windows.holds(WINDOW_ID) && !fresh)) return;
     const next = model();
     const key = JSON.stringify(next);
     if (!fresh && key === drawn) return;
@@ -299,7 +299,7 @@ export function createRecorderWindow(deps: RecorderWindowDeps): RecorderWindow {
       void (async () => {
         try {
           await deps.ensureMic();
-          if (disposed || !windows.has(WINDOW_ID)) return;
+          if (disposed || !windows.holds(WINDOW_ID)) return;
           const track = deps.micTrack();
           if (!track) {
             phase = 'error';
@@ -308,7 +308,7 @@ export function createRecorderWindow(deps: RecorderWindowDeps): RecorderWindow {
             return;
           }
           const ctx = await deps.ensureAudioContext();
-          if (disposed || !windows.has(WINDOW_ID)) return;
+          if (disposed || !windows.holds(WINDOW_ID)) return;
           const cap = currentTarget()?.maxSeconds ?? DEFAULT_MAX_SECONDS;
           maxSeconds = cap;
           recordedSeconds = 0;
@@ -318,7 +318,7 @@ export function createRecorderWindow(deps: RecorderWindowDeps): RecorderWindow {
           status = 'Recording… speak clearly.';
           recordStartedAt = Date.now();
           const started = await recordClip(track, ctx, { rate: CAPTURE_RATE, maxSeconds: cap });
-          if (disposed || !windows.has(WINDOW_ID)) {
+          if (disposed || !windows.holds(WINDOW_ID)) {
             started.cancel();
             return;
           }

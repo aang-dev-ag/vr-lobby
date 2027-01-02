@@ -108,7 +108,7 @@ export function createIdeasViewerImpl(stage: IdeasViewerStage, source: () => Ide
       problem = result.warning ?? '';
     } else problem = result.error;
     // Closed meanwhile: it does not come back by itself.
-    if (windows.has(ID)) show();
+    if (windows.holds(ID)) show();
   };
 
   return {

@@ -63,7 +63,7 @@ export function createConflictWindow(scene: THREE.Scene, head: () => { pos: THRE
     show(conflicts: Conflict[]): void {
       if (conflicts.length === 0) return void windows.close(WINDOW);
       const { pos, forward } = head();
-      windows.show(WINDOW, conflictContent(conflicts, actions), { head: pos, forward, ...(windows.has(WINDOW) ? {} : { place: 'front' as const }), onClose: () => actions.close() });
+      windows.show(WINDOW, conflictContent(conflicts, actions), { head: pos, forward, ...(windows.holds(WINDOW) ? {} : { place: 'front' as const }), onClose: () => actions.close() });
     },
     update: (at: THREE.Vector3) => windows.update(at),
     dispose: () => windows.dispose(),

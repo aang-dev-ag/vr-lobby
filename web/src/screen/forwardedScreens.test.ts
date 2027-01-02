@@ -31,6 +31,17 @@ describe('forwarded screens', () => {
     expect(opts.onChoose).toHaveBeenCalledTimes(2);
   });
 
+  it('brings a screen that stands in another room instead of hiding it there', () => {
+    const { opts, state } = setup();
+    const bring = vi.fn();
+    const screens = createForwardedScreens({ ...opts, elsewhere: (id) => id === 'a', bring });
+    expect(state.wanted).toEqual(['a']);
+    expect(screens.menu().sources.map((s) => s.state)).toEqual(['off', 'off']);
+    screens.toggleSource('a');
+    expect(bring).toHaveBeenCalledWith('a');
+    expect(opts.stop).not.toHaveBeenCalled();
+  });
+
   it('lets go of held buttons when the mouse is switched off, and remembers it', () => {
     const { opts, screens } = setup();
     screens.pointer('a', { action: 'down', button: 'left', u: 0.5, v: 0.5 });

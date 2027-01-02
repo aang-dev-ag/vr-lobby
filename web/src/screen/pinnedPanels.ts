@@ -53,11 +53,17 @@ export function createPinnedPanels(deps: PinnedPanelsDeps) {
 
   const remember = (): void => deps.store(JSON.stringify([...open.values()].map((p) => p.view)));
 
-  /** Stands `view` in the room; `placement` null: where it last stood. Returns its screen's id, or null. */
+  /** In the room the players are in, also when it stood in another. */
+  function stand(id: string, placement: Placement): void {
+    deps.screens.bring(id);
+    deps.screens.place(id, placement, true);
+  }
+
+  /** Stands `view` in the room; `placement` null: where it last stood, in the room it was in. Returns its screen's id, or null. */
   function pin(view: PanelView, placement: Placement | null): string | null {
     const id = panelScreenId(view);
     if (open.has(id)) {
-      if (placement) deps.screens.place(id, placement, true);
+      if (placement) stand(id, placement);
       deps.changed();
       return id;
     }
@@ -71,7 +77,7 @@ export function createPinnedPanels(deps: PinnedPanelsDeps) {
       return null;
     }
     const { stream, track } = mirror;
-    if (placement) deps.screens.place(id, placement, true);
+    if (placement) stand(id, placement);
     const stop = (): void => {
       const gone = open.get(id);
       if (!gone) return;
@@ -118,6 +124,7 @@ export function createPinnedPanels(deps: PinnedPanelsDeps) {
     /** Call once a frame. */
     update(nowMs: number): void {
       for (const [id, panel] of open) {
+        if (!deps.screens.isHere(id)) continue;
         const changed = panel.source.render();
         if (changed) panel.paints++;
         // Nobody sees the video of a private direct panel or of one with no friend there; fallback panels still paint locally.

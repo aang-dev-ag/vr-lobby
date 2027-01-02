@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import type { ChatMessage } from '../agentChat.ts';
 import { PanelStack } from '../../scene/panelStack.ts';
 import { ChatShareSender } from './chatShare.ts';
-import { ChatWindows, FriendChatWindows, type ChatWindowView } from './chatWindow.ts';
+import { ChatWindows, type ChatWindowView } from './chatWindow.ts';
+import { FriendChatWindows } from './friendChatWindows.ts';
 
 /** The conversations' windows with made-up lines, answering to the mouse. Only for looking at; the app does not load this. */
 

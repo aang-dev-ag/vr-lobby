@@ -74,7 +74,7 @@ export function createPersonas(opts: PersonaOptions) {
   const render = (): void => {
     model.personas = store.list();
     model.inspection = inspection.inspected();
-    if (windows.has(PANEL)) windows.show(PANEL, personaPanel(model, actions), { ...headNow(), onSelect: () => fields.commitField() });
+    if (windows.holds(PANEL)) windows.show(PANEL, personaPanel(model, actions), { ...headNow(), onSelect: () => fields.commitField() });
   };
 
   const forBridge = (p: Persona): Persona => (model.putAway === null ? downgradePersonaV1(p) : p);

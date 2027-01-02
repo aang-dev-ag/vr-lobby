@@ -8,6 +8,7 @@ import { Vector3 } from 'three';
 import type { AgentLink, AgentLinkOptions } from '../agents/agentLink.ts';
 import { AgentPanel, type PanelPlace } from './agentPanel.ts';
 import type { HostedSection, HostedSectionCallbacks } from './hostedSection.ts';
+import { onRoom } from '../shared/roomNow.ts';
 import { LiveReply, PanelNews, askKey, canRestart, type PermissionWish } from './hostedView.ts';
 import type { HostedAgent } from './types.ts';
 
@@ -45,6 +46,8 @@ export interface HostedAgentPanelOptions {
   frontKey: () => string;
   /** Where the panel was open before a live update or a reload, or null. */
   before: PanelPlace | null;
+  /** The rooms besides this one where it was open then, and where. */
+  elsewhere?: ReadonlyArray<[room: string, place: PanelPlace]>;
   /** The agent's part of the drawer, which answers to the same presses as the panel. */
   section: (callbacks: HostedSectionCallbacks) => Pick<HostedSection, 'render' | 'renderReply' | 'answered' | 'shown'>;
   page: HostedPage;
@@ -71,6 +74,8 @@ export interface HostedAgentPanel {
   readonly panel: AgentPanel;
   /** Whether the panel has changed since the player last had it before them. */
   readonly news: PanelNews;
+  /** Where it is open in other rooms: it is there again when the players are (docs/ROOMS.md). */
+  readonly elsewhere: ReadonlyMap<string, PanelPlace>;
   open(place?: PanelPlace): void;
   close(): void;
   readonly toggle: () => void;
@@ -179,6 +184,19 @@ export function createHostedAgentPanel(options: HostedAgentPanelOptions): Hosted
     syncAiPanel();
   }
 
+  const elsewhere = new Map(options.elsewhere);
+  onRoom((room, left) => {
+    const place = aiPanel.place ?? aiPanelBefore;
+    if (place) elsewhere.set(left, place);
+    if (aiPanel.visible) closeAiPanel();
+    aiPanelBefore = elsewhere.get(room) ?? null;
+    elsewhere.delete(room);
+    if (aiPanelBefore && link().hostedAgent) openAiPanel(aiPanelBefore);
+    // A question that waits for the player is asked wherever they are.
+    aiAskToShow = askKey(link().hostedAgent);
+    options.moved();
+  });
+
   function toggleAiPanel(): void {
     if (aiPanel.visible) closeAiPanel();
     else if (link().hostedAgent) openAiPanel();
@@ -245,6 +263,7 @@ export function createHostedAgentPanel(options: HostedAgentPanelOptions): Hosted
   return {
     panel: aiPanel,
     news: aiPanelNews,
+    elsewhere,
     open: openAiPanel,
     close: closeAiPanel,
     toggle: toggleAiPanel,

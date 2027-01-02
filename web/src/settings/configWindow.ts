@@ -21,6 +21,8 @@ const LIMITS = { width: [960, 2400], view: [400, 1600] } as const;
 export interface ConfigWindow {
   readonly panel: UiWindows;
   readonly open: boolean;
+  /** Open, in this room or another. */
+  readonly held: boolean;
   show(content: UiContent, head: { pos: THREE.Vector3; forward: THREE.Vector3 }, fresh: boolean): void;
   close(): void;
 }
@@ -33,6 +35,9 @@ export function createConfigWindow(scene: THREE.Scene, onClose: () => void): Con
     panel: windows,
     get open() {
       return windows.has(WINDOW);
+    },
+    get held() {
+      return windows.holds(WINDOW);
     },
     show(content, { pos, forward }, fresh) {
       windows.show(WINDOW, content, { head: pos, forward, ...(fresh ? { place: 'front' as const } : {}), onClose });

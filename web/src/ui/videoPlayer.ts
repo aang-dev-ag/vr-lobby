@@ -169,6 +169,19 @@ class VideoPlayer {
     });
   }
 
+  /** It was playing as its window went out of sight. */
+  private waits = false;
+
+  setWaiting(waiting: boolean): void {
+    if (waiting) {
+      this.waits = this.element?.paused === false;
+      if (this.waits) this.element!.pause();
+    } else if (this.waits) {
+      this.waits = false;
+      if (this.element) this.play();
+    }
+  }
+
   private readonly toggle = (): void => {
     if (!this.element) return;
     if (this.element.paused) this.play();
@@ -317,6 +330,11 @@ export class VideoSet implements VideoSlots {
     Object.assign(this.level, patch);
     for (const player of this.players.values()) player.applyLevel(patch);
     this.changed();
+  }
+
+  /** Stops those that play until the window is seen again. */
+  setWaiting(waiting: boolean): void {
+    for (const player of this.players.values()) player.setWaiting(waiting);
   }
 
   /** True while a video that goes into a copy of the window runs. */

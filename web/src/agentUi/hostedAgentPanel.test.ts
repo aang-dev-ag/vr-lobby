@@ -1,5 +1,6 @@
 import { Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { enterRoom } from '../shared/roomNow.ts';
 import { createHostedAgentPanel, type HostedLink } from './hostedAgentPanel.ts';
 import type { HostedSectionCallbacks } from './hostedSection.ts';
 import { COUNTER_PANEL, COUNTER_STATE, PERMISSION_AGENT } from './samples.ts';
@@ -71,6 +72,26 @@ const RUNNING: HostedAgent = { name: 'Claude Code', status: 'working' };
 const STOPPED: HostedAgent = { name: 'Claude Code', status: 'stopped' };
 
 describe('the hosted agent\'s panel and its part of the drawer', () => {
+  it('keeps the panel to its room, and asks what waits for an answer where the player is', () => {
+    const { hosted, agentIs, calls } = setup();
+    agentIs(RUNNING);
+    hosted.open({ head: [1, 1.6, 2], forward: [0, 0, -1] });
+    enterRoom('arcade');
+    expect([hosted.panel.visible, [...hosted.elsewhere.keys()]]).toEqual([false, ['lobby']]);
+    expect(calls.moved).toHaveBeenCalled();
+    hosted.showAsk(true);
+    expect(hosted.panel.visible).toBe(false);
+    enterRoom('lobby');
+    expect(hosted.panel.place).toEqual({ head: [1, 1.6, 2], forward: [0, 0, -1] });
+    expect(hosted.elsewhere.size).toBe(0);
+    agentIs({ ...RUNNING, permission: { id: 'p1', title: 'Run it?', options: [] } } as unknown as HostedAgent);
+    hosted.showAsk(true);
+    enterRoom('arcade');
+    hosted.showAsk(true);
+    expect(hosted.panel.visible).toBe(true);
+    enterRoom('lobby');
+  });
+
   it('opens the drawer by itself for a new question on the page, and only once for the same question', () => {
     const h = setup();
     h.agentIs(RUNNING);

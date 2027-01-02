@@ -14,8 +14,14 @@ room, building out different things like different games or environments".
   Where the portal stood, the new room has one that leads back.
 - **Each room has its own** objects and where they stand, physics, and running games and scripts. Games of the
   room that is left stop; those of the room that is entered are on again, as after a reload.
-- **What comes along:** the players, their screens and pinned panels, windows, agents and their puppets, the
-  backdrop, and everything else that is not a world entity.
+- **Windows, panels and screens stay in the room they were opened in** (the owner's decision, 2027-01-02): while the
+  players are elsewhere they are not drawn, cannot be pressed and are not shared with the friend, and they are back
+  where they stood when the players return. That holds for conversations, windows of agents and games, pinned panels,
+  an agent's own panel and shared screens. A screen that is shared goes on being captured; "Bring here" moves it to
+  the room the players are in. Opening a window of settings again brings it too.
+- **The game table and the boards (What's new) are the lobby's** and stay there.
+- **What comes along:** the players, agents and their puppets, the backdrop, and what belongs to the player and not
+  to a place: the wrist menu, captions, notices, and a question that waits for their answer (an approval).
 - A portal is an ordinary thing of the room: moved and turned by its gizmo, removed like anything else. An agent
   builds one with `world_build` (`Portal([x, y, z], "Arcade")`), lists rooms with `room_list` and takes the
   players somewhere with `room_go`.
@@ -36,6 +42,9 @@ A room that nobody is in exists only as what the two browsers keep of it.
 | Comparing all rooms with the friend's copy | `roomSource` in [`sync/sources.ts`](../web/src/sync/sources.ts) |
 | Keeping each room's rule sets | [`rules/keptRules.ts`](../web/src/world/rules/keptRules.ts), [`rules/leaveRules.ts`](../web/src/world/rules/leaveRules.ts) |
 | The portal as an object | `portal` in [`prototypes/builders.ts`](../web/src/world/prototypes/builders.ts) |
+| Which room the page is in, for what is not a world entity | [`shared/roomNow.ts`](../web/src/shared/roomNow.ts) |
+| Windows of a room | `Windows` in [`ui/windows.ts`](../web/src/ui/windows.ts) (`has` and `here` are about this room, `holds` about all) |
+| Screens of a room | [`screen/localScreens.ts`](../web/src/screen/localScreens.ts), [`screen/forwardedScreens.ts`](../web/src/screen/forwardedScreens.ts) |
 | On the wire | `world_room`, [protocol/world.md §8, Rooms](../protocol/world.md#rooms) |
 
 **Going** (`goTo` in `roomsGo.ts`), on the page of the player who stepped through: let go of what is held; keep and stop
@@ -74,6 +83,6 @@ the lobby's records of the new page.
 
 - A way for a player to make a portal without an agent, other than to a plugin's room ([PLUGINS.md](PLUGINS.md)).
 - Renaming or deleting a room; a room is emptied with `world_remove` (`all: true`) in it.
-- A backdrop per room, other than a plugin's own surroundings, and screens that stay in a room.
+- A backdrop per room, other than a plugin's own surroundings.
 - Players in different rooms at the same time.
 - A fade while the room changes.

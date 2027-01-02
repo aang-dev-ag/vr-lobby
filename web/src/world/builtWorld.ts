@@ -8,6 +8,7 @@
 import type { WebRTCPeer } from '../net/webrtcPeer.ts';
 import type { Session } from '../app/feature.ts';
 import type { LobbyScene } from '../scene/lobbyScene.ts';
+import { enterRoom } from '../shared/roomNow.ts';
 import { createKeeping, type KeepingPage } from '../sync/keeping.ts';
 import { element } from '../ui/dom.ts';
 import { createAssetCache, indexedDbStorage, type AssetMeta } from './assets/assetCache.ts';
@@ -101,6 +102,8 @@ export function createBuiltWorld(deps: BuiltWorldDeps, handed: { world: WorldHan
     room,
     personas: deps.personas,
   });
+  // A page comes back to the room it was left in, before anything that stands in a room is made.
+  enterRoom(keeping.room());
   // Its callbacks already run while it is being made, so it cannot be declared by its first value.
   let world!: World;
   world = resume();

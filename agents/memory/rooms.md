@@ -35,4 +35,10 @@ and seen in unit tests unless it says otherwise.
 - `main.ts` is at its 3279 lines with this. That is why `rooms.ts` joins `keeping` (`keeping.join`), which tells
   it when the world channel is up and of each frame, in place of two more calls in `main.ts`. New page glue
   belongs in `world/rooms/`.
+- **Windows, panels and screens belong to a room (2027-01-02).** `shared/roomNow.ts` says which one the page is in; it
+  changes in `ruleSets.ts` `arrive`, before the games of the room start, so that what they show opens in the right
+  one. `Windows.has` is "open in this room", `holds` is "open anywhere": a guard such as "load once" or "already
+  open" that uses `has` opens a second one in the next room. What keeps state by window or screen id must add the
+  room. Approval frames are the exception and follow the player.
+- The friend needs no word of it: what is not in the room is simply not shared, so a page from before works too.
 - Not tried: a headset, two computers, a rule set that is shared while the players go, a journey during a live update.

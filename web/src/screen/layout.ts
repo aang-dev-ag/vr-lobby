@@ -110,6 +110,8 @@ export interface ScreenPrefs {
   shared: boolean;
   /** Null until it was moved or resized: it stands in its default place. */
   placement: Placement | null;
+  /** The room it stands in; left out for the lobby. */
+  room?: string;
 }
 
 export const DEFAULT_PREFS: ScreenPrefs = { shared: true, placement: null };
@@ -120,9 +122,9 @@ export function readScreenPrefs(stored: string): Map<string, ScreenPrefs> {
     const raw: unknown = JSON.parse(stored);
     if (!raw || typeof raw !== 'object') return prefs;
     for (const [id, entry] of Object.entries(raw as Record<string, unknown>)) {
-      const e = entry as { shared?: unknown; placement?: unknown } | null;
+      const e = entry as { shared?: unknown; placement?: unknown; room?: unknown } | null;
       if (!e) continue;
-      prefs.set(id, { shared: e.shared !== false, placement: isPlacement(e.placement) ? clampPlacement(e.placement) : null });
+      prefs.set(id, { shared: e.shared !== false, placement: isPlacement(e.placement) ? clampPlacement(e.placement) : null, ...(typeof e.room === 'string' ? { room: e.room } : {}) });
     }
   } catch {
     // nothing stored, or not by this build

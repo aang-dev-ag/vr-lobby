@@ -132,7 +132,7 @@ export function createVoicePicker(page: VoicePickerPage) {
 
   /** Draws the window again if what it shows changed: every drawing paints and uploads. */
   const render = (fresh = false): void => {
-    if (!window || (!window.open && !fresh)) return;
+    if (!window || (!window.held && !fresh)) return;
     const next = model();
     const key = JSON.stringify(next);
     if (!fresh && key === drawn) return;
