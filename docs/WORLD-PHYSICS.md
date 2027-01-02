@@ -113,11 +113,11 @@ between two machines, or on a headset.*
 | | `box3d` |
 |---|---|
 | Loaded | When a room first asks for it: 838 kB of WebAssembly and 38 kB of script, about 340 kB gzipped. It needs no cross-origin isolation |
-| Steps | As `rapier`: the frame's time in equal parts of at most 1/90 s |
+| Steps | As `rapier`: the frame's time in equal parts of at most 1/90 s. While more than 100 bodies are awake, parts of at most 1/50 s, so that a frame at 60 Hz or faster is one step |
 | Shapes | `sphere`, `box`, `capsule` exact. `cylinder` and `cone` are convex hulls with 16 sides. `torus` is a ring of 12 capsules |
 | Bounce | The higher of the two, as in the other engines. Impacts slower than 0.2 m/s do not bounce |
 | Friction | **The geometric mean of the two, not the lower.** The binding does not expose Box3D's way to change that. The floor has friction 0.6, so a body with the default 0.6 slides as in the other engines; a slippery one slides less far (0.1 acts as 0.24), a rough one further |
-| Fast bodies | Continuous against `fixed` bodies and the floor only, not between two dynamic bodies |
+| Fast bodies | Continuous against `fixed` bodies and the floor. A body given a speed of 4 m/s or more, as by a throw, is also continuous against `kinematic` and dynamic bodies, but not against another such body |
 | `params` | `substeps` (1–16, default 4): solver sub-steps per step. `rolling_resistance` (0–1, default 0.0015, with which a ball rolls about as far as in `simple`) |
 | Numbers | Single precision |
 
@@ -134,6 +134,21 @@ a pile of mixed shapes while it falls and settles (the first 2 s), stepping and 
 
 In a dense pile of boxes of 0.2 m, measured in the same way on 2027-01-02, `box3d` against `simple`: 250 bodies 1.9 ms
 against 11.6, 500 bodies 3.8 against 42, 2000 bodies 18 against 338. 15 000 bodies at rest cost `box3d` 1.3 ms.
+
+Later that day a crowd got its single step a frame, and poses came to be read from the move events. The same kind of pile
+(boxes of 0.2 m, first 2 s, 72 Hz, Node on a cloud machine), before and after, mean and 95th percentile in ms per frame:
+
+| Bodies | Before | After |
+|---|---|---|
+| 100 | 0.37, 0.9 | 0.34, 0.8 |
+| 250 | 1.0, 2.5 | 0.6, 1.4 |
+| 500 | 2.5, 4.8 | 1.2, 2.5 |
+| 2000 | 10.6, 21 | 9.6, 11.5 |
+
+What else was tried, with the bare engine: fewer solver sub-steps saved nothing worth having and let piles sink deeper;
+SIMD is on already in the published build; its threaded build (`box3d.js/mt`) with 4 threads took the steps of 2000
+bodies from 13 to 6 ms, and with 2 threads those of 500 from 2.0 to 1.9. Threads need a cross-origin isolated page, which
+GitHub Pages cannot serve by itself.
 
 These are not the numbers of the table under [Cost](#cost), which were measured in another way, and they are not
 headset numbers. A tower of 20 cubes stands in `rapier` and in `box3d` alike: both let it sink by 5 mm per cube, and
