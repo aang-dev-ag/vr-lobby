@@ -41,7 +41,7 @@ export const TALK_TOOLS: readonly RoomTool[] = [
   {
     name: 'agent_set_name',
     title: 'Name this session',
-    description: 'The name over your puppet and before what you say. Say what you are here for, such as "Builder", in at most 24 characters. A T3 Code thread gives its own thread_id (and environment_id on a linked environment) instead: its puppet has the thread\'s title and stays until it is settled.',
+    description: 'The name over your puppet and before what you say. Say what you are here for, such as "Builder", in at most 24 characters. A T3 Code thread gives its own thread_id instead: help_read "agents".',
     annotations: CHANGES,
     inputSchema: object({ name: text(), thread_id: text(), environment_id: text() }),
     run: { builtin: 'agent_set_name' },
@@ -49,7 +49,7 @@ export const TALK_TOOLS: readonly RoomTool[] = [
   {
     name: 'agent_set_task',
     title: 'Say how your task stands',
-    description: 'Tells how your task stands without speaking; your puppet shows it. Call it now and then while you work: the answer says when a player has spoken to you. note adds a line to your conversation, for a step done or your report. thread: where the task\'s own conversation is. agent: the session it is about, if you started that one.',
+    description: 'Tells how your task stands without speaking; your puppet shows it. Call it now and then while you work: the answer says when a player has spoken to you. note adds a line to your conversation, for a step done or your report. thread, agent: help_read "agents".',
     annotations: CHANGES,
     inputSchema: object({
       status: choice(['working', 'finished']),
@@ -62,7 +62,7 @@ export const TALK_TOOLS: readonly RoomTool[] = [
   {
     name: 'agent_set_lead',
     title: 'Say that the players talk to you',
-    description: 'Call it once, early, only if you are the agent the player talks to here and the other sessions are tasks; a task never does. Those then speak only when spoken to, and what the player says to nobody in particular comes to you. on: false gives it up. More: help_read "agents".',
+    description: 'Call it once, early, only if you are the agent the player talks to here and the other sessions are tasks. on: false gives it up. More: help_read "agents".',
     annotations: CHANGES,
     inputSchema: object({ on: flag() }),
     run: { builtin: 'agent_set_lead' },

@@ -218,3 +218,11 @@ Unit tests only so far: not heard with a real voice engine, and not tried betwee
   (`puppet_remove`, Put away on its window) was remembered only by that page; it is kept by `home` now
   (`bodyPlaces.ts`, `setAway`). Taking a persona's body away does not put the persona away: its conversation stays
   open, and Put away in Personas is what ends it.
+
+## Personas that talk to each other (2027-01-02)
+
+`persona_say` (docs/PERSONAS.md §7). Traps: a persona's message bypasses the wake hub (its 6 a minute would cut a
+conversation off) and has a limit of its own, `MAX_UNATTENDED`. The listener gets the words when the speaker begins to
+speak, so its thinking overlaps the speech; the next speaker waits for silence in `persona_visit`, which is what keeps
+them from getting ahead of their voices. It therefore relies on `roomVoices.voiceOf`. A page that draws nothing moves
+nobody, so the walk is waited for 13 s at most. `visit.ts` is loaded on demand: the entry chunk is near its 200 KiB.

@@ -9,6 +9,7 @@ import { createPersonaPeer } from './peer.ts';
 import { loadPersonKey } from './identity.ts';
 import type { StateMessage } from './instances.ts';
 import { CHARACTER_OPENING } from './character.ts';
+import { friendTalk } from './friendTalk.ts';
 import { friendPhotos, takePhotos, type Photo } from '../photos/channel.ts';
 import { createPersonas } from './controller.ts';
 import { ARM_MS } from './prompt.ts';
@@ -390,7 +391,7 @@ describe('what is typed to the friend’s persona', () => {
   });
 });
 
-describe('a photo for the other player', () => {
+describe('a photo for the other player, and words for a persona of theirs', () => {
   it('reaches them, and a persona of theirs as a frame of their own page', async () => {
     const wire: Array<() => Promise<void>> = [];
     const prints = ['sha-256 aa:bb', 'sha-256 cc:dd'];
@@ -429,6 +430,14 @@ describe('a photo for the other player', () => {
 
     expect(got).toEqual([photo]);
     expect(host.sent.filter((f) => f.type === 'persona.photo')).toEqual([{ type: 'persona.photo', persona_id: 'abcd1234', photo }]);
+
+    // By the same way, what one of their personas says to one of the other page's.
+    const talk = friendTalk()!;
+    expect(talk.unavailable()).toBeNull();
+    const told = { from: { id: 'scout', instance: 'c2', name: 'Scout' }, text: 'Hello there' };
+    expect(talk.tell({ id: 'abcd1234', instance: 'c1' }, told)).toBe(true);
+    await settle();
+    expect(host.sent.filter((f) => f.type === 'persona.told')).toEqual([{ type: 'persona.told', to: { id: 'abcd1234', instance: 'c1' }, told }]);
   });
 });
 

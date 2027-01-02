@@ -8,6 +8,7 @@ import { services, sharedOffers, type Named } from '../services/store.ts';
 import { guestActing } from '../ui/guest.ts';
 import type { PageMessage } from '../agents/linkFrames.ts';
 import { line, type Entry, type GuestInstance, type PeerMessage, type PeerMessageOf, type Persona } from './messages.ts';
+import { offerFriendTalk, friendTalk, type FriendTalk } from './friendTalk.ts';
 import { createFriendVoice } from './friendVoice.ts';
 import { createGuestControl } from './guestControl.ts';
 import type { PersonKey } from './identity.ts';
@@ -15,7 +16,7 @@ import { ASSISTANT_ID, type SayFrame } from './instances.ts';
 import type { PersonaOptions } from './options.ts';
 import { createPersonaPeer, type PersonaChunk, type PersonaPeer } from './peer.ts';
 import type { PersonaStore } from './store.ts';
-import { threadState } from './threadPuppets.ts';
+import { AGENT_PREFIX, THREAD_PREFIX, threadState } from './threadPuppets.ts';
 import { downgradeOffersV1, downgradePersonaV1 } from './types.ts';
 import type { PanelModel } from './view.ts';
 
@@ -105,6 +106,7 @@ export function createFriendLink(deps: {
       ...yoursThere(),
       parts: true,
       photos: true,
+      tells: true,
     });
   };
 
@@ -154,6 +156,20 @@ export function createFriendLink(deps: {
   };
   offerFriendPhotos(photosThere);
 
+  /** Their page takes what one persona says to another; one from before says nothing of it. */
+  let theyTakeTells = false;
+  /** What this player's personas say to the friend's. Their other agents get no turn by it. */
+  const talkThere: FriendTalk = {
+    personas: () => (model.friend ? model.friendRunning.filter((r) => !r.id.startsWith(THREAD_PREFIX) && !r.id.startsWith(AGENT_PREFIX)) : []),
+    unavailable: () => (!model.friend ? 'the other player is not here' : theyTakeTells ? null : "the other player's page is older and does not pass it on; they have to reload it"),
+    tell({ id, instance }, told) {
+      if (!peer || !model.friend) return false;
+      peer.send({ t: 'tell', id, ...(instance === undefined ? {} : { instance }), ...told });
+      return true;
+    },
+  };
+  offerFriendTalk(talkThere);
+
   /** Keeps the last few lines of each persona. */
   const addLine = (id: string, text: string): void => {
     const all = [...model.lines, { id, text }];
@@ -199,9 +215,15 @@ export function createFriendLink(deps: {
         guests.listed(message.yours ?? null);
         voice.takesParts(message.parts === true);
         theyTakePhotos = message.photos === true;
+        theyTakeTells = message.tells === true;
         break;
       case 'photo':
         return takePhoto(message);
+      case 'tell': {
+        const { t: _t, id, instance, ...told } = message;
+        opts.sendBridge({ type: 'persona.told', to: { id, ...(instance === undefined ? {} : { instance }) }, told });
+        return;
+      }
       case 'instance':
         return guests.wished(message);
       case 'chat':
@@ -372,6 +394,7 @@ export function createFriendLink(deps: {
     dispose(): void {
       unshare();
       if (friendPhotos() === photosThere) offerFriendPhotos(null);
+      if (friendTalk() === talkThere) offerFriendTalk(null);
       services.setBorrow(null);
       services.setFriend(null);
       // A recording still going out is given up with it.

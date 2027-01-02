@@ -52,6 +52,9 @@
           "$ref": "#/$defs/PersonaPhoto"
         },
         {
+          "$ref": "#/$defs/PersonaTell"
+        },
+        {
           "$ref": "#/$defs/PersonaBorrow"
         },
         {
@@ -730,6 +733,10 @@
         "photos": {
           "type": "boolean",
           "const": true
+        },
+        "tells": {
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [
@@ -1023,6 +1030,52 @@
         "mime",
         "data",
         "from"
+      ]
+    },
+    "PersonaTell": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "tell"
+        },
+        "id": {
+          "type": "string"
+        },
+        "instance": {
+          "type": "string"
+        },
+        "from": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "instance": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "quiet": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "t",
+        "id",
+        "from",
+        "text"
       ]
     },
     "PersonaBorrow": {

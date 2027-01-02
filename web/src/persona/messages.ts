@@ -162,6 +162,8 @@ const state = made({
   parts: wish(onlyTrue),
   /** The sender takes `photo`. */
   photos: wish(onlyTrue),
+  /** The sender takes `tell`. */
+  tells: wish(onlyTrue),
 });
 
 /** What the sender wants done with their instances on the receiver's computer. */
@@ -203,6 +205,20 @@ const photo = made({
   persona: wish(cut(24)),
 });
 
+/**
+ * What a persona of the sender's says to one that runs on the receiver's computer. An answer goes to `from`. Sent
+ * only to a page whose `state` said `tells`.
+ */
+const tell = made({
+  t: z.literal('tell'),
+  id: cut(24),
+  instance: wish(cut(64)),
+  from: made({ id: cut(24), instance: wish(cut(64)), name: lineOf(MAX_NAME, 'A persona') }),
+  text: blockOf(MAX_SAY),
+  /** It was only written, and not said aloud. */
+  quiet: wish(onlyTrue),
+});
+
 const lendCall = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('speak'), offer: z.string(), voice: maybe(z.string()), text: z.string() }),
   z.object({ kind: z.literal('tool'), offer: z.string(), tool: z.string(), args: z.optional(z.unknown()) }),
@@ -236,6 +252,7 @@ export const PERSONA_SCHEMAS = {
   PersonaHeard: heard,
   PersonaLine: lineMessage,
   PersonaPhoto: photo,
+  PersonaTell: tell,
   PersonaBorrow: borrow,
   PersonaLent: lent,
 };
@@ -243,7 +260,7 @@ export const PERSONA_SCHEMAS = {
 export const PERSONA_PARTS = { PersonaRecipe: persona, PersonaTombstone: tombstone };
 
 const peerMessage = z.discriminatedUnion('t', [
-  hello, proof, offersMessage, servicesMessage, def, state, instance, chat, ask, say, voice, voicePart, heard, lineMessage, photo, borrow, lent,
+  hello, proof, offersMessage, servicesMessage, def, state, instance, chat, ask, say, voice, voicePart, heard, lineMessage, photo, tell, borrow, lent,
 ]);
 
 export type PeerMessage = z.infer<typeof peerMessage>;

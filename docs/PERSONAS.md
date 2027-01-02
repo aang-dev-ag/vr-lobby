@@ -102,7 +102,7 @@ version number. Each message is described once, in [messages.ts](../web/src/pers
 | | | Everything below is ignored until the proof holds |
 | `offers` | `offers` | What the sender's bridge offers (null: none) |
 | `def` | `persona` | A persona, or its tombstone (`deleted`); the higher `rev` wins |
-| `state` | `running`, `granted`, `yours?`, `parts?`, `photos?` | What the sender's bridge runs, which `(persona, digest)` the receiver may use, and which instances there are the receiver's own. `parts`: the sender takes `voice-part`. `photos`: it takes `photo` |
+| `state` | `running`, `granted`, `yours?`, `parts?`, `photos?`, `tells?` | What the sender's bridge runs, which `(persona, digest)` the receiver may use, and which instances there are the receiver's own. `parts`: the sender takes `voice-part`. `photos`: it takes `photo`. `tells`: it takes `tell` |
 | `ask` | `persona` | "May I talk to this?" The receiver's bridge prompts its player |
 | `say` | `id`, `text`, `own?`, `instance?` | Words for a persona that runs on the receiver's bridge. They are the sender's, unless `own`: the receiver pressed **Send** themselves, on their picture of the sender's window. A build without it takes them for the sender's |
 | `voice` | `req`, `id`, `body`, `audio` | The same, spoken: 16 kHz mono 16-bit sound, base64, at most 2 minutes, said to the puppet `body` |
@@ -110,6 +110,7 @@ version number. Each message is described once, in [messages.ts](../web/src/pers
 | `heard` | `req`, `text` or `error`, `again?` | What the receiver's bridge wrote it down as and gave to the persona, or why not. A `voice` that did not get there (the connection dropped, or a live update renewed the receiver's page) is sent again under the same `req` once the receiver's page is there again, for three minutes at most; a `req` that was answered with a text is answered the same again and not given to the persona twice. The receiver's page puts off a live update while a `voice` or the parts of one arrive or are written down. `again`: the parts did not all arrive, and the sender sends the whole as a `voice` under the same `req` |
 | `line` | `id`, `name`, `text` | An answer of the persona, for the other player |
 | `photo` | `mime`, `data`, `from`, `note?`, `persona?` | A picture one of the sender's agents sends: to the receiver, or to their persona `persona`. Paced like a recording. Sent only to a page whose `state` said `photos`, so the number stays |
+| `tell` | `id`, `instance?`, `from` (`id`, `instance?`, `name`), `text`, `quiet?` | What a persona of the sender's says to the receiver's persona `id`; an answer goes to `from`. `quiet`: it was only written. Sent only to a page whose `state` said `tells`, so the number stays |
 | `borrow` | `req`, `persona`, `call` | Use the receiver's voice or tool for one sentence or call |
 | `lent` | `req`, `ok`, `audio`, `mime`, `text`, `error` | The answer to `borrow`, sent in paced pieces |
 | `services` | `stt` | The speech to text the sender shares ([SERVICES.md](SERVICES.md)) |
@@ -172,6 +173,19 @@ ones; the code has more.
 | `persona.notice { text }` | Something refused or failed, in words for the player |
 
 ## 7. In the room
+
+**Personas talk to each other** with `persona_say`, which every persona has, without a pick and unasked. The one that
+speaks walks up to the other, the two turn to face each other, it waits until the other has finished speaking, and then
+says it aloud like any answer; the other gets it as its next turn, with a note that says which persona it is from, and
+answers the same way. `quiet: true` only writes it. Without arguments the tool names who is there; the other player's
+are called "Scout (Sam's)" and are reached through their page. What one asks of another counts as the doing of the player
+whose turn it began in, so the friend's words keep the friend's permissions. After 30 such messages without a word of
+a player's the personas have to stop, so that two of them do not go on for ever at their owner's cost; a player
+speaking to any agent, or ten quiet minutes, starts the count anew. A program that connected by itself does not have
+the tool. The parts are in [personaTalk.ts](../web/src/agents/host/personaTalk.ts), the walk in
+[visit.ts](../web/src/world/puppets/visit.ts), and the words that tell personas how to talk in `TALKING`
+([instructions.ts](../web/src/agents/host/mcp/instructions.ts)). Tried in two joined headless pages with scripted
+agents (2027-01-02); not with real agents, a real voice or a headset.
 
 **Sharing pictures.** An agent shares a picture it has (`picture_take`, or one a player sent it) by its id, so
 nothing is uploaded through the model. `picture_frame` hangs it in the room in a frame, for everybody. `picture_send`
