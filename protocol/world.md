@@ -46,10 +46,13 @@ agent or its own rules; everything else arrives as a message.
 | `world_room` | `room` (a room's id: `lobby`, or 1–40 of `a-z`, `0-9`, `_`, `-`), optionally `name` (at most 80 characters) and `go` (`leave` or `arrive`) | Which room the world shows (§8, Rooms). Optional; a side that never sends it knows of no rooms |
 | `world_actor` | `id`, `name` (1–80 characters), `pos`, `rot`, `state` (`idle`, `working`, `asking` or `looking`), optionally `agent` (`true`), `busy` (`true`), `color` (`#rrggbb`) and `hands` (two positions) | The sender has this puppet in the room, or it changed: whole each time (§8). Optional; changes nothing in the world |
 | `world_actor_gone` | `id` | The sender no longer has it. Optional |
-| `world_voice_hears` | `on` (`true` or `false`) | Whether the sender's player listens to puppets' voices (§8). Optional |
-| `world_voice` | `actor`, `say` (`0..4294967295`), `part` (`0..parts-1`), `parts` (`1..234`), `data` (base64, at most 12000 characters), optionally `volume` (`0..2`) | One part of the sound of what the sender's puppet `actor` just said (§8). Optional |
+| `world_voice_hears` | `on` (`true` or `false`), optionally `cues` (only `true`) | Whether the sender's player listens to puppets' voices (§8). Optional |
+| `world_voice` | `actor`, `say` (`0..4294967295`), `part` (`0..parts-1`), `parts` (`1..234`), `data` (base64, at most 12000 characters), optionally `volume` (`0..2`), `cued` (only `true`) | One part of the sound of what the sender's puppet `actor` just said (§8). Optional |
 | `world_hush` | `actor`, `yours` (only `true`, or absent) | A puppet was slapped: the sender's `actor`, or with `yours` the receiver's (§8). Optional |
 | `world_speaking` | `on` (`true` or `false`) | The sender's player is speaking, or no longer: no agent begins an answer meanwhile (§8). Optional |
+| `world_voice_ready` | `actor`, `say` (`0..4294967295`) | The receiver's voice `say` is here and can begin, or cannot be played (§8). Optional |
+| `world_voice_echo` | `at` (`0..1e12`), optionally `back` (only `true`) | How long a word takes: without `back`, the receiver sends it back at once with it (§8). Optional |
+| `world_voice_start` | `actor`, `say` (`0..4294967295`), optionally `from` (seconds, `0..600`) | The sender's voice `say` begins now, `from` so far into it (§8). Optional |
 | `world_voice_pause` | `actor`, `on` (`true` or `false`), `yours` (only `true`, or absent) | A player holds what a puppet says, or lets it go on: the sender's `actor`, or with `yours` the receiver's (§8). Optional |
 | `world_voice_state` | `actor`, `voice` (`silent`, `queued`, `speaking` or `paused`) | What the voice of the sender's puppet is doing, for the receiver's scripts and agents (§8). Optional |
 
@@ -595,8 +598,18 @@ Both players can hear it, each from where the puppet's head is, and each only if
 - `world_voice` carries the sound in parts of at most 9000 bytes, as base64 in `data`. `say` numbers the things said
   by the sender; the parts of one come in order, `part` from 0 to `parts - 1`, and nothing else of that sender's voices
   comes between them. The whole is a WAV, MP3 or Ogg file of at most 2 MiB (2097152 bytes); a receiver decides by the
-  bytes, not by a name. A sender shares no more than that: what is longer is heard by its own player only.
-- A receiver plays a voice once its last part is here, from the head of the sender's puppet `actor`, or in no place
+  bytes, not by a name. What is longer, a sender
+  cuts at a pause into several, one after the other.
+- **Both players hear a voice at the same moment.** A side that says `cues` in `world_voice_hears` keeps a voice whose
+  parts are `cued` until its `world_voice_start`. Once it has all of it and can begin, or finds that it cannot play it,
+  it answers with `world_voice_ready`. The sender, which decides when its puppets speak, waits for that (the page: 15
+  seconds at most), sends `world_voice_start`, and begins its own sound half a round
+  trip later, which it knows from `world_voice_echo`, sent beside `world_voice_hears`. The receiver begins
+  at once, whatever else is heard there; what was sent before it of that puppet and never begun is dropped. After a
+  hold, `world_voice_start` comes again with `from`. A `world_voice_start` may come before the last part: the voice
+  then begins when it is whole. A player who mutes voices sends it for what the other side still waits for. None of
+  this adds a version: a side from before says no `cues`, is sent voices without `cued`, and plays them as they come.
+- A receiver plays a voice that is not `cued` once its last part is here, from the head of the sender's puppet `actor`, or in no place
   if it has no such puppet. It plays nothing of a voice with a part missing, out of order or malformed, or whose next
   part does not come within 10 seconds, and nothing while its player has voices muted.
 - `volume` is how loud the agent set its own voice (`voice_set`): the receiver multiplies what it plays by it.
@@ -624,8 +637,8 @@ Both players can hear it, each from where the puppet's head is, and each only if
   every 2 seconds while `on` is true; a receiver that hears nothing more of a held puppet for 7 seconds lets it go
   on. A player who presses over the other side's puppet has their page send the message with `yours`; the receiver
   holds or lets go its own puppet and answers with the message without `yours`, which is what holds. Each page
-  stops its own sound where it is, keeps what arrives meanwhile behind it, and goes on from the same place; the two
-  need not be at the same word. A slap ends it, and so does the puppet leaving. A side that does not know the
+  stops its own sound where it is and keeps what arrives meanwhile behind it. Both go on from where the page it
+  belongs to had got to, unless the voice was not `cued`: then each from its own place. A slap ends it, and so does the puppet leaving. A side that does not know the
   message drops it: there the voice goes on.
 - A page says **whether each of its puppets is speaking**, so that the other side's rule scripts and agents can wait
   for it (`world.puppets()`, `puppet_list`, the event `puppet_voice`): `world_voice_state` with `voice` `queued` (it

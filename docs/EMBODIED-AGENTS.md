@@ -469,7 +469,8 @@ voice at full scale loses about a decibel at its peaks. Players' voices and scre
 Not yet heard on a headset.
 
 **Voices take turns, and give way to the players** ([`voiceFloor.ts`](../web/src/agents/voices/voiceFloor.ts)). Each page
-keeps its own queue for what its player hears.
+keeps the queue of its own agents; a voice begins on both pages at the same moment, when the page it belongs to says so
+([`voiceCue.ts`](../web/src/agents/voices/voiceCue.ts), since 2027-01-02), so a friend's agent may be heard over one's own.
 
 - **A voice fades under the players' talk; it does not stop** (the owner, 2026-12-31: stopping at every word of
   theirs was too much). While either player talks, every agent's voice goes on and eases down to a quarter of its

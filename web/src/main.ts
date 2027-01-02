@@ -19,7 +19,6 @@ import { createBackdropChoice } from './scene/backdropChoice.ts';
 import { createSharedChats } from './agents/chat/sharedChats.ts';
 import { createScreenLimits } from './screen/screenLimits.ts';
 import { createTelemetryHud } from './diag/telemetryHud.ts';
-import { exposePageState } from './diag/pageState.ts';
 import { createHandover } from './live/handover.ts';
 import { createVrButton } from './xr/vrButton.ts';
 import { useLobbyStorage } from './net/tailcatSignaling.ts';
@@ -968,7 +967,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   });
   cleanups.push(() => telemetryHud.dispose());
 
-  exposePageState({
+  // Nothing of the lobby needs it, so it does not hold the page up.
+  const pageState = {
     agents,
     agentWindows,
     avatars,
@@ -998,7 +998,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     voice,
     voicePicker,
     world,
-  });
+  };
+  let replaced = false;
+  cleanups.push(() => (replaced = true));
+  void import('./diag/pageState.ts').then(({ exposePageState }) => replaced || exposePageState(pageState), (err: unknown) => console.warn('[vr-lobby] no page state:', err));
 
   // The panels that stood in the room stand there again.
   pinned.restore();

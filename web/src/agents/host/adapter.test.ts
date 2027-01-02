@@ -496,6 +496,29 @@ describe('the Minimal Bridge link', () => {
     expect(onSay).not.toHaveBeenCalledWith('I’m ready.', expect.anything(), expect.anything());
   });
 
+  it('says the written answer too, however much its agent said before, unless it only repeats that', async () => {
+    const onSaying = vi.fn((_text: string) => () => {});
+    const { bridge, link, agent, mcp } = await setup({ onSaying });
+    await agent();
+    const turn = async (said: string[], answer: string): Promise<string[]> => {
+      onSaying.mockClear();
+      link.sendRequest(`status, please: ${answer.length}`);
+      await vi.waitFor(() => expect(bridge.agent.prompt?.text).toContain(`status, please: ${answer.length}`));
+      for (const text of said) await mcp('s1', 'tools/call', { name: 'chat_say', arguments: { text } });
+      bridge.agent.chunk(answer);
+      bridge.agent.finish();
+      await vi.waitFor(() => expect(link.chat.map((m) => m.text)).toContain(answer));
+      await vi.waitFor(() => expect(link.hostedAgent?.status).toBe('idle'));
+      return onSaying.mock.calls.map(([text]) => text);
+    };
+    bridge.say({ type: 'mcp.session_open', session_id: 's1', tag: mcpServerOf(bridge).tag });
+    await mcp('s1', 'initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'claude' } });
+    const before = ['Acknowledged.', 'Checking sensors.'];
+    expect(await turn(before, 'Three items open. Top priority: the relay.')).toEqual([...before, 'Three items open. Top priority: the relay.']);
+    expect(await turn(['Acknowledged.', 'The relay is fixed now.'], 'Fixed: the relay is now fixed.')).toEqual(['Acknowledged.', 'The relay is fixed now.']);
+    expect(await turn(['Items open: three.'], 'Items open: 3.')).toEqual(['Items open: three.', 'Items open: 3.']);
+  });
+
   it('moves another agent’s body only once the player says yes', async () => {
     const frames: Array<Record<string, any>> = [];
     const moved = vi.fn(async () => ({ id: 'b2' }));

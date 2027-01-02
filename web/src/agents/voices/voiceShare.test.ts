@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WORLD_MAX_MESSAGE_BYTES, WORLD_VOICE_MAX_BYTES, WORLD_VOICE_PART_BYTES, type WorldVoiceMessage } from '../../world/types.ts';
-import { VOICE_HEARS_REPEAT_MS, VOICE_PART_TIMEOUT_MS, VoiceShare } from './voiceShare.ts';
+import { VOICE_HEARS_REPEAT_MS, VOICE_PART_TIMEOUT_MS, VOICE_SEND_WAITING, VoiceShare } from './voiceShare.ts';
 
 /** Two pages, each with a player who may or may not listen. What one sends, the other gets, as JSON. */
 function pair(hears: [boolean, boolean] = [true, true]) {
@@ -181,10 +181,10 @@ describe("a puppet's voice, for both players", () => {
     const { a, b, heard, sent, frames } = pair();
     a.peerJoined();
     b.peerJoined();
-    for (let i = 0; i < 7; i++) a.share(`p${i}`, sound(100 + i));
-    frames(10);
-    // The first, and the last three: those in between gave way.
-    expect(heard[1].map((h) => h.actor)).toEqual(['p0', 'p4', 'p5', 'p6']);
+    for (let i = 0; i < VOICE_SEND_WAITING + 4; i++) a.share(`p${i}`, sound(100 + i));
+    frames(40);
+    // The first, and the last that may wait: those in between gave way.
+    expect(heard[1].map((h) => h.actor)).toEqual(['p0', ...Array.from({ length: VOICE_SEND_WAITING }, (_, i) => `p${i + 4}`)]);
     a.share('p1', sound(4 * WORLD_VOICE_PART_BYTES));
     frames(1);
     a.peerClosed();
