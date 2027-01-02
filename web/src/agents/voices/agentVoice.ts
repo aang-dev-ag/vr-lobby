@@ -18,7 +18,7 @@
  */
 import { voiceBus } from '../../audio/voiceLimiter.ts';
 import { WorldError } from '../../world/types.ts';
-import { CUE_LOST_MS, type VoiceCue } from './voiceCue.ts';
+import { CUE_LOST_MS, MAX_LEAD_S, type VoiceCue } from './voiceCue.ts';
 import { fadeTimeConstant, mayStart, TURN_LINGER_MS, VOICE_FADE, type Turn } from './voiceFloor.ts';
 
 /** As much sound as one thing said may be. The bridge sends no more. */
@@ -109,8 +109,8 @@ interface Sound {
   from: number;
   /** One of this side's that the friend hears too. */
   cue?: VoiceCue | undefined;
-  /** One of the friend's that begins when their page says so: its number, whether it was said, and since when it waits. */
-  theirs?: { say: number; go: boolean; sinceMs: number } | undefined;
+  /** One of the friend's that begins when their page says so: its number, whether it was said and for when, and since when it waits. */
+  theirs?: { say: number; go: boolean; sinceMs: number; atMs?: number | undefined } | undefined;
 }
 
 interface Speaking extends Sound {
@@ -159,7 +159,7 @@ export class AgentVoice {
   /** What is being understood now, to be said or queued once it is. A silence drops these too. */
   private readonly coming = new Set<{ speaker: string; dropped: boolean; cue?: VoiceCue | undefined }>();
   /** The friend's page said that these begin, and they are not here yet: they begin as soon as they are. */
-  private readonly early = new Map<string, number>();
+  private readonly early = new Map<string, { say: number; atMs: number | undefined }>();
   /** Counts what was asked for and which turns were taken, so that the earlier goes first. */
   private order = 0;
   private check: ReturnType<typeof setTimeout> | undefined;
@@ -192,20 +192,20 @@ export class AgentVoice {
     const entry = this.entryOf(speaker);
     const theirs = typeof shared === 'number' ? { say: shared, go: false, sinceMs: this.now() } : undefined;
     entry.waiting.push({ buffer, from: 0, cue, theirs });
-    const early = theirs && this.early.get(speaker) === theirs.say;
-    if (early) this.cued(speaker, theirs.say, 0);
+    const early = this.early.get(speaker);
+    if (theirs && early?.say === theirs.say) this.cued(speaker, theirs.say, 0, early.atMs);
     else this.takeTurns();
     if (entry.waiting.length > (this.held(speaker) ? VOICE_MAX_WAITING_HELD : VOICE_MAX_WAITING)) entry.waiting.shift();
     return { seconds, from, waiting: entry.waiting.length };
   }
 
-  /** The friend's page says that its voice `say` begins now, or goes on, `from` so many seconds into it. */
-  cued(speaker: string, say: number, from: number): void {
+  /** The friend's page says that its voice `say` begins now, or goes on, `from` so many seconds into it: at `atMs` by this page's clock, or now. */
+  cued(speaker: string, say: number, from: number, atMs?: number): void {
     const entry = this.speakers.get(speaker);
     const sounds = entry ? [...(entry.paused ? [entry.paused] : []), ...entry.waiting] : [];
     const at = sounds.findIndex((sound) => sound.theirs?.say === say);
     if (!entry || at < 0) {
-      if (entry?.now?.theirs?.say !== say) this.early.set(speaker, say);
+      if (entry?.now?.theirs?.say !== say) this.early.set(speaker, { say, atMs });
       return;
     }
     this.early.delete(speaker);
@@ -214,6 +214,7 @@ export class AgentVoice {
     const sound = sounds[at];
     sound.from = Math.min(from, Math.max(0, sound.buffer.duration - 0.05));
     sound.theirs!.go = true;
+    sound.theirs!.atMs = atMs;
     entry.paused = entry.paused && left[0] === entry.paused ? entry.paused : null;
     entry.waiting = entry.paused ? left.slice(1) : left;
     this.takeTurns();
@@ -329,7 +330,7 @@ export class AgentVoice {
     entry.answerUntil = this.now() + ANSWER_GAP_MS;
     // All but over: there is nothing left to go on with.
     if (at < said.buffer.duration - 0.1) {
-      entry.paused = { buffer: said.buffer, from: Math.max(said.from, at), cue: said.cue, theirs: said.theirs && { ...said.theirs, go: false, sinceMs: this.now() } };
+      entry.paused = { buffer: said.buffer, from: Math.max(said.from, at), cue: said.cue, theirs: said.theirs && { ...said.theirs, go: false, sinceMs: this.now(), atMs: undefined } };
     }
     said.source.onended = () => this.unplug(said);
     said.gain.gain.setTargetAtTime(0, t, fadeTimeConstant(HOLD_FADE_S));
@@ -345,7 +346,7 @@ export class AgentVoice {
     const next = entry.paused ?? (entry.waiting.shift() as Sound);
     entry.paused = null;
     entry.took ??= this.order++;
-    const lead = next.cue?.started(next.from) ?? 0;
+    const lead = next.theirs?.atMs === undefined ? (next.cue?.started(next.from) ?? 0) : Math.min(MAX_LEAD_S, Math.max(0, next.theirs.atMs - this.now()) / 1000);
     const startsAt = ctx.currentTime + lead;
     const source = ctx.createBufferSource();
     source.buffer = next.buffer;

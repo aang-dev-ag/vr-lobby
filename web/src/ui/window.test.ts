@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { Button, Slider, Text, Transcript, Window, type TranscriptLine, type UiContent } from './elements.ts';
+import { Button, Html, Slider, Text, Transcript, Window, type TranscriptLine, type UiContent } from './elements.ts';
 import { roughMeasure } from './fonts.ts';
 import { CHIPS_PX, frameOf, framePartAt, HEADER_PX } from './frame.ts';
 import { TRANSCRIPT_ROW_PX } from './transcript.ts';
@@ -155,6 +155,31 @@ describe('what a window can have besides', () => {
     const pulled = open(long, { dragScroll: true });
     drag(pulled, [500, 600], [500, 400]);
     expect(pulled.scrollTop).toBeCloseTo(200);
+  });
+
+  it('gives HTML more room by the grip, where a window without it is made larger', () => {
+    const pull = (content: UiContent) => {
+      const window = open(content);
+      const before = { w: window.widthM, h: window.heightM, px: window.size.widthPx };
+      const metres = window.widthM / window.size.widthPx;
+      drag(window, [window.size.widthPx - 10, window.heightPx - 10], [1400, 900]);
+      return { window, before, metres, after: window.widthM / window.size.widthPx };
+    };
+    const html = pull(Window('Board', [Text('Above'), Html('<p>hi</p>')]));
+    // The letters keep their size, and the corner is where the hand let go of it.
+    expect(html.after).toBeCloseTo(html.metres, 9);
+    expect(Math.abs(html.window.size.widthPx - 1400)).toBeLessThan(TYPE.body.size);
+    expect(Math.abs(html.window.heightPx - 900)).toBeLessThan(TYPE.body.line);
+    expect(html.window.pulledSize).toEqual(html.window.size);
+    // New content does not change the size the player gave it.
+    const tall = html.window.heightPx;
+    html.window.setContent(Window('Board', [Html('<p>other</p>')]));
+    expect(html.window.heightPx).toBe(tall);
+
+    const plain = pull(Window('Score', [Text('3')]));
+    expect(plain.window.size.widthPx).toBe(plain.before.px);
+    expect(plain.after).toBeGreaterThan(plain.metres * 1.2);
+    expect(plain.window.pulledSize).toBeNull();
   });
 
   it('gives its content more room by the grip where it reflows, and keeps the corner opposite', () => {

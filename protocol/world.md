@@ -51,8 +51,8 @@ agent or its own rules; everything else arrives as a message.
 | `world_hush` | `actor`, `yours` (only `true`, or absent) | A puppet was slapped: the sender's `actor`, or with `yours` the receiver's (§8). Optional |
 | `world_speaking` | `on` (`true` or `false`) | The sender's player is speaking, or no longer: no agent begins an answer meanwhile (§8). Optional |
 | `world_voice_ready` | `actor`, `say` (`0..4294967295`) | The receiver's voice `say` is here and can begin, or cannot be played (§8). Optional |
-| `world_voice_echo` | `at` (`0..1e12`), optionally `back` (only `true`) | How long a word takes: without `back`, the receiver sends it back at once with it (§8). Optional |
-| `world_voice_start` | `actor`, `say` (`0..4294967295`), optionally `from` (seconds, `0..600`) | The sender's voice `say` begins now, `from` so far into it (§8). Optional |
+| `world_voice_echo` | `at` (`0..1e12`), optionally `back` (only `true`), `here` (`0..1e12`) | How long a word takes: without `back`, the receiver sends it back at once with it, and its own clock in ms as `here` (§8). Optional |
+| `world_voice_start` | `actor`, `say` (`0..4294967295`), optionally `from` (seconds, `0..600`), `at` (`0..1e12`) | The sender's voice `say` begins, `from` so far into it, at `at` by the receiver's clock or else now (§8). Optional |
 | `world_voice_pause` | `actor`, `on` (`true` or `false`), `yours` (only `true`, or absent) | A player holds what a puppet says, or lets it go on: the sender's `actor`, or with `yours` the receiver's (§8). Optional |
 | `world_voice_state` | `actor`, `voice` (`silent`, `queued`, `speaking` or `paused`) | What the voice of the sender's puppet is doing, for the receiver's scripts and agents (§8). Optional |
 
@@ -616,9 +616,11 @@ Both players can hear it, each from where the puppet's head is, and each only if
 - **Both players hear a voice at the same moment.** A side that says `cues` in `world_voice_hears` keeps a voice whose
   parts are `cued` until its `world_voice_start`. Once it has all of it and can begin, or finds that it cannot play it,
   it answers with `world_voice_ready`. The sender, which decides when its puppets speak, waits for that (the page: 15
-  seconds at most), sends `world_voice_start`, and begins its own sound half a round
-  trip later, which it knows from `world_voice_echo`, sent beside `world_voice_hears`. The receiver begins
-  at once, whatever else is heard there; what was sent before it of that puppet and never begun is dropped. After a
+  seconds at most), sends `world_voice_start`, and both begin at its `at`: a moment by the
+  receiver's clock, far enough ahead for the word to get there. The sender knows that clock and the way from
+  `world_voice_echo`, sent a few times after the hello and then beside `world_voice_hears`. Without `at` (a side that
+  does not say `here`, or a build from before) the receiver begins at once, and the sender half a round trip after it
+  sent the word. Either way the receiver begins whatever else is heard there; what was sent before it of that puppet and never begun is dropped. After a
   hold, `world_voice_start` comes again with `from`. A `world_voice_start` may come before the last part: the voice
   then begins when it is whole. A player who mutes voices sends it for what the other side still waits for. None of
   this adds a version: a side from before says no `cues`, is sent voices without `cued`, and plays them as they come.

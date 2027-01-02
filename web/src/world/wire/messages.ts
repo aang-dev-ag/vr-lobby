@@ -171,10 +171,10 @@ const voiceMessages = {
     .check(oneOfParts),
   /** The receiver's voice `say`, which is `cued`, is here and can begin (or never will): the one who sent it need not wait. */
   WorldMsgVoiceReady: z.object({ type: z.literal('world_voice_ready'), actor: worldId, say: wholeWithin(0, 0xffffffff) }),
-  /** How long a word takes to get there: it comes back at once as it is, with `back`. `at` means something to who asked alone. */
-  WorldMsgVoiceEcho: z.object({ type: z.literal('world_voice_echo'), at: within(0, 1e12), back: maybe(onlyTrue) }),
-  /** The sender's voice `say` begins now, or goes on after it was held, `from` so many seconds into it. */
-  WorldMsgVoiceStart: z.object({ type: z.literal('world_voice_start'), actor: worldId, say: wholeWithin(0, 0xffffffff), from: maybe(within(0, 600)) }),
+  /** How long a word takes to get there: it comes back at once as it is, with `back`. `at` means something to who asked alone; `here` is the other side's clock, in ms. */
+  WorldMsgVoiceEcho: z.object({ type: z.literal('world_voice_echo'), at: within(0, 1e12), back: maybe(onlyTrue), here: maybe(within(0, 1e12)) }),
+  /** The sender's voice `say` begins now, or goes on after it was held, `from` so many seconds into it. `at`: when, by the receiver's clock (`here` of its echo). */
+  WorldMsgVoiceStart: z.object({ type: z.literal('world_voice_start'), actor: worldId, say: wholeWithin(0, 0xffffffff), from: maybe(within(0, 600)), at: maybe(within(0, 1e12)) }),
 };
 
 export const BESIDE_SCHEMAS = {

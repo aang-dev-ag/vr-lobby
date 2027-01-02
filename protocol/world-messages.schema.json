@@ -1470,6 +1470,11 @@
         "back": {
           "type": "boolean",
           "const": true
+        },
+        "here": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000000
         }
       },
       "required": [
@@ -1496,6 +1501,11 @@
           "type": "number",
           "minimum": 0,
           "maximum": 600
+        },
+        "at": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000000
         }
       },
       "required": [

@@ -10,6 +10,7 @@ import { defaultMeasure } from './fonts.ts';
 import { CHIPS_PX, frameOf, framePartAt, GRIP_PX, HEADER_PX, inside, paintFrame, type Frame } from './frame.ts';
 import { LAYERS } from './layers.ts';
 import { hitAt, layoutElements, slideTo, type Hit, type Layout } from './layout.ts';
+import { giveRoom, hasHtml } from './htmlRoom.ts';
 import type { Mark } from './ops.ts';
 import type { Picture } from './mirror.ts';
 import { paintGrip, paintPanel, paintScrollbar, roundRect, thumbLength, type Rect } from './paint.ts';
@@ -41,6 +42,8 @@ const NEARER_M = 0.1;
 const BESIDE_BELOW_EYES_M = 0.12;
 /** A window that reflows is as wide and tall as these allow, unless it says otherwise. */
 const LIMITS = { width: [560, 1600], view: [200, 1400] } as const;
+/** And one with HTML in it, which may be a low strip or a wide board. */
+const HTML_LIMITS = { width: [560, 2048], view: [120, 1400] } as const;
 
 /**
  * A number is the content's; `head:`, `foot:` and `ask:` are the header's, the footer's and the dialog's; `key:` is an element
@@ -74,7 +77,7 @@ export interface UiWindowOptions {
   sharing?: { shared(): boolean };
   /**
    * What the grip does: `scale` makes all of it larger, `reflow` gives the content more room. `false`:
-   * there is no grip.
+   * there is no grip. A window with HTML in it always reflows.
    */
   resizable?: 'scale' | 'reflow' | false;
   /** How wide its canvas is, and how much of the content shows at most. */
@@ -132,6 +135,10 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   private scale = 1;
   private widthPx: number;
   private viewPx: number;
+  /** There is HTML in it. */
+  private html = false;
+  /** It was given a size: with HTML in it, it is as tall as that, also where the content is not. */
+  private sized = false;
   private scrollY = 0;
   private sizing = false;
   private carried = false;
@@ -207,6 +214,16 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   /** How wide its canvas is, and how much room its content has, as the player pulled it. */
   get size(): { widthPx: number; viewPx: number } {
     return { widthPx: this.widthPx, viewPx: this.viewPx };
+  }
+
+  /** The grip gives its content more room, and does not make it larger. */
+  private get reflows(): boolean {
+    return this.options.resizable === 'reflow' || (this.options.resizable !== false && this.html);
+  }
+
+  /** The size the player gave a window with HTML in it; null while it is as it opened. */
+  get pulledSize(): { widthPx: number; viewPx: number } | null {
+    return this.sized && this.html ? this.size : null;
   }
 
   picture(): Picture | null {
@@ -301,6 +318,7 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
    */
   setContent(content: UiContent): void {
     this.content = content;
+    this.html = hasHtml(content.children);
     this.version++;
     this.relayout();
   }
@@ -317,14 +335,14 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
 
     const inner = this.widthPx - SPACE.pad * 2;
     this.videos.begin();
-    this.layout = layoutElements(this.content.children, inner, this.measure, this.arrived, this.videos, this.options.onLink);
+    this.layout = layoutElements(this.roomyChildren(inner), inner, this.measure, this.arrived, this.videos, this.options.onLink);
     this.videos.end();
     this.slots = this.layout.ops.filter((op): op is LiveOp => op.op === 'live');
     this.foot = this.content.footer ? layoutElements(this.content.footer, inner, this.measure, this.arrived, undefined, this.options.onLink) : EMPTY;
     this.ask = this.content.dialog ? layoutElements(this.content.dialog, inner - SPACE.cardPad * 2, this.measure, this.arrived, undefined, this.options.onLink) : null;
     this.head = this.content.header ? layoutElements(this.content.header, inner, this.measure, this.arrived) : EMPTY;
 
-    let viewH = this.options.fixedHeight ? this.viewPx : Math.min(this.viewPx, Math.max(MIN_BODY_PX, this.layout.height));
+    let viewH = this.contentRoom();
     // A question is there whole, whatever the content under it takes.
     if (this.ask) viewH = Math.max(viewH, this.ask.height + SPACE.cardPad * 2 - (this.foot.height > 0 ? this.foot.height + SPACE.gap : 0));
     this.frame = frameOf({
@@ -337,7 +355,7 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
       shared: (this.drawnShared = this.shared),
       resizable: this.options.resizable !== false,
       // What gives its content more room has its chips find theirs too.
-      wrapChips: this.options.resizable === 'reflow',
+      wrapChips: this.reflows,
       bar: this.content.bar ?? [],
       chips: this.content.chips ?? [],
       measure: this.measure,
@@ -360,6 +378,18 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
     this.repoint();
     this.dirty = true;
   };
+
+  /** The content, where HTML in a window that was pulled to a size has the room that size gives it. */
+  private roomyChildren(inner: number): UiContent['children'] {
+    const { children } = this.content;
+    return this.pulledSize ? giveRoom(children, inner, this.viewPx, this.measure) : children;
+  }
+
+  /** How much of the content as laid out shows, before a question over it asks for more. */
+  private contentRoom(): number {
+    if (this.options.fixedHeight || this.pulledSize) return this.viewPx;
+    return Math.min(this.viewPx, Math.max(MIN_BODY_PX, this.layout.height));
+  }
 
   /** What is held does nothing when it is let go; a slider is told that. */
   private letGo(): void {
@@ -443,12 +473,14 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
 
   /** Pulled to another size: its canvas `widthPx` across with `viewPx` of room for the content. Its middle stays. */
   resize(widthPx: number, viewPx: number): boolean {
-    const [minW, maxW] = this.options.limits?.width ?? LIMITS.width;
-    const [minV, maxV] = this.options.limits?.view ?? LIMITS.view;
+    const limits = this.options.limits ?? (this.html ? HTML_LIMITS : LIMITS);
+    const [minW, maxW] = limits.width;
+    const [minV, maxV] = limits.view;
     const within = (n: number, lo: number, hi: number, or: number): number => (Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : or);
     const w = within(widthPx, minW, maxW, this.widthPx);
     const v = within(viewPx, minV, maxV, this.viewPx);
-    if (w === this.widthPx && v === this.viewPx) return false;
+    if (w === this.widthPx && v === this.viewPx && (this.sized || !this.html)) return false;
+    this.sized = true;
     this.widthPx = w;
     this.viewPx = v;
     this.relayout('middle');
@@ -919,7 +951,7 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
 
   private pull(at: Aim): void {
     const { w, h } = this.surface.size;
-    if (this.options.resizable === 'reflow') {
+    if (this.reflows) {
       // In whole letters and rows, so that the canvas is not made anew with every movement.
       const letter = TYPE.body.size;
       const across = Math.round((at.x - SPACE.pad * 2) / letter) * letter + SPACE.pad * 2;

@@ -191,6 +191,7 @@ export function createRoomPuppets(deps: RoomPuppetsDeps, handed: PuppetsHandoff 
     send: (message) => {
       if (peerEngines(world.store) !== null) deps.peer()?.sendWorld(message);
     },
+    queued: () => deps.peer()?.worldQueued ?? 0,
     callerOf,
     bodyOf,
     hasPuppet: (puppet) => puppets.has(puppet),

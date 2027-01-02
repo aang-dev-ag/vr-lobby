@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WORLD_MAX_MESSAGE_BYTES, WORLD_VOICE_MAX_BYTES, WORLD_VOICE_PART_BYTES, type WorldVoiceMessage } from '../../world/types.ts';
-import { VOICE_HEARS_REPEAT_MS, VOICE_PART_TIMEOUT_MS, VOICE_SEND_WAITING, VoiceShare } from './voiceShare.ts';
+import { VOICE_HEARS_REPEAT_MS, VOICE_PART_TIMEOUT_MS, VOICE_QUEUE_BYTES, VOICE_SEND_WAITING, VoiceShare } from './voiceShare.ts';
 
 /** Two pages, each with a player who may or may not listen. What one sends, the other gets, as JSON. */
 function pair(hears: [boolean, boolean] = [true, true]) {
@@ -94,6 +94,24 @@ describe("a puppet's voice, for both players", () => {
     frames(10);
     expect(sent[0].filter((m) => m.type === 'world_voice')).toHaveLength(3);
     expect(heard[1]).toHaveLength(1);
+  });
+
+  it('hands over no more while much waits to leave, so that other words are not held up', () => {
+    let queued = 0;
+    const sent: WorldVoiceMessage[] = [];
+    const mine = new VoiceShare({ send: (m) => sent.push(m), hears: () => true, play: () => undefined, hushed: () => undefined, queued: () => queued });
+    mine.peerJoined();
+    mine.handleMessage({ type: 'world_voice_hears', on: true });
+    mine.share('p1', sound(5 * WORLD_VOICE_PART_BYTES));
+    const parts = () => sent.filter((m) => m.type === 'world_voice').length;
+    mine.update();
+    expect(parts()).toBe(2);
+    queued = VOICE_QUEUE_BYTES + 1;
+    mine.update();
+    expect(parts()).toBe(2);
+    queued = 0;
+    mine.update();
+    expect(parts()).toBe(4);
   });
 
   it('plays nothing of a voice with a piece missing, out of order, or that stopped coming', () => {

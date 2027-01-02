@@ -828,6 +828,11 @@ export class WebRTCPeer {
     }
   }
 
+  /** Bytes of messages about the world that are waiting to leave. */
+  get worldQueued(): number {
+    return this.worldDc?.bufferedAmount ?? 0;
+  }
+
   /** Sends one packet made by the world's state codec. */
   sendWorldState(bytes: Uint8Array): void {
     const dc = this.worldStateDc;
