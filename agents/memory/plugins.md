@@ -8,7 +8,12 @@
   scene's first level (`fireworks/glow.ts`).
 - **The guard's key is `vrl-plugins-trying`**, not `vr-lobby.…`: the store takes keys with that prefix out of
   `localStorage` and into the database, which cannot be written while a plugin hangs the page.
-- The entry chunk had about 0.1 KiB left when this was built (2027-01-01). `door.ts` is all of it that belongs there.
+- **A script's `URL` is not the page's** (`code.ts`): plugins written for a web address find their files with
+  `new URL('./x', ctx.url)`, as the TV Room does, and a `blob:` address cannot be a base. So the script gets a `URL` of its
+  own. A service worker that answers for the files was not taken: to do so it would have to control the whole page.
+- The TV Room (`tv-room`, 2027-01-02) is the real plugin to try changes with. Its art and its game are not ours to publish:
+  it stays out of this repository, and the owner has the zip. It is a whole project, with the plugin in `dist/`.
+- The entry chunk is nearly at its budget (0.4 KiB left on 2027-01-02). `door.ts` is all of it that belongs there.
 - `import * as THREE` in `plugins/` keeps all of three.js in the shared chunk (612 to 753 kB, 152 to 190 kB gzipped).
 - After `pnpm build`, `node scripts/check-plugins.mjs` tries it all in two pages, in about a minute. Both roles share one browser there, so
   databases and caches are renamed for each role. Headset and two computers: not tried.

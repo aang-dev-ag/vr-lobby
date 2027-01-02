@@ -5,7 +5,7 @@ import type { ScenePanel } from '../ui/scenePanel.ts';
 import { createPluginsHost, type PluginsPage } from './host.ts';
 import type { PluginsWindow } from './window.ts';
 
-export interface PluginsDoorPage extends Omit<PluginsPage, 'line' | 'asks'> {
+export interface PluginsDoorPage extends Omit<PluginsPage, 'line' | 'arrived'> {
   peer: () => WebRTCPeer | null;
 }
 
@@ -31,10 +31,7 @@ export async function createPluginsPart(page: PluginsDoorPage) {
       queued: () => page.peer()?.controlQueued ?? null,
       drained: () => page.peer()?.controlDrained() ?? new Promise<void>(() => undefined),
     },
-    asks() {
-      page.say(`${page.session.friendName || 'Your friend'} added or updated a plugin: run it here?`);
-      void open((shown) => shown.show());
-    },
+    arrived: () => void open((shown) => shown.show()),
   });
   const host = await making;
 
@@ -46,12 +43,6 @@ export async function createPluginsPart(page: PluginsDoorPage) {
     toggle: (): void => void open((shown) => shown.toggle()),
     panels: (): readonly ScenePanel[] => (window_ ? [window_.panel] : []),
     movables: (): readonly Movable[] => window_?.panel.movables() ?? [],
-    /** The field being typed into, for dictation. */
-    typing: (): HTMLTextAreaElement | null => window_?.typing() ?? null,
-    /** Closes the field. `pressed`: the panel the player went on to, which may be this one. */
-    blur(pressed?: ScenePanel): void {
-      if (window_ && pressed !== window_.panel) window_.blur();
-    },
     update(dtSec: number, nowMs: number): void {
       host.frame(dtSec, nowMs);
       window_?.update(nowMs);

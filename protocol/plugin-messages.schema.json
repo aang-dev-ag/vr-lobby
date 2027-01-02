@@ -14,12 +14,6 @@
         },
         {
           "$ref": "#/$defs/PluginSay"
-        },
-        {
-          "$ref": "#/$defs/PluginWant"
-        },
-        {
-          "$ref": "#/$defs/PluginCode"
         }
       ]
     },
@@ -37,6 +31,10 @@
         "ask": {
           "type": "boolean",
           "const": true
+        },
+        "hash": {
+          "type": "string",
+          "maxLength": 64
         }
       },
       "required": [
@@ -78,43 +76,6 @@
         "t",
         "plugin",
         "data"
-      ]
-    },
-    "PluginWant": {
-      "type": "object",
-      "properties": {
-        "t": {
-          "type": "string",
-          "const": "want"
-        },
-        "hash": {
-          "type": "string",
-          "maxLength": 64
-        }
-      },
-      "required": [
-        "t",
-        "hash"
-      ]
-    },
-    "PluginCode": {
-      "type": "object",
-      "properties": {
-        "t": {
-          "type": "string",
-          "const": "code"
-        },
-        "hash": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "text": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "t",
-        "hash"
       ]
     }
   }

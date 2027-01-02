@@ -5,8 +5,6 @@
  */
 import { PLACEMENT_KEY_PATTERN, type PlacementItem } from '../protocol/controlMessages.ts';
 import { readEntry } from '../persona/messages.ts';
-import { canShare, pluginKind } from '../plugins/kept.ts';
-import { fileNameOf } from '../plugins/model.ts';
 import { ASSISTANT_ID } from '../persona/instances.ts';
 import type { Store } from '../store/store.ts';
 import { defineKind } from '../store/store.ts';
@@ -197,37 +195,4 @@ function roomSource({ store, isHost, world, current = () => LOBBY }: SourcePage)
   };
 }
 
-/** The plugins both have, by address. One on a player's own computer is theirs alone, and is not compared. */
-function pluginSource({ store }: SourcePage): Source {
-  const kept = store.opened(pluginKind);
-  return {
-    kind: 'plugin',
-    read() {
-      const items = new Map<string, Item>();
-      const removed = new Map<string, string>();
-      for (const [url, { born, hash, gone }] of kept.all()) {
-        if (!canShare(url, hash)) continue;
-        if (gone) removed.set(url, born);
-        else items.set(url, { born, fields: { hash } });
-      }
-      return { items, removed };
-    },
-    write(url, item) {
-      const before = kept.get(url);
-      if (!item) {
-        if (before && !before.gone) kept.put(url, { ...before, gone: true });
-      } else if (canShare(url, item.fields.hash)) kept.put(url, { born: item.born, hash: item.fields.hash });
-    },
-    label: (url) => `Version of the plugin ${fileNameOf(url)}`,
-    subscribe: (listener) => kept.subscribe(listener),
-    reborn(url) {
-      const plugin = kept.get(url);
-      if (!plugin || plugin.gone) return null;
-      const born = newBorn();
-      kept.put(url, { born, hash: plugin.hash });
-      return { born, fields: { hash: plugin.hash } };
-    },
-  };
-}
-
-export const createSources = (page: SourcePage): Source[] => [roomSource(page), placementSource(page), personaSource(page), pluginSource(page)];
+export const createSources = (page: SourcePage): Source[] => [roomSource(page), placementSource(page), personaSource(page)];

@@ -87,7 +87,7 @@ comparison in §5, so a bulk delete does not come back from the friend's copy.
 
 1. Declare it with `defineKind` (above), with a `read` that checks what comes off disk, and open it with
    `await db.collection(kind)`. The store and the export need no change. A kind is **local** until step 3.
-2. Names taken: `instruction`, `launch`, `launch.secret`, `setting`, `secret`, `persona`, `placement`, `plugin`, `savedGame`, `ruleSet`, `room`, `sync`, `asset`, `picture`,
+2. Names taken: `instruction`, `launch`, `launch.secret`, `setting`, `secret`, `persona`, `placement`, `plugin` (no longer used), `pluginFiles`, `file-share`, `savedGame`, `ruleSet`, `room`, `sync`, `asset`, `picture`,
    `key`, and `mb.*`.
 3. To sync it, add a `Source` in `web/src/sync/sources.ts`, its name in `SHARED_KINDS` (`store/sharing.ts`, where a
    new one must default to off) and a switch in the Storage drawer. An older page ignores a kind it does not know.
@@ -108,13 +108,12 @@ comparison in §5, so a bulk delete does not come back from the friend's copy.
 | Room objects (`room`) | world protocol as now, and compared on joining | on, switch in the Storage drawer |
 | Placements (`placement`) | `sync`; the `placement` message as before | on, switch |
 | Personas (`persona`) | `sync`; the `persona` `def` message for older pages | on, switch |
-| Plugins (`plugin`), but those on this computer | `sync` | on, switch: each player is asked before one of the friend's runs ([PLUGINS.md](PLUGINS.md)) |
+| Plugins (`pluginFiles`) | only when the player shares one | each has their own list; a shared one is offered to the friend, who is asked ([PLUGINS.md](PLUGINS.md)) |
 | Everything else | none | |
 | Approvals, permission modes, pairing, tokens, keys | **never**: no source for them exists | |
 
-Only a kind with a `Source` in `web/src/sync/sources.ts` can be compared; the four above are all there are. To
-share a new kind, add a source and a switch that **starts off** (`store/sharing.ts`; plugins start on, since the
-friend's ask first). Approvals stay bound to the
+Only a kind with a `Source` in `web/src/sync/sources.ts` can be compared; the first three above are all there are. To
+share a new kind, add a source and a switch that **starts off** (`store/sharing.ts`). Approvals stay bound to the
 digest of what was approved, so a merge that changes a persona asks its owner again. A shared record can be edited
 and removed by both players.
 
