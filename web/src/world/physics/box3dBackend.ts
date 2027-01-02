@@ -14,7 +14,11 @@
  * Calls into WebAssembly are what a room full of things costs here, so a body that sleeps is not asked
  * again where it is until the engine says that it moved, and no loop of a step runs over every body.
  *
- * Steps are the frame's time divided evenly into parts of at most 1/90 s, as with Rapier.
+ * Where a body is comes with the engine's move events, which are read without a call each.
+ *
+ * Steps are the frame's time divided evenly into parts of at most 1/90 s, as with Rapier. While more
+ * than `CROWD` bodies move, the parts may be longer, so that a headset's frame is one step and not
+ * two: finding the contacts, which each step does once, is most of the work in a pile.
  *
  * `params`: `substeps` (1..16, default 4), the solver's sub-steps per step; `rolling_resistance`
  * (0..1, default 0.0015), which brings rolling things to rest.
@@ -27,6 +31,12 @@ import { finite, NO_CONTACTS, numberParam, TELEPORT_M } from './backendShared.ts
 type Module = Box3D.Box3DModule;
 
 const MAX_STEP_SEC = 1 / 90;
+/** So many bodies awake are a crowd. Fewer cost little, and keep the finer steps. */
+const CROWD = 100;
+/** A body sent off at least this fast is a bullet: the engine then also looks for moving things in its way. */
+const BULLET_MPS = 4;
+/** One step for a frame at 60 Hz or faster, also where a frame takes a little longer than it should. */
+const CROWD_STEP_SEC = 1 / 50;
 /** Shorter steps (deep slow motion) are saved up until they amount to this. */
 const MIN_STEP_SEC = 1 / 2000;
 const MAX_STEPS = 8;
@@ -78,6 +88,10 @@ interface Entry {
   touches: Map<Entry, number>;
   /** Where it lies while it sleeps; null once it may have moved. */
   rest: BodyPose | null;
+  /** Where the step `seenAt` left it. Anything that touches the body since sets `seenAt` to -1. */
+  seen: Pick<BodyPose, 'pos' | 'rot' | 'sleeping'>;
+  seenAt: number;
+  bullet: boolean;
 }
 
 const ZERO: Vec3Tuple = [0, 0, 0];
@@ -114,6 +128,7 @@ class Box3dBackend implements PhysicsBackend {
   private substeps = 4;
   private rollingResistance = ROLLING_RESISTANCE;
   private pendingSec = 0;
+  private stepCount = 0;
   private readonly vec: Vec3Tuple = [0, 0, 0];
   private readonly quat: QuatTuple = [0, 0, 0, 1];
   private readonly transform: Box3D.b3Transform = { position: [0, 0, 0], quaternion: [0, 0, 0, 1] };
@@ -186,6 +201,7 @@ class Box3dBackend implements PhysicsBackend {
       entry.hasTarget = false;
       entry.moving = false;
       entry.rest = null;
+      entry.seenAt = -1;
       this.driven.delete(entry);
     } else {
       const bodyDef = b3.b3DefaultBodyDef();
@@ -211,6 +227,9 @@ class Box3dBackend implements PhysicsBackend {
         muteSteps: 0,
         touches: new Map(),
         rest: null,
+        seen: { pos: [0, 0, 0], rot: [0, 0, 0, 1], sleeping: false },
+        seenAt: -1,
+        bullet: false,
       };
       this.createShapes(entry, shape, scale);
       this.byId.set(id, entry);
@@ -233,6 +252,7 @@ class Box3dBackend implements PhysicsBackend {
       return;
     }
     b3.b3Body_SetLinearVelocity(body, this.toVec(pose.linvel));
+    this.noteSpeed(entry, pose.linvel);
     b3.b3Body_SetAngularVelocity(body, this.toVec(pose.angvel));
     const asleep = pose.sleeping && !pose.linvel.some(Boolean) && !pose.angvel.some(Boolean);
     b3.b3Body_SetAwake(body, !asleep);
@@ -269,6 +289,7 @@ class Box3dBackend implements PhysicsBackend {
       entry.hasTarget = false;
     }
     b3.b3Body_SetTransform(body, this.toVec(pos), this.toQuat(rot));
+    entry.seenAt = -1;
     if (entry.type === 'dynamic') this.wake(entry);
   }
 
@@ -277,6 +298,7 @@ class Box3dBackend implements PhysicsBackend {
     const entry = this.byId.get(id);
     if (!entry || entry.type !== 'dynamic' || !finite(linvel) || !finite(angvel)) return;
     this.b3.b3Body_SetLinearVelocity(entry.body, this.toVec(linvel));
+    this.noteSpeed(entry, linvel);
     this.b3.b3Body_SetAngularVelocity(entry.body, this.toVec(angvel));
     this.wake(entry);
   }
@@ -285,6 +307,7 @@ class Box3dBackend implements PhysicsBackend {
     const entry = this.byId.get(id);
     if (entry?.type === 'dynamic' && finite(impulse)) {
       entry.rest = null;
+      entry.seenAt = -1;
       this.b3.b3Body_ApplyLinearImpulseToCenter(entry.body, this.toVec(impulse), true);
     }
   }
@@ -294,7 +317,8 @@ class Box3dBackend implements PhysicsBackend {
     this.pendingSec = Math.min(this.pendingSec + dtSec * this.timeScale, MAX_STEPS * MAX_STEP_SEC);
     if (this.pendingSec < MIN_STEP_SEC) return;
     const { b3 } = this;
-    const steps = Math.max(1, Math.ceil(this.pendingSec / MAX_STEP_SEC - 1e-6));
+    const longest = b3.b3World_GetAwakeBodyCount(this.world) > CROWD ? CROWD_STEP_SEC : MAX_STEP_SEC;
+    const steps = Math.max(1, Math.ceil(this.pendingSec / longest - 1e-6));
     const h = this.pendingSec / steps;
     this.pendingSec = 0;
     for (const entry of this.driven) {
@@ -326,6 +350,7 @@ class Box3dBackend implements PhysicsBackend {
     if (!entry) return false;
     const { b3 } = this;
     const { body, rest } = entry;
+    const seen = entry.seenAt === this.stepCount ? entry.seen : null;
     if (rest) {
       for (let i = 0; i < 3; i++) {
         out.pos[i] = rest.pos[i];
@@ -339,13 +364,17 @@ class Box3dBackend implements PhysicsBackend {
     if (entry.hasTarget) {
       for (let i = 0; i < 3; i++) out.pos[i] = entry.target[i];
       for (let i = 0; i < 4; i++) out.rot[i] = entry.targetRot[i];
+    } else if (seen) {
+      for (let i = 0; i < 3; i++) out.pos[i] = seen.pos[i];
+      for (let i = 0; i < 4; i++) out.rot[i] = seen.rot[i];
     } else {
       b3.b3Body_GetPosition(out.pos, body);
       b3.b3Body_GetRotation(out.rot, body);
     }
     b3.b3Body_GetLinearVelocity(out.linvel, body);
     b3.b3Body_GetAngularVelocity(out.angvel, body);
-    out.sleeping = entry.type === 'dynamic' ? !b3.b3Body_IsAwake(body) : !entry.hasTarget;
+    if (entry.type === 'dynamic') out.sleeping = seen ? seen.sleeping : !b3.b3Body_IsAwake(body);
+    else out.sleeping = !entry.hasTarget;
     if (out.sleeping && entry.type === 'dynamic') entry.rest = copyPose(out);
     return true;
   }
@@ -374,10 +403,16 @@ class Box3dBackend implements PhysicsBackend {
   private readEvents(): void {
     const { b3, events, touch, sense, move } = this;
     b3.getEvents(events, this.world);
+    this.stepCount++;
     // Every body that was awake in this step is among these.
     for (let i = 0, n = b3.getNumBodyMoveEvents(events); i < n; i++) {
       const moved = this.byBody.get(b3.getBodyMoveEventAt(move, events, i).bodyId.index1);
-      if (moved) moved.rest = null;
+      if (!moved) continue;
+      moved.rest = null;
+      moved.seenAt = this.stepCount;
+      for (let k = 0; k < 3; k++) moved.seen.pos[k] = move.position[k];
+      for (let k = 0; k < 4; k++) moved.seen.rot[k] = move.rotation[k];
+      moved.seen.sleeping = move.fellAsleep;
     }
     // Ends first: a pair that parts and meets again within one step stays one touch.
     for (let i = 0, n = b3.getNumContactEndEvents(events); i < n; i++) {
@@ -424,8 +459,16 @@ class Box3dBackend implements PhysicsBackend {
     }
   }
 
+  private noteSpeed(entry: Entry, linvel: Readonly<Vec3Tuple>): void {
+    const bullet = Math.hypot(linvel[0], linvel[1], linvel[2]) >= BULLET_MPS;
+    if (bullet === entry.bullet) return;
+    entry.bullet = bullet;
+    this.b3.b3Body_SetBullet(entry.body, bullet);
+  }
+
   private wake(entry: Entry): void {
     entry.rest = null;
+    entry.seenAt = -1;
     this.b3.b3Body_SetAwake(entry.body, true);
   }
 

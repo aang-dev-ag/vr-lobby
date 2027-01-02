@@ -382,6 +382,44 @@ describe('box3d backend', () => {
     b.dispose();
   });
 
+  it('steps once a frame in a crowd and more finely otherwise, and a throw still hits what is in its way', async () => {
+    const b = await createPhysicsBackend({ engine: 'box3d', gravity: [0, 0, 0], floor: false });
+    const spy = vi.spyOn((b as unknown as { b3: { b3World_Step(): void } }).b3, 'b3World_Step');
+    const steps = (): number => {
+      spy.mockClear();
+      b.step(DT);
+      return spy.mock.calls.length;
+    };
+    const plate = { kind: 'box' as const, size: [0.3, 0.3, 0.03] };
+    const ball = { kind: 'sphere' as const, size: [0.04] };
+    b.addBody('drifting', { type: 'dynamic', linear_damping: 0 }, ball, 1, at([0, 19, 0], [0, 0.3, 0]));
+    expect(steps()).toBe(2);
+    for (let i = 0; i < 150; i++) b.addBody(`c${i}`, { type: 'dynamic', linear_damping: 0 }, ball, 1, at([i * 0.3, 20, 0], [0, 0.3, 0]));
+    b.step(DT);
+    expect(steps()).toBe(1);
+    for (let i = 0; i < 20; i++) {
+      b.addBody(`plate${i}`, { type: i % 2 ? 'kinematic' : 'dynamic', mass: 5 }, plate, 1, at([i, 1, 0]));
+      b.addBody(`thrown${i}`, DYNAMIC, ball, 1, at([i, 1, -1 - i * 0.015], [0, 0, 20]));
+    }
+    run(b, 0.5);
+    for (let i = 0; i < 20; i++) expect(read(b, `thrown${i}`).pos[2]).toBeLessThan(read(b, `plate${i}`).pos[2]);
+    spy.mockRestore();
+    b.dispose();
+  });
+
+  it('tells where a body is after it was moved or stopped between two steps', async () => {
+    const b = await createPhysicsBackend({ ...EARTH, engine: 'box3d' });
+    b.addBody('a', DYNAMIC, { kind: 'sphere', size: [0.1] }, 1, at([0, 2, 0]));
+    b.step(DT);
+    expect(read(b, 'a').pos[1]).toBeLessThan(2);
+    b.setPose('a', [3, 4, 5], [0, 0, 0, 1]);
+    expect(read(b, 'a')).toMatchObject({ pos: [3, 4, 5], sleeping: false });
+    b.step(DT);
+    b.addBody('a', { type: 'kinematic' }, { kind: 'sphere', size: [0.1] }, 1, at([1, 1, 1]));
+    expect(read(b, 'a').pos).toEqual([1, 1, 1]);
+    b.dispose();
+  });
+
   it('slides on the floor, and rolls to rest, about as the simple engine has it', async () => {
     const ends = async (engine: string): Promise<number[]> => {
       const b = await createPhysicsBackend({ ...EARTH, engine });
