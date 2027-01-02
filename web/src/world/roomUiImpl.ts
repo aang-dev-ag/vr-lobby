@@ -42,6 +42,8 @@ interface AgentWindow {
   placed?: boolean;
   /** Where that is, for once the window itself is gone. */
   at?: { pos: [number, number, number]; yaw: number };
+  /** The size the player pulled it to, where it has HTML in it. */
+  size?: [number, number];
 }
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
@@ -68,7 +70,7 @@ export function createRoomUiImpl(
   keptIn?: KeptStore,
 ): RoomUiImpl {
   const kept = keptIn ? keptRoomWindows(keptIn) : undefined;
-  const windows = new UiWindows(undefined, stage.screens ? { sources: stage.screens } : undefined, undefined, onLink ?? stage.onLink, undefined, (id) => moved(id));
+  const windows = new UiWindows(undefined, stage.screens ? { sources: stage.screens } : undefined, undefined, onLink ?? stage.onLink, undefined, (id) => moved(id), (id) => resized(id));
   const notices = new Notices();
   stage.scene.add(windows.group);
   hidden.add(notices.group);
@@ -125,7 +127,7 @@ export function createRoomUiImpl(
     open?.program.dispose();
     programs.delete(id);
     if (!open || !pose) return kept?.delete(id);
-    kept?.set(id, { code: '', closed: true, placed: true, pose, ...(open.on !== undefined ? { on: open.on } : {}), ...(open.place !== undefined ? { place: open.place } : {}), ...(open.billboard !== undefined ? { billboard: open.billboard } : {}) });
+    kept?.set(id, { code: '', closed: true, placed: true, pose, ...(open.on !== undefined ? { on: open.on } : {}), ...(open.place !== undefined ? { place: open.place } : {}), ...(open.billboard !== undefined ? { billboard: open.billboard } : {}), ...(open.size ? { size: open.size } : {}) });
   };
 
   /** What a window of this id was like when it was last shown: the one that is open, or what is remembered of one that was closed. */
@@ -152,6 +154,7 @@ export function createRoomUiImpl(
       ...(open.place !== undefined ? { place: open.place } : {}),
       ...(open.placed ? { placed: true } : {}),
       ...(pose ? { pose } : {}),
+      ...(open.size ? { size: open.size } : {}),
     });
   };
 
@@ -164,6 +167,14 @@ export function createRoomUiImpl(
     const at = windows.poseOf(id);
     if (at) open.at = at;
     keep(id);
+  };
+
+  /** The player pulled a window to another size: it keeps it, and stays where it is from then on. */
+  const resized = (id: string): void => {
+    const open = programs.get(id);
+    const size = windows.sizeOf(id);
+    if (open && size) open.size = [size.widthPx, size.viewPx];
+    moved(id);
   };
 
   const ask = (id: string, message: string): void => {
@@ -278,12 +289,15 @@ export function createRoomUiImpl(
         // A program that is refused leaves the window as it was.
         const rendered = next.program.load(code);
         before?.program.dispose();
+        const size = before ? before.size : kept?.get(id)?.size;
+        if (size) next.size = size;
         const { again, back } = takeOver(id, next, before, { on, place, billboard });
         programs.set(id, next);
         // A new window of an agent the player is away from opens at its puppet, not in the player's face.
         const spot = !before && on === undefined && next.by !== undefined ? presence?.agentSpot(next.by) : null;
         const anchor: Anchor | undefined = again ? undefined : on ? anchorTo(on) : spot ? (out) => (out.set(...spot), true) : undefined;
         const dropped = draw(l, id, rendered.root, { ...(place && !again ? { place: place as Place } : {}), ...(anchor ? { anchor } : {}), ...(billboard !== undefined ? { billboard } : {}) });
+        if (!before && next.size) windows.resize(id, ...next.size);
         // One that was closed and is shown as before is back where the player had put it.
         if (back) windows.place(id, back.pos, back.yaw, next.billboard === true);
         keep(id);
@@ -347,9 +361,11 @@ export function createRoomUiImpl(
           next.placed = true;
           next.at = record.pose;
         }
+        if (record.size) next.size = record.size;
         next.follows = follows;
         programs.set(id, next);
         draw(l, id, rendered.root, { ...(follows ? { anchor: anchorTo(record.on!) } : {}), ...(record.billboard !== undefined ? { billboard: record.billboard } : {}) });
+        if (record.size) windows.resize(id, ...record.size);
         if (record.pose) windows.place(id, record.pose.pos, record.pose.yaw, record.billboard === true);
       } catch (err) {
         console.warn(`[vr-lobby] the window "${id}" did not come back:`, err);

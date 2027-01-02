@@ -51,6 +51,8 @@ export interface KeptRoomWindow {
   placed?: boolean;
   /** Where it stands; left out while it stands above `on` and goes with it. */
   pose?: WindowPose;
+  /** The size the player pulled it to, where it has HTML in it: its width and its content's height, in canvas pixels. */
+  size?: [number, number];
 }
 
 export interface KeptRecords<T> {
@@ -106,6 +108,7 @@ function readRoomWindow(v: unknown): KeptRoomWindow | null {
     ...(short(v.place) ? { place: v.place } : {}),
     ...(v.placed === true ? { placed: true } : {}),
     ...(pose ? { pose } : {}),
+    ...(numbers(v.size, 2) ? { size: [...(v.size as [number, number])] as [number, number] } : {}),
   };
 }
 

@@ -552,7 +552,7 @@ more = Button("Show failures", @ToAssistant("show the failing tests"), "primary"
 ```
 
 A press on an `@ToAssistant` button reaches you as your player's request. `window_patch` changes some statements and
-leaves the window where it is. `window_show` returns `problems`: what was left out and why. Windows stay fixed by default rather than billboarding to your head: pass `on` (recommended for mini-game scoreboards and controls) to follow an entity's position and horizontal `+Z` facing, and pass `billboard: true` only when you explicitly want it to face each viewer every frame. Both players see your
+leaves the window where it is. A window with `Html` in it that your player pulls by its corner lays the document out anew for that size, so write it with `%`, flex, grid and `vh`, not fixed widths; a window without is made larger. `window_show` returns `problems`: what was left out and why. Windows stay fixed by default rather than billboarding to your head: pass `on` (recommended for mini-game scoreboards and controls) to follow an entity's position and horizontal `+Z` facing, and pass `billboard: true` only when you explicitly want it to face each viewer every frame. Both players see your
 windows and use them alike: a press by the friend does what your player's does. Your player can switch one to **Private**
 in the menu of its handle; you cannot. A window with your player's own computer screen in it starts private. Windows are gone when the page is reloaded. These are not the hosted agent's panel (`panel_*`).
 
