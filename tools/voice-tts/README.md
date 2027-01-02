@@ -1,4 +1,9 @@
-# A voice for agents (Apple Silicon)
+# A voice for agents
+
+On Apple Silicon: `server.py`, below. On a PC with an NVIDIA card, in your own voice:
+[`luxtts_server.py`](#your-own-voice-on-an-nvidia-card-luxtts).
+
+## On Apple Silicon
 
 A local server that speaks the OpenAI speech protocol (`/v1/audio/speech`), running
 a text-to-speech model on MLX. Needs [uv](https://docs.astral.sh/uv/).
@@ -62,4 +67,46 @@ The bridge plays a line only when all of it is made, so these are the delays hea
 - Others tried: Fish Audio S2 Pro (slower than speech, 13 GB, research license), Ming-3.0 0.5B
   (about as fast, 3.3 GB, MIT; its UK voices did not sound British to the same judge).
 
-Tests of what needs no model: `python3 -m unittest discover -s tools/voice-tts`.
+## Your own voice on an NVIDIA card (LuxTTS)
+
+`luxtts_server.py` speaks in the voice of a recording of 1 to 10 s, with
+[LuxTTS](https://github.com/ysharma3501/LuxTTS) (Apache-2.0). The lobby's voice recorder saves voices to it.
+**Not yet run with the real model (2027-01-01)**: only what needs no model is tested.
+
+In PowerShell, with Python 3.12 and Git. `server.py` has to be beside `luxtts_server.py`.
+
+```powershell
+py -3.12 -m venv D:\VRLobby\voice-clone\venv
+$py = 'D:\VRLobby\voice-clone\venv\Scripts\python.exe'
+& $py -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128
+& $py -m pip install -r tools\voice-tts\requirements-luxtts.txt
+& $py -m pip install --no-deps "git+https://github.com/ysharma3501/LinaCodec@c0ae7c7285e121475c27592cfbb600624b714290" "git+https://github.com/ysharma3501/LuxTTS@2f83316ffc177a72c728e28d155f1f683d7906ca"
+Copy-Item tools\voice-tts\server.py, tools\voice-tts\luxtts_server.py D:\VRLobby\voice-clone
+& $py D:\VRLobby\voice-clone\luxtts_server.py --cache D:\VRLobby\voice-clone\model   # the first start downloads the model
+```
+
+Once it says `ready`, stop it, add this to the bridge's `config.toml` and restart the bridge. The lobby then starts the
+server when the voice is used:
+
+```toml
+[[features.endpoints]]
+id = "my-voice-tts"
+protocol = "http"
+url = "http://127.0.0.1:47792/v1/audio/speech"
+provides = ["tts"]
+
+[[features.executables]]
+id = "my-voice-tts"
+kind = "stdio-bytes"
+command = 'D:/VRLobby/voice-clone/venv/Scripts/python.exe -u D:/VRLobby/voice-clone/luxtts_server.py --cache D:/VRLobby/voice-clone/model'
+cwd = "D:/VRLobby/voice-clone"
+provides = []
+```
+
+Then, in the lobby: All settings, **Record a voice template**. Read the line shown, save it under a name, and choose that
+name as a persona's voice. Recordings are `<name>.wav` and `<name>.txt` in `~/.config/vr-lobby/voices`; one without its
+transcript is not offered.
+
+## Tests
+
+Of what needs no model: `python3 -m unittest discover -s tools/voice-tts`.

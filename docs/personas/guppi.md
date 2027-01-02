@@ -92,7 +92,8 @@ OpenAI-compatible voice-cloning server backed by [`LuxTTS`](https://github.com/y
   - With `LuxTTS`: serve `~/.config/vr-lobby/voices/guppi.wav` on a separate loopback OpenAI-compatible
     endpoint (for example `id = "guppi-tts"`, `provides = ["tts"]`, `url = "http://127.0.0.1:47792/v1/audio/speech"`)
     so Kokoro stays running for other personas; add an optional matching `guppi.txt` transcript beside the
-    WAV so LuxTTS skips re-transcribing it. **From GUPPI** picks `guppi` automatically across offered voice servers.
+    WAV so LuxTTS skips re-transcribing it
+    (on an NVIDIA card, [`luxtts_server.py`](../../tools/voice-tts/luxtts_server.py) serves it and needs the transcript). **From GUPPI** picks `guppi` automatically across offered voice servers.
 - **Fast fallback (`kokoro`):** **From GUPPI** automatically selects the best offered
   voice, in the owner's ranking by ear: `bm_lewis` (British male), `am_michael`, `am_adam`,
   `bm_george`. Launch with one of those speakers:

@@ -1,0 +1,21 @@
+# What LuxTTS needs, without PyTorch, LuxTTS and LinaCodec themselves: README.md installs those separately.
+cn2an
+huggingface_hub
+inflect
+jieba
+jsonargparse[signatures]
+lhotse
+librosa
+numpy
+onnxruntime
+# `piper_phonemize` itself has no Windows build on PyPI.
+piper-phonemize-fix==1.2.2
+pydub
+pypinyin
+safetensors
+setuptools<81
+soundfile
+tensorboard
+tqdm
+transformers<=4.57.6
+vocos
