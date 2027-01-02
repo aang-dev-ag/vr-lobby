@@ -10,6 +10,7 @@ import { memoryBackend } from '../store/db.ts';
 import { browserKeys, type Keys } from '../store/kept.ts';
 import { diskStore } from '../store/records.ts';
 import { createStore, type Collection } from '../store/store.ts';
+import { Controllers } from '../scene/controllers.ts';
 import type { SharedScreen } from '../net/screenChannel.ts';
 import type { Line } from '../persona/paced.ts';
 import { buildThings } from '../world/prototypes/build.ts';
@@ -42,6 +43,8 @@ export interface PluginsPage {
     scene: THREE.Scene;
     /** The lobby's own sky, floor, lights and furniture. */
     surroundings: THREE.Object3D;
+    /** This lends them out from now on. */
+    controllers: Controllers | null;
     getListenerPose(): { pos: THREE.Vector3; forward: THREE.Vector3 };
   };
   rooms: () => Pick<Rooms, 'current' | 'ops'>;
@@ -125,10 +128,13 @@ export async function createPluginsHost(page: PluginsPage, parts: HostParts = {}
     send: (chunk: PluginChunk) => session.send(chunk),
     line: page.line,
   });
+  const controllers = new Controllers();
+  stage.controllers = controllers;
   const surroundings = createSurroundings({
     scene: stage.scene,
     lobby: stage.surroundings,
     head: () => stage.getListenerPose(),
+    controllers,
     changed: () => {
       page.changed();
       tell();

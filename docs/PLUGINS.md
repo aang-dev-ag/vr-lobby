@@ -14,6 +14,7 @@ the script alone. It can
 - add **rooms** with their own surroundings, lights and things to press, which are reached like every other room
   ([ROOMS.md](ROOMS.md)): through a portal, by `room_go`, or from the Plugins window;
 - show **canvases as screens** there, which the friend sees as video;
+- be **played with the VR controllers**, whose sticks and buttons it can take from the lobby meanwhile;
 - send **small messages** to its own copy on the friend's page;
 - keep text in this browser, and play sound through the room's audio.
 
@@ -74,6 +75,11 @@ export default {
   there, which is the time to tell it how things stand; that page may not have it, have it off, or have another version.
 - **A canvas screen** is shown by the host's page alone (`shareCanvas` gives null on the guest's) and only while the
   players are in the plugin's room; ask again in `update`, as the example does. Call `changed()` after painting.
+- **VR controllers** are `env.controllers`: `navigator.getGamepads()` does not have them. `read('left')` gives the stick and
+  buttons of this frame. What a room is played with it takes with `take(left, right)`, or the same push also walks, turns or
+  talks; `take()` gives all back. Take them when the player picks something up and not for as long as they are in the room,
+  say on a sign what the buttons do, and leave one trigger to point with. The wrist menu always works, and everything is
+  given back when the players leave or the plugin throws. A plugin that older lobbies also run looks whether `env.controllers` is there.
 - **Be quick.** `update` is part of every frame of the headset, and the whole page is to take 1.5 ms of it. The Plugins
   window says so when a room takes more than 2 ms.
 - `root` is emptied, and the geometry, materials and textures in it freed, when the players leave. Stop timers and sounds in
@@ -91,6 +97,7 @@ message, 500 files and 500 MB for a plugin.
 | Adds plugins, keeps what runs in step with the list, offers and takes them, puts up rooms and portals | `host.ts` |
 | What one plugin is given as `ctx` | `context.ts` |
 | A room's surroundings in place of the lobby's (`LobbyScene.surroundings`) | `surroundings.ts` |
+| VR controllers that are lent to a room (`LobbyScene.controllers`) | `scene/controllers.ts` |
 | Canvases as screens (`ui/canvasScreen.ts`), and as video to the friend | `screens.ts` |
 | From a zip, a folder or a script to a plugin's files | `picker.ts`, `zip.ts`, `bundle.ts` |
 | The list ([STORAGE.md](STORAGE.md)); the files themselves, by hash | `kept.ts`; `files/store.ts` |

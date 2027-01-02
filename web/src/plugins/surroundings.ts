@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import type { SceneInteractable } from '../scene/types.ts';
-import type { PluginEnvironmentContext, PluginInteractable, PointerSource } from './api.ts';
+import type { PluginControllers, PluginEnvironmentContext, PluginInteractable, PointerSource } from './api.ts';
 import type { OpenFiles } from './code.ts';
 import type { PluginRoom } from './model.ts';
 
@@ -14,6 +14,7 @@ export interface SurroundingsPage {
   /** What is the lobby's own. */
   lobby: THREE.Object3D;
   head(): { pos: THREE.Vector3; forward: THREE.Vector3 };
+  controllers: PluginControllers;
   /** They came or went. */
   changed(): void;
   /** For the player: what does not work, and why. */
@@ -55,6 +56,7 @@ export function createSurroundings(page: SurroundingsPage) {
 
   const contextFor = (room: PluginRoom, root: THREE.Group, files: OpenFiles): PluginEnvironmentContext => {
     const { asset } = files;
+    const here = (): boolean => now?.root === root && !now.broken;
     return {
       THREE,
       root,
@@ -62,6 +64,12 @@ export function createSurroundings(page: SurroundingsPage) {
       head: () => {
         const { pos, forward } = page.head();
         return { position: pos.clone(), forward: forward.clone() };
+      },
+      controllers: {
+        read: (hand) => (here() ? page.controllers.read(hand) : null),
+        take: (left, right) => {
+          if (here()) page.controllers.take(left, right);
+        },
       },
       asset,
       async loadTexture(path) {
@@ -82,6 +90,7 @@ export function createSurroundings(page: SurroundingsPage) {
   const broke = (standing: Standing, what: string, err: unknown): void => {
     if (standing.broken) return;
     standing.broken = true;
+    page.controllers.take();
     page.failed(standing.room, what, err);
   };
 
@@ -92,6 +101,7 @@ export function createSurroundings(page: SurroundingsPage) {
     now = null;
     cost = 0;
     page.lobby.visible = true;
+    page.controllers.take();
     try {
       room.spec.environment.unmount?.();
     } catch (err) {

@@ -3,6 +3,7 @@
  * written against. Version 1. It only grows: a field or a function may be added, and none changes its meaning or goes.
  */
 import type * as THREE from 'three';
+import type { ControllerControl, ControllerState } from '../scene/controllers.ts';
 
 export const PLUGIN_API_VERSION = 1;
 
@@ -96,6 +97,20 @@ export interface PluginInteractable {
   isHolding?(source: PointerSource): boolean;
 }
 
+export type { ControllerControl, ControllerState } from '../scene/controllers.ts';
+
+/** The VR controllers, for a room that is played with them. */
+export interface PluginControllers {
+  /** As of this frame. Null outside VR, and for a hand without a controller. */
+  read(hand: 'left' | 'right'): ControllerState | null;
+  /**
+   * Takes exactly these from the lobby until the next call or until the players leave: a taken stick no longer walks or
+   * turns, a taken `lower` no longer talks to an agent, and a taken trigger no longer points and presses. `take()` gives
+   * all back. Leave the player a trigger to press with. A hand at the wrist menu reads as not pressing anything.
+   */
+  take(left?: readonly ControllerControl[], right?: readonly ControllerControl[]): void;
+}
+
 export interface PluginEnvironmentContext {
   readonly THREE: typeof THREE;
   /** In the room's own metres: the floor is y = 0, the players start near x = ±0.62, z = 1.95 and look towards -z. */
@@ -103,6 +118,8 @@ export interface PluginEnvironmentContext {
   readonly room: { readonly id: string; readonly name: string };
   /** This player's head: copies, to keep. */
   head(): { position: THREE.Vector3; forward: THREE.Vector3 };
+  /** Since 2027-01-02: a plugin that is also to run in an older lobby looks whether it is there. */
+  readonly controllers: PluginControllers;
   /** As `ctx.asset`. */
   asset(path: string): string;
   loadTexture(path: string): Promise<THREE.Texture>;
