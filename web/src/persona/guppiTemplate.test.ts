@@ -32,7 +32,7 @@ describe('GUPPI persona template', () => {
     expect(persona.name).toBe(GUPPI_NAME);
     expect(persona.name.length).toBeLessThanOrEqual(MAX_NAME);
     expect(persona.room_tools).toEqual([...GUPPI_DEFAULT_ROOM_TOOLS]);
-    expect(persona.room_tools).toEqual(['panel', 'windows', 'rules', 'puppets', 'screenshot', 'world']);
+    expect(persona.room_tools).toEqual(['panel', 'windows', 'rules', 'puppets', 'screenshot', 'files', 'world']);
     expect(persona.color).toBe(GUPPI_DEFAULT_COLOR);
     expect(persona.color).toBe('#2ec4b6');
     expect(readInstructions(persona.instructions).presets).toEqual(EXPECTED_PRESETS.books2to4);

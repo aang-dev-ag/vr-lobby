@@ -23,7 +23,7 @@ export const MEMORY: McpToolDefinition[] = [
   { name: 'memory_read', description: 'One of your notes, with its text.', inputSchema: schema({ name: NAME }, ['name']) },
   {
     name: 'memory_save',
-    description: `Keeps what you should know next time, such as what your player likes or what you agreed. Replaces a note of that name (lower-case letters, digits, - and _). At most ${MAX_NOTE_CHARS} characters.`,
+    description: `Keeps what you should know next time, such as what your player likes or what you agreed. Replaces a note of that name (a-z, 0-9, - and _). At most ${MAX_NOTE_CHARS} characters.`,
     inputSchema: schema(
       { name: NAME, about: { type: 'string', description: `One line, at most ${MAX_NOTE_ABOUT_CHARS} characters` }, text: { type: 'string' } },
       ['name', 'about', 'text'],

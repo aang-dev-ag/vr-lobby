@@ -211,6 +211,9 @@ The owner is asked each time, as a picture may have a screen or window in it tha
 The parts are in [web/src/photos/](../web/src/photos/channel.ts) and
 [photoShare.ts](../web/src/agents/host/photoShare.ts).
 
+`file_share` offers the friend a file from the owner's computer, a text or a picture to download, and `file_list` says what became
+of it. They come with the "Share files" tools of a persona, and its owner is asked each time something is offered.
+
 The **Personas** window (wrist menu → Personas → a persona → what is to change, or the AI Agent section of the page) is built from the
 [reusable components](UI-COMPONENTS.md). Text is typed with a keyboard or dictated: press a field, then type, or hold
 push-to-talk. Talking to a persona on the other player's bridge is a field with Send in the same window.

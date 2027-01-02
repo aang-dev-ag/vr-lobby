@@ -8,6 +8,7 @@ import { diskStore } from '../store/records.ts';
 import { createStore } from '../store/store.ts';
 import type { Movable } from '../ui/movable.ts';
 import type { ScenePanel } from '../ui/scenePanel.ts';
+import { createAgentFileOps } from './agentOps.ts';
 import { createFileShare, type Offer, type ShareView } from './host.ts';
 import { shareKind } from './kept.ts';
 import { MAX_FILES, MAX_FILE_BYTES } from './messages.ts';
@@ -82,20 +83,26 @@ export async function createFileSharePart(page: FileShareDoorPage) {
     }
   }
 
+  /** Offers them as one; gives the offer's id. Throws with words for the player. */
+  async function offer(chosen: readonly File[], about = ''): Promise<string> {
+    const large = chosen.find(({ size }) => size > MAX_FILE_BYTES);
+    if (large) throw new Error(`${large.name} is too large: up to ${MAX_FILE_BYTES / 1024 / 1024} MB can be shared.`);
+    if (chosen.length > MAX_FILES) throw new Error(`Those are ${chosen.length} files; ${MAX_FILES} can go at once.`);
+    const offered: Array<Offer['files'][number]> = [];
+    for (const file of chosen) {
+      noted(`Reading ${file.name}…`);
+      offered.push({ path: file.name, hash: await store.put(file), size: file.size });
+    }
+    const id = await files.offer({ kind: 'file', key: crypto.randomUUID(), name: chosen.length === 1 ? chosen[0]!.name : `${chosen[0]!.name} and ${chosen.length - 1} more`, about, files: offered });
+    noted('');
+    return id;
+  }
+
   /** Offers what the player chose or dropped. */
   async function share(chosen: readonly File[]): Promise<void> {
     if (chosen.length === 0) return;
     try {
-      const large = chosen.find(({ size }) => size > MAX_FILE_BYTES);
-      if (large) throw new Error(`${large.name} is too large: up to ${MAX_FILE_BYTES / 1024 / 1024} MB can be shared.`);
-      if (chosen.length > MAX_FILES) throw new Error(`Those are ${chosen.length} files; ${MAX_FILES} can go at once.`);
-      const offered: Array<Offer['files'][number]> = [];
-      for (const file of chosen) {
-        noted(`Reading ${file.name}…`);
-        offered.push({ path: file.name, hash: await store.put(file), size: file.size });
-      }
-      await files.offer({ kind: 'file', key: crypto.randomUUID(), name: chosen.length === 1 ? chosen[0]!.name : `${chosen[0]!.name} and ${chosen.length - 1} more`, files: offered });
-      noted('');
+      await offer(chosen);
     } catch (err) {
       noted(`Not shared: ${words(err)}`);
     }
@@ -167,6 +174,7 @@ export async function createFileSharePart(page: FileShareDoorPage) {
   return {
     /** For other features that share files of a kind of their own. */
     files,
+    agentOps: createAgentFileOps({ files, offer, friendName: friend, say: page.say }),
     share,
     toggle: (): void => void open((shown) => shown.toggle()),
     show: (): void => void open((shown) => shown.show()),

@@ -47,6 +47,7 @@ export type Builtin =
   | 'picture_get'
   | 'picture_frame'
   | 'picture_send'
+  | 'file_share'
   | 'rules_load'
   | 'behavior_list'
   | 'behavior_save'
