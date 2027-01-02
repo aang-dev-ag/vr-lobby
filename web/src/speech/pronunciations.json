@@ -1,0 +1,30 @@
+{
+  "rules": [
+    {"match": "GUPPI", "say": "Guppy"},
+    {"match": "Guppie", "say": "Guppy"},
+    {"match": "TO-DO", "say": "to-do", "case_sensitive": true},
+    {"match": "todo", "say": "to-do"},
+    {"match": "SCUT", "say": "scut"},
+    {"match": "sadar", "say": "saydar", "ipa": "sˈeɪdɑːɹ"},
+    {"match": "Bobiverse", "say": "Bobbiverse", "ipa": "bˈɑːbɪvˌɜːs"},
+    {"match": "Ackbar", "say": "Ackbar", "ipa": "ˈækbɑːɹ"},
+    {"match": "Starfleet", "say": "Star fleet"},
+    {"match": "autofactory", "say": "auto factory"},
+    {"match": "Deltans", "say": "Deltans", "ipa": "dˈɛltənz"},
+    {"match": "Deltan", "say": "Deltan", "ipa": "dˈɛltən"},
+    {"match": "Quinlans", "say": "Quinlans", "ipa": "kwˈɪnlənz"},
+    {"match": "Quinlan", "say": "Quinlan", "ipa": "kwˈɪnlən"},
+    {"match": "Skippies", "say": "Skippeez", "ipa": "skˈɪpiz"},
+    {"match": "Kokoro", "say": "Coke-uh-row", "ipa": "kˈoʊkəɹoʊ"},
+    {"match": "LuxTTS", "say": "Lux TTS"},
+    {"match": "OpenCode", "say": "Open Code"},
+    {"match": "GitHub", "say": "Git Hub"},
+    {"match": "MacBook", "say": "Mac Book"},
+    {"match": "SteamVR", "say": "Steam VR"},
+    {"match": "JSON", "say": "Jason"},
+    {"match": "Karel", "say": "Car el", "ipa": "kˈɑɹɛl"},
+    {"match": "Abe", "say": "Abe", "ipa": "eɪːb"},
+    {"match": "A-B-E", "say": "Abe", "ipa": "eɪːb"},
+    {"match": "A.B.E.", "say": "Abe", "ipa": "eɪːb"}
+  ]
+}
