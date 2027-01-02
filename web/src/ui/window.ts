@@ -609,6 +609,12 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
     this.group.add(this.stand.group);
   }
 
+  /** The players went to another room, or came back: it is not seen meanwhile, and its videos wait. */
+  setAway(away: boolean): void {
+    this.group.visible = !away;
+    this.videos.setWaiting(away);
+  }
+
   // --- Once a frame.
 
   /** Call once a frame: follows its thing and paints what changed. */

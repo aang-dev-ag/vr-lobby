@@ -4,7 +4,8 @@
  *
  * Two kinds are kept here, each under a name that stays the same across a reload: the conversations' windows
  * (agents/chat/chatWindow.ts, by the agent's `home` and the seat, as the bodies' places are in agents/body/bodyPlaces.ts) and
- * the windows agents and games put up with `window_show` (world/roomUiImpl.ts, by their id). The agent's panel
+ * the windows agents and games put up with `window_show` (world/roomUiImpl.ts, by their id). One of another room than the
+ * lobby has that room in front of its name (`keptKey` in world/rooms/roomIds.ts). The agent's panel
  * has its place with the rest of what the tab shows (reloadKept.ts).
  *
  * Fetched with what draws the windows (agents/chat/chatWindowImpl.ts, world/roomUiImpl.ts): the page has only the door
@@ -65,8 +66,8 @@ export interface KeptRecords<T> {
 
 /** So many conversations' windows are remembered, the ones written last. */
 export const MAX_CHAT_WINDOWS = 60;
-/** As many as can be open (`MAX_WINDOWS` in ui/windows.ts), and twice as many closed ones whose place is remembered. */
-export const MAX_ROOM_WINDOWS = 24;
+/** For a few rooms, as many as can be open in one (`MAX_WINDOWS` in ui/windows.ts) and some closed ones whose place is remembered. */
+export const MAX_ROOM_WINDOWS = 48;
 /** A program longer than this is not kept: what is stored stays small, and the window opens again when it is shown. */
 export const MAX_KEPT_CODE_CHARS = 40_000;
 const MAX_ID_CHARS = 200;

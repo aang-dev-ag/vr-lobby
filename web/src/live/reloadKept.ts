@@ -18,6 +18,8 @@ export interface KeptPlace {
 export interface Shown {
   /** The hosted agent's panel, where it was open. */
   panel: KeptPlace | null;
+  /** And where it was open in other rooms, by room. */
+  elsewhere?: Array<[room: string, place: KeptPlace]>;
   /** The screens of the bridge that were in the room, by the ids the bridge gives them. */
   videos: string[];
 }
@@ -60,10 +62,14 @@ export function createReloadKept(keys: Keys, session: () => Keys): ReloadKept {
     setMicMuted: (muted) => tried(() => keys.setItem(MIC_MUTED_KEY, muted ? 'on' : 'off'), undefined),
     shown: () =>
       tried((): Shown => {
-        const { panel, videos } = (JSON.parse(session().getItem(SHOWN_KEY) ?? '{}') ?? {}) as { panel?: unknown; videos?: unknown };
+        const { panel, elsewhere, videos } = (JSON.parse(session().getItem(SHOWN_KEY) ?? '{}') ?? {}) as { panel?: unknown; elsewhere?: unknown; videos?: unknown };
+        const places = (Array.isArray(elsewhere) ? elsewhere : []).flatMap((row): Array<[string, KeptPlace]> => {
+          const place = Array.isArray(row) && typeof row[0] === 'string' ? readPlace(row[1]) : null;
+          return place ? [[row[0], place]] : [];
+        });
         const ids = Array.isArray(videos) ? videos.filter((id): id is string => typeof id === 'string' && id.length <= 200) : [];
-        return { panel: readPlace(panel), videos: [...new Set(ids)].slice(0, MAX_VIDEOS) };
+        return { panel: readPlace(panel), ...(places.length > 0 ? { elsewhere: places } : {}), videos: [...new Set(ids)].slice(0, MAX_VIDEOS) };
       }, { panel: null, videos: [] }),
-    keepShown: ({ panel, videos }) => tried(() => session().setItem(SHOWN_KEY, JSON.stringify({ panel, videos: [...new Set(videos)].slice(0, MAX_VIDEOS) })), undefined),
+    keepShown: ({ panel, elsewhere, videos }) => tried(() => session().setItem(SHOWN_KEY, JSON.stringify({ panel, elsewhere, videos: [...new Set(videos)].slice(0, MAX_VIDEOS) })), undefined),
   };
 }

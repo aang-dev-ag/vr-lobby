@@ -35,7 +35,7 @@ export function createPluginsWindow(scene: THREE.Scene, head: () => { pos: THREE
   };
 
   function render(fresh = false): void {
-    if (!fresh && !windows.has(WINDOW)) return;
+    if (!fresh && !windows.holds(WINDOW)) return;
     const model = { ...host.view(), removing };
     const key = JSON.stringify(model);
     // Every drawing paints and uploads the window.

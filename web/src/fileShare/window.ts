@@ -11,7 +11,7 @@ export function createFileShareWindow(scene: THREE.Scene, head: () => { pos: THR
   let drawn = '';
 
   function render(fresh = false): void {
-    if (!fresh && !windows.has(WINDOW)) return;
+    if (!fresh && !windows.holds(WINDOW)) return;
     const now = model();
     const key = JSON.stringify(now);
     // Every drawing paints and uploads the window.

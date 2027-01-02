@@ -6,8 +6,13 @@ import { windowMovable, type Movable } from './movable.ts';
 import type { Measure } from './text.ts';
 import type { VideoOptions } from './videoPlayer.ts';
 import { UiWindow, type Anchor, type UiWindowOptions } from './window.ts';
+import { onRoom, roomNow } from '../shared/roomNow.ts';
 
-/** The windows open in the room, and where new ones go. To the scene they are one panel. */
+/**
+ * The windows open in the room, and where new ones go. To the scene they are one panel. A window belongs to the
+ * room it was opened in: while the players are in another it is not seen, pressed or shared, and it stands where it
+ * stood when they come back. Only a question to the player (`approval`) is wherever they are.
+ */
 
 export const MAX_WINDOWS = 8;
 
@@ -38,6 +43,8 @@ export interface ShowOptions {
 
 interface Open {
   window: UiWindow;
+  /** The room it stands in. */
+  room: string;
   movable: Movable;
   turn: number | null;
   onClose: (() => void) | undefined;
@@ -47,8 +54,9 @@ interface Open {
 export class UiWindows implements ScenePanel {
   readonly group = new THREE.Group();
   private readonly open = new Map<string, Open>();
-  private readonly stack = new PanelStack(() => [...this.open.values()].map((o) => o.window));
+  private readonly stack = new PanelStack(() => this.here().map((o) => o.window));
   private readonly head = new THREE.Vector3();
+  private readonly stopListening: () => void;
 
   constructor(
     private readonly measure?: Measure,
@@ -66,20 +74,40 @@ export class UiWindows implements ScenePanel {
     private readonly onResized?: (id: string) => void,
   ) {
     this.group.name = 'ui-windows';
+    this.stopListening = onRoom(() => {
+      this.stack.release();
+      this.stack.clearAim();
+      for (const entry of this.open.values()) entry.window.setAway(!this.isHere(entry));
+    });
   }
 
+  private isHere({ room }: Open): boolean {
+    return room === roomNow() || this.own?.frame === 'approval';
+  }
+
+  private here(): Open[] {
+    return [...this.open.values()].filter((o) => this.isHere(o));
+  }
+
+  /** Whether the window is open in the room the players are in. */
   has(id: string): boolean {
+    const entry = this.open.get(id);
+    return entry !== undefined && this.isHere(entry);
+  }
+
+  /** Whether it is open at all, in this room or another: what it shows is to be kept up to date. */
+  holds(id: string): boolean {
     return this.open.has(id);
   }
 
   /** Every window, for showing the shared ones to the friend (share.ts). */
   *elements(): Iterable<UiWindow> {
-    for (const { window } of this.open.values()) yield window;
+    for (const { window } of this.here()) yield window;
   }
 
   /** What the player moves them by. */
   movables(): Movable[] {
-    return [...this.open.values()].map((o) => o.movable);
+    return this.here().map((o) => o.movable);
   }
 
   private movableOf(id: string, window: UiWindow): Movable {
@@ -123,18 +151,19 @@ export class UiWindows implements ScenePanel {
   }
 
   list(): Array<{ id: string; title: string }> {
-    return [...this.open].map(([id, o]) => ({ id, title: o.window.title }));
+    return [...this.open].filter(([, o]) => this.isHere(o)).map(([id, o]) => ({ id, title: o.window.title }));
   }
 
   /**
    * Opens a window, or gives the one with this id new content: that one stays where it is unless
-   * a place or a thing is named. Returns false when there are as many as there can be.
+   * a place or a thing is named, also when that is in another room. Returns false when there are as many here as
+   * there can be.
    */
   show(id: string, content: UiContent, options: ShowOptions): boolean {
     let entry = this.open.get(id);
-    const fresh = !entry;
+    let fresh = !entry;
     if (!entry) {
-      if (this.open.size >= MAX_WINDOWS) return false;
+      if (this.here().length >= MAX_WINDOWS) return false;
       const window = new UiWindow({
         onClose: () => this.close(id, true),
         onSelect: () => this.open.get(id)?.onSelect?.(),
@@ -145,9 +174,15 @@ export class UiWindows implements ScenePanel {
         ...(this.guestWaits ? { guestWaits: this.guestWaits } : {}),
         ...this.own,
       });
-      entry = { window, movable: this.movableOf(id, window), turn: null, onClose: options.onClose, onSelect: options.onSelect };
+      entry = { window, room: roomNow(), movable: this.movableOf(id, window), turn: null, onClose: options.onClose, onSelect: options.onSelect };
       this.open.set(id, entry);
       this.group.add(window.group);
+    } else if (!this.isHere(entry) && (options.place || options.anchor)) {
+      // Asked for here: it comes along from the room where it stood.
+      if (this.here().length >= MAX_WINDOWS) return false;
+      entry.room = roomNow();
+      entry.window.setAway(false);
+      fresh = true;
     }
     if (options.onClose) entry.onClose = options.onClose;
     if (options.onSelect) entry.onSelect = options.onSelect;
@@ -159,7 +194,7 @@ export class UiWindows implements ScenePanel {
       entry.turn = null;
       entry.window.follow(options.anchor, options.head, options.billboard === true);
     } else if (fresh || options.place) {
-      const taken = new Set([...this.open.values()].filter((o) => o !== entry).map((o) => o.turn));
+      const taken = new Set(this.here().filter((o) => o !== entry).map((o) => o.turn));
       entry.turn = options.place ? TURNS[options.place] : (FREE.find((t) => !taken.has(t)) ?? 0);
       // A tall window hangs no lower than clear of what stands on the game table.
       // An approval is drawn over everything, so it goes where it is asked for and dodges nothing.
@@ -185,7 +220,7 @@ export class UiWindows implements ScenePanel {
   /** Once a frame. */
   update(head: THREE.Vector3): void {
     this.head.copy(head);
-    for (const { window } of this.open.values()) window.update(head);
+    for (const { window } of this.here()) window.update(head);
   }
 
   intersect(origin: THREE.Vector3, direction: THREE.Vector3, holding = false): number | null {
@@ -213,6 +248,7 @@ export class UiWindows implements ScenePanel {
   }
 
   dispose(): void {
+    this.stopListening();
     for (const id of [...this.open.keys()]) this.close(id);
     this.group.removeFromParent();
   }

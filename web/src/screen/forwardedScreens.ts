@@ -23,6 +23,9 @@ export interface ForwardedScreensOptions {
   /** The player chose a screen, or hid it. */
   onChoose: (sourceId: string) => void;
   onMouseChange: () => void;
+  /** It is shown in another room than the one the players are in; choosing it brings it here. */
+  elsewhere?: (sourceId: string) => boolean;
+  bring?: (sourceId: string) => void;
 }
 
 export type KeyboardInput = { action: 'text'; text: string } | { action: 'erase'; count: number } | { action: 'clear' } | ({ action: 'key' } & KeyEvent);
@@ -36,6 +39,9 @@ export function createForwardedScreens(opts: ForwardedScreensOptions) {
     const { sources, wanted } = opts.video();
     return wanted.includes(id) ? sources.find((s) => s.id === id) : undefined;
   };
+
+  /** It is shown, or about to be, where the players are. */
+  const showsHere = (id: string): boolean => opts.video().wanted.includes(id) && !opts.elsewhere?.(id);
 
   /** The bridge and the computer of that screen let us use its mouse. */
   const hostTakesMouse = (id: string): boolean => shownSource(id)?.pointer === true;
@@ -85,6 +91,7 @@ export function createForwardedScreens(opts: ForwardedScreensOptions) {
 
     /** Shows a screen of the bridge, or hides it when it is shown or starting. */
     toggleSource(id: string): void {
+      if (opts.video().wanted.includes(id) && !showsHere(id)) return opts.bring?.(id);
       opts.onChoose(id);
       // The bridge lets go of held buttons itself when a source is no longer watched.
       for (const [key, press] of held) if (press.id === id) held.delete(key);
@@ -93,8 +100,8 @@ export function createForwardedScreens(opts: ForwardedScreensOptions) {
     },
 
     menu(): ScreenMenu {
-      const { sources, wanted, pictures, problem } = opts.video();
-      const shown = sources.filter((s) => wanted.includes(s.id));
+      const { sources, pictures, problem } = opts.video();
+      const shown = sources.filter((s) => showsHere(s.id));
       const playing = (id: string): boolean => pictures.some((p) => p.source.id === id);
       let status: string;
       if (shown.length === 1) status = `${playing(shown[0].id) ? 'Showing' : 'Starting'} ${shown[0].label}`;
@@ -109,7 +116,7 @@ export function createForwardedScreens(opts: ForwardedScreensOptions) {
       else mouseStatus = 'That computer does not allow it (view only)';
       return {
         status,
-        sources: sources.map((s) => ({ id: s.id, label: s.label, state: !wanted.includes(s.id) ? 'off' : playing(s.id) ? 'shown' : 'starting' })),
+        sources: sources.map((s) => ({ id: s.id, label: s.label, state: !showsHere(s.id) ? 'off' : playing(s.id) ? 'shown' : 'starting' })),
         mouse,
         mouseStatus,
       };
@@ -117,7 +124,7 @@ export function createForwardedScreens(opts: ForwardedScreensOptions) {
 
     /** The page's buttons: one a screen, and the mouse switch. */
     pageButtons(): HTMLButtonElement[] {
-      const { sources, wanted, pictures } = opts.video();
+      const { sources, pictures } = opts.video();
       const make = (text: string, press: () => void): HTMLButtonElement => {
         const button = document.createElement('button');
         button.textContent = text;
@@ -126,7 +133,7 @@ export function createForwardedScreens(opts: ForwardedScreensOptions) {
       };
       return [
         ...sources.map((source) => {
-          const shown = wanted.includes(source.id);
+          const shown = showsHere(source.id);
           const playing = pictures.some((p) => p.source.id === source.id);
           const button = make(shown ? `${playing ? 'Hide' : 'Starting'} ${source.label}` : `Show ${source.label}`, () => this.toggleSource(source.id));
           button.classList.toggle('active', shown);

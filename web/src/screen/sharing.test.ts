@@ -10,7 +10,7 @@ function pc({ sources = ['d1', 'd2'], captured = [] as string[], last = '', vr =
   const wanted = new Set<string>();
   let windows = captured.map((id) => ({ id, label: id }) as LocalScreen);
   let kept = last;
-  const now = { bridge, captured: false, waits: false };
+  const now = { bridge, captured: false, waits: false, away: [] as string[] };
   const isShared = (id: string): boolean => shared.get(id) ?? true;
   const flip = (id: string): void => {
     shared.set(id, !isShared(id));
@@ -20,6 +20,7 @@ function pc({ sources = ['d1', 'd2'], captured = [] as string[], last = '', vr =
       get all() {
         return [...windows, ...[...wanted].map((id) => ({ id: bridgeScreenId(id), label: `Desktop ${id}`, forwarded: true, sourceId: id }) as LocalScreen)];
       },
+      isHere: (id) => !now.away.includes(id),
       prefs: (id) => ({ shared: isShared(id) }) as never,
       toggleShared: flip,
     },
@@ -68,6 +69,13 @@ describe('the switch that shares the screen', () => {
     sharing.screen.set(true);
     expect(sharing.screen.on()).toBe(true);
     expect([...wanted]).toEqual(['d1']);
+  });
+
+  it('is off while the screen stands in another room, and says how to bring it', () => {
+    const { sharing, now } = pc({ sources: [], captured: ['c1'] });
+    now.away = ['c1'];
+    expect(sharing.screen.on()).toBe(false);
+    expect(sharing.screen.line()).toBe('It is in another room: press to bring it');
   });
 
   it('keeps a window the browser captures in the room, since VR has no picker to get it back', () => {

@@ -83,6 +83,8 @@ export class LobbyScene {
   readonly scene: THREE.Scene;
   /** The lobby's own sky, floor, lights and furniture, which the room of a plugin may have others in place of (plugins/). */
   readonly surroundings = new THREE.Group();
+  /** What of them stands in the lobby only, not in the rooms behind its portals: the game table and the boards. */
+  readonly furniture = new THREE.Group();
   readonly xrRig = new THREE.Group();
   readonly camera: THREE.PerspectiveCamera;
   readonly screens: ScreenRoom;
@@ -302,7 +304,7 @@ export class LobbyScene {
   private buildEnvironment(): void {
     this.surroundings.name = 'lobby-surroundings';
     this.scene.add(this.surroundings);
-    this.surroundings.add(this.backdrop.group);
+    this.surroundings.add(this.backdrop.group, this.furniture);
 
     // Soft calm lighting.
     this.surroundings.add(new THREE.HemisphereLight(0xaad5f5, 0x0b1524, 1.05));
@@ -311,6 +313,8 @@ export class LobbyScene {
     this.surroundings.add(keyLight);
   }
 
+  /** The lobby's furniture stands where the players are. */
+  get furnished(): boolean { return this.surroundings.visible && this.furniture.visible; }
   get graphics(): GraphicsProfile { return this.graphicsProfile; }
   get hardwareProfileId(): GraphicsProfileId { return this.hardwareProfile.id; }
   get backdropId(): string { return this.backdrop.id; }

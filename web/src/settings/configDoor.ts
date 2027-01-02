@@ -70,7 +70,7 @@ export function createConfigDoor(page: ConfigDoorPage) {
   const render = (fresh = false): void => {
     // Whatever changed shows on the wrist at once too.
     wristMade = ownMade = null;
-    if (!window || !content || (!fresh && !window.open)) return;
+    if (!window || !content || (!fresh && !window.held)) return;
     const next = model();
     page.shown?.(content.sectionsShown(next));
     const key = content.configKey(next);

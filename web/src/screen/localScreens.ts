@@ -1,10 +1,13 @@
 /**
  * The screens this player has in the room: windows captured here and screens the lobby bridge forwards.
- * Which are shared and where each stands is remembered by id.
+ * Which are shared and where each stands is remembered by id. Each stands in one room (docs/ROOMS.md): while the
+ * players are in another it goes on there, unseen, until they come back or bring it along.
  */
 import { DEFAULT_PREFS, MAX_SCREENS, readScreenPrefs, writeScreenPrefs, type Placement, type ScreenPrefs } from './layout.ts';
 import type { ScreenShareHandle } from './screenCapture.ts';
 import type { ScreenCanvas } from './virtualScreen.ts';
+import { roomNow } from '../shared/roomNow.ts';
+import { LOBBY } from '../world/rooms/roomIds.ts';
 
 export interface LocalScreen extends ScreenShareHandle {
   id: string;
@@ -36,13 +39,28 @@ export function createLocalScreens(initial: readonly LocalScreen[], stored: stri
     if (save) store(writeScreenPrefs(prefs));
   };
 
+  const roomOf = (id: string): string => prefsOf(id).room ?? LOBBY;
+  const isHere = (id: string): boolean => roomOf(id) === roomNow();
+
   return {
     get all(): readonly LocalScreen[] {
       return list;
     },
+    isHere,
+    /** Those in the room the players are in. */
+    get here(): readonly LocalScreen[] {
+      return list.filter((s) => isHere(s.id));
+    },
+    /** It stands in this room from now on, where it last stood in it. */
+    bring(id: string): void {
+      if (isHere(id)) return;
+      const { placement } = prefsOf(id);
+      prefs.set(`${id}@${roomOf(id)}`, { shared: false, placement });
+      change(id, { room: roomNow(), placement: prefs.get(`${id}@${roomNow()}`)?.placement ?? null }, true);
+    },
     /** Those the friend sees. */
     get shared(): readonly LocalScreen[] {
-      return list.filter((s) => prefsOf(s.id).shared);
+      return list.filter((s) => isHere(s.id) && prefsOf(s.id).shared);
     },
     get full(): boolean {
       return list.length >= MAX_SCREENS;

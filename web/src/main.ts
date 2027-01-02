@@ -46,6 +46,7 @@ import { DeferredChangeBoard } from './changes/deferredBoard.ts';
 import { createRoomPlacements } from './place/room.ts';
 import { createFileShareDoor } from './fileShare/door.ts';
 import { createPlugins } from './plugins/door.ts';
+import { onRoom } from './shared/roomNow.ts';
 import { createScreenLink } from './screen/screenLink.ts';
 import { createAskAgents } from './agents/talk/askAgents.ts';
 import { createPersonasPage } from './persona/personasPage.ts';
@@ -419,7 +420,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     handoff?.state.games,
   );
   const { desk: gameDesk } = games.table;
-  lobbyScene.surroundings.add(gameDesk.group);
+  lobbyScene.furniture.add(gameDesk.group);
 
   // Everything the player can move has one gizmo, with its menu (place/). What both see stays where either put it.
   let ownMovables = (): readonly Movable[] => [];
@@ -427,11 +428,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     storage: { getItem: readStored, setItem: writeStored },
     scene: lobbyScene,
     desk: gameDesk,
-    deskShown: () => games.table.on && lobbyScene.surroundings.visible,
+    deskShown: () => games.table.on && lobbyScene.furnished,
     putDeskAway: () => games.table.toggle(),
     own: () => ownMovables(),
-    board: () => (lobbyScene.surroundings.visible ? changes.board : null),
-    summaryBoard: () => (lobbyScene.surroundings.visible ? changes.summaryBoard : null),
+    board: () => (lobbyScene.furnished ? changes.board : null),
+    summaryBoard: () => (lobbyScene.furnished ? changes.summaryBoard : null),
     localPeerId: () => session.localPeerId,
     world: () => world,
     onGrab: (id) => puppets.taken(id),
@@ -478,7 +479,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   /** What can be pointed at and grabbed: whatever the agents made, and the table while it is there, or what a plugin has in its room. */
   function setInteractable(): void {
-    const place = plugins.part?.host.interactable ?? (games.table.on && lobbyScene.surroundings.visible ? gameDesk : null);
+    const place = plugins.part?.host.interactable ?? (games.table.on && lobbyScene.furnished ? gameDesk : null);
     lobbyScene.interactable = place ? combineInteractables(place, world.interact) : world.interact;
   }
 
@@ -629,7 +630,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     reloadKept.keepShown(shownNow());
   }
   /** What shows through the lobby bridge, for the tab's next page or the next build. */
-  const shownNow = (): Shown => ({ panel: aiPanel.place, videos: [...new Set([...agents.link.video.wanted, ...screenControls.resume])] });
+  const shownNow = (): Shown => ({ panel: aiPanel.place, elsewhere: [...hosted.elsewhere], videos: [...new Set([...agents.link.video.wanted, ...screenControls.resume])] });
   listen('pagehide', keepForReload);
   // Fetched apart: it is the flat page's Storage drawer only, and the entry chunk has no room.
   void import('./store/controls.ts').then((m) => m.wireStorageControls(captions.show));
@@ -643,6 +644,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     link: () => agents.link,
     frontKey: agents.frontKey,
     before: handoff ? (handoff.state.aiAgent?.panel ?? null) : reloadKept.shown().panel,
+    elsewhere: reloadKept.shown().elsewhere ?? [],
     section: (callbacks) => new HostedSection(element('ai-hosted'), callbacks),
     page: { drawer: drawer.element, chat: drawer.chat, panelButton: btnAiPanel },
     gone: () => handedOver,
@@ -659,11 +661,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const aiPanel = hosted.panel;
   lobbyScene.scene.add(aiPanel.group);
   // The agent's panel and the conversations' windows share the one pointer the scene gives to a panel.
-  const changes = new DeferredChangeBoard(handoff !== null, lobbyScene.surroundings, {
+  const changes = new DeferredChangeBoard(handoff !== null, lobbyScene.furniture, {
     announce: { settings: () => ({ on: comfort.settings.announce === 'on', volume: Number(comfort.settings.announceVolume) / 100 }), audio: () => (voice.paused ? null : voiceEngine.audioContext), caption: (text) => captions.show(text) },
   }, () => room.apply());
   lobbyScene.screens.elements = screenLink.shared;
-  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, ...readers.panels, puppetView, ...(lobbyScene.surroundings.visible ? changes.panels() : []), ...(plugins.part?.panels() ?? []), ...(fileShare.part?.panels() ?? []), ...talkPanels.panels(), roomUi.panel, personas.panel, voicePicker.panel, keeping.panel, settings.panel], questions.question, (panel) => {
+  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, ...readers.panels, puppetView, ...(lobbyScene.furnished ? changes.panels() : []), ...(plugins.part?.panels() ?? []), ...(fileShare.part?.panels() ?? []), ...talkPanels.panels(), roomUi.panel, personas.panel, voicePicker.panel, keeping.panel, settings.panel], questions.question, (panel) => {
     if (panel !== personas.panel) personas.blur();
     if (panel !== settings.panel) settings.blur();
     if (panel !== voicePicker.panel) voicePicker.blur();
@@ -691,6 +693,17 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     handoff && { rules: handoff.state.rules },
   );
   const { rooms } = ruleSets;
+  /** What stands in the lobby itself is there or not: in another room, and in one that a plugin has furnished. */
+  function surroundingsChanged(): void {
+    setInteractable();
+    if (lobbyScene.furnished) room.apply();
+  }
+  lobbyScene.furniture.visible = rooms.current() === 'lobby';
+  cleanups.push(onRoom((entered) => {
+    lobbyScene.furniture.visible = entered === 'lobby';
+    surroundingsChanged();
+    screenControls.render();
+  }));
   const fileShare = createFileShareDoor({ session, stage: lobbyScene, peer: () => link.peer, say: captions.show });
   cleanups.push(() => fileShare.dispose());
   element<HTMLButtonElement>('btn-files').onclick = fileShare.toggle;
@@ -703,10 +716,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     world: () => world.store,
     audio: () => voiceEngine.ensureContext(),
     say: captions.show,
-    changed: () => {
-      setInteractable();
-      if (lobbyScene.surroundings.visible) room.apply();
-    },
+    changed: surroundingsChanged,
     screensChanged: () => screenControls.share(),
     sharing: fileShare.ready.then((part) => part.files),
   });

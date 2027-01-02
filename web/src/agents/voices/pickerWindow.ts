@@ -14,6 +14,8 @@ export interface PickerWindow {
   readonly panel: UiWindows;
   readonly group: THREE.Object3D;
   readonly open: boolean;
+  /** Open, in this room or another. */
+  readonly held: boolean;
   movables(): Movable[];
   /** Opens it in front of the player, or draws it again where it stands. */
   show(model: PickerModel, fresh: boolean): void;
@@ -31,6 +33,9 @@ export function createPickerWindow(scene: THREE.Scene, head: () => { pos: THREE.
     group: windows.group,
     get open() {
       return windows.has(WINDOW);
+    },
+    get held() {
+      return windows.holds(WINDOW);
     },
     movables: () => windows.movables(),
     show(model, fresh) {

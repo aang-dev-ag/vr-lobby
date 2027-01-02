@@ -13,6 +13,8 @@ import { WORLD_ID_PATTERN, WorldError } from './types.ts';
 import { actingPlayer, type PlayerSide } from '../ui/guest.ts';
 import type { KeptStore } from '../live/keptStore.ts';
 import { keptRoomWindows, MAX_KEPT_CODE_CHARS } from '../live/keptWindows.ts';
+import { onRoom, roomNow } from '../shared/roomNow.ts';
+import { keptKey, readKeptKey } from './rooms/roomIds.ts';
 
 /** A button of one window asks no more often than this. */
 const ASK_EVERY_MS = 1000;
@@ -113,11 +115,17 @@ export function createRoomUiImpl(
     }
   };
 
+  /**
+   * The window an agent or a game means by its id: the one of the room the players are in. Each room has windows of
+   * its own (docs/ROOMS.md), so everything in here knows a window by its room and id, as the room's things are kept.
+   */
   const windowId = (value: unknown): string => {
     const id = str(value) ?? '';
     if (!WORLD_ID_PATTERN.test(id)) throw new WorldError('invalid', 'id is lower-case letters, digits, - and _, at most 48');
-    return id;
+    return keptKey(roomNow(), id);
   };
+  const said = (key: string): string => readKeptKey(key).id;
+  const listed = () => windows.list().map(({ id, title }) => ({ id: said(id), title }));
 
   /**
    * The window is closed, by its player, its agent or its game ending: it is not there again after a reload. Where
@@ -274,7 +282,7 @@ export function createRoomUiImpl(
   };
 
   const ops: RoomUiOps = {
-    window_help: () => withLang((l) => ({ help: l.windowPrompt(), open: windows.list(), max: MAX_WINDOWS, videos: stage.screens?.videoNames() ?? [] })),
+    window_help: () => withLang((l) => ({ help: l.windowPrompt(), open: listed(), max: MAX_WINDOWS, videos: stage.screens?.videoNames() ?? [] })),
     window_show: (args) =>
       withLang((l) => {
         const id = windowId(args.id);
@@ -287,7 +295,7 @@ export function createRoomUiImpl(
         if (args.billboard !== undefined && typeof args.billboard !== 'boolean') throw new WorldError('invalid', 'billboard must be true or false');
         const billboard = args.billboard;
         const before = programs.get(id);
-        if (!before && programs.size >= MAX_WINDOWS) throw new WorldError('limit', `there are ${MAX_WINDOWS} windows open already; close one first`);
+        if (!before && windows.list().length >= MAX_WINDOWS) throw new WorldError('limit', `there are ${MAX_WINDOWS} windows open already; close one first`);
         const next = open(l, id, str(args.by) ?? before?.by);
         // A program that is refused leaves the window as it was.
         const rendered = next.program.load(code);
@@ -304,7 +312,7 @@ export function createRoomUiImpl(
         // One that was closed and is shown as before is back where the player had put it.
         if (back) windows.place(id, back.pos, back.yaw, next.billboard === true);
         keep(id);
-        return { id, problems: [...rendered.problems, ...dropped] };
+        return { id: said(id), problems: [...rendered.problems, ...dropped] };
       }),
     window_patch: (args) =>
       withLang((l) => {
@@ -312,24 +320,24 @@ export function createRoomUiImpl(
         const code = str(args.code);
         if (!code) throw new WorldError('invalid', 'code is the statements that change');
         const shown = programs.get(id);
-        if (!shown) throw new WorldError('not_found', `there is no window "${id}"; the player may have closed it. window_show opens one`);
+        if (!shown) throw new WorldError('not_found', `there is no window "${said(id)}" in this room; the player may have closed it. window_show opens one`);
         const rendered = shown.program.patch(code);
         const problems = [...rendered.problems, ...draw(l, id, rendered.root)];
         keep(id);
-        return { id, problems };
+        return { id: said(id), problems };
       }),
     window_close: (args) =>
       withLang(() => {
-        const ids = args.id === undefined ? [...programs.keys()] : [windowId(args.id)];
+        const ids = args.id === undefined ? windows.list().map((w) => w.id) : [windowId(args.id)];
         const closed = ids.filter((id) => programs.has(id));
-        if (args.id !== undefined && closed.length === 0) throw new WorldError('not_found', `there is no window "${ids[0]}"`);
+        if (args.id !== undefined && closed.length === 0) throw new WorldError('not_found', `there is no window "${said(ids[0]!)}" in this room`);
         for (const id of closed) {
           windows.close(id);
           forget(id);
         }
-        return { closed };
+        return { closed: closed.map(said) };
       }),
-    window_list: () => withLang(() => ({ windows: windows.list().filter((w) => programs.has(w.id)) })),
+    window_list: () => withLang(() => ({ windows: listed() })),
     world_build: (args) =>
       withLang((l) => {
         const code = str(args.code);
@@ -344,14 +352,14 @@ export function createRoomUiImpl(
   };
 
   /**
-   * Opens the windows that were open when the page was last left, where they stood. What a program had counted or
+   * Opens the windows of this room that were open when the page was last left, where they stood. What a program had counted or
    * switched is not kept: it starts as it was written. One that no longer reads, or stood on a thing that is gone
    * and was never put down elsewhere, is dropped.
    */
   const restore = (l: Lang): void => {
     for (const [id, record] of kept?.entries() ?? []) {
       // Its agent or game was quicker and has shown it again; of a closed one only the place is remembered.
-      if (disposed || record.closed || programs.has(id)) continue;
+      if (disposed || record.closed || programs.has(id) || readKeptKey(id).room !== roomNow()) continue;
       const next = open(l, id, record.by);
       try {
         const rendered = next.program.load(record.code);
@@ -381,7 +389,12 @@ export function createRoomUiImpl(
       }
     }
   };
-  if (kept && kept.entries().length > 0) void withLang(restore).catch((err: unknown) => console.warn('[vr-lobby] the windows of before did not come back:', err));
+  const putBack = (): void => {
+    if (kept && kept.entries().length > 0) void withLang(restore).catch((err: unknown) => console.warn('[vr-lobby] the windows of before did not come back:', err));
+  };
+  putBack();
+  // Those that were open in a room when the page was left are back once the players go there.
+  const stopListening = onRoom(putBack);
 
   return {
     panel: windows,
@@ -401,6 +414,7 @@ export function createRoomUiImpl(
     },
     dispose() {
       disposed = true;
+      stopListening();
       // What is kept of them stays: they are open again in the page that follows.
       for (const { program } of programs.values()) program.dispose();
       programs.clear();

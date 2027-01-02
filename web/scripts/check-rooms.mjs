@@ -6,7 +6,10 @@
  * both pages must be in the same room with the same things, and a room must come back as it was left.
  *
  *   pnpm build
- *   node scripts/check-rooms.mjs [--dist dist]
+ *   node scripts/check-rooms.mjs [--dist dist] [--shots folder]
+ *
+ * In the lobby the host also has a window open and a screen shared: neither may be in the other room for anybody,
+ * nor the lobby's table and boards, and all of it is back with the lobby, also after reloads in the other room.
  *
  * Playwright as for check-room-cycles.mjs (PLAYWRIGHT, CHROME). Not covered: a headset, real signaling, a
  * friend's page from before there were rooms (rooms.test.ts has that), a bridge and its agents.
@@ -20,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 
 const args = process.argv.slice(2);
 const root = resolve(args.includes('--dist') ? args[args.indexOf('--dist') + 1] : join(dirname(fileURLToPath(import.meta.url)), '..', 'dist'));
+const shots = args.includes('--shots') ? resolve(args[args.indexOf('--shots') + 1]) : null;
 const require = createRequire(import.meta.url);
 let chromium;
 try {
@@ -60,6 +64,20 @@ function ownDatabase() {
   };
 }
 
+/** What "Share" captures here, as no screen can be picked: a picture that changes. */
+function fakeScreen() {
+  navigator.mediaDevices.getDisplayMedia = async () => {
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [320, 180];
+    const ctx = canvas.getContext('2d');
+    setInterval(() => {
+      ctx.fillStyle = `hsl(${(Date.now() / 20) % 360} 80% 50%)`;
+      ctx.fillRect(0, 0, 320, 180);
+    }, 100);
+    return canvas.captureStream(10);
+  };
+}
+
 const SWING = `
 const from = world.get('lift').pos;
 world.vars.ticks = 0;
@@ -75,6 +93,7 @@ const inPage = {
       room: d.roomCheck.rooms.current(),
       things,
       gravity: d.worldStore.physics.gravity[1],
+      panels: [...d.elements.map((e) => `window ${e.title}`), ...(d.screenPositions.local ? ['own screen'] : []), ...(d.screenPositions.remote ? ['their screen'] : []), ...(d.furnished ? ['furniture'] : [])].sort(),
       rules: d.roomCheck.rules().list().map((s) => `${s.name}:${s.state}`).sort(),
       asking: d.roomCheck.keeping.conflicts(),
       rooms: (await d.roomCheck.rooms.ops.room_list()).rooms.map((r) => `${r.id}:${r.things}`).sort(),
@@ -82,6 +101,9 @@ const inPage = {
   },
   spawn(spec) {
     window.__vrLobbyDiag().worldStore.spawn(spec);
+  },
+  async window(title) {
+    await window.__vrLobbyDiag().roomCheck.windows.window_show({ id: 'board', place: 'left', code: `root = Window("${title}", [a])\na = Text("Only here")` });
   },
   async script(script) {
     await window.__vrLobbyDiag().roomCheck.games.agentRules.load({ name: 'swing', script });
@@ -107,6 +129,7 @@ const context = await chromium.launchPersistentContext(profile, {
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns'],
 });
 await context.addInitScript(ownDatabase);
+await context.addInitScript(fakeScreen);
 
 const lobby = `rooms${Date.now().toString(36)}`;
 const pages = {};
@@ -152,6 +175,10 @@ async function expect(step, want) {
     if (want.rooms && JSON.stringify(shot.rooms) !== JSON.stringify(want.rooms)) problems.push(`${role} keeps ${JSON.stringify(shot.rooms)}, not ${JSON.stringify(want.rooms)}`);
     if (shot.asking.length > 0) problems.push(`${role} is asked to pick: ${shot.asking.join(', ')}`);
   }
+  for (const [role, shot] of [['host', host], ['guest', guest]]) {
+    if (want.panels && JSON.stringify(shot.panels) !== JSON.stringify(want.panels[role])) problems.push(`${role} sees ${JSON.stringify(shot.panels)}, not ${JSON.stringify(want.panels[role])}`);
+    if (shots) await pages[role].screenshot({ path: join(shots, `${step.replace(/\W+/g, '-')}-${role}.png`) });
+  }
   if (want.rules && JSON.stringify(host.rules) !== JSON.stringify(want.rules)) problems.push(`the host runs ${JSON.stringify(host.rules)}, not ${JSON.stringify(want.rules)}`);
   for (const problem of problems) failures.push(`${step}: ${problem}`);
   console.log(`${problems.length === 0 ? 'ok  ' : 'FAIL'} ${step}${problems.map((p) => `\n       ${p}`).join('')}`);
@@ -167,26 +194,35 @@ try {
   await call(pages.host, 'spawn', ball('desk', '#8b5a2b', -1));
   await call(pages.host, 'spawn', { id: 'lift', pos: [1, 1, 0], shape: { kind: 'box', size: [0.3, 0.05, 0.3] }, material: { color: '#334155' }, body: { type: 'kinematic' } });
   await call(pages.host, 'script', SWING);
+  await call(pages.host, 'window', 'Lobby board');
+  await pages.host.evaluate(() => document.getElementById('btn-share').click());
   const LOBBY = ['desk#8b5a2b', 'lift#334155'];
-  await expect('the lobby, with a script running', { room: 'lobby', things: LOBBY, rules: ['swing:running'] });
+  const LOBBY_PANELS = { host: ['furniture', 'own screen', 'window Lobby board'], guest: ['furniture', 'their screen'] };
+  const NO_PANELS = { host: [], guest: [] };
+  await expect('the lobby, with a script running', { room: 'lobby', things: LOBBY, rules: ['swing:running'], panels: LOBBY_PANELS });
 
   await call(pages.host, 'go', 'Arcade');
-  await expect('the host takes both to a new room', { room: 'arcade', things: PORTAL_LOBBY, rules: [], gravity: -9.81 });
+  await expect('the host takes both to a new room', { room: 'arcade', things: PORTAL_LOBBY, rules: [], gravity: -9.81, panels: NO_PANELS });
+  await call(pages.guest, 'go', 'Lobby');
+  await expect('back in the lobby, its panels are there', { room: 'lobby', things: [...LOBBY, ...PORTAL_ARCADE].sort(), rules: ['swing:running'], panels: LOBBY_PANELS });
+  await call(pages.host, 'go', 'Arcade');
+  await call(pages.host, 'window', 'Arcade board');
+  const ARCADE_PANELS = { host: ['window Arcade board'], guest: ['their screen'] };
 
   await call(pages.host, 'spawn', ball('pinball', '#ef4444', 0));
   await call(pages.guest, 'spawn', ball('joystick', '#22c55e', 0.5));
   await call(pages.host, 'physics', { engine: 'simple', gravity: [0, -1.6, 0] });
   const ARCADE = ['joystick#22c55e', 'pinball#ef4444', ...PORTAL_LOBBY].sort();
-  await expect('both build in the new room', { room: 'arcade', things: ARCADE, gravity: -1.6 });
+  await expect('both build in the new room', { room: 'arcade', things: ARCADE, gravity: -1.6, panels: ARCADE_PANELS });
 
   await reload('guest');
   await expect('the guest reloads in the new room', { room: 'arcade', things: ARCADE, gravity: -1.6 });
   await reload('host');
-  await expect('the host reloads in the new room', { room: 'arcade', things: ARCADE, gravity: -1.6 });
+  await expect('the host reloads in the new room', { room: 'arcade', things: ARCADE, gravity: -1.6, panels: ARCADE_PANELS });
 
   await call(pages.guest, 'go', 'Lobby');
   const LOBBY_NOW = [...LOBBY, ...PORTAL_ARCADE].sort();
-  await expect('the guest takes both back to the lobby', { room: 'lobby', things: LOBBY_NOW, rules: ['swing:running'], gravity: -9.81, rooms: [`arcade:${ARCADE.length}`, `lobby:${LOBBY_NOW.length}`] });
+  await expect('the guest takes both back to the lobby', { room: 'lobby', things: LOBBY_NOW, rules: ['swing:running'], gravity: -9.81, rooms: [`arcade:${ARCADE.length}`, `lobby:${LOBBY_NOW.length}`], panels: { host: ['furniture', 'window Lobby board'], guest: ['furniture', 'their screen'] } });
   const from = await call(pages.host, 'liftY');
   let moves = false;
   // Drawn by software, a page may take more than a second for a frame.
@@ -202,7 +238,7 @@ try {
   await expect('both reload in the lobby', { room: 'lobby', things: LOBBY_NOW, rules: ['swing:running'], gravity: -9.81 });
 
   await call(pages.host, 'go', 'arcade');
-  await expect('back in the arcade as it was left', { room: 'arcade', things: ARCADE, rules: [], gravity: -1.6 });
+  await expect('back in the arcade as it was left', { room: 'arcade', things: ARCADE, rules: [], gravity: -1.6, panels: ARCADE_PANELS });
 } catch (err) {
   failures.push(`the run stopped: ${err?.stack ?? err}`);
 } finally {

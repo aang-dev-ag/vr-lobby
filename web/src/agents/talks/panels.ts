@@ -47,7 +47,7 @@ export function createPanels(stage: TalkStage) {
         for (const last of talks.values()) if (last.ended && last.convos.some((c) => talk.convos.includes(c))) windows.close(last.id);
       }
       // One that the player hid stays hidden, until they show it from the menu of either persona.
-      if (windows.has(talk.id) || (fresh && !past)) show(talk);
+      if (windows.holds(talk.id) || (fresh && !past)) show(talk);
     },
 
     of: (convo: string): TalkChoice[] =>
@@ -59,7 +59,12 @@ export function createPanels(stage: TalkStage) {
           id: t.id,
           label: `${t.between.join(' and ')}, ${new Date(t.started_ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
           open: windows.has(t.id),
-          toggle: () => (windows.has(t.id) ? void windows.close(t.id) : show(t)),
+          toggle: () => {
+            const here = windows.has(t.id);
+            // One that stands in another room is opened anew in this one.
+            windows.close(t.id);
+            if (!here) show(t);
+          },
         })),
 
     update(): void {

@@ -6,7 +6,7 @@ import type { DisplayAccess } from './graphics.ts';
 
 export interface ScreensAccess {
   forwarded: { menu: () => ScreenMenu; toggleMouse: () => void; toggleSource: (id: string) => void };
-  screens: { readonly all: ReadonlyArray<{ id: string; label?: string | undefined }>; prefs: (id: string) => { shared: boolean } };
+  screens: { readonly all: ReadonlyArray<{ id: string; label?: string | undefined }>; prefs: (id: string) => { shared: boolean }; isHere?: (id: string) => boolean };
   screenControls: { control: (id: string, what: 'share' | 'close') => void; readonly pcSound: { line: string; take: boolean } | null; readonly pcSoundDetail: string; takePcSound: () => void; readonly pcSoundShared?: boolean; sharePcSound?: () => Promise<void> };
   display: DisplayAccess;
   sharing: Sharing;
@@ -124,9 +124,9 @@ export function screenSettings(page: ScreensAccess): Setting[] {
     ...page.screens.all.map(({ id, label }): Setting => {
       const name = label || 'Your screen';
       return {
-        ...at(`shared.${id}`, 'Who sees them', `Your friend sees ${name}`, 'screen share shared private show hide stop only me invisible cannot see', 'Off: only you see it'),
+        ...at(`shared.${id}`, 'Who sees them', `Your friend sees ${name}`, 'screen share shared private show hide stop only me invisible cannot see', page.screens.isHere?.(id) === false ? 'It stands in another room: on brings it here' : 'Off: only you see it'),
         kind: 'toggle',
-        get: () => page.screens.prefs(id).shared,
+        get: () => page.screens.prefs(id).shared && page.screens.isHere?.(id) !== false,
         set: () => page.screenControls.control(id, 'share'),
         confirm: (to) => (to === 'on' ? `It shows “${name}” to your friend` : null),
       };

@@ -6,6 +6,7 @@ import type { ScenePanel } from '../ui/scenePanel.ts';
 import type { Shareable } from '../ui/share.ts';
 import type { VideoSources } from '../ui/video.ts';
 import { MAX_WINDOWS, UiWindows } from '../ui/windows.ts';
+import { roomNow } from '../shared/roomNow.ts';
 import type { LinkFetchResult } from '../agents/agentLink.ts';
 
 export interface LinkBridge {
@@ -36,6 +37,8 @@ export interface LinkViewerImpl {
 
 interface Entry {
   id: string;
+  /** The room it was opened in and its address. */
+  at: string;
   parsed: ParsedLink;
   label: string;
   title: string;
@@ -83,7 +86,7 @@ export function createLinkViewerImpl(stage: LinkViewerStage, bridge: () => LinkB
     if (!entry) return;
     entry.gen++;
     entries.delete(id);
-    if (byHref.get(entry.parsed.href) === id) byHref.delete(entry.parsed.href);
+    if (byHref.get(entry.at) === id) byHref.delete(entry.at);
   };
 
   const show = (entry: Entry, body: readonly UiElement[], displayUrl = entry.parsed.display): void => {
@@ -181,20 +184,23 @@ export function createLinkViewerImpl(stage: LinkViewerStage, bridge: () => LinkB
       status('That link cannot be opened.');
       return;
     }
-    const existingId = byHref.get(parsed.href);
+    // Each room has a window of its own for it.
+    const at = `${roomNow()} ${parsed.href}`;
+    const existingId = byHref.get(at);
     const existing = existingId === undefined ? undefined : entries.get(existingId);
     if (existing) {
       if (allowLocal) existing.allowLocal = true;
       void load(existing);
       return;
     }
-    if (entries.size >= MAX_WINDOWS) {
+    if (windows.list().length >= MAX_WINDOWS) {
       status(`Close a link window first (${MAX_WINDOWS} open).`);
       return;
     }
     const id = `link-${++serial}`;
     const entry: Entry = {
       id,
+      at,
       parsed,
       label,
       title: label.trim() || parsed.display,
@@ -203,7 +209,7 @@ export function createLinkViewerImpl(stage: LinkViewerStage, bridge: () => LinkB
       gen: 0,
     };
     entries.set(id, entry);
-    byHref.set(parsed.href, id);
+    byHref.set(at, id);
     void load(entry);
   };
 

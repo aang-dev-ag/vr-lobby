@@ -6,11 +6,11 @@ import type { ScreenMenu } from '../xr/menu/types.ts';
 import { bridgeScreenId, type LocalScreens } from './localScreens.ts';
 
 export interface SharingDeps {
-  screens: Pick<LocalScreens, 'all' | 'prefs' | 'toggleShared'>;
+  screens: Pick<LocalScreens, 'all' | 'isHere' | 'prefs' | 'toggleShared'>;
   sources: () => ScreenMenu['sources'];
   /** Shows a screen of the bridge, or hides it. */
   toggleSource: (id: string) => void;
-  /** Shares a screen that is in the room, or takes it back. */
+  /** Shares a screen, which comes along from another room, or takes it back. */
   toggleShared: (id: string) => void;
   /** Which screens were shared last, by their ids in the room. */
   last: { read(): string; write(ids: string): void };
@@ -34,7 +34,7 @@ export interface SharingDeps {
 export function createSharing(deps: SharingDeps) {
   const { screens, sound } = deps;
   const windows = () => screens.all.filter((s) => !s.panel);
-  const seen = () => windows().filter((s) => screens.prefs(s.id).shared);
+  const seen = () => windows().filter((s) => screens.isHere(s.id) && screens.prefs(s.id).shared);
   /** Screens of the bridge that are on their way into the room, for the friend to see. */
   const starting = () => deps.sources().filter((s) => s.state === 'starting' && screens.prefs(bridgeScreenId(s.id)).shared);
   const last = (): string[] => deps.last.read().split(' ').filter(Boolean);
@@ -61,7 +61,7 @@ export function createSharing(deps: SharingDeps) {
         if (shown.length > 0) return shown.length === 1 ? `They see ${shown[0]!.label || 'your screen'}` : `They see ${shown.length} screens`;
         const coming = starting()[0];
         if (coming) return `Starting ${coming.label}`;
-        if (windows().length > 0) return 'Only you see it';
+        if (windows().length > 0) return windows().some((s) => screens.isHere(s.id)) ? 'Only you see it' : 'It is in another room: press to bring it';
         return deps.sources().length > 0 ? 'Nobody sees it' : 'Press to set it up';
       },
       set: (on: boolean): void => {

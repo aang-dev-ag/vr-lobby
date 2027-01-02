@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { PanelStack } from '../../scene/panelStack.ts';
 import type { ScenePanel } from '../../ui/scenePanel.ts';
 import { CHIPS_PX, HEADER_PX } from '../../ui/window.ts';
-import { ChatWindows, FriendChatWindows, loadChatWindows, type ChatWindowView } from './chatWindow.ts';
+import { ChatWindows, loadChatWindows, type ChatWindowView } from './chatWindow.ts';
+import { FriendChatWindows } from './friendChatWindows.ts';
 import { ChatWindow, windowLines, windowSize, type ChatWindowHost } from './chatWindowImpl.ts';
 
 const chat = [

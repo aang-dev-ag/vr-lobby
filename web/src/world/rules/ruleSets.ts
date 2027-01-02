@@ -3,6 +3,7 @@
  * those in a folder on the player's computer, and the rooms, each of which has rule sets of its own.
  */
 import type * as THREE from 'three';
+import { enterRoom } from '../../shared/roomNow.ts';
 import { browserKeys } from '../../store/kept.ts';
 import { element } from '../../ui/dom.ts';
 import type { BuiltWorld } from '../builtWorld.ts';
@@ -106,6 +107,8 @@ export function createRuleSets(deps: RuleSetsDeps, handed: { rules: RulesSnapsho
     rules: {
       games: () => [browserKeys, host],
       arrive: (to) => {
+        // The windows and panels of the room come before its games, which may show theirs again.
+        enterRoom(to);
         host = start(kept(to), true);
       },
     },

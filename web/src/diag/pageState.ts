@@ -130,6 +130,8 @@ export function exposePageState(parts: PageParts): void {
     screens: localScreens.all.map((s) => ({ id: s.id, label: s.label, ...localScreens.prefs(s.id) })),
     backdrop: stage.backdropId, backdropBaked: stage.backdropBaked,
     wristMenu: stage.wristMenuSide,
+    /** The lobby's own table and boards are there. */
+    furnished: stage.furnished,
     elements: [...roomUi.elements()].map((e) => ({ title: e.title, shared: e.shared, placement: e.placement(), canvas: [e.picture()?.canvas.width ?? 0, e.picture()?.canvas.height ?? 0] })),
     role: link.role,
     gameShelf: games.diagnostics(),
@@ -173,7 +175,7 @@ export function exposePageState(parts: PageParts): void {
     /** The world itself, for reading and driving it from automated tests. */
     worldStore: world.store,
     /** Its games, rule sets and gizmo, and what is kept of it, for the same (scripts/check-room-cycles.mjs). */
-    roomCheck: { games: ruleSets.saved, rules: () => ruleSets.host, arranger: room.arranger, keeping: world.keeping, media: () => world.media, fireworks, rooms: ruleSets.rooms, plugins, fileShare },
+    roomCheck: { games: ruleSets.saved, rules: () => ruleSets.host, arranger: room.arranger, keeping: world.keeping, media: () => world.media, fireworks, rooms: ruleSets.rooms, plugins, fileShare, windows: roomUi.ops },
     /** Page coordinates of a cartridge (`owner:appId`) in the flatscreen view, for automated tests. */
     cartClientXY: (key: string) => {
       const cart = games.table.desk.snapshot.find((c) => c.key === key);

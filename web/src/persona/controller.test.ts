@@ -30,6 +30,7 @@ vi.mock('../ui/windows.ts', () => ({
       });
     }
     has = (name: string): boolean => shown.has(name);
+    holds = (name: string): boolean => shown.has(name);
     close = (name: string): void => void shown.delete(name);
   },
 }));
