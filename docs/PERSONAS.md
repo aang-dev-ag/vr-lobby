@@ -191,6 +191,11 @@ would tell the players what it just did.
   waits. When that conversation is over (or nobody has said anything in it for 150 s) the persona goes up to the first one that waits
   and is given the line, then to the next. It is not kept from answers to what it asked somebody itself. The queue
   is not kept over a reload.
+- **More than two** (4 at most). A persona that somebody waits for is told who and why, and brings them in where it is natural:
+  `conversation_say` with `invite`. Who is invited comes over, hears the last lines, and has the word. Everybody
+  hears each line; next speaks whoever was silent for longest, or whom the speaker names with `to`, and is given all that was said since
+  its last turn. Who ends its turn without a word is passed over. `end: true` takes one out of it, until two are left. One that is in
+  another conversation cannot be brought in.
 - What a persona writes at the end of a turn in which it talked with another stays in its own panel and is not read
   aloud. To tell a player what it found out it uses `chat_say`.
 - Each conversation is kept in the browser under its id (the latest 30) and has **a panel of its own**, which scrolls
@@ -198,6 +203,8 @@ would tell the players what it just did.
   shows it again.
 - The other player's personas are called "Scout (Sam's)" and are reached through their page, which keeps the
   conversation under the same id. Their page from before conversations sends and takes the lines alone.
+- With more than two, both pages keep the whole conversation, and each message (`tell`) says in `members` and `next` who is
+  in it and who speaks next. It is sent only to a page whose `state` says `groups`; with an older one nobody can be invited.
 - What one says counts as the doing of the player whose turn it began in, so the friend's words keep the friend's
   permissions. After 200 lines without a word of a player's the personas have to stop, so that two of them do not go on
   for ever at their owner's cost; a player speaking to any agent, or ten quiet minutes, starts the count anew.

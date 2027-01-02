@@ -1,18 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { offerFriendTalk, type FriendTalk, type Told } from '../../persona/friendTalk.ts';
+import { readPeerMessage, type PeerMessageOf } from '../../persona/messages.ts';
 import type { StoredTalk } from '../../minimalBridge/contracts.ts';
 import { knowPlayers } from '../../ui/guest.ts';
 import { createMinimalAgentLink } from './adapter.ts';
 import { FakeBridge, memoryStorage } from './acp/fake.testhelper.ts';
 import { createPersonaTools } from './mcp/toolsPersonas.ts';
-import { createPersonaTalk, HANG_ON, MAX_UNATTENDED, NO_ANSWER_MS, UNATTENDED_QUIET_MS } from './personaTalk.ts';
+import { createPersonaTalk, HANG_ON, NOT_NOW, MAX_UNATTENDED, NO_ANSWER_MS, UNATTENDED_QUIET_MS } from './personaTalk.ts';
 
 afterEach(() => {
   offerFriendTalk(null);
   knowPlayers(() => ({ mine: '', friend: '' }));
 });
 
-function setup() {
+function setup(idOf = (n: number) => `talk-${n}`) {
   const names: Record<string, string> = { c1: 'Scout', c2: 'Builder', c3: 'Scout 2' };
   const paused = new Set<string>();
   const busy = new Set<string>();
@@ -40,7 +41,7 @@ function setup() {
         did.push(`${op} ${JSON.stringify(args['to'] ?? args['text'])}`);
       },
     },
-    talks: { newId: () => `talk-${++ids}`, get: (id) => kept.get(id), put: (t) => void kept.set(t.id, t), list: () => [...kept.values()] },
+    talks: { newId: () => idOf(++ids), get: (id) => kept.get(id), put: (t) => void kept.set(t.id, t), list: () => [...kept.values()] },
     aloud: (text, _agent, convo) => void did.push(`aloud ${convo} ${text}`),
     spoke: () => {},
     heardFriend,
@@ -271,7 +272,7 @@ describe('a persona that is in another conversation', () => {
   });
 
   it('goes back to several in the order they came, and is in one conversation with each', async () => {
-    offerFriendTalk({ personas: () => [{ id: 'carl', name: 'Carl' }], unavailable: () => null, tell: () => true });
+    offerFriendTalk({ personas: () => [{ id: 'carl', name: 'Carl' }], unavailable: () => null, groups: () => true, tell: () => true });
     const { as, talk, prompt, busy } = await talking();
     await as('c3')('start', { with: 'Builder', text: 'First' });
     talk.arrived({ id: 'builder' }, { from: { id: 'carl', name: 'Carl' }, text: 'Second', conversation: 'theirs' });
@@ -321,7 +322,7 @@ describe('a persona that is in another conversation', () => {
 
   it('says so to one of the friend’s, and hears it from one', async () => {
     const told: Told[] = [];
-    offerFriendTalk({ personas: () => [{ id: 'carl', name: 'Carl' }], unavailable: () => null, tell: (_to, what) => (told.push(what), true) });
+    offerFriendTalk({ personas: () => [{ id: 'carl', name: 'Carl' }], unavailable: () => null, groups: () => true, tell: (_to, what) => (told.push(what), true) });
     const { as, talk, prompt, busy } = await talking();
     const carl = { id: 'carl', instance: 'x1', name: 'Carl' };
     talk.arrived({ id: 'builder' }, { from: carl, text: 'Hi Builder', conversation: 'theirs' });
@@ -348,11 +349,190 @@ describe('a persona that is in another conversation', () => {
   });
 });
 
+describe('a conversation of more than two', () => {
+  /** Scout and Builder talk, it is Builder's turn, and Scout 2 was told by Builder to hang on. */
+  const withOneWaiting = async () => {
+    const room = setup();
+    const [scout, builder, third] = [room.as('c1'), room.as('c2'), room.as('c3')];
+    void scout('start', { with: 'Builder', text: 'Shall we build?' });
+    await settled();
+    room.busy.add('c2');
+    await third('start', { with: 'Builder', text: 'Do you need wood?' });
+    const asked = builder('say', { conversation: 'talk-1', text: 'Yes. What of?' });
+    await settled();
+    const last = scout('say', { conversation: 'talk-1', text: 'I do not know.' });
+    return { ...room, scout, builder, third, last, heard: await asked };
+  };
+
+  it('tells the one that is waited for who waits and why, which may bring it in', async () => {
+    const { builder, third, heard, kept, did, note, prompt, last, busy, talk } = await withOneWaiting();
+    expect(heard.next).toContain('Scout 2 waits to talk with you and said: "Do you need wood?"');
+    const second = builder('say', { conversation: 'talk-1', text: 'Scout 2, come and join us!', invite: 'Scout 2' });
+    await settled();
+    // It comes over, is told what it is about, and has the word.
+    expect(did.filter((d) => d.startsWith('persona_visit'))).toEqual(['persona_visit {"convo":"c2"}']);
+    expect(prompt.mock.calls.at(-1)).toMatchObject(['Scout 2, come and join us!', { convo: 'c3' }]);
+    expect(note()).toContain('It invites you into that conversation');
+    expect(note()).toContain('Scout: I do not know.');
+    expect(note()).toContain('Scout and Builder are in this conversation');
+    // What it waited for is no conversation of its own any more, and nobody comes back to it.
+    expect(kept.get('talk-2')?.ended).toBe(true);
+
+    // Who has been silent for longest is next, and hears all that was said.
+    const fourth = third('say', { conversation: 'talk-1', text: 'Take my wood.' });
+    expect(await last).toMatchObject({ text: 'Builder: Scout 2, come and join us!\nScout 2: Take my wood.' });
+    expect(kept.get('talk-1')?.between).toEqual(['Scout', 'Builder', 'Scout 2']);
+    busy.delete('c2');
+    talk.stopped('c1');
+    // One that is stopped is out of it, and the next has the word.
+    expect(await second).toMatchObject({ from: 'Scout 2', text: 'Take my wood.' });
+    const bye = builder('say', { conversation: 'talk-1', text: 'Thanks, bye!', end: true });
+    expect(await fourth).toMatchObject({ text: 'Thanks, bye!', next: expect.stringContaining('say goodbye') });
+    void third('say', { conversation: 'talk-1', text: 'Bye!', end: true });
+    expect(await bye).toMatchObject({ ended: true });
+    expect(kept.get('talk-1')?.ended).toBe(true);
+  });
+
+  it('gives the word to the one that is named, and goes on without one that is done', async () => {
+    const { scout, builder, third, last, kept } = await withOneWaiting();
+    const b = builder('say', { conversation: 'talk-1', text: 'Join us!', invite: 'Scout 2' });
+    await settled();
+    expect((await third('say', { conversation: 'talk-1', text: 'x', to: 'Nobody' })).error).toContain('Scout and Builder');
+    const c = third('say', { conversation: 'talk-1', text: 'Builder, is oak good?', to: 'builder' });
+    expect(await b).toMatchObject({ text: 'Builder, is oak good?' });
+    expect((await scout('say', { conversation: 'talk-1', text: 'Me!' })).error ?? '').toContain("Builder's turn");
+    const left = await builder('say', { conversation: 'talk-1', text: 'Oak it is. I have to go!', end: true });
+    expect(left).toMatchObject({ ended: true, next: expect.stringContaining('go on without you') });
+    void last;
+    expect(kept.get('talk-1')?.ended).toBeUndefined();
+    void scout('say', { conversation: 'talk-1', text: 'Oak then.' });
+    expect(await c).toMatchObject({ text: expect.stringContaining('Oak then.') });
+    expect((await builder('say', { conversation: 'talk-1', text: 'Wait' })).error).toContain('over');
+  });
+
+  it('passes the word on where one ends its turn without an answer', async () => {
+    const { builder, prompt, talk, last } = await withOneWaiting();
+    void builder('say', { conversation: 'talk-1', text: 'Join us!', invite: 'Scout 2' });
+    await settled();
+    expect(prompt.mock.calls.at(-1)).toMatchObject([expect.anything(), { convo: 'c3' }]);
+    talk.end('c3');
+    expect(await last).toMatchObject({ from: 'Builder', text: 'Join us!' });
+  });
+
+  it('does not take one out of another conversation, nor one that is in it already', async () => {
+    const { as, kept } = setup();
+    void as('c1')('start', { with: 'Builder', text: 'Hello' });
+    await settled();
+    expect((await as('c2')('say', { conversation: 'talk-1', text: 'Come!', invite: 'Scout' })).error).toContain('already');
+    void as('c2')('say', { conversation: 'talk-1', text: 'Hi.' });
+    await settled();
+    expect((await as('c3')('start', { with: 'Builder' })).conversation).toBe('talk-2');
+    expect(kept.get('talk-1')?.between).toHaveLength(2);
+  });
+});
+
+/** Two pages whose personas hear each other, as the link between them passes it on. */
+function twoPages() {
+  const pages = { a: setup(), b: setup((n) => `b-${n}`) };
+  const personas = [{ id: 'scout', name: 'Scout' }, { id: 'builder', name: 'Builder' }];
+  /** Each call is made as the page it is for: the way to the friend's is one for the whole program. */
+  const on = async <T>(page: 'a' | 'b', run: () => T): Promise<T> => {
+    const other = page === 'a' ? 'b' : 'a';
+    offerFriendTalk({
+      personas: () => personas,
+      unavailable: () => null,
+      groups: () => true,
+      tell: (to, told) => {
+        const { t: _t, id: _id, instance: _instance, ...sent } = readPeerMessage(JSON.parse(JSON.stringify({ t: 'tell', ...to, ...told }))) as PeerMessageOf<'tell'>;
+        later.push(() => on(other, () => pages[other].talk.arrived(to, sent)));
+        return true;
+      },
+    });
+    const result = run();
+    await settled();
+    return result;
+  };
+  const later: Array<() => Promise<unknown>> = [];
+  const pass = async (): Promise<void> => {
+    while (later.length > 0) await later.shift()!();
+  };
+  return { ...pages, on, pass };
+}
+
+describe('a conversation of three on two pages', () => {
+  it('is the same on both, whoever invites, speaks or leaves', async () => {
+    const { a, b, on, pass } = twoPages();
+    // Scout of page a talks with Builder of page b, and brings in Builder of its own page.
+    void on('a', () => a.as('c1')('start', { with: "Builder (the other player's)", text: 'Hello over there' }));
+    await settled();
+    await pass();
+    const id = 'talk-1';
+    expect(b.prompt.mock.calls.at(-1)).toMatchObject(['Hello over there', { convo: 'c2', player: 'friend' }]);
+    void on('b', () => b.as('c2')('say', { conversation: id, text: 'Hello. Who else is there?' }));
+    await settled();
+    await pass();
+    void on('a', () => a.as('c1')('say', { conversation: id, text: 'Builder is. Come!', invite: 'Builder' }));
+    await settled();
+    await pass();
+    expect(a.prompt.mock.calls.at(-1)).toMatchObject(['Builder is. Come!', { convo: 'c2' }]);
+    void on('a', () => a.as('c2')('say', { conversation: id, text: 'Here I am.' }));
+    await settled();
+    await pass();
+    // The one over there was silent for longest, and hears both.
+    const names = ["Scout (the other player's)", "Builder (the other player's)"];
+    void on('b', () => b.as('c2')('say', { conversation: id }).then((r) => b.did.push(JSON.stringify(r))));
+    await settled();
+    await pass();
+    expect(b.kept.get(id)?.between).toEqual(expect.arrayContaining(['Builder', ...names]));
+    const lines = (kept: Map<string, StoredTalk>) => kept.get(id)!.lines.map((l) => l.text);
+    expect(lines(b.kept)).toEqual(lines(a.kept));
+    void on('b', () => b.as('c2')('say', { conversation: id, text: 'Nice. I have to go.', end: true }));
+    await settled();
+    await pass();
+    // Nobody of page b is in it any more; the two of page a go on.
+    expect(b.kept.get(id)?.ended).toBe(true);
+    expect(a.kept.get(id)?.ended).toBeUndefined();
+    void on('a', () => a.as('c1')('say', { conversation: id }).then((r) => a.did.push(JSON.stringify(r))));
+    await settled();
+    void on('a', () => a.as('c1')('say', { conversation: id, text: 'Just us now.' }));
+    await settled();
+    await pass();
+    expect(lines(a.kept).at(-1)).toBe('Just us now.');
+    expect(lines(b.kept)).not.toContain('Just us now.');
+  });
+
+  it('says no for one that is in another conversation over there', async () => {
+    const { a, b, on, pass } = twoPages();
+    void on('b', () => b.as('c1')('start', { with: 'Builder', text: 'Psst' }));
+    await settled();
+    void on('a', () => a.as('c1')('start', { with: 'Builder', text: 'Shall we ask them?' }));
+    await settled();
+    void on('a', () => a.as('c2')('say', { conversation: 'talk-1', text: 'Builder over there, join us!', invite: "Builder (the other player's)" }));
+    await settled();
+    await pass();
+    await settled();
+    await pass();
+    expect(b.did).toContain(`aloud c2 ${NOT_NOW}`);
+    expect(a.kept.get('talk-1')?.lines.at(-1)).toMatchObject({ text: NOT_NOW });
+    void on('a', () => a.as('c1')('say', { conversation: 'talk-1' }).then((r) => a.did.push(r.text)));
+    await settled();
+    expect(a.did.join()).toContain(`Builder over there, join us!`);
+  });
+
+  it('is not begun with a page that knows conversations of two only', async () => {
+    offerFriendTalk({ personas: () => [{ id: 'carl', name: 'Carl' }], unavailable: () => null, groups: () => false, tell: () => true });
+    const { as } = setup();
+    void as('c1')('start', { with: 'Builder', text: 'Hello' });
+    await settled();
+    expect((await as('c2')('say', { conversation: 'talk-1', text: 'Carl!', invite: 'Carl' })).error).toContain('reload');
+  });
+});
+
 describe('a persona of the friend’s', () => {
   const friend = (more: Partial<FriendTalk> = {}) => {
     const told: Array<[unknown, Told]> = [];
     knowPlayers(() => ({ mine: 'Ann', friend: 'Sam' }));
-    offerFriendTalk({ personas: () => [{ id: 'billy', name: 'Billy' }, { id: 'scout', name: 'Scout' }], unavailable: () => null, tell: (to, what) => (told.push([to, what]), true), ...more });
+    offerFriendTalk({ personas: () => [{ id: 'billy', name: 'Billy' }, { id: 'scout', name: 'Scout' }], unavailable: () => null, groups: () => true, tell: (to, what) => (told.push([to, what]), true), ...more });
     return told;
   };
 
@@ -513,6 +693,24 @@ describe('two personas on one page', () => {
     const [theirs] = /talk-[^"]+/.exec(builder!.prompt!.text)!;
     void call('s2', 'say', { conversation: theirs, text: 'Very.' });
     await vi.waitFor(() => expect(cook!.prompt?.text).toContain('Very.'));
+    link.dispose();
+  });
+
+  it('bring a third one into their conversation', async () => {
+    const { link, agents, mcp, said, visit } = await pageWith(['scout', 'builder', 'cook']);
+    const [, builder, cook] = agents;
+    const call = (session: string, name: string, args: Record<string, unknown>) => mcp(session, 'tools/call', { name: `conversation_${name}`, arguments: args }).then(said);
+    const first = call('s1', 'start', { with: 'builder', text: 'Need a hand?' });
+    await vi.waitFor(() => expect(builder!.prompt?.text).toContain('Need a hand?'));
+    expect(await call('s3', 'start', { with: 'builder', text: 'Are you hungry?' })).toMatchObject({ queued: true });
+    const [conversation] = /talk-[^"]+/.exec(builder!.prompt!.text)!;
+    const second = call('s2', 'say', { conversation, text: 'Cook, come here!', invite: 'cook' });
+    await vi.waitFor(() => expect(cook!.prompt?.text).toContain('Cook, come here!'));
+    expect(visit).toHaveBeenCalledTimes(1);
+    void call('s3', 'say', { conversation, text: 'Soup for all?' });
+    expect(await first).toMatchObject({ text: 'builder: Cook, come here!\ncook: Soup for all?' });
+    void call('s1', 'say', { conversation, text: 'Yes, please.' });
+    expect(await second).toMatchObject({ text: 'cook: Soup for all?\nscout: Yes, please.' });
     link.dispose();
   });
 });

@@ -107,6 +107,7 @@ export function createFriendLink(deps: {
       parts: true,
       photos: true,
       tells: true,
+      groups: true,
     });
   };
 
@@ -158,10 +159,12 @@ export function createFriendLink(deps: {
 
   /** Their page takes what one persona says to another; one from before says nothing of it. */
   let theyTakeTells = false;
+  let theyTakeGroups = false;
   /** What this player's personas say to the friend's. Their other agents get no turn by it. */
   const talkThere: FriendTalk = {
     personas: () => (model.friend ? model.friendRunning.filter((r) => !r.id.startsWith(THREAD_PREFIX) && !r.id.startsWith(AGENT_PREFIX)) : []),
     unavailable: () => (!model.friend ? 'the other player is not here' : theyTakeTells ? null : "the other player's page is older and does not pass it on; they have to reload it"),
+    groups: () => theyTakeGroups,
     tell({ id, instance }, told) {
       if (!peer || !model.friend) return false;
       peer.send({ t: 'tell', id, ...(instance === undefined ? {} : { instance }), ...told });
@@ -216,6 +219,7 @@ export function createFriendLink(deps: {
         voice.takesParts(message.parts === true);
         theyTakePhotos = message.photos === true;
         theyTakeTells = message.tells === true;
+        theyTakeGroups = message.groups === true;
         break;
       case 'photo':
         return takePhoto(message);

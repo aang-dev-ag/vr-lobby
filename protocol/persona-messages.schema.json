@@ -737,6 +737,10 @@
         "tells": {
           "type": "boolean",
           "const": true
+        },
+        "groups": {
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [
@@ -1080,6 +1084,42 @@
         "hold": {
           "type": "boolean",
           "const": true
+        },
+        "members": {
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "instance": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "yours": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          }
+        },
+        "next": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "joins": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [

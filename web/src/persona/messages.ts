@@ -164,6 +164,8 @@ const state = made({
   photos: wish(onlyTrue),
   /** The sender takes `tell`. */
   tells: wish(onlyTrue),
+  /** The sender takes `tell` with `members`. */
+  groups: wish(onlyTrue),
 });
 
 /** What the sender wants done with their instances on the receiver's computer. */
@@ -205,6 +207,7 @@ const photo = made({
   persona: wish(cut(24)),
 });
 
+const speaker = { id: cut(24), instance: wish(cut(64)), name: lineOf(MAX_NAME, 'A persona') };
 /**
  * What a persona of the sender's says to one that runs on the receiver's computer. An answer goes to `from`. Sent
  * only to a page whose `state` said `tells`.
@@ -213,7 +216,7 @@ const tell = made({
   t: z.literal('tell'),
   id: cut(24),
   instance: wish(cut(64)),
-  from: made({ id: cut(24), instance: wish(cut(64)), name: lineOf(MAX_NAME, 'A persona') }),
+  from: made(speaker),
   text: blockOf(MAX_SAY),
   /** The conversation it is said in, which both pages keep under this id. A page from before those leaves it out. */
   conversation: wish(cut(24)),
@@ -223,6 +226,14 @@ const tell = made({
   closing: wish(onlyTrue),
   /** Who says it is in another conversation, and comes back to this one later. */
   hold: wish(onlyTrue),
+  /**
+   * Who is in it from now on, where it has or had more than two; `yours`: one of the receiver's. Without text only this
+   * changed. Sent only to a page whose `state` said `groups`.
+   */
+  members: wish(z.array(made({ ...speaker, yours: wish(onlyTrue) })).check(z.maxLength(8))),
+  /** Places in `members`: who speaks next (none: whoever wants to), and who is invited with this line. */
+  next: wish(z.int().check(z.gte(0))),
+  joins: wish(z.int().check(z.gte(0))),
 });
 
 const lendCall = z.discriminatedUnion('kind', [

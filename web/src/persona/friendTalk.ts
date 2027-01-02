@@ -12,6 +12,11 @@ export interface Speaker {
   name: string;
 }
 
+/** One that is in a conversation of more than two. `yours`: it runs on the page that is told. */
+export interface TalkMember extends Speaker {
+  yours?: true;
+}
+
 /** What one persona says to another. */
 export interface Told {
   from: Speaker;
@@ -24,6 +29,13 @@ export interface Told {
   closing?: true;
   /** Who says it is in another conversation, and comes back to this one later. */
   hold?: true;
+  /**
+   * Who is in it from now on, where it has or had more than two; `next` and `joins` are places in this list: who speaks
+   * next, and who is invited with this line. Without text only this changed.
+   */
+  members?: TalkMember[];
+  next?: number;
+  joins?: number;
 }
 
 export interface FriendTalk {
@@ -31,6 +43,8 @@ export interface FriendTalk {
   personas(): ReadonlyArray<{ id: string; name: string }>;
   /** Why nothing can be said to them now, or null. */
   unavailable(): string | null;
+  /** Their page knows conversations of more than two. */
+  groups(): boolean;
   /** False where it could not be sent. */
   tell(to: { id: string; instance?: string }, told: Told): boolean;
 }
