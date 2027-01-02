@@ -1,4 +1,5 @@
 import { netLimit } from './limits.ts';
+import type { createTelemetry, PeerTelemetry, PoseCounts } from './telemetry.ts';
 import { stereoScreenSound } from './stereoSdp.ts';
 import { ScreenChannel, type FriendScreen, type ScreenHandoff, type SharedScreen } from './screenChannel.ts';
 import type { ShareBitrateProfile } from '../screen/shareQuality.ts';
@@ -23,29 +24,6 @@ export const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
 ];
 
 /** Body states not yet on the wire beyond this are dropped: by the time they left they would be old. */
-
-export interface PeerTelemetry {
-  connectionState: RTCPeerConnectionState;
-  iceState: RTCIceConnectionState;
-  rttMs: number | null;
-  candidatePair: string;
-  avatarTxPps: number;
-  avatarRxPps: number;
-  avatarTxBytes: number;
-  avatarRxBytes: number;
-  audioTxPackets: number;
-  audioRxPackets: number;
-  audioCodec: string;
-  audioRxLevel: number | null;
-  videoRxFps: number | null;
-  videoRxKbps: number | null;
-  videoTxKbps: number | null;
-  videoCodec: string;
-  /** Received shared-screen size, and average time to decode one frame of it. */
-  videoWidth: number | null;
-  videoHeight: number | null;
-  videoDecodeMs: number | null;
-}
 
 export interface WebRTCPeerCallbacks {
   onStatus?: (status: string) => void;
@@ -145,11 +123,6 @@ function preferH264OnTransceiver(transceiver: RTCRtpTransceiver): void {
   }
 }
 
-/** An audio report of the section `mid`; a browser that names none is taken to mean it. */
-function isAudioOf(report: Record<string, unknown>, mid: string | null | undefined): boolean {
-  return report.kind === 'audio' && (report.mid === undefined || report.mid === mid);
-}
-
 /**
  * Direct 2-peer RTCPeerConnection manager:
  * - Host (peer_id=0) is WebRTC offerer and opens the DataChannels ('avatar', 'control', 'world', 'world-state',
@@ -194,21 +167,9 @@ export class WebRTCPeer {
   private hostOffered = false;
   private inactive = false;
 
-  // Counters for HUD telemetry
-  private txPackets = 0;
-  private rxPackets = 0;
-  private txBytes = 0;
-  private rxBytes = 0;
-  private lastRateSampleMs = performance.now();
-  private lastTxCount = 0;
-  private lastRxCount = 0;
-  private lastVideoRxBytes = 0;
-  private lastVideoTxBytes = 0;
-  private lastFramesDecoded = 0;
-  private lastDecodeSec = 0;
-  private lastVideoSampleMs = performance.now();
-  private txPps = 0;
-  private rxPps = 0;
+  /** Of the poses, for the telemetry. */
+  private readonly counts: PoseCounts = { txPackets: 0, rxPackets: 0, txBytes: 0, rxBytes: 0 };
+  private telemetry: ReturnType<typeof createTelemetry> | null = null;
 
   constructor(options: WebRTCPeerOptions) {
     this.role = options.role;
@@ -275,15 +236,9 @@ export class WebRTCPeer {
         dc.onbufferedamountlow = null;
       }
     }
-    this.pc = null;
-    this.avatarDc = null;
-    this.controlDc = null;
-    this.worldDc = null;
-    this.worldStateDc = null;
     this.worldOpen = false;
-    this.worldAssetsDc = null;
-    this.filesDc = null;
     this.assetsOpen = false;
+    this.letGo();
     this.voiceSender = null;
     this.pendingIce = [];
     this.inactive = true;
@@ -649,8 +604,8 @@ export class WebRTCPeer {
       if (!(ev.data instanceof ArrayBuffer)) return;
       const packet = decodeAvatarPacket(new Uint8Array(ev.data));
       if (!packet) return;
-      this.rxPackets++;
-      this.rxBytes += ev.data.byteLength;
+      this.counts.rxPackets++;
+      this.counts.rxBytes += ev.data.byteLength;
       this.callbacks.onAvatarPacket?.(packet, performance.now());
     };
   }
@@ -835,8 +790,8 @@ export class WebRTCPeer {
     const encoded = encodeAvatarPacket(packet);
     try {
       dc.send(encoded as Uint8Array<ArrayBuffer>);
-      this.txPackets++;
-      this.txBytes += encoded.byteLength;
+      this.counts.txPackets++;
+      this.counts.txBytes += encoded.byteLength;
     } catch {
       // drop quietly on backpressure/close
     }
@@ -917,143 +872,33 @@ export class WebRTCPeer {
     return reports;
   }
 
+  /** Loaded when it is first asked for: the page's first download is full. */
   async getTelemetry(): Promise<PeerTelemetry> {
-    const now = performance.now();
-    const elapsedSec = Math.max(0.25, (now - this.lastRateSampleMs) / 1000);
-    this.txPps = (this.txPackets - this.lastTxCount) / elapsedSec;
-    this.rxPps = (this.rxPackets - this.lastRxCount) / elapsedSec;
-    this.lastTxCount = this.txPackets;
-    this.lastRxCount = this.rxPackets;
-    this.lastRateSampleMs = now;
-
-    const base: PeerTelemetry = {
-      connectionState: this.pc?.connectionState ?? 'new',
-      iceState: this.pc?.iceConnectionState ?? 'new',
-      rttMs: null,
-      candidatePair: '—',
-      avatarTxPps: this.txPps,
-      avatarRxPps: this.rxPps,
-      avatarTxBytes: this.txBytes,
-      avatarRxBytes: this.rxBytes,
-      audioTxPackets: 0,
-      audioRxPackets: 0,
-      audioCodec: '—',
-      audioRxLevel: null,
-      videoRxFps: null,
-      videoRxKbps: null,
-      videoTxKbps: null,
-      videoCodec: '—',
-      videoWidth: null,
-      videoHeight: null,
-      videoDecodeMs: null,
-    };
-
-    if (!this.pc) return base;
-    try {
-      const stats = await this.pc.getStats();
-      const codecMap = new Map<string, string>();
-      const vElapsed = Math.max(0.25, (now - this.lastVideoSampleMs) / 1000);
-      stats.forEach((report: Record<string, unknown>) => {
-        if (report.type === 'codec' && typeof report.id === 'string' && typeof report.mimeType === 'string') {
-          codecMap.set(report.id, report.mimeType);
-        }
-      });
-      const voiceMid = this.voiceTransceiver()?.mid;
-      stats.forEach((report: Record<string, unknown>) => {
-        if (report.type === 'candidate-pair' && report.state === 'succeeded' && report.nominated) {
-          if (typeof report.currentRoundTripTime === 'number') {
-            base.rttMs = Math.round(report.currentRoundTripTime * 1000);
-          }
-          const local = stats.get(report.localCandidateId as string) as Record<string, unknown> | undefined;
-          const remote = stats.get(report.remoteCandidateId as string) as Record<string, unknown> | undefined;
-          if (local && remote) {
-            base.candidatePair = `${typeof local.candidateType === 'string' ? local.candidateType : '?'}→${typeof remote.candidateType === 'string' ? remote.candidateType : '?'}`;
-          }
-        }
-        // The voice only: a screen's sound has a section of its own.
-        const voiceStats = isAudioOf(report, voiceMid);
-        if (report.type === 'inbound-rtp' && voiceStats) {
-          if (typeof report.packetsReceived === 'number') base.audioRxPackets = report.packetsReceived;
-          if (typeof report.audioLevel === 'number') base.audioRxLevel = report.audioLevel;
-          if (typeof report.codecId === 'string') base.audioCodec = codecMap.get(report.codecId) ?? 'audio';
-        }
-        if (report.type === 'outbound-rtp' && voiceStats) {
-          if (typeof report.packetsSent === 'number') base.audioTxPackets = report.packetsSent;
-          if (base.audioCodec === '—' && typeof report.codecId === 'string') {
-            base.audioCodec = codecMap.get(report.codecId) ?? 'audio';
-          }
-        }
-        if (report.type === 'inbound-rtp' && report.kind === 'video') {
-          if (typeof report.framesPerSecond === 'number') base.videoRxFps = Math.round(report.framesPerSecond);
-          if (typeof report.bytesReceived === 'number') {
-            base.videoRxKbps = Math.round(((report.bytesReceived - this.lastVideoRxBytes) * 8) / 1000 / vElapsed);
-            this.lastVideoRxBytes = report.bytesReceived;
-          }
-          if (typeof report.codecId === 'string') base.videoCodec = codecMap.get(report.codecId) ?? 'video';
-          if (typeof report.frameWidth === 'number') base.videoWidth = report.frameWidth;
-          if (typeof report.frameHeight === 'number') base.videoHeight = report.frameHeight;
-          if (typeof report.totalDecodeTime === 'number' && typeof report.framesDecoded === 'number') {
-            const frames = report.framesDecoded - this.lastFramesDecoded;
-            if (frames > 0) base.videoDecodeMs = ((report.totalDecodeTime - this.lastDecodeSec) * 1000) / frames;
-            this.lastFramesDecoded = report.framesDecoded;
-            this.lastDecodeSec = report.totalDecodeTime;
-          }
-        }
-        if (report.type === 'outbound-rtp' && report.kind === 'video') {
-          if (typeof report.bytesSent === 'number') {
-            base.videoTxKbps = Math.round(((report.bytesSent - this.lastVideoTxBytes) * 8) / 1000 / vElapsed);
-            this.lastVideoTxBytes = report.bytesSent;
-          }
-          if (base.videoCodec === '—' && typeof report.codecId === 'string') {
-            base.videoCodec = codecMap.get(report.codecId) ?? 'video';
-          }
-        }
-      });
-      this.lastVideoSampleMs = now;
-    } catch {
-      // ignore stats errors
-    }
-    return base;
+    const { createTelemetry } = await import('./telemetry.ts');
+    this.telemetry ??= createTelemetry();
+    return this.telemetry(this.pc, this.counts, this.voiceTransceiver()?.mid);
   }
 
-  close(): void {
-    try {
-      this.avatarDc?.close();
-    } catch {
-      // ignore
-    }
-    try {
-      this.controlDc?.close();
-    } catch {
-      // ignore
-    }
-    try {
-      this.worldDc?.close();
-    } catch {
-      // ignore
-    }
-    try {
-      this.worldStateDc?.close();
-    } catch {
-      // ignore
-    }
-    try {
-      this.worldAssetsDc?.close();
-    } catch {
-      // ignore
-    }
-    try {
-      this.pc?.close();
-    } catch {
-      // ignore
-    }
+  /** Forgets the connection and its channels, which are closed or another build's now. */
+  private letGo(): void {
+    this.pc = null;
     this.avatarDc = null;
     this.controlDc = null;
     this.worldDc = null;
     this.worldStateDc = null;
     this.worldAssetsDc = null;
     this.filesDc = null;
-    this.pc = null;
+  }
+
+  close(): void {
+    for (const part of [this.avatarDc, this.controlDc, this.worldDc, this.worldStateDc, this.worldAssetsDc, this.filesDc, this.pc]) {
+      try {
+        part?.close();
+      } catch {
+        // ignore
+      }
+    }
+    this.letGo();
     this.voiceSender = null;
     this.screens.close();
     this.pendingIce = [];

@@ -96,7 +96,7 @@ message, 500 files and 500 MB for a plugin.
 | The list ([STORAGE.md](STORAGE.md)); the files themselves, by hash | `kept.ts`; `files/store.ts` |
 | What a script and a room have to be | `model.ts` |
 | A plugin's files as its script sees them, and running it | `code.ts` |
-| What is used of the sharing of files | `sharing.ts` |
+| What is used of the sharing of files ([protocol](../protocol/files.md)), which asks the friend and sends the files | `sharing.ts` |
 | What hung the page | `guard.ts` |
 | Between the two pages: the control message `plugin` ([protocol](../protocol/README.md)) | `messages.ts`, `exchange.ts` |
 | The Plugins window | `view.ts`, `window.ts` |

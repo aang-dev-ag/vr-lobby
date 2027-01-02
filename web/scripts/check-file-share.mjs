@@ -169,8 +169,8 @@ await Promise.all([
     const host = await open('host');
     const guest = await open('guest');
     await reachable(host, guest);
-    for (const [from, to, size] of [[host, guest, 3 * MB + 5], [guest, host, 1000]]) {
-      const waiting = to.waitForEvent('download');
+    for (const [from, to, size] of [[host, guest, shots ? 300_000 : 3 * MB + 5], [guest, host, 1000]]) {
+      const waiting = to.waitForEvent('download', { timeout: 60_000 });
       const was = await drop(from, 'Holiday.jpg', size);
       await until(to, "(f) => f.list().some((s) => s.state === 'offered')");
       await picture(to, `asked-${size}`);

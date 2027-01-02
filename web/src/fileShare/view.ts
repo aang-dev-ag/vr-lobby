@@ -89,15 +89,19 @@ function card(share: FileShareModel['shares'][number], model: FileShareModel, ac
 }
 
 export function fileShareContent(model: FileShareModel, actions: FileShareActions): UiContent {
-  return {
-    ...Window('Share files', [
-      ...(model.shares.length === 0 ? [Text('Choose files, and your friend is asked whether they want to download them. They go straight from your browser to theirs.')] : model.shares.map((share) => card(share, model, actions))),
-      ...(model.connected && !model.reachable ? [Text(`${model.friend || 'Your friend'}'s page is from before files could be shared: it has to be reloaded.`, 'warn')] : []),
-    ]),
-    header: [
-      Row([button('Choose files…', 'choose', actions.choose, 'primary')]),
-      Label(model.inVR ? 'The list of your files opens on your computer\'s screen.' : 'Or drop them anywhere on this page.'),
-      ...(model.note ? [Text(model.note)] : []),
-    ],
-  };
+  const choose = [
+    Row([button('Choose files…', 'choose', actions.choose, 'primary')]),
+    Label(model.inVR ? 'The list of your files opens on your computer\'s screen.' : 'Or drop them anywhere on this page.'),
+  ];
+  const cards = (shares: FileShareModel['shares']): UiElement[] => shares.map((share) => card(share, model, actions));
+  const asked = model.shares.filter(({ question }) => question !== '');
+  const rest = [
+    ...cards(model.shares.filter(({ question }) => question === '')),
+    ...(model.connected && !model.reachable ? [Text(`${model.friend || 'Your friend'}'s page is from before files could be shared: it has to be reloaded.`, 'warn')] : []),
+  ];
+  const note = model.note ? [Text(model.note)] : [];
+  // What waits for an answer stands at the top, in place of the button.
+  if (asked.length > 0) return Window('Share files', [...cards(asked), ...rest, ...choose, ...note]);
+  const empty = model.shares.length === 0 ? [Text('Choose files, and your friend is asked whether they want to download them. They go straight from your browser to theirs.')] : [];
+  return { ...Window('Share files', [...empty, ...rest]), header: [...choose, ...note] };
 }

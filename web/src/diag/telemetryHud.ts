@@ -1,5 +1,6 @@
 /** The line of numbers on the page about the connection, once a second, and the samples the diagnostics are made of. */
-import type { PeerTelemetry, WebRTCPeer } from '../net/webrtcPeer.ts';
+import type { PeerTelemetry } from '../net/telemetry.ts';
+import type { WebRTCPeer } from '../net/webrtcPeer.ts';
 import { element } from '../ui/dom.ts';
 
 export interface TelemetryHudDeps {
