@@ -4,7 +4,8 @@ import { memoryBackend } from '../store/db.ts';
 import { createStore } from '../store/store.ts';
 import { portalTarget } from '../world/rooms/roomIds.ts';
 import { createWorldStore } from '../world/worldStore.ts';
-import type { PluginContext, PluginEnvironment, PluginModule } from './api.ts';
+import type { PluginContext, PluginEnvironment, PluginEnvironmentContext, PluginModule } from './api.ts';
+import type { Controllers } from '../scene/controllers.ts';
 import { createFileStore, memoryShelf } from '../files/store.ts';
 import type { PickedFile } from './bundle.ts';
 import { createGuard } from './guard.ts';
@@ -63,7 +64,7 @@ async function lobby(given: Partial<HostParts> = {}, sharing?: PluginSharing) {
   } as Required<HostParts>;
   const page = {
     session: { connected: false, localPeerId: 0, remotePeerId: 1, isHost: true, localName: 'A', friendName: 'Bo', send: () => {}, say: () => {} },
-    stage: { scene, surroundings, getListenerPose: () => ({ pos: new THREE.Vector3(0, 1.6, 0), forward: new THREE.Vector3(0, 0, -1) }) },
+    stage: { scene, surroundings, controllers: null as Controllers | null, getListenerPose: () => ({ pos: new THREE.Vector3(0, 1.6, 0), forward: new THREE.Vector3(0, 0, -1) }) },
     rooms: () => ({ current: () => room, ops: { room_go: async ({ room: to }: { room: string }) => void (room = to.toLowerCase().replace(/ /g, '-')) } }) as never,
     world: () => world,
     line: { queued: () => null, drained: async () => {} },
@@ -81,7 +82,7 @@ async function lobby(given: Partial<HostParts> = {}, sharing?: PluginSharing) {
     await settle();
     host.frame(0.014, performance.now());
   };
-  return { host, parts, page, modules, world, scene, surroundings, said, cards, frame, enter: (id: string) => (room = id) };
+  return { host, parts, page, modules, world, scene, surroundings, controllers: page.stage.controllers!, said, cards, frame, enter: (id: string) => (room = id) };
 }
 
 const plugin = (id: string, more: Partial<PluginModule> = {}): PluginModule => ({ apiVersion: 1, id, name: id.toUpperCase(), activate() {}, ...more });
@@ -242,6 +243,37 @@ describe('the rooms', () => {
     expect(l.scene.getObjectByName('plugin-room:tv-room')).toBeUndefined();
     expect(unmount).toHaveBeenCalledTimes(1);
     expect(freed).toHaveBeenCalled();
+  });
+
+  it('have the controllers for as long as the players are there, and not once they stand still', async () => {
+    const l = await lobby();
+    let env!: PluginEnvironmentContext;
+    const update = vi.fn();
+    l.modules.set('v1', withRoom('tv', 'TV Room', { mount: (given) => void (env = given), update }));
+    await l.host.add(file('v1'));
+    await settle();
+    l.enter('tv-room');
+    await l.frame();
+    env.controllers.take(['stick'], ['lower']);
+    expect([l.controllers.isTaken('left', 'stick'), l.controllers.isTaken('right', 'lower'), l.controllers.isTaken('right', 'stick')]).toEqual([true, true, false]);
+    const free = (): void => {
+      for (const hand of ['left', 'right'] as const) l.controllers.sample(hand, null, false);
+      expect(l.controllers.isTaken('left', 'stick')).toBe(false);
+    };
+    l.enter('lobby');
+    await l.frame();
+    free();
+    env.controllers.take(['stick']);
+    free();
+
+    l.enter('tv-room');
+    await l.frame();
+    env.controllers.take(['stick']);
+    update.mockImplementation(() => {
+      throw new Error('frame');
+    });
+    await l.frame();
+    free();
   });
 
   it('are the lobby\'s own where the plugin fails, goes, or throws in a frame', async () => {
