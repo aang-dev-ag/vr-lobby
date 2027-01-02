@@ -45,6 +45,9 @@ export const MAX_REMOVED = WORLD_MAX_ENTITIES + 1024;
 const POSES_EVERY_MS = 10_000;
 /** Nothing has moved for this long: what was carried has been put down, and where it stands is written down. */
 const REST_MS = 1000;
+/** One frame looks at so many things and writes down so many at most: each goes to the disk and to the friend. */
+const LOOKS_A_FRAME = 1000;
+const SAVES_A_FRAME = 25;
 
 /** Whether a thing stands elsewhere than its saved copy says. */
 function movedFrom(saved: EntitySpec, { pos, rot }: WorldEntity): boolean {
@@ -286,10 +289,25 @@ export class RoomKeeper {
    * was saved where it stood before, unless something else changed it later, and a set came back in pieces.
    */
   savePoses(): void {
+    this.pass = this.posePass();
+    while (!this.pass.next().done);
+    this.pass = null;
+  }
+
+  /** `savePoses`, with a stop wherever a frame has done enough of it. */
+  private *posePass(): Generator<void, void> {
     if (this.held || this.away || !this.world) return;
     const leaving = this.leaving;
     this.leaving = false;
-    for (const entity of this.world.entities()) {
+    let looked = 0;
+    let saved = 0;
+    for (const entity of [...this.world.entities()]) {
+      if (looked++ >= LOOKS_A_FRAME || saved >= SAVES_A_FRAME) {
+        yield;
+        if (this.held || this.away || !this.world) return;
+        looked = saved = 0;
+      }
+      if (this.world.get(entity.id) !== entity) continue;
       if (this.skip.has(this.key(entity.id))) continue;
       const simulated = entity.body?.type === 'dynamic';
       if (this.follows && !simulated) continue;
@@ -298,6 +316,7 @@ export class RoomKeeper {
       if (!(before?.entity ? movedFrom(before.entity, entity) : simulated)) continue;
       if (!simulated && this.leftThere(entity, leaving)) continue;
       this.save(entity);
+      saved++;
     }
   }
 
@@ -320,6 +339,8 @@ export class RoomKeeper {
   private unsaved = false;
   /** The host was found gone since the frame before. */
   private restart = false;
+  /** Under way, when one frame was not enough. */
+  private pass: Generator<void, void> | null = null;
   update(nowMs: number): void {
     // What the host was moving comes to a stop first: the time until the places are next written down starts over.
     if (this.restart) this.posesAt = nowMs;
@@ -331,10 +352,16 @@ export class RoomKeeper {
       this.unsaved = true;
     }
     const rested = this.unsaved && nowMs - this.movedAt >= REST_MS;
-    if (!rested && nowMs - this.posesAt < POSES_EVERY_MS) return;
+    if (!rested && nowMs - this.posesAt < POSES_EVERY_MS) {
+      if (this.pass?.next().done) this.pass = null;
+      return;
+    }
     this.posesAt = nowMs;
     this.unsaved = false;
-    this.savePoses();
+    // One under way has passed by what moved since: another follows it.
+    if (this.pass) this.unsaved = true;
+    else this.pass = this.posePass();
+    if (this.pass.next().done) this.pass = null;
   }
 
   dispose(): void {

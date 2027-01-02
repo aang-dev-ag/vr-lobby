@@ -6,6 +6,7 @@
 #include "box3d/box3d.h"
 
 #include <emscripten.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -20,6 +21,20 @@
 enum { CONTACT_END, SENSOR_END, CONTACT_BEGIN, SENSOR_BEGIN };
 enum { MOVED = 1, FELL_ASLEEP = 2 };
 
+// Settling (`room_settle`): a dynamic body slower than this for so long is made part of the scenery.
+#define STILL_MPS 0.05f
+#define STILL_RPS 0.1f
+#define STILL_SEC 0.25f
+// At most so many at once: each has its contacts made anew.
+#define MAX_SETTLED_A_STEP 300
+// Something at least this fast frees what lies within so many seconds of its way.
+#define STIR_MPS 0.3f
+#define STIR_SEC 0.05f
+// How far beside it: a little, and more the faster it is, as it pushes what it hits into what is behind.
+#define STIR_MARGIN 0.02f
+#define STIR_MARGIN_PER_MPS 0.01f
+#define STIR_MAX_MARGIN 0.5f
+
 typedef struct {
   b3WorldId world;
   b3BodyId floor;
@@ -31,6 +46,10 @@ typedef struct {
   int* moved;
   int movedCount;
   int capacity;
+  // Settling: whether it is on, which bodies are scenery now, and for how long the others were still.
+  bool settling;
+  uint8_t* settled;
+  float* still;
   int* events;
   int eventCount;
   int eventCapacity;
@@ -45,8 +64,12 @@ static void grow(Room* room, int slots) {
   room->state = realloc(room->state, next * STATE_FLOATS * sizeof(float));
   room->flags = realloc(room->flags, next);
   room->moved = realloc(room->moved, next * sizeof(int));
+  room->settled = realloc(room->settled, next);
+  room->still = realloc(room->still, next * sizeof(float));
   memset(room->bodies + room->capacity, 0, fresh * sizeof(b3BodyId));
   memset(room->flags + room->capacity, 0, fresh);
+  memset(room->settled + room->capacity, 0, fresh);
+  memset(room->still + room->capacity, 0, fresh * sizeof(float));
   room->capacity = next;
 }
 
@@ -69,6 +92,98 @@ static void note(Room* room, int kind, b3ShapeId shapeA, b3ShapeId shapeB) {
   out[2] = b;
 }
 
+// --- settling ---
+//
+// Box3D wakes everything that touches, so one shot at a pile of thousands has all of them simulated. In a room
+// where this is on, what lies still becomes fixed, one body at a time, and is freed again when something fast
+// comes near or when what it touched moves away.
+
+static void release(Room* room, int slot) {
+  if (!room->settled[slot]) return;
+  room->settled[slot] = 0;
+  room->still[slot] = 0;
+  b3Body_SetType(room->bodies[slot], b3_dynamicBody);
+}
+
+// Also its velocity: a fixed body has none.
+static void settle(Room* room, int slot) {
+  room->settled[slot] = 1;
+  b3Body_SetType(room->bodies[slot], b3_staticBody);
+  memset(room->state + slot * STATE_FLOATS + 7, 0, 6 * sizeof(float));
+  room->flags[slot] = 0;
+}
+
+typedef struct {
+  Room* room;
+  int count;
+  int slots[1024];
+} Found;
+
+static bool find(b3ShapeId shape, void* context) {
+  Found* found = context;
+  int slot = slotOf(shape);
+  if (slot >= 0 && found->room->settled[slot]) found->slots[found->count++] = slot;
+  return found->count < 1024;
+}
+
+// Frees what lies round the body, and on its way for the next moment.
+static void stir(Room* room, int slot) {
+  b3AABB box = b3Body_ComputeAABB(room->bodies[slot]);
+  b3Vec3 v = b3Body_GetLinearVelocity(room->bodies[slot]);
+  b3Vec3 way = {v.x * STIR_SEC, v.y * STIR_SEC, v.z * STIR_SEC};
+  float margin = b3MinFloat(STIR_MARGIN + STIR_MARGIN_PER_MPS * b3Length(v), STIR_MAX_MARGIN);
+  box.lowerBound.x += b3MinFloat(way.x, 0) - margin;
+  box.lowerBound.y += b3MinFloat(way.y, 0) - margin;
+  box.lowerBound.z += b3MinFloat(way.z, 0) - margin;
+  box.upperBound.x += b3MaxFloat(way.x, 0) + margin;
+  box.upperBound.y += b3MaxFloat(way.y, 0) + margin;
+  box.upperBound.z += b3MaxFloat(way.z, 0) + margin;
+  Found found = {.room = room};
+  b3World_OverlapAABB(room->world, box, b3DefaultQueryFilter(), find, &found);
+  for (int i = 0; i < found.count; i++) release(room, found.slots[i]);
+}
+
+static float lengthOf(const float* v) { return sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); }
+
+static void settleRoom(Room* room, float seconds) {
+  b3ContactEvents contacts = b3World_GetContactEvents(room->world);
+  for (int i = 0; i < contacts.endCount; i++) {
+    int a = slotOf(contacts.endEvents[i].shapeIdA);
+    int b = slotOf(contacts.endEvents[i].shapeIdB);
+    // What merely settled beside it has ended its touches as well, but has not moved away.
+    if (a >= 0 && room->settled[a] && b >= 0 && lengthOf(room->state + b * STATE_FLOATS + 7) > STILL_MPS) release(room, a);
+    if (b >= 0 && room->settled[b] && a >= 0 && lengthOf(room->state + a * STATE_FLOATS + 7) > STILL_MPS) release(room, b);
+  }
+  int settledNow = 0;
+  for (int i = 0; i < room->movedCount; i++) {
+    int slot = room->moved[i];
+    const float* state = room->state + slot * STATE_FLOATS;
+    float speed = lengthOf(state + 7);
+    if (speed > STIR_MPS) stir(room, slot);
+    if (room->settled[slot] || b3Body_GetType(room->bodies[slot]) != b3_dynamicBody) continue;
+    if (speed > STILL_MPS || lengthOf(state + 10) > STILL_RPS) room->still[slot] = 0;
+    else room->still[slot] += seconds;
+    if (room->still[slot] >= STILL_SEC && settledNow < MAX_SETTLED_A_STEP) {
+      settle(room, slot);
+      settledNow++;
+    }
+  }
+}
+
+API void room_settle(Room* room, int on) {
+  if (room->settling == (on != 0)) return;
+  room->settling = on != 0;
+  int* asleep = malloc(room->capacity * sizeof(int));
+  int count = 0;
+  for (int slot = 0; slot < room->capacity; slot++) {
+    if (!on) release(room, slot);
+    else if (b3Body_IsValid(room->bodies[slot]) && b3Body_GetType(room->bodies[slot]) == b3_dynamicBody && !b3Body_IsAwake(room->bodies[slot])) asleep[count++] = slot;
+  }
+  // Looked for first: making one fixed wakes those it lay with.
+  for (int i = 0; i < count; i++) settle(room, asleep[i]);
+  free(asleep);
+}
+
 API Room* room_create(float restitutionThreshold) {
   b3WorldDef def = b3DefaultWorldDef();
   def.gravity = b3Vec3_zero;
@@ -84,6 +199,8 @@ API void room_destroy(Room* room) {
   free(room->state);
   free(room->flags);
   free(room->moved);
+  free(room->settled);
+  free(room->still);
   free(room->events);
   free(room);
 }
@@ -159,6 +276,7 @@ API void room_step(Room* room, float seconds, int substeps) {
   for (int i = 0; i < sensors.beginCount; i++) {
     note(room, SENSOR_BEGIN, sensors.beginEvents[i].sensorShapeId, sensors.beginEvents[i].visitorShapeId);
   }
+  if (room->settling) settleRoom(room, seconds);
 }
 
 // --- bodies ---
@@ -173,28 +291,45 @@ API void body_create(Room* room, int slot, int type, float x, float y, float z, 
   def.userData = (void*)(intptr_t)(slot + 1);
   room->bodies[slot] = b3CreateBody(room->world, &def);
   room->flags[slot] = 0;
+  room->settled[slot] = 0;
+  room->still[slot] = 0;
 }
 
 API void body_destroy(Room* room, int slot) {
+  if (room->settling) stir(room, slot);
   b3DestroyBody(room->bodies[slot]);
   room->bodies[slot] = b3_nullBodyId;
 }
 
-API void body_type(Room* room, int slot, int type) { b3Body_SetType(room->bodies[slot], (b3BodyType)type); }
+API void body_type(Room* room, int slot, int type) {
+  release(room, slot);
+  b3Body_SetType(room->bodies[slot], (b3BodyType)type);
+}
 API void body_bullet(Room* room, int slot, int on) { b3Body_SetBullet(room->bodies[slot], on != 0); }
-API void body_wake(Room* room, int slot, int on) { b3Body_SetAwake(room->bodies[slot], on != 0); }
-API int body_is_awake(Room* room, int slot) { return b3Body_IsAwake(room->bodies[slot]); }
+// In a settling room, a body that is put there asleep settles at once.
+API void body_wake(Room* room, int slot, int on) {
+  if (on) release(room, slot);
+  else if (room->settling && b3Body_GetType(room->bodies[slot]) == b3_dynamicBody) settle(room, slot);
+  b3Body_SetAwake(room->bodies[slot], on != 0);
+}
+API int body_is_awake(Room* room, int slot) { return !room->settled[slot] && b3Body_IsAwake(room->bodies[slot]); }
 
 API void body_place(Room* room, int slot, float x, float y, float z, float qx, float qy, float qz, float qw) {
+  b3Pos from = b3Body_GetPosition(room->bodies[slot]);
+  // What lay on it or against it has to fall.
+  if (room->settling && (from.x != x || from.y != y || from.z != z)) stir(room, slot);
+  release(room, slot);
   b3Body_SetTransform(room->bodies[slot], (b3Pos){x, y, z}, (b3Quat){{qx, qy, qz}, qw});
 }
 
 API void body_velocity(Room* room, int slot, float x, float y, float z, float ax, float ay, float az) {
+  release(room, slot);
   b3Body_SetLinearVelocity(room->bodies[slot], (b3Vec3){x, y, z});
   b3Body_SetAngularVelocity(room->bodies[slot], (b3Vec3){ax, ay, az});
 }
 
 API void body_impulse(Room* room, int slot, float x, float y, float z) {
+  release(room, slot);
   b3Body_ApplyLinearImpulseToCenter(room->bodies[slot], (b3Vec3){x, y, z}, true);
 }
 
@@ -225,6 +360,7 @@ API void body_read(Room* room, int slot) {
 
 // Everything about a body's matter. The mass is the one asked for, whatever its shapes would weigh.
 API void body_matter(Room* room, int slot, float mass, float friction, float restitution, float linearDamping, float angularDamping, float gravityScale) {
+  release(room, slot);
   b3BodyId body = room->bodies[slot];
   b3ShapeId shapes[MAX_BODY_SHAPES];
   int count = b3Body_GetShapes(body, shapes, MAX_BODY_SHAPES);

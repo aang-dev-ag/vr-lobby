@@ -86,9 +86,11 @@ async function makeRoom() {
       view.update(DT, v(0, 1.6, 2));
     }
   };
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  frame();
-  expect(runtime.engine).toBe('simple');
+  // The engine is fetched, which takes longer in the first test.
+  await vi.waitFor(() => {
+    frame();
+    expect(runtime.engine).toBe('simple');
+  });
   const ball = store.spawn({
     id: 'ball',
     pos: [0, 0.1, -2],
@@ -161,6 +163,22 @@ describe('WorldInteract', () => {
     expect(names(store)).toEqual(['grab', 'release']);
     frame(100);
     expect(ball.pos[1]).toBeLessThan(0.2);
+  });
+
+  it('says that a held thing is used when the other button of that hand goes down, and where it is', async () => {
+    const { store, interact, frame } = await makeRoom();
+    interact.setLocalHand('right', v(0, 0.24, -2), NO_TURN);
+    expect(interact.press('right')).toBe(true);
+    frame(2);
+    expect(names(store)).toEqual(['grab']);
+    expect(interact.press('right')).toBe(true);
+    expect(names(store)).toEqual(['grab', 'use']);
+    const { event, forward } = store.emitted.at(-1)!;
+    expect(forward).toBe(true);
+    expect(event).toMatchObject({ id: 'ball', peer_id: 0 });
+    expect(event.data!.z).toBeCloseTo(-2);
+    expect(event.data!.qw).toBeCloseTo(1);
+    expect(interact.isHolding('right')).toBe(true);
   });
 
   it('remembers what the mouse rested on when it leaves to type, but not what it passed over', async () => {

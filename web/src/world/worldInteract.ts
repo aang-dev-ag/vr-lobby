@@ -257,6 +257,7 @@ export class WorldInteract implements SceneInteractable {
   press(source: Source): boolean {
     if (this.holds.has(source)) {
       if (source === 'flat') this.release(source);
+      else this.use(source);
       return true;
     }
     const near = this.inReach(source);
@@ -295,6 +296,19 @@ export class WorldInteract implements SceneInteractable {
     this.aims.delete(source);
     this.store.emit({ name: 'grab', id: entity.id, peer_id: this.store.localPeerId }, true);
     return true;
+  }
+
+  /**
+   * The other button of the hand that holds something: the trigger of a thing held by the grip. Where the thing is
+   * goes along, since a script's own copy of that, and more so the friend's, is a little old.
+   */
+  private use(source: Source): void {
+    const { id } = this.holds.get(source)!;
+    const object = this.view.objectFor(id);
+    if (!object || !this.runtime.isHeld(id)) return;
+    const { position: p, quaternion: q } = object;
+    const data = { x: p.x, y: p.y, z: p.z, qx: q.x, qy: q.y, qz: q.z, qw: q.w };
+    this.store.emit({ name: 'use', id, peer_id: this.store.localPeerId, data }, true);
   }
 
   release(source: Source): void {

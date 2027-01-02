@@ -42,7 +42,10 @@ import {
   RULES_MAX_SOURCE_BYTES,
   RULES_STALL_RESTART_EVERY_MS,
   RULES_TICK_HZ,
+  MANY_OPS,
+  RULES_MAX_MANY,
   WINDOW_OPS,
+  type ManyOp,
   type FriendCopyState,
   type RuleSetInfo,
   type RuleSetKind,
@@ -253,6 +256,14 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
         store.emit({ name: op, id: mustExist(args.id) }, true);
         return true;
     }
+  }
+
+  /** One call for many things. At the first that is refused it ends; those before it stay done. */
+  function many(set: RuleSet, op: ManyOp, args: Record<string, unknown>): number {
+    const what = op === 'spawn_many' ? args.specs : args.ids;
+    if (!Array.isArray(what) || what.length > RULES_MAX_MANY) throw new WorldError('invalid', `${op}: needs a list of at most ${RULES_MAX_MANY}`);
+    for (const one of what) perform(set, op === 'spawn_many' ? 'spawn' : 'remove', op === 'spawn_many' ? { spec: one } : { id: one });
+    return what.length;
   }
 
   /** An action of a table rule; `args` is what stands next to its name. */
@@ -570,6 +581,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
             return options.puppet(op as PuppetOp, args, set.by);
           }
           if ((WINDOW_OPS as readonly string[]).includes(op)) return windows.act(set, op as WindowOp, args);
+          if ((MANY_OPS as readonly string[]).includes(op)) return many(set, op as ManyOp, args);
           return perform(set, op as RuleOp, args);
         },
         log: (line) => log(set, line),

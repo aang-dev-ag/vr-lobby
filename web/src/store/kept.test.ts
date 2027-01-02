@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { memoryBackend, type Backend } from './db.ts';
 import { openKept, type Kept } from './kept.ts';
@@ -76,17 +76,37 @@ describe('collections and logs', () => {
   it('keeps records in the order they came, patches and removes them, and says so', async () => {
     const backend = memoryBackend();
     const kind = defineKind<{ name: string; n: number }>({ name: 'thing' });
-    const things = await createStore(backend).collection(kind);
+    const store = createStore(backend);
+    const things = await store.collection(kind);
     const changed: string[] = [];
     things.subscribe((id) => changed.push(id));
     things.put('z', { name: 'z', n: 1 });
     things.put('a', { name: 'a', n: 2 });
     things.patch('z', { n: 3 });
     expect(things.all().map(([id]) => id)).toEqual(['z', 'a']);
+    await store.stored();
     expect((await createStore(backend).collection(kind)).all()).toEqual(things.all());
     expect(things.removeWhere((t) => t.n > 2)).toBe(1);
     expect(things.get('z')).toBeUndefined();
     expect(changed).toEqual(['z', 'a', 'z', 'z']);
+  });
+
+  it('writes what changes in one go in one transaction, in order, and more with the next', async () => {
+    const backend = memoryBackend();
+    const write = vi.spyOn(backend, 'write');
+    const store = createStore(backend);
+    const things = await store.collection(defineKind<number>({ name: 'thing' }));
+    for (let i = 0; i < 100; i++) things.put(`t${i}`, i);
+    things.put('t0', 7);
+    things.remove('t1');
+    await store.stored();
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(write.mock.calls[0]![0]).toHaveLength(102);
+    things.put('t2', 8);
+    await store.stored();
+    expect(write).toHaveBeenCalledTimes(2);
+    const onDisk = (await backend.ofKind('records', 'thing')).map(([id, row]) => [id, (row as { value: number }).value]);
+    expect(Object.fromEntries(onDisk)).toEqual(Object.fromEntries(things.all()));
   });
 
   it('drops the oldest of a log, pages it newest first and clears it', async () => {

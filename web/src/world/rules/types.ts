@@ -17,6 +17,12 @@ import type { PlayerSide } from '../../ui/guest.ts';
 export const PUPPET_OPS = ['puppet_spawn', 'puppet_move', 'puppet_look', 'puppet_pose', 'puppet_remove', 'puppet_grab', 'puppet_release', 'puppet_throw', 'puppet_reach', 'puppet_catch', 'puppet_sense'] as const;
 export type PuppetOp = (typeof PUPPET_OPS)[number];
 /** What a script does with windows: `world.window.show`, `.patch` and `.close`. */
+/** Many things in one call: a set has only so many calls a second. */
+export const MANY_OPS = ['spawn_many', 'remove_many'] as const;
+export type ManyOp = (typeof MANY_OPS)[number];
+/** In one of those. */
+export const RULES_MAX_MANY = 500;
+
 export const WINDOW_OPS = ['window_show', 'window_patch', 'window_close'] as const;
 export type WindowOp = (typeof WINDOW_OPS)[number];
 

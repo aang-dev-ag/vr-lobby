@@ -4,7 +4,7 @@
  *
  * A collection is read into memory when it is opened, so reading is synchronous; writes go to disk behind it.
  */
-import type { Backend } from './db.ts';
+import type { Backend, Write } from './db.ts';
 
 export interface Kind<T> {
   name: string;
@@ -75,6 +75,19 @@ export function createStore(backend: Backend, options: StoreOptions = {}): Store
   const opening = new Map<string, Promise<Held>>();
   const report = options.onError ?? ((error: unknown) => console.warn('[vr-lobby] something could not be saved in this browser:', error));
   let writing: Promise<unknown> = Promise.resolve();
+  /** What is written in one go leaves in one transaction: a room of thousands is thousands of records. */
+  let batch: Write[] = [];
+  const queue = (operation: Write): void => {
+    batch.push(operation);
+    if (batch.length > 1) return;
+    track(
+      Promise.resolve().then(() => {
+        const now = batch;
+        batch = [];
+        return backend.write(now);
+      }),
+    );
+  };
   const track = (promise: Promise<unknown>): void => {
     const caught = promise.catch(report);
     writing = Promise.all([writing, caught]);
@@ -90,7 +103,7 @@ export function createStore(backend: Backend, options: StoreOptions = {}): Store
     const write = (id: string, row: Row | undefined): void => {
       if (row) rows.set(id, row);
       else rows.delete(id);
-      track(backend.write([{ store, key: [kind.name, id], value: row }]));
+      queue({ store, key: [kind.name, id], value: row });
       options.onWrite?.(kind.name, id, row);
       emit(of, id);
     };

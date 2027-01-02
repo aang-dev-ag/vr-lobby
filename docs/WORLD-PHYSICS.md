@@ -118,7 +118,7 @@ between two machines, or on a headset.*
 | Bounce | The higher of the two, as in the other engines. Impacts slower than 0.2 m/s do not bounce |
 | Friction | **The geometric mean of the two, not the lower.** Box3D could be told otherwise; games were tuned with this. The floor has friction 0.6, so a body with the default 0.6 slides as in the other engines; a slippery one slides less far (0.1 acts as 0.24), a rough one further |
 | Fast bodies | Continuous against `fixed` bodies and the floor. A body given a speed of 4 m/s or more, as by a throw, is also continuous against `kinematic` and dynamic bodies, but not against another such body |
-| `params` | `substeps` (1–16, default 4): solver sub-steps per step. `rolling_resistance` (0–1, default 0.0015, with which a ball rolls about as far as in `simple`) |
+| `params` | `settle` (0 or 1; by itself from 1000 dynamic bodies on): see below. `substeps` (1–16, default 4): solver sub-steps per step. `rolling_resistance` (0–1, default 0.0015, with which a ball rolls about as far as in `simple`) |
 | Numbers | Single precision |
 
 It passes every test in `physics.test.ts` that `simple` and `rapier` have to pass.
@@ -170,6 +170,22 @@ more late, and sent to WebGL again. [three-avbd](https://github.com/sbobyn/three
 for 1000 bodies and for 10 000 alike, so it gains only with thousands, and the time comes out of the card that draws the
 headset's picture. [Nexus](https://github.com/dimforge/nexus) (Rust, by Rapier's authors) calls itself under heavy development and missing many features. The network ends before that: a moving body is
 19 bytes 30 times a second, so at most 1000 are sent each time (`MAX_SENT_BODIES`), and more take turns.
+
+**In a crowd, what lies still is fixed** (2027-01-02; `settling` in [`shim.c`](../web/src/world/physics/box3d/shim.c)). Box3D puts a pile to sleep and wakes it
+as a whole, so one shot at a pyramid of 10 416 blocks had all of them simulated, for as long as any of them moved. From 1000 dynamic bodies on, each body that has been still for
+a quarter of a second becomes a fixed one. It is free again when something fast is about to reach it (a stretch of its way ahead, wider the faster it
+is), when what it touched moves away, or when the page changes it or its neighbor. What is hit so pushes against the blocks behind it a little
+less than it would, and a body that is freed may report a touch a second time. A pyramid of blocks of 0.2 m, 0.05 m apart, hit by balls of 200 kg at 45 m/s, one a second, ms per step
+(Node on a cloud machine, others running beside it):
+
+| | Everything wakes | What lies still is fixed |
+|---|---|---|
+| Standing | 0 | 0 |
+| One ball of 500 kg at 60 m/s, the first second | 70 | 43 |
+| Six balls of 200 kg, each second's median | not run | 17 to 39 |
+| Six seconds after the last | 62 | 3 |
+
+After six such shots 5400 blocks had moved, 2 had nothing under them and 1 stood in another. The gap between the blocks of a row matters too: touching sideways, they cost half as much again.
 
 **A room too heavy for a frame** goes on in a thread of its own (2027-01-02), so that the picture never waits for the physics.
 Over 1.5 ms a frame on average, or 5 ms once, `box3dWatched.ts` starts a worker with the same engine, and the

@@ -11,6 +11,7 @@ export interface Native {
   room_destroy(room: Room): void;
   room_gravity(room: Room, x: number, y: number, z: number): void;
   room_floor(room: Room, on: number, halfSize: number, halfThickness: number, friction: number): void;
+  room_settle(room: Room, on: number): void;
   room_awake(room: Room): number;
   room_state(room: Room): number;
   room_flags(room: Room): number;

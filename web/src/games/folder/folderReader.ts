@@ -25,6 +25,8 @@ export interface FolderReaderOptions {
   /** The games, or what was left out, are not what they were. */
   changed: () => void;
   openStorage?: () => Promise<MinimalStorage>;
+  /** The games that come with the page (shipped.ts). */
+  shipped?: () => Promise<StoredGameFolder[]>;
   now?: () => number;
 }
 
@@ -120,12 +122,15 @@ async function readFolder(files: BridgeFiles, folder: string, before: Folder | u
   return changed || !before ? found : before;
 }
 
-export function createFolderReader({ changed, openStorage = openMinimalStorage, now = Date.now }: FolderReaderOptions): GamesFolder {
+export function createFolderReader({ changed, openStorage = openMinimalStorage, now = Date.now, shipped }: FolderReaderOptions): GamesFolder {
   let files: BridgeFiles | null = null;
   let storage: MinimalStorage | null = null;
   let folders: ReadonlyMap<string, Folder> = new Map();
   let leftOver = 0;
   let known = know(folders, leftOver);
+  let withPage: readonly ParsedGame[] = [];
+  /** Those of the page that the player has no game of their own under the same name for. */
+  const others = (): ParsedGame[] => withPage.filter(({ game }) => !known.games.has(game.name));
   let lookedAt = -Infinity;
   let looking: Promise<void> | null = null;
 
@@ -151,7 +156,13 @@ export function createFolderReader({ changed, openStorage = openMinimalStorage, 
     await kept;
   };
 
+  const startShipped = async (): Promise<void> => {
+    const all = await Promise.all(((await shipped?.()) ?? []).map(fromStorage));
+    withPage = all.flatMap(({ parsed }) => parsed ?? []);
+    if (withPage.length > 0) changed();
+  };
   const start = async (): Promise<void> => {
+    await startShipped().catch(warn('the games that come with the page could not be fetched'));
     const opened = await openStorage();
     try {
       const kept = await opened.list('games');
@@ -234,14 +245,14 @@ export function createFolderReader({ changed, openStorage = openMinimalStorage, 
 
   return {
     get games() {
-      return [...known.games.values()].map(({ game }) => game);
+      return [...[...known.games.values()].map(({ game }) => game), ...others().map(({ game }) => game)];
     },
     get problems() {
       return known.problems;
     },
     refresh,
     async open(name) {
-      const found = await current(() => known.games.get(name), `"${name}"`);
+      const found = (await current(() => known.games.get(name), `"${name}"`)) ?? others().find(({ game }) => game.name === name);
       if (!found) throw new WorldError('not_found', `there is no game "${name}" in the games folder`);
       return found.game;
     },
