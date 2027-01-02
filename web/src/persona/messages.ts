@@ -215,8 +215,10 @@ const tell = made({
   instance: wish(cut(64)),
   from: made({ id: cut(24), instance: wish(cut(64)), name: lineOf(MAX_NAME, 'A persona') }),
   text: blockOf(MAX_SAY),
-  /** It was only written, and not said aloud. */
-  quiet: wish(onlyTrue),
+  /** The conversation it is said in, which both pages keep under this id. A page from before those leaves it out. */
+  conversation: wish(cut(24)),
+  /** It is the last line of the conversation. */
+  end: wish(onlyTrue),
 });
 
 const lendCall = z.discriminatedUnion('kind', [

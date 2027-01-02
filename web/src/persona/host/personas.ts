@@ -39,7 +39,7 @@ const MAX_TOOLS = 64;
 /** Between the name of an offer and the name of its tool. */
 const SEPARATOR = '__';
 
-/** The groups the room's own tools are picked in. `help_read`, `chat_say`, `voice_set`, `persona_say` and the `room_*` tools are part of every persona. */
+/** The groups the room's own tools are picked in. `help_read`, `chat_say`, `voice_set`, `conversation_*` and the `room_*` tools are part of every persona. */
 const GROUPS: ReadonlyArray<ToolGroup & { prefixes: readonly string[] }> = [
   { id: 'world', label: 'Change the room', prefixes: ['world_', 'asset_'] },
   { id: 'rules', label: 'Rules and games', prefixes: ['rules_', 'behavior_'] },

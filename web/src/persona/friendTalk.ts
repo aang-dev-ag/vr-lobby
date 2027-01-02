@@ -16,8 +16,10 @@ export interface Speaker {
 export interface Told {
   from: Speaker;
   text: string;
-  /** It was only written, and not said aloud. */
-  quiet?: true;
+  /** The conversation it is said in (agents/host/personaTalk.ts); none from a page of before those. */
+  conversation?: string;
+  /** It is the last line of it. */
+  end?: true;
 }
 
 export interface FriendTalk {

@@ -8,8 +8,8 @@ import type { Backend } from '../store/db.ts';
 import { copyOnce, diskStore, record, valuesOfKind } from '../store/records.ts';
 import type { MinimalBridgePrefs, MinimalStorage, MinimalStores } from './contracts.ts';
 
-/** 2: `memories`. 3: `wakes`. 4: `games`. */
-const DB_VERSION = 4;
+/** 2: `memories`. 3: `wakes`. 4: `games`. 5: `talks`. */
+const DB_VERSION = 5;
 
 /** A record so that a store added to `MinimalStores` cannot be left out here. */
 const STORES: Record<keyof MinimalStores, true> = {
@@ -19,6 +19,7 @@ const STORES: Record<keyof MinimalStores, true> = {
   games: true,
   memories: true,
   wakes: true,
+  talks: true,
   pictures: true,
   approvals: true,
   sessions: true,

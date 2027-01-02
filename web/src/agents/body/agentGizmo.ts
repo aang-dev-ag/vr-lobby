@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { soundLevels } from '../../audio/soundLevels.ts';
+import type { TalkChoice } from '../talks/types.ts';
 import type { Movable, ThingOption } from '../../ui/movable.ts';
 import { PALETTE } from '../../ui/theme.ts';
 import { WORLD_BOUNDS_M, type WorldActorState } from '../../world/types.ts';
@@ -22,6 +23,8 @@ export interface AgentChoices {
   stop?(): void;
   resume?(): void;
   conversation: { open: boolean; toggle(): void };
+  /** Its conversations with other personas, each in a panel of its own. */
+  talks?: readonly TalkChoice[];
   callHere(): void;
   /** The panel the agent wrote itself. */
   panel?: { open: boolean; unread: boolean; toggle(): void };
@@ -62,6 +65,16 @@ export function agentOptions(a: AgentChoices, sound: readonly ThingOption[] = []
         ...(shared ? [{ kind: 'toggle', id: 'friend', label: 'Show your friend', value: shared.on, set: (on: boolean) => shared.set(on) } as const] : []),
       ],
     },
+    ...(a.talks?.length
+      ? [
+          {
+            kind: 'menu',
+            id: 'talks',
+            label: 'Talks with personas',
+            options: a.talks.map((t) => ({ kind: 'button', id: t.id, label: `${t.open ? 'Hide' : 'Show'} ${t.label}`, closes: true, press: () => t.toggle() }) as const),
+          } as const,
+        ]
+      : []),
     ...sound,
     { kind: 'button', id: 'away', label: 'Put away', style: 'danger', closes: true, press: () => a.putAway() },
   ];

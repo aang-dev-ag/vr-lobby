@@ -119,6 +119,18 @@ export interface StoredMemory {
   history?: Array<{ from: 'player' | 'agent'; text: string }>;
 }
 
+/** A conversation between two personas (agents/host/personaTalk.ts), keyed by its id in the `talks` store. */
+export interface StoredTalk {
+  id: string;
+  /** The names of the two, as they are called on this page. */
+  between: [string, string];
+  /** The keys of those of the two that ran on this page. */
+  convos: string[];
+  started_ms: number;
+  lines: Array<{ from: string; text: string; at_ms: number }>;
+  ended?: true;
+}
+
 /** An event that can trigger a persistent wake hook. */
 export type WakeEvent = 'page_refresh';
 
@@ -183,6 +195,7 @@ export interface MinimalStores {
   games: StoredGameFolder;
   memories: StoredMemory;
   wakes: StoredWake;
+  talks: StoredTalk;
   pictures: StoredPicture;
   approvals: StoredApproval;
   sessions: StoredSession;

@@ -57,6 +57,7 @@ import { VOICE_CHOICES_KEY } from './agents/voices/choices.ts';
 import { createVoiceTools } from './agents/voices/voiceTools.ts';
 import { roomPresence } from './world/roomPresence.ts';
 import { AgentWindows } from './agents/body/agentWindows.ts';
+import { createTalkPanels } from './agents/talks/door.ts';
 import { PanelStack } from './scene/panelStack.ts';
 import { hostedPanelSource } from './agentUi/hostedPanelSource.ts';
 import { createHostedAgentPanel } from './agentUi/hostedAgentPanel.ts';
@@ -267,7 +268,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     connected: () => session.connected,
     send: (m) => session.send(m),
     say: (text) => captions.show(text),
-    elements: () => [...roomUi.elements(), ...aiPanel.elements(), ...readers.elements(), ...personas.elements()],
+    elements: () => [...roomUi.elements(), ...aiPanel.elements(), ...readers.elements(), ...personas.elements(), ...talkPanels.elements()],
     // All made below; nothing here is reached before they are.
     scene: () => lobbyScene,
     controls: () => screenControls,
@@ -548,6 +549,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   // Personas (docs/PERSONAS.md): custom agents the two players set up together, and the approvals only the player answers.
   // Personas (docs/PERSONAS.md): custom agents the two players set up together. With them, the questions only the player answers.
   const { personas, questions } = createOwnerQuestions({ stage: lobbyScene, peer: () => link.peer, link: () => agents.link, storage: browserKeys, friendName: () => session.friendName, say: (text) => captions.show(text), recordVoice: () => voicePicker.openRecorder(), bodyOf: (convo) => agentBodies.bodyOf(convo), friendAgentSays: (body, text, named) => { if (body === undefined || !puppetView.say(body, text, performance.now(), true)) captions.onPage(named); }, threads: { list: () => agents.talkable().flatMap((t) => { const body = t.to ? agentBodies.bodyOf(t.key) : undefined; return body === undefined ? [] : [{ agent: t.key, name: t.name, body, thread: t.thread === true }]; }), say: (agent, text) => void agents.link.sendRequest(text, { to: agent }) } });
+  const talkPanels = createTalkPanels(lobbyScene);
+  cleanups.push(() => talkPanels.dispose());
   // The conversations' windows, each owned by its agent's body (agents/body/agentWindows.ts).
   const agentWindows: AgentWindows = new AgentWindows({
     scene: lobbyScene,
@@ -569,6 +572,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     },
     get personas() { return personas; },
     status: status.say,
+    talks: talkPanels.of,
     onLink: readers.openOwnLink,
     kept: { seat: () => session.localPeerId, store: browserKept(CHAT_WINDOWS_KEY) },
   });
@@ -659,14 +663,14 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     announce: { settings: () => ({ on: comfort.settings.announce === 'on', volume: Number(comfort.settings.announceVolume) / 100 }), audio: () => (voice.paused ? null : voiceEngine.audioContext), caption: (text) => captions.show(text) },
   }, () => room.apply());
   lobbyScene.screens.elements = screenLink.shared;
-  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, ...readers.panels, puppetView, ...(lobbyScene.surroundings.visible ? changes.panels() : []), ...(plugins.part?.panels() ?? []), ...(fileShare.part?.panels() ?? []), roomUi.panel, personas.panel, voicePicker.panel, keeping.panel, settings.panel], questions.question, (panel) => {
+  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, ...readers.panels, puppetView, ...(lobbyScene.surroundings.visible ? changes.panels() : []), ...(plugins.part?.panels() ?? []), ...(fileShare.part?.panels() ?? []), ...talkPanels.panels(), roomUi.panel, personas.panel, voicePicker.panel, keeping.panel, settings.panel], questions.question, (panel) => {
     if (panel !== personas.panel) personas.blur();
     if (panel !== settings.panel) settings.blur();
     if (panel !== voicePicker.panel) voicePicker.blur();
   });
   if (aiPanel.flatCanvas) element('ai-panel').replaceChildren(aiPanel.flatCanvas);
   cleanups.push(aiPanel.bindFlatPointer());
-  ownMovables = () => [...screenControls.movables(), ...roomUi.movables(), ...readers.movables(), ...personas.movables(), ...voicePicker.movables(), ...keeping.movables(), ...settings.movables(), ...(plugins.part?.movables() ?? []), ...(fileShare.part?.movables() ?? []), ...roomVoices.movables(), ...chatPanel.movables(), ...aiPanel.movables(), ...agentWindows.movables()];
+  ownMovables = () => [...screenControls.movables(), ...roomUi.movables(), ...readers.movables(), ...personas.movables(), ...voicePicker.movables(), ...keeping.movables(), ...settings.movables(), ...(plugins.part?.movables() ?? []), ...(fileShare.part?.movables() ?? []), ...talkPanels.movables(), ...roomVoices.movables(), ...chatPanel.movables(), ...aiPanel.movables(), ...agentWindows.movables()];
 
   btnAiPanel.onclick = hosted.toggle;
 
@@ -740,6 +744,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         ...roomVoices.ops,
         ...roomPuppets.bodyOps,
         ...roomUi.ops,
+        ...talkPanels.ops,
         ...rooms.ops,
       },
       onTrace: (convo, pieces, reset) => agentWindows.trace(convo, pieces, reset),
@@ -901,6 +906,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (peer) sharedChats.share();
     captions.panel.update(worldMs, aiPanel.obstacle);
     roomUi.update(dtSec);
+    talkPanels.update();
     readers.update();
     screenLink.update(worldMs);
     questions.update();

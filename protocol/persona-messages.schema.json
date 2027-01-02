@@ -1066,7 +1066,10 @@
         "text": {
           "type": "string"
         },
-        "quiet": {
+        "conversation": {
+          "type": "string"
+        },
+        "end": {
           "type": "boolean",
           "const": true
         }

@@ -25,7 +25,7 @@ const schema = (properties: Record<string, unknown>, required: string[] = []): R
 export const WAKE_TOOLS: McpToolDefinition[] = [
   {
     name: 'wake_schedule',
-    description: 'Wakes you with text after after_s seconds (repeating every every_s), or on a hook event (on: "page_refresh"; repeat: true for every one). Replaces name (lower-case letters, digits, - and _).',
+    description: 'Wakes you with text after after_s seconds (repeating every every_s), or on an event (repeat: true for every one). Replaces name (a-z, 0-9, - and _).',
     inputSchema: schema(
       {
         name: NAME,
@@ -41,12 +41,12 @@ export const WAKE_TOOLS: McpToolDefinition[] = [
   },
   {
     name: 'wake_list',
-    description: 'Your armed wake-ups and event hooks.',
+    description: 'Your armed wake-ups.',
     inputSchema: schema({}),
   },
   {
     name: 'wake_cancel',
-    description: 'Cancels one wake-up or hook, or with all: true every one.',
+    description: 'Cancels one wake-up, or with all: true every one.',
     inputSchema: schema({
       name: NAME,
       all: { type: 'boolean' },

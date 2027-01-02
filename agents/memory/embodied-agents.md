@@ -231,8 +231,12 @@ Unit tests only so far: not heard with a real voice engine, and not tried betwee
 
 ## Personas that talk to each other (2027-01-02)
 
-`persona_say` (docs/PERSONAS.md §7). Traps: a persona's message bypasses the wake hub (its 6 a minute would cut a
-conversation off) and has a limit of its own, `MAX_UNATTENDED`. The listener gets the words when the speaker begins to
-speak, so its thinking overlaps the speech; the next speaker waits for silence in `persona_visit`, which is what keeps
-them from getting ahead of their voices. It therefore relies on `roomVoices.voiceOf`. A page that draws nothing moves
-nobody, so the walk is waited for 13 s at most. `visit.ts` is loaded on demand: the entry chunk is near its 200 KiB.
+`conversation_start` and `conversation_say` (docs/PERSONAS.md §7). Why the call waits for the answer: with one turn per
+line (the first version, `persona_say`), agents wrote "I told Carl and wait for him" after every line, whatever their
+instructions and own notes said, and the page read it aloud. Traps: many agent programs give up on a tool after 60 s, so
+a call ends after `CALL_MS` and is made again. A line bypasses the wake hub (its 6 a minute would cut a conversation
+off) and has a limit of its own, `MAX_UNATTENDED`. The listener gets the words when the speaker begins to speak, so its
+thinking overlaps the speech; the next speaker waits for silence in `persona_listen`, which relies on
+`roomVoices.voiceOf`. The page on which a conversation began shows its panel to both; the other page only has it in its
+menus. A page that draws nothing moves nobody, so the walk is waited for 13 s at most. `visit.ts` and the panels are
+loaded on demand: the entry chunk is near its 200 KiB.

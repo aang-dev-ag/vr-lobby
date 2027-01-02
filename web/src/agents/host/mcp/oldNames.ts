@@ -42,6 +42,11 @@ export const OLD_TOOLS: Readonly<Record<string, Successor>> = {
   ui_screenshot: { name: 'panel_take_picture' },
   memory_delete: { name: 'memory_remove' },
   thread_watches: { name: 'thread_list' },
+  persona_say: {
+    name: 'conversation_start',
+    args: ({ to, text }) => (to === undefined ? {} : { with: to, text, walk: true }),
+    words: 'conversation_start and conversation_say',
+  },
 };
 
 const successor = (name: string): Successor | undefined => (Object.hasOwn(OLD_TOOLS, name) ? OLD_TOOLS[name] : undefined);

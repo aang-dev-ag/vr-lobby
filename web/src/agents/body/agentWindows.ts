@@ -11,6 +11,7 @@ import type { AgentLink } from '../agentLink.ts';
 import { BodyTouch } from './bodyTouch.ts';
 import { ChatWindows, type ChatWindowView } from '../chat/chatWindow.ts';
 import type { KeptStore } from '../../live/keptStore.ts';
+import type { TalkChoice } from '../talks/types.ts';
 import { onForgottenHomes } from './bodyPlaces.ts';
 
 /**
@@ -84,6 +85,8 @@ export interface AgentWindowsOptions {
     editFor(convo: string): void;
     refreshFor(convo: string): void;
   };
+  /** What the agent `convo` and other personas said to each other (agents/talks/). */
+  talks?(convo: string): readonly TalkChoice[];
   status(text: string): void;
   onLink?(href: string, label: string): void;
   /**
@@ -455,6 +458,7 @@ export class AgentWindows {
       ...(control === 'stop' ? { stop: () => this.stopAgent(key) } : {}),
       ...(control === 'resume' ? { resume: () => this.resumeAgent(key) } : {}),
       conversation: { open: shows, toggle: () => (shows ? this.windows.close(key) : this.open(key)) },
+      ...(convo !== undefined && this.o.talks ? { talks: this.o.talks(convo) } : {}),
       callHere: () => this.callBody(key),
       ...(hosted && link.hostedAgent
         ? { panel: { open: panel.visible() && this.panelOwner === key, unread: inFront && panel.unread(), toggle: () => this.togglePanel(key) } }

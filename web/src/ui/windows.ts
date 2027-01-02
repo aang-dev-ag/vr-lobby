@@ -55,9 +55,9 @@ export class UiWindows implements ScenePanel {
     private readonly videos?: VideoOptions,
     /**
      * For sets that stay with the player: their own questions, pickers and settings, with a size of their own
-     * where one is given. `approval` for a question only they may answer.
+     * where one is given. `approval` for a question only they may answer. `forBoth`: they can be shared after all.
      */
-    private readonly own?: { frame?: 'approval'; widthPx?: number; viewPx?: number; fixedHeight?: boolean; metresPerPx?: number; resizable?: 'scale' | 'reflow' | false; limits?: NonNullable<UiWindowOptions['limits']> },
+    private readonly own?: { frame?: 'approval'; widthPx?: number; viewPx?: number; fixedHeight?: boolean; metresPerPx?: number; stickToEnd?: boolean; forBoth?: true; resizable?: 'scale' | 'reflow' | false; limits?: NonNullable<UiWindowOptions['limits']> },
     private readonly onLink?: (href: string, label: string) => void,
     private readonly guestWaits?: () => boolean,
     /** The player put the window of this id down elsewhere. */
@@ -87,7 +87,7 @@ export class UiWindows implements ScenePanel {
       key: `window:${id}`,
       title: () => window.title,
       sharing: { shared: () => window.shared, set: (on) => window.share(on) },
-      private: this.own !== undefined,
+      private: this.own !== undefined && !this.own.forBoth,
       options: () => [{ kind: 'button', id: 'close', label: 'Close', style: 'danger', press: () => this.close(id, true) }],
       ...(this.onMoved ? { moved: () => this.onMoved?.(id) } : {}),
     });
