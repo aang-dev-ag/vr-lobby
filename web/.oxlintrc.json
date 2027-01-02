@@ -49,7 +49,7 @@
     {
       "files": ["src/main.ts"],
       "rules": {
-        "eslint/max-lines": ["error", { "max": 1589, "skipBlankLines": true, "skipComments": true }],
+        "eslint/max-lines": ["error", { "max": 1268, "skipBlankLines": true, "skipComments": true }],
         "eslint/complexity": ["error", { "max": 99 }]
       }
     },

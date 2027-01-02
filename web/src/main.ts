@@ -1,42 +1,24 @@
 import './style.css';
-import { Quaternion, Vector3 } from 'three';
+import { Vector3 } from 'three';
 import {
-  PoseJitterBuffer,
   SpatialTemplate,
-  avatarRegistry,
-  createNeutralFaceFrame,
-  remoteFace,
-  type AvatarRenderer,
-  type FaceDriver,
 } from './avatar/index.ts';
 import { createPlayerVoice, type VoiceHandoff } from './audio/playerVoice.ts';
 import { playEarcon } from './audio/earcon.ts';
 import {
   BUILD_ID,
-  HANDOFF_CONTRACT,
-  fetchEntryAssets,
   isHotLoading,
-  setHotLoading,
   shouldAutoUpdate,
-  waitForQuiet,
-  claimReloadFor,
-  QUIET_MS,
-  QUIET_TYPING_MS,
-  swapBody,
-  swapStylesheets,
   takeHandoff,
   watchForUpdates,
 } from './live/hotUpdate.ts';
+import { createPlayerAvatars } from './app/playerAvatars.ts';
+import { createScreenLimits } from './screen/screenLimits.ts';
+import { createTelemetryHud } from './diag/telemetryHud.ts';
+import { exposePageState } from './diag/pageState.ts';
+import { createUpdater } from './live/updater.ts';
+import { createVrButton } from './xr/vrButton.ts';
 import { useLobbyStorage } from './net/tailcatSignaling.ts';
-import {
-  AVATAR_FLAG_HAS_EYE_GAZE,
-  AVATAR_FLAG_HAS_FACE,
-  AVATAR_FLAG_HAS_HANDS,
-  AVATAR_FLAG_SPEAKING,
-  encodeEyeGazeDeg,
-  packBlinkFlags,
-  type WireHands,
-} from './protocol/packets.ts';
 import { type ControlMessage } from './protocol/controlMessages.ts';
 import { createConnection, type ConnectionHandoff, type ConnectionState } from './app/connection.ts';
 import { createLobbyDoor } from './app/lobbyDoor.ts';
@@ -49,11 +31,9 @@ import { createLocalScreenControls } from './screen/localScreenControls.ts';
 import { createLocalScreens, handedScreens, type LocalScreen } from './screen/localScreens.ts';
 import { type ScreenShareHandle } from './screen/screenCapture.ts';
 import { LobbyScene, type SceneHandoff } from './scene/lobbyScene.ts';
-import { DISPLAY_SETTINGS_KEY, displaySettingsStore, shareTierFor, type DisplaySettings } from './scene/displaySettings.ts';
-import { ShareGovernor } from './screen/shareQuality.ts';
+import { DISPLAY_SETTINGS_KEY, displaySettingsStore, type DisplaySettings } from './scene/displaySettings.ts';
 import { BACKDROPS, DEFAULT_BACKDROP_ID } from './scene/backdrops.ts';
 import { createFireworks } from './scene/fireworks/door.ts';
-import { handPoseToWire, type HandPose, type Handedness } from './xr/hands.ts';
 import { readStored, writeStored } from './storedSettings.ts';
 import { keepNetLimits } from './net/limits.ts';
 import { createSettings } from './settings/lazy.ts';
@@ -65,7 +45,7 @@ import { createScreenLink } from './screen/screenLink.ts';
 import { createTalkControl } from './world/talkControl.ts';
 import { createPersonasPage } from './world/personasPage.ts';
 import { createReaderWindows } from './world/readerWindows.ts';
-import { PERSONAL_SPACE_M, comfortStore } from './xr/comfort.ts';
+import { comfortStore } from './xr/comfort.ts';
 import type { MenuState, MenuTarget } from './xr/wristMenu.ts';
 import { menuPanel, migratePinnedViews, pressMenu, type MenuActions } from './xr/menu/wiring.ts';
 import { createPinnedPanels, panelWidth } from './screen/pinnedPanels.ts';
@@ -76,7 +56,6 @@ import { createAssetOps } from './world/assets/assetOps.ts';
 import { panelSessions } from './world/agentChat.ts';
 import { ChatShareSender } from './world/chatShare.ts';
 import { FriendChatWindows } from './world/chatWindow.ts';
-import { type PuppetSpec } from './world/actors.ts';
 import { VOICE_CHOICES_KEY } from './world/voices/choices.ts';
 import { createVoiceTools } from './world/voices/voiceTools.ts';
 import { roomPresence } from './world/roomPresence.ts';
@@ -170,18 +149,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const statusText = element<HTMLSpanElement>('status-text');
   const connDot = element<HTMLSpanElement>('conn-dot');
   const secureBanner = element<HTMLDivElement>('secure-banner');
-  const xrBanner = element<HTMLDivElement>('xr-banner');
-  const telemetryHud = element<HTMLDivElement>('telemetry-hud');
-
-  function setXrBanner(text: string | null, level: 'info' | 'warn' | 'error' = 'info'): void {
-    if (text === null) {
-      xrBanner.textContent = '';
-      xrBanner.className = 'xr-banner hidden';
-      return;
-    }
-    xrBanner.textContent = text;
-    xrBanner.className = `xr-banner ${level}`;
-  }
 
   /** A player in VR cannot see the page: the room says it to them (world/roomUi.ts, once it is there). */
   let roomNote: (text: string) => void = () => {};
@@ -213,21 +180,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const screenList = element<HTMLElement>('screen-list');
   const backdropSelect = element<HTMLSelectElement>('backdrop-select');
   const btnRecenter = element<HTMLButtonElement>('btn-recenter');
-  const btnEnterVR = element<HTMLButtonElement>('btn-enter-vr');
-  const aiDrawer = element<HTMLDivElement>('ai-drawer');
   const aiVideo = element<HTMLElement>('ai-video');
   const aiVideoList = element<HTMLElement>('ai-video-list');
-  const aiChat = element<HTMLDivElement>('ai-chat');
   const btnAiPanel = element<HTMLButtonElement>('btn-ai-panel');
   const btnAiClear = element<HTMLButtonElement>('btn-ai-clear');
   const aiTalkStatus = element<HTMLSpanElement>('ai-talk-status');
   const hud = createFlatHudGate();
   const menuSync = createMenuSyncGate();
-  const rmsMeter = element<HTMLDivElement>('rms-meter');
-  const driverLabel = element<HTMLSpanElement>('driver-label');
-  let lastRmsPct = -1;
-  let lastDriverMode = '';
-  let lastTelemetryHtml = '';
   const buildLabel = element<HTMLSpanElement>('build-label');
   const canvas = element<HTMLCanvasElement>('scene-canvas');
 
@@ -273,10 +232,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
           remoteSharing = list.length > 0;
           screenLink.show(list);
         },
-        onAvatarPacket: (packet, recvMs) => {
-          lastAvatarRxMs = recvMs;
-          remoteJitter.pushPacket(packet, recvMs);
-        },
+        onAvatarPacket: (packet, recvMs) => avatars.receive(packet, recvMs),
         onWorldOpen: () => {
           keeping.worldOpened();
           world.store.peerOpened();
@@ -312,9 +268,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     readStored(SCREENS_KEY),
     (value) => writeStored(SCREENS_KEY, value),
   );
-  let avatarSeq = handoff?.state.avatarSeq ?? 0;
-  let lastAvatarTxMs = 0;
-  let lastAvatarRxMs = 0;
   let handedOver = false;
 
   const voice = createPlayerVoice(
@@ -322,7 +275,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       session,
       kept: reloadKept,
       attach: (track) => link.peer?.attachLocalVoiceTrack(track),
-      follow: (stream, context) => faceDriver.attachAudioStream(stream, context),
+      follow: (stream, context) => avatars.follow(stream, context),
       games: () => games,
       gamesChanged: () => helper.sync(),
     },
@@ -330,20 +283,19 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   );
   const { engine: voiceEngine } = voice;
   const spatialTemplate = new SpatialTemplate();
-  const remoteJitter = new PoseJitterBuffer({ playoutDelayMs: 60, maxExtrapolateMs: 120 });
-  const faceDriver: FaceDriver = avatarRegistry.createFaceDriver();
-  const remoteAvatar: AvatarRenderer = avatarRegistry.createRenderer(undefined, {
-    displayName: session.friendName,
-    accentColor: 0xa78bfa,
-    isLocal: false,
-  });
-  const remoteHandScratch: Record<Handedness, HandPose> = {
-    left: { wristPos: [0, 0, 0], wristQuat: [0, 0, 0, 1], joints: null },
-    right: { wristPos: [0, 0, 0], wristQuat: [0, 0, 0, 1], joints: null },
-  };
-  const remoteHandsArg: { left: HandPose | null; right: HandPose | null } = { left: null, right: null };
-  const tmpMouthPos = new Vector3();
-  let latestRemoteFace = createNeutralFaceFrame(0);
+  const avatars = createPlayerAvatars(
+    {
+      session,
+      peer: () => link.peer,
+      template: spatialTemplate,
+      stage: () => lobbyScene,
+      voice: () => voice,
+      keepsSpace: () => comfort.settings.space === 'on',
+      friendHand: (side, pos, rot) => gameDesk.setRemoteHand(side, pos, rot),
+    },
+    handoff?.state.avatarSeq,
+  );
+  const vr = createVrButton({ stage: () => lobbyScene, say: (text) => setStatus(text), startSound: () => voiceEngine.ensureContext() });
 
   // --- This PC's desktop helper, and what the page needs it for ---
   const helper = createPcHelper({
@@ -433,13 +385,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       if (vis !== 'visible') talk.cancel('VR was interrupted');
     },
     onXRSessionChange: (active) => {
-      btnEnterVR.textContent = active ? 'Exit VR' : 'Enter VR';
-      btnEnterVR.classList.toggle('active', active);
-      if (active) setXrBanner(null);
-      else {
-        lastRmsPct = -1;
-        lastDriverMode = '';
-        lastTelemetryHtml = '';
+      vr.sessionChanged(active);
+      if (!active) {
+        avatars.redraw();
+        telemetryHud.redraw();
       }
       talk.cancel(active ? 'VR started' : 'VR ended');
       hud.session(active);
@@ -452,7 +401,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     },
     onXRStatus: (msg, level) => {
       setStatus(msg);
-      setXrBanner(msg, level);
+      vr.setBanner(msg, level);
     },
     ...screenLink.events,
     onScreenPlaced: (id, placement, done) => screenControls.placed(id, placement, done),
@@ -615,9 +564,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   };
   if (!showBackdrop(handoff?.state.backdrop ?? readStored(BACKDROP_KEY))) showBackdrop(DEFAULT_BACKDROP_ID);
 
-  // Shown from the friend's first pose, and only while they can be reached (`tick`).
-  remoteAvatar.object.visible = false;
-  lobbyScene.scene.add(remoteAvatar.object);
+  avatars.addTo(lobbyScene.scene);
 
   const games = createGames(
     {
@@ -703,7 +650,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     session,
     template: spatialTemplate,
     stage: lobbyScene,
-    friend: () => (remoteHeadPose !== null && link.peer?.linked === true ? { head: remoteHeadPose, hands: remoteHandsArg } : null),
+    friend: () => (avatars.friendHead !== null && link.peer?.linked === true ? { head: avatars.friendHead, hands: avatars.friendHands } : null),
     connection: () => link.watch.summary(),
     puppets: () => puppets.describeShown({ local: session.localPeerId, remote: session.remotePeerId }),
   });
@@ -802,7 +749,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       template: spatialTemplate,
       agents,
       players,
-      friendHead: () => remoteHeadPose,
+      friendHead: () => avatars.friendHead,
       personas: () => personas,
       pressed: (puppet) => agentWindows.pressBody(puppet),
       talk: () => talk,
@@ -813,7 +760,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     },
     handoff ? handoff.state.aiAgent : null,
   );
-  const { actors, bodies: agentBodies, view: actorView, voices: roomVoices, eyeContact } = puppets;
+  const { actors, bodies: agentBodies, view: actorView, voices: roomVoices } = puppets;
 
   /** The player's choice of what each of their agents speaks in, and the window it is made in (world/voices/voicePicker.ts). */
   const voicePicker = createVoiceTools({
@@ -859,7 +806,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     frontKey: agents.frontKey,
     before: handoff ? (handoff.state.aiAgent?.panel ?? null) : reloadKept.shown().panel,
     section: (callbacks) => new HostedSection(element('ai-hosted'), callbacks),
-    page: { drawer: aiDrawer, chat: aiChat, panelButton: btnAiPanel },
+    page: { drawer: drawer.element, chat: drawer.chat, panelButton: btnAiPanel },
     gone: () => handedOver,
     inVR: () => lobbyScene.inVR,
     pose: () => lobbyScene.getListenerPose(),
@@ -1064,18 +1011,15 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   listen('hashchange', (ev) => drawer.takePairingFromAddress(ev.oldURL));
 
   games.table.set(games.table.on);
-  const tmpHandPos = new Vector3();
-  const tmpHandQuat = new Quaternion();
-
   lobbyScene.setLocalSeat(session.localPeerId);
 
-  const shareGovernor = new ShareGovernor(shareTierFor(display.settings.receiveQuality), display.settings.autoReduce);
+  const screenLimits = createScreenLimits(session, display.settings);
   onDisplayChange = (s) => {
     world.media.visuals.setProfile(lobbyScene.graphics);
     world.view.setProfile(lobbyScene.graphics);
     captions.panel.setProfile(lobbyScene.graphics);
     link.peer?.setShareBitrateProfile(s.sendBitrate);
-    if (shareGovernor.setPolicy(shareTierFor(s.receiveQuality), s.autoReduce)) sendScreenLimits();
+    screenLimits.setPolicy(s);
   };
   const monitor: DiagnosticsMonitor = new DiagnosticsMonitor({
     scene: () => lobbyScene,
@@ -1105,134 +1049,28 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
   syncWristMenuState();
 
-  /** Tells the friend how much video this machine can take. */
-  function sendScreenLimits(): void {
-    const { maxPixels, maxFps } = shareGovernor.limits;
-    session.send({ type: 'screen_limits', peer_id: session.localPeerId, max_pixels: maxPixels, max_fps: maxFps });
-  }
-
-  /** Where the friend's head is drawn (room frame); null while they are not in the room. */
-  let remoteHeadPose: ReturnType<SpatialTemplate['toWorldPose']> | null = null;
-
   function tick(dtSec: number, nowMs: number): void {
-    if (shareGovernor.frame(nowMs, remoteSharing && lobbyScene.screens.remotePlaying, lobbyScene.inVR)) {
-      const { maxPixels, maxFps } = shareGovernor.limits;
-      console.info(`[vr-lobby] Shared screen: now asking for at most ${maxPixels} px at ${maxFps} fps`);
-      sendScreenLimits();
-    }
-    const localFace = faceDriver.update(dtSec * 1000, nowMs);
-    if (!lobbyScene.inVR) {
-      const rmsPct = Math.round(localFace.rms * 100);
-      if (rmsPct !== lastRmsPct) {
-        lastRmsPct = rmsPct;
-        rmsMeter.style.width = `${rmsPct}%`;
-      }
-      if (faceDriver.mode !== lastDriverMode) {
-        lastDriverMode = faceDriver.mode;
-        driverLabel.textContent = `driver: ${faceDriver.mode}`;
-      }
-    }
-
-    const remoteSeatIdx = session.isHost ? 1 : 0;
-
+    screenLimits.update(nowMs, remoteSharing && lobbyScene.screens.remotePlaying, lobbyScene.inVR);
+    const localFace = avatars.watchFace(dtSec, nowMs);
     screenLink.flushPointer(nowMs);
-
-    // Send compact binary avatar packet @ 30 Hz (33.3 ms interval). The head and hands are sent
-    // relative to our seat, in exactly the frame the local view is rendered from.
-    const { peer } = link;
-    if (peer && nowMs - lastAvatarTxMs >= 33) {
-      lastAvatarTxMs = nowMs;
-      const head = lobbyScene.getSeatLocalHead();
-      const hands = lobbyScene.getSeatLocalHands();
-      const wireHands: WireHands = {};
-      if (hands.left) wireHands.left = handPoseToWire(hands.left);
-      if (hands.right) wireHands.right = handPoseToWire(hands.right);
-      const hasHands = wireHands.left !== undefined || wireHands.right !== undefined;
-      const flags =
-        (localFace.hasFace ? AVATAR_FLAG_HAS_FACE : 0) |
-        (localFace.hasEyeGaze ? AVATAR_FLAG_HAS_EYE_GAZE : 0) |
-        (localFace.speaking && voice.on ? AVATAR_FLAG_SPEAKING : 0) |
-        (hasHands ? AVATAR_FLAG_HAS_HANDS : 0);
-      peer.sendAvatarPacket({
-        peerId: session.localPeerId,
-        flags,
-        seq: avatarSeq++ & 0xffff,
-        mediaTsMs: Math.floor(nowMs) >>> 0,
-        deltaPosMm: [
-          Math.round(head.position[0] * 1000),
-          Math.round(head.position[1] * 1000),
-          Math.round(head.position[2] * 1000),
-        ],
-        deltaRotQuat: head.quaternion,
-        eyeGaze: [encodeEyeGazeDeg(localFace.eyeGazeDeg[0]), encodeEyeGazeDeg(localFace.eyeGazeDeg[1])],
-        blinkFlags: packBlinkFlags(localFace.leftBlink, localFace.rightBlink, localFace.openness),
-        ...(localFace.hasFace ? { arkit52: localFace.arkit52 } : {}),
-        ...(hasHands ? { hands: wireHands } : {}),
-      });
-    }
+    avatars.send(nowMs);
 
     // A friend who is not in the room is not shown in it: neither their bust nor their puppets.
-    const friendLinked = link.peer?.linked === true;
+    const { peer } = link;
+    const friendLinked = peer?.linked === true;
     actors.setPeerAway(!friendLinked);
-    // Sample remote avatar pose + face + hands from jitter buffer.
-    const sampled = friendLinked ? remoteJitter.sample(performance.now()) : null;
-    // A friend whose page sends no face still has a mouth that moves, from their voice.
-    if (sampled) latestRemoteFace = remoteFace.from(sampled.face, voiceEngine, voice.friendId, dtSec);
-    // Hands freeze briefly on packet loss like the head does, and disappear once the peer is silent.
-    const handsActive = sampled !== null && performance.now() - lastAvatarRxMs < 1000;
-    for (const side of ['left', 'right'] as const) {
-      const hand = handsActive ? sampled.hands[side] : null;
-      if (!hand) {
-        remoteHandsArg[side] = null;
-        gameDesk.setRemoteHand(side, null, null);
-        continue;
-      }
-      const world = spatialTemplate.toWorldPose(remoteSeatIdx, hand.wristPos, hand.wristQuat);
-      const dst = remoteHandScratch[side];
-      dst.wristPos[0] = world.position[0];
-      dst.wristPos[1] = world.position[1];
-      dst.wristPos[2] = world.position[2];
-      dst.wristQuat[0] = world.quaternion[0];
-      dst.wristQuat[1] = world.quaternion[1];
-      dst.wristQuat[2] = world.quaternion[2];
-      dst.wristQuat[3] = world.quaternion[3];
-      dst.joints = hand.joints;
-      remoteHandsArg[side] = dst;
-      gameDesk.setRemoteHand(side, tmpHandPos.fromArray(world.position), tmpHandQuat.fromArray(world.quaternion));
-    }
-    const remotePose = spatialTemplate.toWorldPose(
-      remoteSeatIdx,
-      sampled?.posMeters ?? [0, 0, 0],
-      sampled?.rotQuat ?? [0, 0, 0, 1],
-    );
-    remoteHeadPose = sampled ? remotePose : null;
-    remoteAvatar.update(
-      {
-        pose: remotePose,
-        face: latestRemoteFace,
-        displayName: session.friendName,
-        muted: voice.friendMuted,
-        isLocal: false,
-        accentColor: 0xa78bfa,
-        hands: remoteHandsArg,
-      },
-      dtSec,
-    );
+    avatars.updateFriend(dtSec, friendLinked);
 
     // Sync HRTF voice listener + remote mouth source position every frame.
     const listener = lobbyScene.getListenerPose();
-    remoteAvatar.getMouthWorldPosition(tmpMouthPos);
-    voice.update({ listener, friendMouth: tmpMouthPos });
+    voice.update({ listener, friendMouth: avatars.friendMouth() });
     screenControls.hear();
-
-    const tooClose =
-      Math.hypot(remotePose.position[0] - listener.pos.x, remotePose.position[2] - listener.pos.z) < PERSONAL_SPACE_M;
-    remoteAvatar.object.visible = sampled !== null && !(comfort.settings.space === 'on' && tooClose);
+    avatars.showFriend(listener.pos);
 
     // A panel pulled into the room shows the same, whether or not the menu is open.
     if (menuSync.due(nowMs, lobbyScene.wristMenuSide, pinned.any)) syncWristMenuState();
 
-    games.update({ nowMs, dtSec, head: listener.pos, friendHead: remoteAvatar.object.position });
+    games.update({ nowMs, dtSec, head: listener.pos, friendHead: avatars.friend.object.position });
 
     // The clock that arriving body states are stamped with, which a headset's frame time may not be.
     const worldMs = performance.now();
@@ -1287,7 +1125,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     personas.peerArrived();
     chatShare.reset();
     keeping.peerArrived();
-    sendScreenLimits();
+    screenLimits.send();
     // Each side remembers its own last background; the host's wins when they meet.
     if (session.isHost) session.send({ type: 'backdrop_change', backdrop: lobbyScene.backdropId });
     // A friend who comes in during the show sees the rest of it, from the same moment.
@@ -1309,7 +1147,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   /** `ended`: the lobby is closed too, and not only the connection with this friend. */
   function friendLeft(ended: boolean): void {
-    remoteJitter.reset();
+    avatars.peerLeft();
     voice.peerLeft();
     remoteSharing = false;
     lobbyScene.screens.set('remote', []);
@@ -1381,65 +1219,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     setStatus('Height and seat recalibrated');
   };
 
-  btnEnterVR.onclick = async () => {
-    if (!navigator.xr) {
-      const msg = window.isSecureContext
-        ? 'WebXR is not available in this browser.'
-        : 'WebXR requires HTTPS or http://localhost:5173 (or Chrome unsafely-treat-insecure-origin-as-secure flag).';
-      setStatus(`Enter VR failed: ${msg}`);
-      setXrBanner(`Enter VR failed: ${msg}`, 'error');
-      return;
-    }
-
-    if (!lobbyScene.inVR) {
-      btnEnterVR.disabled = true;
-      btnEnterVR.textContent = 'Starting VR…';
-    }
-
-    // CRITICAL: Call enterVR() synchronously BEFORE any await so Chrome preserves user activation for requestSession().
-    const enterPromise = lobbyScene.enterVR();
-    void voiceEngine.ensureContext().catch((err) => {
-      console.warn('[vr-lobby] AudioContext resume deferred:', err);
-    });
-
-    try {
-      await enterPromise;
-    } catch (err) {
-      const detail = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
-      console.error('[vr-lobby][xr] Enter VR failed:', err);
-      setStatus(`Enter VR failed: ${detail}`);
-      setXrBanner(`Enter VR failed: ${detail}`, 'error');
-    } finally {
-      btnEnterVR.disabled = false;
-      btnEnterVR.textContent = lobbyScene.inVR ? 'Exit VR' : 'Enter VR';
-    }
-  };
-
-  // Detect WebXR availability without failing flatscreen mode (and refresh when background tabs focus).
-  async function refreshVRSupport(): Promise<void> {
-    const supported = await lobbyScene.isVRSupported();
-    if (lobbyScene.inVR || btnEnterVR.disabled) return;
-    if (supported) {
-      btnEnterVR.textContent = 'Enter VR';
-      btnEnterVR.title = '';
-      void lobbyScene.warmUpXRContext().catch((err) => {
-        console.warn('[vr-lobby][xr] Proactive XR context warmup failed:', err);
-      });
-    } else {
-      btnEnterVR.textContent = 'Enter VR (no XR)';
-      btnEnterVR.title = 'No immersive-vr runtime detected — flatscreen preview mode is active.';
-    }
-  }
-  void refreshVRSupport();
-  const onDocVisible = () => {
-    if (!document.hidden) void refreshVRSupport();
-  };
-  document.addEventListener('visibilitychange', onDocVisible);
-  cleanups.push(() => document.removeEventListener('visibilitychange', onDocVisible));
+  vr.watch();
+  cleanups.push(() => vr.dispose());
 
   // --- Live update: swap in a newer build without dropping the connection or the VR session ---
-
-  let updating = false;
 
   /** Stops this build and returns its live resources, leaving them all running. */
   function detachForHandoff(): AppHandoff {
@@ -1482,8 +1265,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     talk.dispose();
     const scene = lobbyScene.detachForHandoff();
     games.dispose();
-    faceDriver.dispose();
-    remoteAvatar.dispose();
+    avatars.dispose();
     voice.dispose();
     return {
       state: {
@@ -1491,7 +1273,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         remoteSharing,
         ...voice.handOver(),
         backdrop: lobbyScene.backdropId,
-        avatarSeq,
+        avatarSeq: avatars.handOver(),
         agentWanted,
         statusText: statusText.textContent ?? '',
         games: games.handOver(),
@@ -1521,73 +1303,22 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       link.busy ||
       screenControls.picking ||
       helper.busy ||
-      btnEnterVR.disabled ||
+      vr.starting ||
       // Ticks in the game list are not saved until they are applied.
       (!lobbyScene.inVR && games.reviewing)
     );
   }
 
-  let lastInputMs = -Infinity;
-  const noteInput = (): void => {
-    lastInputMs = performance.now();
-  };
-  for (const type of ['pointerdown', 'pointerup', 'keydown', 'wheel', 'input'] as const) {
-    window.addEventListener(type, noteInput, { capture: true, passive: true });
-    cleanups.push(() => window.removeEventListener(type, noteInput, { capture: true }));
-  }
-
-  /**
-   * Loads the published build in the background, waits for a moment when the player is not in the
-   * middle of anything, then swaps it in. Resolves false if this build is still the one running.
-   */
-  async function applyUpdate(): Promise<boolean> {
-    if (updating || handedOver) return false;
-    updating = true;
-    try {
-      const assets = await fetchEntryAssets();
-      // The same module means index.html has not caught up with version.json yet.
-      if (!assets || assets.moduleUrl === import.meta.url) return false;
-      // Fetch and validate the incoming module BEFORE tearing down the running build or XR session.
-      let nextMod: { mountApp?: (h: AppHandoff | null) => void; HANDOFF_CONTRACT?: number };
-      setHotLoading(true);
-      try {
-        nextMod = (await import(/* @vite-ignore */ assets.moduleUrl)) as typeof nextMod;
-      } finally {
-        setHotLoading(false);
-      }
-      const quiet = await waitForQuiet({
-        busy: busyForUpdate,
-        quietMs: () => !lobbyScene.inVR && document.activeElement instanceof HTMLInputElement ? QUIET_TYPING_MS : QUIET_MS,
-        cancelled: () => handedOver,
-        lastInputMs: () => lastInputMs,
-      });
-      if (!quiet) return false;
-      if (typeof nextMod.mountApp !== 'function' || nextMod.HANDOFF_CONTRACT !== HANDOFF_CONTRACT) {
-        // Only a reload can get to this build, so it waits until there is no session to lose.
-        const inUse = link.signaling !== null || localScreens.all.some((s) => !s.panel) || lobbyScene.inVR;
-        if (!inUse && claimReloadFor(assets.moduleUrl)) window.location.reload();
-        return false;
-      }
-      await swapStylesheets(assets.stylesheetUrls);
-      const nextHandoff = detachForHandoff();
-      swapBody(assets.body);
-      try {
-        nextMod.mountApp(nextHandoff);
-      } catch (err) {
-        // The old build is already stopped, so a full reload is the only way back to a working page.
-        console.error('[vr-lobby] Live update mount failed; reloading:', err);
-        window.location.reload();
-      }
-      return true;
-    } catch (err) {
-      console.warn('[vr-lobby] Update could not be loaded; trying again later:', err);
-      return false;
-    } finally {
-      updating = false;
-    }
-  }
-
-  if (shouldAutoUpdate(window.location.search)) cleanups.push(watchForUpdates(applyUpdate, captions.show));
+  const updater = createUpdater<AppHandoff>({
+    ownUrl: import.meta.url,
+    inVR: () => lobbyScene.inVR,
+    busy: busyForUpdate,
+    inUse: () => link.signaling !== null || localScreens.all.some((s) => !s.panel) || lobbyScene.inVR,
+    detach: detachForHandoff,
+    gone: () => handedOver,
+  });
+  cleanups.push(() => updater.dispose());
+  if (shouldAutoUpdate(window.location.search)) cleanups.push(watchForUpdates(updater.apply, captions.show));
 
   /** Resumes the session handed over by the previous build. */
   async function adoptHandoff(h: AppHandoff): Promise<void> {
@@ -1643,91 +1374,46 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     console.info(`[vr-lobby] Live update applied: now running build ${BUILD_ID}`);
   }
 
-  (window as unknown as { __vrLobbyDiag?: () => unknown }).__vrLobbyDiag = () => ({
-    buildId: BUILD_ID,
-    inVR: lobbyScene.inVR,
-    xrFramesRendered: lobbyScene.xrFramesRendered,
-    xrPoseFramesRendered: lobbyScene.xrPoseFramesRendered,
-    xrDiagnostics: lobbyScene.xrDiagnostics,
-    baseLayerName: lobbyScene.baseLayerName,
-    graphics: lobbyScene.graphics.id,
-    display: display.settings,
-    render: { ...lobbyScene.renderer.info.render },
-    xrRigPose: lobbyScene.xrRigPose,
-    seatLocalHead: lobbyScene.getSeatLocalHead(),
-    remoteAvatarPosition: remoteAvatar.object.position.toArray(),
-    remoteAvatarVisible: remoteAvatar.object.visible,
-    headWorld: lobbyScene.getListenerPose().pos.toArray(),
-    headForward: lobbyScene.getListenerPose().forward.toArray(),
-    localHands: lobbyScene.localHandModes,
-    remoteHands: remoteAvatar.getHandModes?.() ?? { left: 'hidden', right: 'hidden' },
-    remoteVoicePeak: voice.friendPeak(),
-    voice: voice.diagnostics(),
-    peerState: link.peer?.connectionState ?? 'none',
-    /** Where the connection with the friend stands and what happened to it (diag/link.watch.ts, diag/connectionLog.ts). */
-    connection: { ...link.watch.summary(), events: link.log.events, text: link.watch.text() },
-    agentState: agent.state,
-    controllable: [...lobbyScene.screens.controllable],
-    screenPositions: lobbyScene.screens.positions(),
-    screens: localScreens.all.map((s) => ({ id: s.id, label: s.label, ...localScreens.prefs(s.id) })),
-    backdrop: lobbyScene.backdropId, backdropBaked: lobbyScene.backdropBaked,
-    wristMenu: lobbyScene.wristMenuSide,
-    elements: [...roomUi.elements()].map((e) => ({ title: e.title, shared: e.shared, placement: e.placement(), canvas: [e.picture()?.canvas.width ?? 0, e.picture()?.canvas.height ?? 0] })),
-    role: link.role,
-    gameShelf: games.diagnostics(),
-    tools: { gameTable: games.table.on, deskVisible: gameDesk.group.visible, ...games.menuText(), ...helper.upkeep.menuText() },
-    wristMenuTarget: (target: MenuTarget) => lobbyScene.wristMenuTarget(target),
-    /** The hosted agent's panel, for finding its buttons from automated tests. */
-    aiPanel,
-    summaryBoard: changes.summaryBoard,
-    /** The desk itself, for driving grabs from automated tests. */
-    gameDesk,
-    world: {
-      entities: world.store.size,
-      /** The engine running now; `none` while the room's is loading for the first time. */
-      engine: world.runtime.engine,
-      engineState: world.engineState,
-      /** `pick`: how the talk control finds whom it is for; `nextPick` is the wrist menu's button, for automated tests. */
-      link: { state: agents.link.state, agents: agents.link.agents, list: agents.link.agentList, target: agents.target, pick: agents.pick, nextPick: personasPage.cycle },
-      chat: { messages: agents.link.chat, panel: chatPanel.visible },
-      /** Agents with a body, and the means to give the conversation that is talked to one, for automated tests. */
-      actors: { shown: actors.shown(), spawn: (spec: PuppetSpec) => actors.spawn(spec).id, bodies: Object.fromEntries(agentBodies.entries()), without: agentBodies.without, eyeContact: eyeContact.with, windows: agentWindows.diag(), menu: room.arranger.menuFor, call: () => agentWindows.callBody(agents.frontKey()) },
-      voice: { speaking: roomVoices.agentVoice.speaking, context: voiceEngine.audioContext?.state ?? null, on: roomVoices.on, friendListens: roomVoices.share.friendListens, picker: { open: voicePicker.picker.open, choices: voicePicker.picker.choices, model: voicePicker.picker.model(), actions: voicePicker.picker.actions, bridge: agents.link.voices.state } },
-      hosted: { agent: agents.link.hostedAgent, change: agents.link.agentChange, panel: aiPanel.visible, unread: hosted.news.unread },
-      video: { sources: agents.link.video.sources.map((s) => s.id), wanted: agents.link.video.wanted, shown: localScreens.all.some((s) => s.forwarded) },
-      ids: Array.from(world.store.entities(), (e) => e.id),
-      caption: captions.panel.visible,
-      assets: {
-        ...world.media.assets.summary(),
-        list: world.media.assets.list().assets,
-        shown: world.media.visuals.shown,
-        playing: world.media.sounds.playingIds,
-        transferred: world.media.assets.transferred,
-        persistent: world.cache.persistent,
-        /** On the GPU, the whole scene's. */
-        memory: { ...lobbyScene.renderer.info.memory },
-      },
-      talk: { ...talk.snapshot(), choice: puppets.talkChoice() },
-      screenshots: { ...pictures.shots },
-      rules: { sets: ruleSets.host.list(), friend: ruleSets.host.friendSets(), copies: ruleSets.host.copies() },
+  const telemetryHud = createTelemetryHud({
+    inVR: () => lobbyScene.inVR,
+    peer: () => link.peer,
+    voice,
+    watch: link.watch,
+    sample: (telemetry) => monitor.sample(telemetry),
+    second: () => {
+      if (remoteSharing) screenLimits.repeat();
     },
-    /** The world itself, for reading and driving it from automated tests. */
-    worldStore: world.store,
-    /** Its games, rule sets and gizmo, and what is kept of it, for the same (scripts/check-room-cycles.mjs). */
-    roomCheck: { games: ruleSets.saved, rules: () => ruleSets.host, arranger: room.arranger, keeping, media: () => world.media, fireworks, rooms },
-    /** Page coordinates of a cartridge (`owner:appId`) in the flatscreen view, for automated tests. */
-    cartClientXY: (key: string) => {
-      const cart = gameDesk.snapshot.find((c) => c.key === key);
-      if (!cart) return null;
-      const p = new Vector3().fromArray(cart.position).project(lobbyScene.camera);
-      const rect = canvas.getBoundingClientRect();
-      return { x: rect.left + ((p.x + 1) / 2) * rect.width, y: rect.top + ((1 - p.y) / 2) * rect.height };
-    },
-    screenLimits: shareGovernor.limits,
-    describeScreens: () => lobbyScene.screens.describe(lobbyScene.camera, canvas.getBoundingClientRect()),
-    getTelemetry: () => link.peer?.getTelemetry() ?? null,
-    diagnostics: () => monitor.view,
-    applyUpdate,
+  });
+  cleanups.push(() => telemetryHud.dispose());
+
+  exposePageState({
+    agents,
+    agentWindows,
+    avatars,
+    canvas,
+    captions,
+    changes,
+    display,
+    fireworks,
+    games,
+    helper,
+    hosted,
+    link,
+    localScreens,
+    monitor,
+    personasPage,
+    pictures,
+    puppets,
+    room,
+    roomUi,
+    ruleSets,
+    screenLimits,
+    stage: lobbyScene,
+    talk,
+    updater,
+    voice,
+    voicePicker,
+    world,
   });
 
   // The panels that stood in the room stand there again.
@@ -1753,65 +1439,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (agents.link.state === 'off') agents.sync();
   }
 
-  // Live telemetry HUD (1 Hz).
-  let limitsAge = 0;
-  const telemetryTimer = window.setInterval(async () => {
-    link.watch.poll();
-    const { peer } = link;
-    if (!peer) {
-      void monitor.sample(null);
-      if (!lobbyScene.inVR) {
-        const html = `<span>Avatar: 0/0 pps</span><span>Voice: ${voice.paused ? 'paused for game' : voice.muted ? 'muted' : 'ready'}</span><span>Video: —</span><span>RTT: —</span>`;
-        if (html !== lastTelemetryHtml) {
-          lastTelemetryHtml = html;
-          telemetryHud.innerHTML = html;
-        }
-      }
-      return;
-    }
-    // The shared window may have been resized. Limits are repeated because a friend whose page has
-    // just updated itself has forgotten them.
-    peer.refreshScreenTuning();
-    if (remoteSharing && ++limitsAge % 5 === 0) sendScreenLimits();
-    const t = await peer.getTelemetry();
-    link.watch.voicePackets(t.audioRxPackets);
-    void monitor.sample(t);
-    if (lobbyScene.inVR) return;
-    const rtt = t.rttMs !== null ? `${t.rttMs} ms` : '—';
-    const voiceStr = voice.paused
-      ? 'paused for game'
-      : voice.muted
-        ? 'muted'
-        : t.audioTxPackets > 0 || t.audioRxPackets > 0
-          ? `${t.audioCodec.replace('audio/', '')} ${t.audioTxPackets}/${t.audioRxPackets}`
-          : 'ready';
-    const vid =
-      t.videoRxFps !== null
-        ? `${t.videoCodec.replace('video/', '')} ${t.videoWidth ?? 0}x${t.videoHeight ?? 0} ${t.videoRxFps}fps ${t.videoRxKbps ?? 0}k` +
-          (t.videoDecodeMs !== null ? ` dec ${t.videoDecodeMs.toFixed(1)}ms` : '')
-        : t.videoTxKbps !== null
-          ? `tx ${t.videoTxKbps}k`
-          : '—';
-    const html =
-      `<span>Avatar: ${Math.round(t.avatarTxPps)}/${Math.round(t.avatarRxPps)} pps</span>` +
-      `<span>Voice: ${voiceStr}</span>` +
-      `<span>ICE: ${t.candidatePair}</span>` +
-      `<span>Video: ${vid}</span>` +
-      `<span>RTT: ${rtt}</span>`;
-    if (html !== lastTelemetryHtml) {
-      lastTelemetryHtml = html;
-      telemetryHud.innerHTML = html;
-    }
-  }, 1000);
-  cleanups.push(() => window.clearInterval(telemetryTimer));
-
   listen('beforeunload', () => {
     keepForReload();
     talk.stop();
     link.close();
     agent.disconnect();
-    faceDriver.dispose();
-    remoteAvatar.dispose();
+    avatars.dispose();
     voice.dispose();
     ruleSets.host.dispose();
     agents.close();
