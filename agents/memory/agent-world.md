@@ -138,7 +138,7 @@ it says otherwise, a point was read from the code.
     twice, as `modes` and as a config option, and reports a change only through the option.
   - `session/set_mode` has an empty answer. An update that follows an answer closely is handled before the answer resolves, so
     modes must be read off the stream, in order, and not from the awaited result.
-  - Which permission mode an agent runs in is the player's choice (**Permissions**), and nothing answers a question for them: the host chrome's picker and `web/src/minimalBridge/voiceCommands.ts`
+  - Which permission mode an agent runs in is the player's choice (**Permissions**), and nothing answers a question for them: the host chrome's picker and `web/src/speech/voiceCommands.ts`
     for speech ("auto mode on", "ask every time") are the only ways to it, and nothing of the agent's may become a third. Its place in the panel's header is fixed, so that a press meant for Stop or ✕ never
     lands on it.
   - OpenCode without an account offers free hosted models and takes prompts (from its `session/new` answer, 2026-12-27).

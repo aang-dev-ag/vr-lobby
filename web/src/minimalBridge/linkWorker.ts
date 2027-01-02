@@ -3,8 +3,8 @@
  * HTML into bounded Markdown with its title, without a DOM, and a file into a slice of code around its
  * line. In a worker, `onmessage` serves `ReadRequest`s.
  */
-import { fromBase64 } from './speech/bytes.ts';
-import { utf16Prefix } from './speech/spokenText.ts';
+import { fromBase64 } from './bytes.ts';
+import { utf16Prefix } from '../speech/spokenText.ts';
 
 export const MAX_BODY_CHARS = 12_000;
 const MAX_INPUT_CHARS = 1024 * 1024;

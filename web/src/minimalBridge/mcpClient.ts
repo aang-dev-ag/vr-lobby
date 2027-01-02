@@ -4,7 +4,7 @@
  */
 import { line, type ToolOffer } from '../persona/messages.ts';
 import type { MinimalTransport } from './contracts.ts';
-import { fromBase64, toBase64 } from './speech/bytes.ts';
+import { fromBase64, toBase64 } from './bytes.ts';
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_TOOLS = 64;

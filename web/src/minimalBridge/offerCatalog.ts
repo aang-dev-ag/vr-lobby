@@ -6,10 +6,10 @@
  */
 import { type AgentOffer, isEffort, type McpOffer, type Offers, type ToolOffer } from '../persona/messages.ts';
 import type { MinimalBridgePrefs, MinimalStorage, MinimalTransport, TextToSpeechPrefs } from './contracts.ts';
-import { ttsSources } from './bridgeConfigView.ts';
+import { ttsSources } from '../speech/sources.ts';
 import { createHttpMcpClient, type HttpMcpClient } from './mcpClient.ts';
-import { fromBase64 } from './speech/bytes.ts';
-import { WyomingDecoder, encodeWyoming } from './speech/wyoming.ts';
+import { fromBase64 } from './bytes.ts';
+import { WyomingDecoder, encodeWyoming } from '../speech/wyoming.ts';
 import { updatePrefs } from './storage.ts';
 import { offerId } from '../services/store.ts';
 

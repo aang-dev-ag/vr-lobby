@@ -344,10 +344,10 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 - **Not built:** drag-highlighting with word snapping in our own VR text boxes (there are none yet; on a shared screen
   a trigger drag selects and dictation replaces the selection), `IDEA-10` boards, ducking room voice,
   latency measurements, and a headset or Windows run.
-- **Scope:** `web/src/audio/`, `web/src/world/`, `web/src/scene/`, `web/src/minimalBridge/speech/`, `IDEA-01`, `IDEA-10`
+- **Scope:** `web/src/audio/`, `web/src/world/`, `web/src/scene/`, `web/src/speech/`, `IDEA-01`, `IDEA-10`
 - **Proposed Goal:** Evolve Speech-to-Text (STT) from an agent-only voice prompt channel into a **universal, intuitive VR dictation and voice-editing input method** that targets whatever surface the player is aiming at or has focused — AI agents, shared desktops (`IDEA-01`), interactive VR HTML boards (`IDEA-10`), and in-VR text fields — supporting pointer-to-dictate insertion, an **Edit Mode** where drag-highlighting a span lets speech replace only that selection, and quick **Clear / Delete** (plus Undo) controls.
 - **Current State & Links:**
-  - Earlier, [clipRecorder.ts](../web/src/audio/clipRecorder.ts) + [clip.ts](../web/src/audio/clip.ts) captured 16 kHz mono WAV clips (≤ 30 s) forwarded to the retired Node bridge's `transcribe.js` (now replaced by the page's [sttClient.ts](../web/src/minimalBridge/speech/sttClient.ts) and its backends).
+  - Earlier, [clipRecorder.ts](../web/src/audio/clipRecorder.ts) + [clip.ts](../web/src/audio/clip.ts) captured 16 kHz mono WAV clips (≤ 30 s) forwarded to the retired Node bridge's `transcribe.js` (now replaced by the page's [sttClient.ts](../web/src/speech/sttClient.ts) and its backends).
   - Per [REQUIREMENTS.md](../REQUIREMENTS.md) §3.5, speech stays live in room voice chat unless the player is muted.
 - **Research Notes & Constraints:**
   - **Decouple transcription from agent routing:** Add a pure `transcribe` RPC on the bridge (`/page` `transcribe` op returning `{ text }` directly without creating an agent prompt) so any VR surface can consume STT; benchmark fast local STT models (e.g., FluidAudio / `whisper.cpp` / Moonshine) so short 1–5 word edit replacements finish in `< 500 ms`.
@@ -710,7 +710,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   - **Versioning** ([rule](../protocol/README.md#versioning)): new peer messages need the N-1 case handled (an old friend is never offered). A new request field needs the bridge to say it understands it: the current one ignores unknown fields, so it would take a friend's words as its owner's.
   - **Hosted and MCP agents differ.** A hosted agent gets the request at once or after its turn. An agent that connected by itself gets it only when it calls `chat_next`, and its `chat_say` does not say whom it answers.
   - **Permission prompts** of a hosted agent appear only to its owner, so a friend's task can stall until the owner answers. A permission mode that asks less, chosen for the friend too, avoids that for what the mode covers.
-  - **Spoken lobby commands:** a spoken request that is wholly a command (such as for the conversations) was carried out by the earlier bridge itself; the page now has [voiceCommands.ts](../web/src/minimalBridge/voiceCommands.ts). Decide whether a friend's words count.
+  - **Spoken lobby commands:** a spoken request that is wholly a command (such as for the conversations) was carried out by the earlier bridge itself; the page now has [voiceCommands.ts](../web/src/speech/voiceCommands.ts). Decide whether a friend's words count.
   - **Overlaps:** `IDEA-26` (the friend seeing what an agent is doing) and `IDEA-27` (shared control of its voice).
 - **Probes & Planning Questions:**
   1. How does a player choose the friend's agent: point at its body and hold the talk control, the `To:` control, its shared chat window, or all three?
@@ -940,10 +940,10 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 
 - **Priority:** `TBD`
 - **Status:** `Idea`
-- **Scope:** `web/src/audio/`, `web/src/world/`, `web/src/minimalBridge/speech/`, maybe `protocol/`
+- **Scope:** `web/src/audio/`, `web/src/world/`, `web/src/speech/`, maybe `protocol/`
 - **Proposed Goal:** While talking or dictating in VR, take back or change what was said with a spoken command, for example "scratch that" or "remove the sentence about the table", instead of starting over.
 - **Current State & Links:**
-  - **Not supported natively by the current API.** The page can use FluidVoice's local API through the bridge (`openai-batch`, [sttBackends.ts](../web/src/minimalBridge/speech/sttBackends.ts)), which only turns audio into text, with filler-word removal and the user's dictionary.
+  - **Not supported natively by the current API.** The page can use FluidVoice's local API through the bridge (`openai-batch`, [sttBackends.ts](../web/src/speech/sttBackends.ts)), which only turns audio into text, with filler-word removal and the user's dictionary.
   - FluidVoice's own Edit Mode (select text in a Mac app, press a shortcut, speak an instruction) has no route in that API, and does not run its AI cleanup model on uploads either (FluidVoice source read 2026-12-29).
 - **Research Notes & Constraints:**
   - It has to be built on our side: recognise the command, then edit the text that has not been sent yet.

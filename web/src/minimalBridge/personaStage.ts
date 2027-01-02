@@ -11,8 +11,8 @@ import type { MinimalBridgePrefs, MinimalTransport } from './contracts.ts';
 import { offerId, type OfferCatalog } from './offerCatalog.ts';
 export { offerId };
 import type { PersonaLender, PersonaStage } from './personas.ts';
-import type { SpeechDsp } from './speech/dsp.ts';
-import { synthesize } from './speech/ttsClient.ts';
+import type { SpeechDsp } from '../speech/dsp.ts';
+import { synthesize } from '../speech/ttsClient.ts';
 
 export interface PersonaStageOptions {
   acp: MinimalAcpHost;

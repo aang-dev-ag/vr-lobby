@@ -437,7 +437,7 @@ workspace, because agents that connect by themselves have none.
 
 **A voice comes from the body.** With a voice engine among the bridge's endpoints ([minimal-bridge/README.md](../minimal-bridge/README.md#voices-that-run-only-while-they-are-used)),
 what an agent says is turned into sound by it and played by the page from the head of that agent's body, so that the
-player hears where it stands and turns to it ([`ttsClient.ts`](../web/src/minimalBridge/speech/ttsClient.ts),
+player hears where it stands and turns to it ([`ttsClient.ts`](../web/src/speech/ttsClient.ts),
 [`agentVoice.ts`](../web/src/world/agentVoice.ts)).
 The lobby has no voice of its own, as it has no speech recognition of its own: the player names the program or the
 server. Every agent has a body since step 5, so every voice has a place; only one that went without a body (§3a,
@@ -521,7 +521,7 @@ cancellation is relied on for that.
 
 There is no `puppet_voice`: a voice is a persona's or the player's ([AGENT-LAYERS.md](AGENT-LAYERS.md)), and an agent
 may choose its own with `voice_set` for as long as the page lasts
-([`agentVoices.ts`](../web/src/minimalBridge/speech/agentVoices.ts)). The legacy bridge, removed on 2026-12-30, gave a
+([`agentVoices.ts`](../web/src/minimalBridge/agentVoices.ts)). The legacy bridge, removed on 2026-12-30, gave a
 puppet a voice of its own (`puppet_voice`).
 
 **The player chose it too** (2026-12-29, with the legacy bridge; with the Minimal Bridge the window has no voices to
@@ -628,7 +628,7 @@ API when a second game wants one.
 | The view `puppet` | [`web/src/scene/sceneCapture.ts`](../web/src/scene/sceneCapture.ts) |
 | Messages | `WorldMsgActor` in [`web/src/world/wire/messages.ts`](../web/src/world/wire/messages.ts) and [`protocol/world-messages.schema.json`](../protocol/world-messages.schema.json) |
 | Wake-ups | `wakeAgent` in `web/src/main.ts`, `sendWake` in [`agentLink.ts`](../web/src/world/agentLink.ts) and [`adapter.ts`](../web/src/minimalBridge/adapter.ts), [`wakeHub.ts`](../web/src/minimalBridge/wakeHub.ts) |
-| Voice | [`speech/`](../web/src/minimalBridge/speech/ttsClient.ts) in the page's bridge client; [`agentVoice.ts`](../web/src/world/agentVoice.ts), [`voiceShare.ts`](../web/src/world/voiceShare.ts) for the friend, and `speakOp` and `setVoices` in `web/src/main.ts`; the `Voices` button in [`wristMenu.ts`](../web/src/xr/wristMenu.ts) |
+| Voice | [`speech/`](../web/src/speech/ttsClient.ts) in the page's bridge client; [`agentVoice.ts`](../web/src/world/agentVoice.ts), [`voiceShare.ts`](../web/src/world/voiceShare.ts) for the friend, and `speakOp` and `setVoices` in `web/src/main.ts`; the `Voices` button in [`wristMenu.ts`](../web/src/xr/wristMenu.ts) |
 | Senses | [`senses.ts`](../web/src/world/senses.ts), `sensePuppet` in `web/src/main.ts` |
 | Behaviors | [`behaviors.ts`](../web/src/minimalBridge/mcp/behaviors.ts) and the `behavior_*` tools in [`tools.ts`](../web/src/minimalBridge/mcp/tools.ts); built-in ones in [`builtInBehaviors.ts`](../web/src/minimalBridge/mcp/builtInBehaviors.ts), run by `web/src/world/examples.test.ts` |
 | Script calls | `PUPPET_OPS` in [`scriptSet.ts`](../web/src/world/rules/scriptSet.ts), `world.puppet` in [`workerShim.js`](../web/src/world/rules/workerShim.js) |

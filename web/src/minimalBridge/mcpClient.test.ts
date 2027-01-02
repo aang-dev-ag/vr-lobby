@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createHttpMcpClient } from './mcpClient.ts';
-import { toBase64 } from './speech/bytes.ts';
+import { toBase64 } from './bytes.ts';
 
 const enc = (obj: unknown): string => toBase64(new TextEncoder().encode(JSON.stringify(obj)));
 

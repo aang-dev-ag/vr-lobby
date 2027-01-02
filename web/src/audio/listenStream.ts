@@ -1,6 +1,6 @@
 /**
  * Speech written down while it is spoken: the recording, sent to a speech
- * server through a socket its caller opens (`minimalBridge/speech/sttClient.ts`).
+ * server through a socket its caller opens (`speech/sttClient.ts`).
  *
  * The recording is kept here until the bridge has written all of it down. When the link drops, or
  * the bridge reports a failure, all of it is sent again on a new connection, so nothing that was

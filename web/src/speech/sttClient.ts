@@ -2,10 +2,10 @@
  * The speech of the Minimal Bridge: the page's own `ListenStream`, whose socket is here and not at
  * a bridge, and the voices (ttsClient.ts).
  */
-import { ListenStream, type ListenSocket } from '../../audio/listenStream.ts';
-import type { ListenEvent } from '../../world/linkFrames.ts';
-import type { Manifest } from '../wire.ts';
-import type { MinimalBridgePrefs, MinimalTransport, SpeechCallbacks, SpeechHost, SpeechToTextPrefs } from '../contracts.ts';
+import { ListenStream, type ListenSocket } from '../audio/listenStream.ts';
+import type { ListenEvent } from '../world/linkFrames.ts';
+import type { Manifest } from '../minimalBridge/wire.ts';
+import type { MinimalBridgePrefs, MinimalTransport, SpeechCallbacks, SpeechHost, SpeechToTextPrefs } from '../minimalBridge/contracts.ts';
 import { createSpeechDsp, type SpeechDsp } from './dsp.ts';
 import { STT_TIMING, SttError, transcribe, type SttTiming } from './sttBackends.ts';
 import { createSpeaker } from './ttsClient.ts';

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { MinimalBridgePrefs } from '../contracts.ts';
-import { offerId } from '../personaStage.ts';
+import type { MinimalBridgePrefs } from './contracts.ts';
+import { offerId } from './personaStage.ts';
 import { createAgentVoices, type AgentVoicesOptions } from './agentVoices.ts';
 
 const agent = { id: 'a1', name: 'Guppi' };

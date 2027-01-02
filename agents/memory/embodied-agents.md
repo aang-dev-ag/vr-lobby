@@ -110,7 +110,7 @@ the code unless it says otherwise.
   message of the friend's needs the same thought.
 - **A muted page is sent no voice**: `world_voice_hears` gates `world_voice`. Keep that when touching
   `voiceShare.ts`: it is the listener's own switch, and saves sending what is not played.
-- **An agent's voice of its own is the page's** (`web/src/minimalBridge/speech/agentVoices.ts`, tool
+- **An agent's voice of its own is the page's** (`web/src/minimalBridge/agentVoices.ts`, tool
   `voice_set`): it is the agent's alone, changes no persona and lasts as long as the page. The legacy bridge's
   `puppet_voice` went with it (2026-12-30).
 - **The Voices window (2026-12-29)**: `web/src/world/voices/` (`voicePicker.ts` is the door in the main bundle,
@@ -137,7 +137,7 @@ the code unless it says otherwise.
 - **What was heard** (2026-12-28, the legacy Rust bridge): real sound from wyoming-piper, Kokoro-FastAPI and macOS `say`
   reached a stand-in page, directly and through an endpoint on the same computer. Nobody has listened to it in the
   lobby: where it seems to come from in a headset is untried. The Windows System.Speech recipe has not been run.
-- **Traps of the engines:** Kokoro-FastAPI streams WAVs with a length of 0xFFFFFFFF (`web/src/minimalBridge/speech/ttsClient.ts` has to cope with it; `ttsClient.test.ts`);
+- **Traps of the engines:** Kokoro-FastAPI streams WAVs with a length of 0xFFFFFFFF (`web/src/speech/ttsClient.ts` has to cope with it; `ttsClient.test.ts`);
   `say` needs `--data-format` to write a WAV and speaks an unknown voice in the system's voice with no error; where
   no wyoming-piper release fits the Python (3.15), pip installs an old one that does not start (2026-12-28).
 - **Speeds of things exist only in `senses.ts`**: entities carry none, in the store or in a script's copy. Senses keep

@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { PageOps } from '../../world/agentLink.ts';
-import type { TextToSpeechPrefs } from '../contracts.ts';
-import { fromBase64, toBase64, wrapWav } from './bytes.ts';
+import type { PageOps } from '../world/agentLink.ts';
+import type { TextToSpeechPrefs } from '../minimalBridge/contracts.ts';
+import { fromBase64, toBase64, wrapWav } from '../minimalBridge/bytes.ts';
 import { createSpeechDsp } from './dsp.ts';
-import { fakeTransport, prefs } from './fakeTransport.testhelper.ts';
+import { fakeTransport, prefs } from '../minimalBridge/fakeTransport.testhelper.ts';
 import { checkedSound, createSpeaker, NO_VOICE, type SpeakerOptions } from './ttsClient.ts';
 import { WyomingDecoder, encodeWyoming } from './wyoming.ts';
 
