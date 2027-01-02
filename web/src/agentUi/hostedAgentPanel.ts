@@ -5,7 +5,7 @@
  * the link, the page and the room (protocol/agent-ui.md).
  */
 import { Vector3 } from 'three';
-import type { AgentLink, AgentReply, UiFrame } from '../world/agentLink.ts';
+import type { AgentLink, AgentLinkOptions } from '../world/agentLink.ts';
 import { AgentPanel, type PanelPlace } from './agentPanel.ts';
 import type { HostedSection, HostedSectionCallbacks } from './hostedSection.ts';
 import { LiveReply, PanelNews, askKey, canRestart, type PermissionWish } from './hostedView.ts';
@@ -61,7 +61,7 @@ export interface HostedAgentPanelOptions {
   keptShared: () => boolean;
   toggleKeptShare: () => void;
   /** The conversations' windows, which follow the agent and the panel. */
-  windows: { panelClosed(): void; hostedAgent(agent: HostedAgent | null): void };
+  windows: { panelClosed(): void; hostedAgent(agent: HostedAgent | null): void; thought(text: string): void };
   /** The agents and the conversations as the drawer lists them. */
   renderAgent: () => void;
   renderSessions: () => void;
@@ -79,12 +79,8 @@ export interface HostedAgentPanel {
   sync(): void;
   /** Draws the agent's part of the drawer again. */
   render(): void;
-  /** The bridge has news of the agent. */
-  readonly agentChanged: () => void;
-  /** A piece of what it is saying right now, for the drawer. */
-  said(reply: AgentReply): void;
-  /** Its panel, or news of it, from the bridge. */
-  readonly ui: (frame: UiFrame) => void;
+  /** What the link tells of the agent: how it is, what it is saying right now, and its panel. */
+  readonly answers: Required<Pick<AgentLinkOptions, 'onProviders' | 'onHostedAgent' | 'onAgentReply' | 'onAgentChange' | 'onUi'>>;
   /** The question that waits is to come in front of the player once they are in VR. */
   askInVR(): void;
   /** Once a frame: brings that question up as soon as the player is `settled` in VR. */
@@ -255,15 +251,27 @@ export function createHostedAgentPanel(options: HostedAgentPanelOptions): Hosted
     setDrawer: setAiDrawer,
     sync: syncAiPanel,
     render: renderAiHosted,
-    agentChanged: onAiHostedAgent,
-    said(reply) {
-      if (aiReply.add(reply) && !options.gone()) aiHostedSection.renderReply(aiReply);
-    },
-    ui(frame) {
-      aiPanel.model.applyUi(frame);
-      // A bridge that went away takes its panel with it, which is not news.
-      if ('panel' in frame && link().state === 'connected') aiPanelNews.arrived(frame.panel, aiPanelSeen());
-      if ('panel' in frame && aiPanelBefore && link().hostedAgent) openAiPanel(aiPanelBefore);
+    answers: {
+      onProviders: (providers) => {
+        aiPanel.model.setProviders(providers);
+        renderAiHosted();
+      },
+      onHostedAgent: onAiHostedAgent,
+      onAgentReply: (reply) => {
+        aiPanel.model.agentReply(reply);
+        if (reply.thought) options.windows.thought(reply.text);
+        if (aiReply.add(reply) && !options.gone()) aiHostedSection.renderReply(aiReply);
+      },
+      onAgentChange: (change) => {
+        aiPanel.model.setChange(change);
+        renderAiHosted();
+      },
+      onUi: (frame) => {
+        aiPanel.model.applyUi(frame);
+        // A bridge that went away takes its panel with it, which is not news.
+        if ('panel' in frame && link().state === 'connected') aiPanelNews.arrived(frame.panel, aiPanelSeen());
+        if ('panel' in frame && aiPanelBefore && link().hostedAgent) openAiPanel(aiPanelBefore);
+      },
     },
     askInVR() {
       aiAskToShow = askKey(link().hostedAgent);

@@ -38,7 +38,7 @@ function setup(before: PanelPlace | null = null) {
   };
   const section = { render: vi.fn(), renderReply: vi.fn(), answered: vi.fn(), shown: vi.fn() };
   const room = { inVR: false, gone: false, shared: false, pulled: true };
-  const calls = { moved: vi.fn(), pull: vi.fn(() => room.pulled), toggleKeptShare: vi.fn(), panelClosed: vi.fn(), hostedAgent: vi.fn(), renderAgent: vi.fn(), renderSessions: vi.fn() };
+  const calls = { moved: vi.fn(), pull: vi.fn(() => room.pulled), toggleKeptShare: vi.fn(), panelClosed: vi.fn(), hostedAgent: vi.fn(), thought: vi.fn(), renderAgent: vi.fn(), renderSessions: vi.fn() };
   let pressed!: HostedSectionCallbacks;
   const hosted = createHostedAgentPanel({
     link: () => link,
@@ -56,13 +56,13 @@ function setup(before: PanelPlace | null = null) {
     pull: calls.pull,
     keptShared: () => room.shared,
     toggleKeptShare: calls.toggleKeptShare,
-    windows: { panelClosed: calls.panelClosed, hostedAgent: calls.hostedAgent },
+    windows: { panelClosed: calls.panelClosed, hostedAgent: calls.hostedAgent, thought: calls.thought },
     renderAgent: calls.renderAgent,
     renderSessions: calls.renderSessions,
   });
   const agentIs = (agent: HostedAgent | null): void => {
     link.hostedAgent = agent;
-    hosted.agentChanged();
+    hosted.answers.onHostedAgent(agent);
   };
   return { hosted, link, page, section, room, calls, pressed, agentIs, drawerOpen: () => !classes.has('hidden') };
 }
@@ -161,17 +161,17 @@ describe('the hosted agent\'s panel and its part of the drawer', () => {
   it('stands where it was before a reload as soon as the bridge sends the panel, and only then', () => {
     const place: PanelPlace = { head: [1, 1.5, 2], forward: [0, 0, -1] };
     const h = setup(place);
-    h.hosted.ui({ revision: 1, state: COUNTER_STATE });
+    h.hosted.answers.onUi({ revision: 1, state: COUNTER_STATE });
     expect(h.hosted.panel.visible).toBe(false);
-    h.hosted.ui({ revision: 1, panel: COUNTER_PANEL, state: COUNTER_STATE });
+    h.hosted.answers.onUi({ revision: 1, panel: COUNTER_PANEL, state: COUNTER_STATE });
     // Not without its agent.
     expect(h.hosted.panel.visible).toBe(false);
     h.agentIs(RUNNING);
-    h.hosted.ui({ revision: 2, panel: COUNTER_PANEL, state: COUNTER_STATE });
+    h.hosted.answers.onUi({ revision: 2, panel: COUNTER_PANEL, state: COUNTER_STATE });
     expect(h.hosted.panel.place).toEqual(place);
     // Closed by the player, the next panel does not open it again.
     h.hosted.close();
-    h.hosted.ui({ revision: 3, panel: COUNTER_PANEL, state: COUNTER_STATE });
+    h.hosted.answers.onUi({ revision: 3, panel: COUNTER_PANEL, state: COUNTER_STATE });
     expect(h.hosted.panel.visible).toBe(false);
     expect(h.calls.panelClosed).toHaveBeenCalledTimes(1);
   });
@@ -179,9 +179,9 @@ describe('the hosted agent\'s panel and its part of the drawer', () => {
   it('marks a changed panel as news until the player has it before them', () => {
     const h = setup();
     h.agentIs(RUNNING);
-    h.hosted.ui({ revision: 1, panel: COUNTER_PANEL, state: {} });
+    h.hosted.answers.onUi({ revision: 1, panel: COUNTER_PANEL, state: {} });
     expect(h.hosted.news.unread).toBe(false);
-    h.hosted.ui({ revision: 2, panel: { ...COUNTER_PANEL, title: 'Another' }, state: {} });
+    h.hosted.answers.onUi({ revision: 2, panel: { ...COUNTER_PANEL, title: 'Another' }, state: {} });
     expect(h.hosted.news.unread).toBe(true);
     h.hosted.toggle();
     expect(h.hosted.news.unread).toBe(false);
@@ -204,13 +204,13 @@ describe('the hosted agent\'s panel and its part of the drawer', () => {
 
   it('shows what it is saying in the drawer, not on a page that was handed over', () => {
     const h = setup();
-    h.hosted.said({ turn: 1, text: 'Hello', done: false });
+    h.hosted.answers.onAgentReply({ turn: 1, text: 'Hello', done: false });
     expect(h.section.renderReply).toHaveBeenCalledTimes(1);
     // Nothing new to show.
-    h.hosted.said({ turn: 1, text: '', done: false });
+    h.hosted.answers.onAgentReply({ turn: 1, text: '', done: false });
     expect(h.section.renderReply).toHaveBeenCalledTimes(1);
     h.room.gone = true;
-    h.hosted.said({ turn: 1, text: ' there', done: false });
+    h.hosted.answers.onAgentReply({ turn: 1, text: ' there', done: false });
     h.hosted.render();
     expect(h.section.renderReply).toHaveBeenCalledTimes(1);
     expect(h.section.render).not.toHaveBeenCalled();

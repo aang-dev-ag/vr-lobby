@@ -1,5 +1,4 @@
 import './style.css';
-import { Vector3 } from 'three';
 import {
   SpatialTemplate,
 } from './avatar/index.ts';
@@ -13,6 +12,10 @@ import {
   watchForUpdates,
 } from './live/hotUpdate.ts';
 import { createPlayerAvatars } from './app/playerAvatars.ts';
+import { createStatusLine } from './app/statusLine.ts';
+import { createWristPanels } from './app/wristPanels.ts';
+import { createBackdropChoice } from './scene/backdropChoice.ts';
+import { createSharedChats } from './world/sharedChats.ts';
 import { createScreenLimits } from './screen/screenLimits.ts';
 import { createTelemetryHud } from './diag/telemetryHud.ts';
 import { exposePageState } from './diag/pageState.ts';
@@ -25,14 +28,13 @@ import { createLobbyDoor } from './app/lobbyDoor.ts';
 import { createGames, type GamesHandoff } from './games/games.ts';
 import { createPcHelper } from './screen/pcHelper.ts';
 import { element } from './ui/dom.ts';
-import { createFlatHudGate, createMenuSyncGate } from './ui/flatHudGate.ts';
+import { createFlatHudGate } from './ui/flatHudGate.ts';
 import { knowPlayers, peerOfSide } from './ui/guest.ts';
 import { createLocalScreenControls } from './screen/localScreenControls.ts';
 import { createLocalScreens, handedScreens, type LocalScreen } from './screen/localScreens.ts';
 import { type ScreenShareHandle } from './screen/screenCapture.ts';
 import { LobbyScene, type SceneHandoff } from './scene/lobbyScene.ts';
 import { DISPLAY_SETTINGS_KEY, displaySettingsStore, type DisplaySettings } from './scene/displaySettings.ts';
-import { BACKDROPS, DEFAULT_BACKDROP_ID } from './scene/backdrops.ts';
 import { createFireworks } from './scene/fireworks/door.ts';
 import { readStored, writeStored } from './storedSettings.ts';
 import { keepNetLimits } from './net/limits.ts';
@@ -46,16 +48,10 @@ import { createTalkControl } from './world/talkControl.ts';
 import { createPersonasPage } from './world/personasPage.ts';
 import { createReaderWindows } from './world/readerWindows.ts';
 import { comfortStore } from './xr/comfort.ts';
-import type { MenuState, MenuTarget } from './xr/wristMenu.ts';
-import { menuPanel, migratePinnedViews, pressMenu, type MenuActions } from './xr/menu/wiring.ts';
-import { createPinnedPanels, panelWidth } from './screen/pinnedPanels.ts';
-import { facing as facingHead } from './screen/layout.ts';
 import type { Movable } from './ui/movable.ts';
 import { createRequestPicture, pictureActions } from './world/requestPicture.ts';
 import { createAssetOps } from './world/assets/assetOps.ts';
 import { panelSessions } from './world/agentChat.ts';
-import { ChatShareSender } from './world/chatShare.ts';
-import { FriendChatWindows } from './world/chatWindow.ts';
 import { VOICE_CHOICES_KEY } from './world/voices/choices.ts';
 import { createVoiceTools } from './world/voices/voiceTools.ts';
 import { roomPresence } from './world/roomPresence.ts';
@@ -130,9 +126,6 @@ export interface AppHandoff extends ConnectionHandoff {
 
 const FORWARDED_MOUSE_KEY = 'vr-lobby.forwardedMouse';
 const SCREENS_KEY = 'vr-lobby.screens';
-/** The panels that stood in the room (screen/pinnedPanels.ts). */
-const PINNED_KEY = 'vr-lobby.pinnedPanels';
-const BACKDROP_KEY = 'vr-lobby.backdrop';
 /** What the wrist menu's Settings page changes (xr/comfort.ts). */
 const COMFORT_KEY = 'vr-lobby.comfort';
 
@@ -146,39 +139,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     cleanups.push(() => window.removeEventListener(type, fn));
   }
 
-  const statusText = element<HTMLSpanElement>('status-text');
-  const connDot = element<HTMLSpanElement>('conn-dot');
-  const secureBanner = element<HTMLDivElement>('secure-banner');
-
-  /** A player in VR cannot see the page: the room says it to them (world/roomUi.ts, once it is there). */
-  let roomNote: (text: string) => void = () => {};
-
-  function setStatus(text: string, state?: 'idle' | 'connecting' | 'connected'): void {
-    statusText.textContent = text;
-    roomNote(text);
-    if (state === 'connected') connDot.className = 'dot connected';
-    else if (state === 'connecting') connDot.className = 'dot connecting';
-    else if (state === 'idle') connDot.className = 'dot';
-  }
-
-  listen('error', (ev) => {
-    setStatus(`Error: ${ev.message || 'unknown runtime error'}`, 'idle');
-  });
-  listen('unhandledrejection', (ev) => {
-    const reason = ev.reason instanceof Error ? ev.reason.message : String(ev.reason);
-    setStatus(`Error: ${reason}`, 'idle');
-  });
-
-  if (!window.isSecureContext) {
-    secureBanner.textContent =
-      `Insecure HTTP origin (${window.location.origin}) — Chrome disables WebXR, mic, and screen sharing. ` +
-      `Use HTTPS, http://localhost:5173 (SSH port-forward), or add this origin in chrome://flags/#unsafely-treat-insecure-origin-as-secure.`;
-    secureBanner.classList.remove('hidden');
-  }
+  const status = createStatusLine();
+  cleanups.push(() => status.dispose());
 
   const btnShare = element<HTMLButtonElement>('btn-share');
   const screenList = element<HTMLElement>('screen-list');
-  const backdropSelect = element<HTMLSelectElement>('backdrop-select');
   const btnRecenter = element<HTMLButtonElement>('btn-recenter');
   const aiVideo = element<HTMLElement>('ai-video');
   const aiVideoList = element<HTMLElement>('ai-video-list');
@@ -186,7 +151,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const btnAiClear = element<HTMLButtonElement>('btn-ai-clear');
   const aiTalkStatus = element<HTMLSpanElement>('ai-talk-status');
   const hud = createFlatHudGate();
-  const menuSync = createMenuSyncGate();
   const buildLabel = element<HTMLSpanElement>('build-label');
   const canvas = element<HTMLCanvasElement>('scene-canvas');
 
@@ -195,13 +159,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const door = createLobbyDoor({
     fresh: handoff === null,
     link: () => link,
-    say: setStatus,
+    say: status.say,
     renamed: () => gameDesk.setNames(session.localName, session.friendName),
   });
   cleanups.push(() => door.dispose());
   const link = createConnection(
     {
-      say: setStatus,
+      say: status.say,
       typedName: door.typedName,
       firstName: door.storedName || 'Player',
       peerOptions: () => ({ iceServers: door.iceServers(), shareBitrate: display.settings.sendBitrate }),
@@ -295,13 +259,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     },
     handoff?.state.avatarSeq,
   );
-  const vr = createVrButton({ stage: () => lobbyScene, say: (text) => setStatus(text), startSound: () => voiceEngine.ensureContext() });
+  const vr = createVrButton({ stage: () => lobbyScene, say: status.say, startSound: () => voiceEngine.ensureContext() });
 
   // --- This PC's desktop helper, and what the page needs it for ---
   const helper = createPcHelper({
     fresh: handoff === null,
     hud,
-    say: (text) => setStatus(text),
+    say: status.say,
     sharing: () => localScreens.all.some((s) => !s.forwarded && !s.panel),
     shelf: () => games.wanted,
     gameTalks: () => voice.gameTalks,
@@ -367,7 +331,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     panelOptions: (id) => settings.panelOptions(id),
     helperConnects: () => helper.connects,
     syncHelper: helper.sync,
-    status: (text) => setStatus(text),
+    status: status.say,
     sink: screenSink,
     // A forwarded screen of the build before this one is asked for again.
     resume: handed.flatMap((s) => (s.sourceId === undefined ? [] : [s.sourceId])),
@@ -380,7 +344,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     onFrame: (dtSec, nowMs) => tick(dtSec, nowMs),
     onFrameDone: (timeMs, cpuMs, refreshHz) => monitor.frame(timeMs, cpuMs, refreshHz),
     onXRVisibilityChange: (vis) => {
-      setStatus(`WebXR visibility: ${vis} (session & WebRTC kept alive)`);
+      status.say(`WebXR visibility: ${vis} (session & WebRTC kept alive)`);
       // Buttons are not reported while SteamVR's own menu is in front, so a release would be missed.
       if (vis !== 'visible') talk.cancel('VR was interrupted');
     },
@@ -397,15 +361,15 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       hosted.sync();
     },
     onXRReset: () => {
-      setStatus('Height and seat recalibrated');
+      status.say('Height and seat recalibrated');
     },
     onXRStatus: (msg, level) => {
-      setStatus(msg);
+      status.say(msg);
       vr.setBanner(msg, level);
     },
     ...screenLink.events,
     onScreenPlaced: (id, placement, done) => screenControls.placed(id, placement, done),
-    onWristMenu: (target) => pressWristMenu(target),
+    onWristMenu: (target) => wrist.press(target),
     onTalkButton: (side, down, aimed) => {
       talk.vrButton(side, down, aimed);
     },
@@ -427,58 +391,44 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     personas: () => personas,
   });
 
-  /** What each press on the wrist menu, or on a panel pulled off it, does. */
-  const menuActions: MenuActions = {
-    pull: (view) => void pullPanel(view, lobbyScene.wristMenuPoint()),
-    mic: voice.press,
-    talk_to_agent: () => talk.toggle(),
-    dictation_undo: () => talk.dictation.undo(),
-    dictation_clear: () => talk.dictation.clear(),
-    config: () => settings.toggle(),
-    // The search field is typed into as it opens, and listened for at once: one press, then say it.
-    config_search: () => void settings.search().then(() => talk.idle && talk.toggle()),
-    cfg: (what) => settings.wristPress(what),
-    set: (change) => settings.change(change),
-    ...personasPage.actions,
-    ...pictureActions(() => requestPicture),
-    clipboard_paste: (id) => talk.dictation.pasteEntry(id),
-    clipboard_delete: (id) => talk.dictation.deleteEntry(id),
-    clipboard_clear: () => talk.dictation.clearHistory(),
-    diag_report: () => monitor.press('diag_report'),
-    diag_audio: () => monitor.press('diag_audio'),
-    diag_reset: () => monitor.press('diag_reset'),
-  };
-  const pressWristMenu = (target: MenuTarget): void => {
-    menuSync.poke();
-    pressMenu(target, menuActions);
-  };
-
-  // --- Panels pulled into the room, which show what the wrist menu shows ---
-  let menuState: MenuState | null = null;
-
-  const pinned = createPinnedPanels({
+  const wrist = createWristPanels({
+    session,
+    stage: () => lobbyScene,
     screens: localScreens,
+    actions: () => ({
+      mic: voice.press,
+      talk_to_agent: () => talk.toggle(),
+      dictation_undo: () => talk.dictation.undo(),
+      dictation_clear: () => talk.dictation.clear(),
+      config: () => settings.toggle(),
+      // The search field is typed into as it opens, and listened for at once: one press, then say it.
+      config_search: () => void settings.search().then(() => talk.idle && talk.toggle()),
+      cfg: (what) => settings.wristPress(what),
+      set: (change) => settings.change(change),
+      ...personasPage.actions,
+      ...pictureActions(() => requestPicture),
+      clipboard_paste: (id) => talk.dictation.pasteEntry(id),
+      clipboard_delete: (id) => talk.dictation.deleteEntry(id),
+      clipboard_clear: () => talk.dictation.clearHistory(),
+      diag_report: () => monitor.press('diag_report'),
+      diag_audio: () => monitor.press('diag_audio'),
+      diag_reset: () => monitor.press('diag_reset'),
+    }),
+    state: () => ({
+      mic: { muted: voice.muted, paused: voice.paused },
+      friend: { connected: session.connected, name: session.friendName },
+      ...settings.menu(),
+      ...talk.menu(),
+      ...requestPicture.menu(),
+      ...personasPage.menu(),
+      clipboard: talk.dictation.clipboard(),
+      diagnostics: monitor.view,
+    }),
+    source: (view) => (view === 'hosted' ? hostedPanelSource(aiPanel) : settings.panelSource(view)),
     changed: () => screenControls.render(),
-    source: (view) =>
-      view === 'hosted'
-        ? hostedPanelSource(aiPanel)
-        : (settings.panelSource(view) ?? menuPanel(view, { state: () => menuState, press: pressWristMenu })),
-    needsKeepalive: (id) => session.connected && localScreens.prefs(id).shared,
-    read: () => migratePinnedViews(readStored(PINNED_KEY)),
-    store: (value) => writeStored(PINNED_KEY, value),
+    say: status.say,
   });
-
-  /** Stands `view` at `at`, facing the player, for the press that pulled it to carry. */
-  function pullPanel(view: string, at: Vector3 | null): boolean {
-    if (!at) return false;
-    const pos = at.toArray();
-    // Upright, as a screen that is moved stays; its menu can tilt it.
-    const { yaw } = facingHead(pos, lobbyScene.getListenerPose().pos.toArray());
-    const id = pinned.pin(view, { pos, yaw, pitch: 0, size: panelWidth(view) });
-    if (id) lobbyScene.pullScreen(id);
-    else setStatus('No room for another panel: close a screen first');
-    return id !== null;
-  }
+  const { pinned } = wrist;
 
   const comfort = comfortStore(readStored(COMFORT_KEY), (settings) => {
     lobbyScene.setComfort(settings);
@@ -494,20 +444,20 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   // Every setting of this player (docs/CONFIG.md): the wrist menu, the config menu and their agents read it.
   /** The fireworks show in the sky, which either player starts for both. */
-  const fireworks = createFireworks(lobbyScene.scene, () => (void voiceEngine.ensureContext(), voiceEngine.audioContext), (on, at_ms) => session.send({ type: 'fireworks', on, at_ms }), () => menuSync.poke(), () => showBackdrop(DEFAULT_BACKDROP_ID), (text) => captions.show(text));
+  const fireworks = createFireworks(lobbyScene.scene, () => (void voiceEngine.ensureContext(), voiceEngine.audioContext), (on, at_ms) => session.send({ type: 'fireworks', on, at_ms }), () => wrist.poke(), () => backdrop.nightSky(), (text) => captions.show(text));
   const settings = createSettings({
     stage: lobbyScene,
     ask: (question) => questions.askSetting(question),
-    changed: () => menuSync.poke(),
+    changed: () => wrist.poke(),
     panels: () => pinned,
-    menuState: () => menuState,
-    status: (text) => setStatus(text),
+    menuState: () => wrist.state,
+    status: status.say,
     el: element,
     comfort,
     display,
     background: () => lobbyScene.backdropId,
     thumbnails: lobbyScene.thumbnails,
-    setBackground: (id) => changeBackdrop(id),
+    setBackground: (id) => backdrop.choose(id),
     fireworks: () => fireworks.on,
     setFireworks: (on) => fireworks.choose(on),
     gameTable: () => games.table.on,
@@ -542,27 +492,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   });
   element<HTMLButtonElement>('btn-config').onclick = () => settings.toggle();
 
-  for (const def of BACKDROPS) backdropSelect.append(new Option(def.name, def.id));
-
-  /** Shows a background and remembers it here; false when this build does not know it. */
-  function showBackdrop(id: string): boolean {
-    if (!lobbyScene.setBackdrop(id)) return false;
-    backdropSelect.value = id;
-    writeStored(BACKDROP_KEY, id);
-    return true;
-  }
-
-  /** This player picked a background: it changes for the friend too. */
-  function changeBackdrop(id: string): void {
-    if (showBackdrop(id)) session.send({ type: 'backdrop_change', backdrop: id });
-  }
-
-  backdropSelect.onchange = () => {
-    changeBackdrop(backdropSelect.value);
-    // Give the keyboard back to walking; WASD would otherwise jump through the list.
-    backdropSelect.blur();
-  };
-  if (!showBackdrop(handoff?.state.backdrop ?? readStored(BACKDROP_KEY))) showBackdrop(DEFAULT_BACKDROP_ID);
+  const backdrop = createBackdropChoice(lobbyScene, session, handoff?.state.backdrop);
 
   avatars.addTo(lobbyScene.scene);
 
@@ -619,7 +549,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       grabbed: (id) => actors.taken(id),
       friendAdded: (id) => {
         const text = `${session.friendName} added objects to the room`;
-        roomUi.near(text, { things: [id] }, () => (statusText.textContent = text));
+        roomUi.near(text, { things: [id] }, () => status.write(text));
       },
       gone: () => handedOver,
     },
@@ -692,8 +622,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const drawer = createAgentsDrawer({
     agents: () => agents,
     pairsItself: () => helper.connects,
-    say: (text) => setStatus(text),
-    said: () => statusText.textContent ?? '',
+    say: status.say,
+    said: () => status.text,
     setDrawer: (open) => hosted.setDrawer(open),
     changed: () => agentWindows.changed(),
     hasBodies: () => puppets.bodies.size > 0 || puppets.bodies.anyDismissed,
@@ -705,10 +635,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const captions = createCaptions(lobbyScene, () => aiPanel.obstacle);
   cleanups.push(() => captions.stop());
   // Windows, ready-made objects and notices in the room; what an agent's window asks goes to that agent.
-  const readers = createReaderWindows(lobbyScene, () => agents.link, (text) => setStatus(text));
+  const readers = createReaderWindows(lobbyScene, () => agents.link, status.say);
   lobbyScene.scene.add(readers.group);
   const roomUi = createRoomUi(lobbyScene, () => world.store, (text, to) => agents.link.sendRequest(text, to ? { to } : {}), readers.openOwnLink, (name, data, player) => world.store.emit(checkEmit({ name, peer_id: peerOfSide(player, world.store.localPeerId), ...(data === undefined || data === null ? {} : { data }) }), true), roomPresence({ actors: () => actors, chat: () => agents.link.chat, bodyOf: (by) => puppets.bodyOf({ by }), head: () => lobbyScene.getListenerPose().pos, isHeld: (id) => world.runtime.isHeld(id) }), browserKept(ROOM_WINDOWS_KEY));
-  roomNote = roomUi.note;
+  status.alsoInRoom(roomUi.note);
   // Personas (docs/PERSONAS.md): custom agents the two players set up together, and the approvals only the player answers.
   // Personas (docs/PERSONAS.md): custom agents the two players set up together. With them, the questions only the player answers.
   const { personas, questions } = createOwnerQuestions({ stage: lobbyScene, peer: () => link.peer, link: () => agents.link, storage: browserKeys, friendName: () => session.friendName, say: (text) => captions.show(text), recordVoice: () => voicePicker.openRecorder(), bodyOf: (convo) => agentBodies.bodyOf(convo), friendAgentSays: (body, text, named) => { if (body === undefined || !actorView.say(body, text, performance.now(), true)) captions.onPage(named); }, threads: { list: () => agents.talkable().flatMap((t) => { const body = t.to ? agentBodies.bodyOf(t.key) : undefined; return body === undefined ? [] : [{ agent: t.key, name: t.name, body, thread: t.thread === true }]; }), say: (agent, text) => void agents.link.sendRequest(text, { to: agent }) } });
@@ -732,7 +662,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       close: () => hosted.close(),
     },
     get personas() { return personas; },
-    status: (text) => setStatus(text),
+    status: status.say,
     onLink: readers.openOwnLink,
     kept: { seat: () => session.localPeerId, store: browserKept(CHAT_WINDOWS_KEY) },
   });
@@ -794,10 +724,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   // Fetched apart: it is the flat page's Storage drawer only, and the entry chunk has no room.
   void import('./store/controls.ts').then((m) => m.wireStorageControls(captions.show));
 
-  /** The conversation windows the other player chose to show, where they put them; and the telling of ours. */
-  const friendChats = new FriendChatWindows({ onLink: readers.openFriendLink });
-  lobbyScene.scene.add(friendChats.group);
-  const chatShare = new ChatShareSender();
+  const sharedChats = createSharedChats({ session, scene: lobbyScene.scene, own: chatPanel, onLink: readers.openFriendLink });
+  const friendChats = sharedChats.windows;
 
   // --- The agent the bridge itself hosts, and the panel it wrote for this player (protocol/agent-ui.md) ---
 
@@ -811,7 +739,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     inVR: () => lobbyScene.inVR,
     pose: () => lobbyScene.getListenerPose(),
     moved: () => reloadKept.keepShown(shownNow()),
-    pull: (at) => pullPanel('hosted', at),
+    pull: (at) => wrist.pull('hosted', at),
     keptShared: () => localScreens.prefs('w-hosted').shared,
     toggleKeptShare: () => screenControls.control('w-hosted', 'share'),
     windows: agentWindows,
@@ -896,21 +824,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       rules: ruleSets.saved.agentRules,
       friendBehaviors: ruleSets.friends,
       gamesFolder: ruleSets.folder,
-      onProviders: (providers) => {
-        aiPanel.model.setProviders(providers);
-        hosted.render();
-      },
-      onHostedAgent: hosted.agentChanged,
-      onAgentReply: (reply) => {
-        aiPanel.model.agentReply(reply);
-        if (reply.thought) agentWindows.thought(reply.text);
-        hosted.said(reply);
-      },
-      onAgentChange: (change) => {
-        aiPanel.model.setChange(change);
-        hosted.render();
-      },
-      onUi: hosted.ui,
+      ...hosted.answers,
       takeUiScreenshot: pictures.ofPanel,
     };
   }
@@ -955,7 +869,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       const chosen = choice.kind === 'pointed' || choice.kind === 'faced' ? agents.talkTo(choice.key) : null;
       const key = chosen?.key ?? agents.talkKey();
       const heard = chosen ?? agents.talkable().find((t) => t.key === key);
-            return {
+      return {
         heard: heardOf(choice, chosen, heard?.name ?? personasPage.targetText()),
         body: key === null ? null : (agentBodies.bodyOf(key) ?? null),
         context: {
@@ -989,12 +903,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     page: { button: element<HTMLButtonElement>('btn-ai-talk'), status: aiTalkStatus, undo: element<HTMLButtonElement>('btn-ai-undo'), clear: element<HTMLButtonElement>('btn-ai-clear-field') },
   });
 
-  /** What the wrist menu says about the agent. */
-  function talkMenuText(): Pick<MenuState, 'talkLabel' | 'talkStatus' | 'talking' | 'pictureLabel' | 'pictureStatus' | 'pictures' | 'dictation' | 'roster' | 'agent'> {
-    return { ...talk.menu(), ...requestPicture.menu(), ...personasPage.menu() };
-  }
-
-
   element<HTMLButtonElement>('btn-personas').onclick = () => personas.toggle();
   btnAiClear.onclick = () => {
     // Puppets that are nobody's body go with the objects; an agent's body is taken away by its own button.
@@ -1003,7 +911,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (count > 0 && window.confirm(`Remove ${what} from the room, for both players?`)) {
       world.store.clear();
       actors.clear();
-      setStatus('Cleared the room');
+      status.say('Cleared the room');
     }
   };
 
@@ -1035,19 +943,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     }),
   });
 
-  /** Refreshes the wrist menu's state snapshot; called once at startup and each frame while open. */
-  function syncWristMenuState(): void {
-    menuState = {
-      mic: { muted: voice.muted, paused: voice.paused },
-      friend: { connected: session.connected, name: session.friendName },
-      ...settings.menu(),
-      ...talkMenuText(),
-      clipboard: talk.dictation.clipboard(),
-      diagnostics: monitor.view,
-    };
-    lobbyScene.setWristMenuState(menuState);
-  }
-  syncWristMenuState();
+  wrist.sync();
 
   function tick(dtSec: number, nowMs: number): void {
     screenLimits.update(nowMs, remoteSharing && lobbyScene.screens.remotePlaying, lobbyScene.inVR);
@@ -1067,9 +963,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     screenControls.hear();
     avatars.showFriend(listener.pos);
 
-    // A panel pulled into the room shows the same, whether or not the menu is open.
-    if (menuSync.due(nowMs, lobbyScene.wristMenuSide, pinned.any)) syncWristMenuState();
-
+    wrist.update(nowMs);
     games.update({ nowMs, dtSec, head: listener.pos, friendHead: avatars.friend.object.position });
 
     // The clock that arriving body states are stamped with, which a headset's frame time may not be.
@@ -1097,12 +991,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     agentWindows.update();
     friendChats.update();
     actorView.update(actors.shown(), listener.pos, worldMs);
-    // Only the windows whose button says "shared", and only while they show here.
-    if (peer && session.remotePeerId !== session.localPeerId) {
-      chatShare.tick(performance.now(), chatPanel.sharedNow(), session.localPeerId, session.localName, (m) => session.send(m));
-      // Scrolling the other player's window scrolls it for them as well.
-      for (const { key, up } of friendChats.takeScrolls(performance.now())) peer.sendControl({ type: 'chat_scroll', peer_id: session.localPeerId, owner: session.remotePeerId, key, up });
-    }
+    if (peer) sharedChats.share();
     captions.panel.update(worldMs, aiPanel.obstacle);
     roomUi.update(dtSec);
     readers.update();
@@ -1123,11 +1012,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   /** The friend's page can hear this one: bring it up to date with how things stand here. */
   function friendArrived(): void {
     personas.peerArrived();
-    chatShare.reset();
+    sharedChats.peerArrived();
     keeping.peerArrived();
     screenLimits.send();
-    // Each side remembers its own last background; the host's wins when they meet.
-    if (session.isHost) session.send({ type: 'backdrop_change', backdrop: lobbyScene.backdropId });
+    backdrop.peerArrived();
     // A friend who comes in during the show sees the rest of it, from the same moment.
     fireworks.greet();
     voice.peerArrived();
@@ -1136,10 +1024,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   /** The connection is about to be closed. */
   function friendLeaving(): void {
-    friendChats.clear();
+    sharedChats.peerLeft();
     actors.peerClosed();
     roomVoices.share.peerClosed();
-    chatShare.reset();
     personas.peerLeft();
     screenLink.peerLeft();
     keeping.peerLeft();
@@ -1157,7 +1044,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   function handleControlMessage(msg: ControlMessage): void {
-    if (screenLink.receive(msg) || voice.receive(msg) || games.receive(msg)) return;
+    if (screenLink.receive(msg) || voice.receive(msg) || games.receive(msg) || sharedChats.receive(msg)) return;
     switch (msg.type) {
       case 'persona':
         personas.receive(msg);
@@ -1173,16 +1060,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         room.receive(msg.items);
         break;
       case 'backdrop_change':
-        showBackdrop(msg.backdrop);
+        backdrop.show(msg.backdrop);
         break;
       case 'fireworks':
         fireworks.receive(msg.on, msg.at_ms);
-        break;
-      case 'chat_window':
-        if (msg.peer_id !== session.localPeerId) friendChats.apply(msg, session.friendName);
-        break;
-      case 'chat_scroll':
-        if (msg.owner === session.localPeerId && msg.peer_id !== session.localPeerId) chatPanel.applyScroll(msg.key, msg.up);
         break;
     }
   }
@@ -1216,13 +1097,27 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   btnRecenter.onclick = () => {
     lobbyScene.recenter();
-    setStatus('Height and seat recalibrated');
+    status.say('Height and seat recalibrated');
   };
 
   vr.watch();
   cleanups.push(() => vr.dispose());
 
   // --- Live update: swap in a newer build without dropping the connection or the VR session ---
+
+  /** What the player reads and presses in the room. */
+  function disposeWindows(): void {
+    captions.panel.dispose();
+    roomUi.dispose();
+    questions.dispose();
+    chatPanel.dispose();
+    sharedChats.dispose();
+    readers.dispose();
+    aiPanel.dispose();
+    changes.dispose();
+    room.arranger.dispose();
+    talk.dispose();
+  }
 
   /** Stops this build and returns its live resources, leaving them all running. */
   function detachForHandoff(): AppHandoff {
@@ -1250,19 +1145,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     gameDesk.releaseAll();
     world.dispose();
     world.cache.close();
-    captions.panel.dispose();
-    roomUi.dispose();
-    questions.dispose();
-    chatPanel.dispose();
-    friendChats.dispose();
-    readers.dispose();
     pinned.dispose();
     screenLink.dispose();
     screenControls.dispose();
-    aiPanel.dispose();
-    changes.dispose();
-    room.arranger.dispose();
-    talk.dispose();
+    disposeWindows();
     const scene = lobbyScene.detachForHandoff();
     games.dispose();
     avatars.dispose();
@@ -1275,7 +1161,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         backdrop: lobbyScene.backdropId,
         avatarSeq: avatars.handOver(),
         agentWanted,
-        statusText: statusText.textContent ?? '',
+        statusText: status.text,
         games: games.handOver(),
         autoJoinPending,
         world: worldHandoff,
@@ -1353,7 +1239,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         await lobbyScene.adoptXRSession(h.scene.xrSession);
       } catch (err) {
         console.error('[vr-lobby][xr] Could not adopt the running VR session:', err);
-        setStatus('Update applied — press Enter VR to return to VR');
+        status.say('Update applied — press Enter VR to return to VR');
       }
     }
     h.releaseOld?.();
@@ -1369,7 +1255,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
     helper.sync();
     screenControls.refreshControl();
-    if (!world.lost && !session.connected) setStatus(h.state.statusText || `Updated to build ${BUILD_ID}`);
+    if (!world.lost && !session.connected) status.say(h.state.statusText || `Updated to build ${BUILD_ID}`);
     if (h.state.autoJoinPending) door.waitAgain();
     console.info(`[vr-lobby] Live update applied: now running build ${BUILD_ID}`);
   }
@@ -1449,16 +1335,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     ruleSets.host.dispose();
     agents.close();
     world.dispose();
-    captions.panel.dispose();
-    roomUi.dispose();
-    questions.dispose();
-    chatPanel.dispose();
-    friendChats.dispose();
-    readers.dispose();
-    aiPanel.dispose();
-    changes.dispose();
-    room.arranger.dispose();
-    talk.dispose();
+    disposeWindows();
     lobbyScene.dispose();
     games.dispose();
   });

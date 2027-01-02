@@ -69,11 +69,26 @@ vr-lobby/
 
 ### The Page: a List of Features
 
-`web/src/main.ts` makes the page's features, passes on what happens and keeps nothing of theirs. It is being brought to
-that one feature at a time (2027-01-01). Each has the shape in [`app/feature.ts`](../web/src/app/feature.ts): what to do
-when the friend arrives or leaves, which of their messages are its own, each frame, whether a live update has to wait for
-it, what the next build takes over, and the end. It is told of the players and the connection through `Session`, and
-finds its own buttons. The first is [`games/games.ts`](../web/src/games/games.ts). A new feature starts as such a module.
+`web/src/main.ts` makes the page's features, tells each what it needs of the others, passes on what happens and keeps
+nothing of theirs (2027-01-02). A feature has the shape in [`app/feature.ts`](../web/src/app/feature.ts), as far as it
+has the parts: what to do when the friend arrives or leaves, which of their messages are its own, each frame, whether a
+live update has to wait for it, what the next build takes over, and the end. It is told of the players and the
+connection through `Session`, and finds its own buttons. A new feature starts as such a module.
+
+| Where (`web/src/`) | What |
+| --- | --- |
+| `app/` | The connection with the friend, the lobby's buttons, the two players' heads and hands, the wrist menu and its pulled-off panels, the status line |
+| `audio/playerVoice.ts`, `screen/pcHelper.ts`, `screen/screenLimits.ts` | Voice chat, the Windows helper's connection, how much video this computer takes |
+| `games/games.ts` | The game shelf and the table |
+| `world/builtWorld.ts`, `world/rules/ruleSets.ts` | What is built in the room, and the rule sets, saved games and rooms that run in it |
+| `world/ownAgents.ts`, `world/agentsDrawer.ts`, `world/roomPuppets.ts` | The link to the player's agents, the page's drawer for them, and their puppets |
+| `world/captions.ts`, `world/agentPictures.ts`, `world/playersInRoom.ts`, `world/sharedChats.ts` | Lines for the player, pictures for agents, where the players are, conversations the friend may read |
+| `xr/vrButton.ts`, `scene/backdropChoice.ts`, `live/updater.ts` | Into VR, the background, swapping in a newer build |
+| `diag/telemetryHud.ts`, `diag/pageState.ts` | The numbers on the page, and `__vrLobbyDiag()` for tests |
+
+Two features that need each other are given functions that ask (`() => world`), since one of them is made first. A
+feature may be asked for while the page is still being made only if it is already there: `agents.open()` stands where
+it does for that reason.
 
 ### Native Build & Link Strategy (Verified Against Device & Mac Toolchain)
 
