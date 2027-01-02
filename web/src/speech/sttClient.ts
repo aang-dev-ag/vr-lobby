@@ -139,6 +139,7 @@ export function createSpeechHost(options: SpeechHostOptions): SpeechHost {
       return stream;
     },
     speak: (text, about, voice) => speaker.speak(text, about, voice),
+    speakChunks: (answer, parts, about, voice, produce) => speaker.speakChunks(answer, parts, about, voice, produce),
     stopSpeaking: (of) => speaker.stop(of),
     dispose() {
       for (const stream of [...recordings]) stream.cancel();

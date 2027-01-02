@@ -30,6 +30,87 @@ function ends(text: string): number[] {
   return out;
 }
 
+/** Default target size for one TTS request (~10 s of speech, one LuxTTS pass). */
+export const DEFAULT_CHUNK_CHARS = 150;
+
+const CLAUSE_END = /(?<=[,;:])\s+/;
+
+/** Splits a single oversized piece on clause boundaries, then word boundaries. */
+function splitLong(text: string, maxChars: number): string[] {
+  const clean = text.trim();
+  if (!clean) return [];
+  if (clean.length <= maxChars) return [clean];
+  const out: string[] = [];
+  let current = '';
+  const flush = (): void => {
+    if (current) {
+      out.push(current);
+      current = '';
+    }
+  };
+  for (const clause of clean.split(CLAUSE_END).map((s) => s.trim()).filter(Boolean)) {
+    if (clause.length <= maxChars) {
+      const candidate = current ? `${current} ${clause}` : clause;
+      if (candidate.length <= maxChars) {
+        current = candidate;
+      } else {
+        flush();
+        current = clause;
+      }
+      continue;
+    }
+    flush();
+    for (const word of clause.split(/\s+/).filter(Boolean)) {
+      if (!current) {
+        current = word;
+      } else if (current.length + 1 + word.length <= maxChars) {
+        current = `${current} ${word}`;
+      } else {
+        out.push(current);
+        current = word;
+      }
+    }
+  }
+  flush();
+  return out;
+}
+
+/** Packs pieces up to `maxChars`, splitting any single piece that exceeds it. */
+function pack(pieces: readonly string[], maxChars: number): string[] {
+  const out: string[] = [];
+  let current = '';
+  for (const piece of pieces) {
+    for (const part of splitLong(piece, maxChars)) {
+      if (!current) {
+        current = part;
+      } else if (current.length + 1 + part.length <= maxChars) {
+        current = `${current} ${part}`;
+      } else {
+        out.push(current);
+        current = part;
+      }
+    }
+  }
+  if (current) out.push(current);
+  return out;
+}
+
+/** Cuts already-cleaned spoken text into chunks of at most `maxChars` characters. */
+export function chunkSpoken(text: string, maxChars = DEFAULT_CHUNK_CHARS, firstAlone = false): string[] {
+  const sentences: string[] = [];
+  let prev = 0;
+  for (const end of ends(text)) {
+    const slice = text.slice(prev, end).trim();
+    if (slice) sentences.push(slice);
+    prev = end;
+  }
+  const tail = text.slice(prev).trim();
+  if (tail) sentences.push(tail);
+  if (!sentences.length) return [];
+  if (firstAlone) return [...splitLong(sentences[0]!, maxChars), ...pack(sentences.slice(1), maxChars)];
+  return pack(sentences, maxChars);
+}
+
 /** One answer. What it gives out belongs together: it is said in order, and dropped as one. */
 export class Sentences {
   readonly id = ++next;
@@ -37,6 +118,8 @@ export class Sentences {
   private pending = '';
   /** Units that may still be said: as much of an answer as one said at once. */
   private left = MAX_SPOKEN_CHARS;
+  /** Whether any chunk of this answer has been emitted already. */
+  private emitted = false;
 
   /** Takes the next piece of the answer and gives the sentences that are now whole. */
   push(piece: string): string | null {
@@ -45,9 +128,27 @@ export class Sentences {
     return cut === undefined ? null : this.take(cut);
   }
 
+  /** Takes the next piece and cuts any completed sentences into TTS-sized chunks. */
+  pushChunks(piece: string, maxChunkChars = DEFAULT_CHUNK_CHARS): string[] {
+    const spoken = this.push(piece);
+    if (!spoken) return [];
+    const chunks = chunkSpoken(spoken, maxChunkChars, !this.emitted);
+    if (chunks.length) this.emitted = true;
+    return chunks;
+  }
+
   /** The agent stops writing for now, or for good: what there is can be said. */
   flush(): string | null {
     return this.take(this.pending.length);
+  }
+
+  /** Flushes the remaining text and cuts it into TTS-sized chunks. */
+  flushChunks(maxChunkChars = DEFAULT_CHUNK_CHARS): string[] {
+    const spoken = this.flush();
+    if (!spoken) return [];
+    const chunks = chunkSpoken(spoken, maxChunkChars, !this.emitted);
+    if (chunks.length) this.emitted = true;
+    return chunks;
   }
 
   private take(cut: number): string | null {
@@ -58,12 +159,23 @@ export class Sentences {
     return words || null;
   }
 
-  /** A whole answer as its first sentence and the rest: the first is made, and heard, sooner. */
-  static split(text: string): { id: number; parts: string[] } {
+  /** A whole answer as its first sentence standalone and the rest packed into `maxChunkChars` chunks. */
+  static split(text: string, maxChunkChars = DEFAULT_CHUNK_CHARS): { id: number; parts: string[] } {
     const answer = new Sentences();
     answer.pending = text;
-    const first = ends(text)[0];
-    const parts = [first === undefined ? null : answer.take(first), answer.flush()];
-    return { id: answer.id, parts: parts.filter((part) => part !== null) };
+    const raw: string[] = [];
+    let prev = 0;
+    for (const end of ends(text)) {
+      const part = answer.take(end - prev);
+      if (part) raw.push(part);
+      prev = end;
+    }
+    const tail = answer.flush();
+    if (tail) raw.push(tail);
+    if (!raw.length) return { id: answer.id, parts: [] };
+    return {
+      id: answer.id,
+      parts: [...splitLong(raw[0]!, maxChunkChars), ...pack(raw.slice(1), maxChunkChars)],
+    };
   }
 }

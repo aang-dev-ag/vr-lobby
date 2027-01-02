@@ -59,6 +59,7 @@ export interface AcpHostOptions {
   onPast?: (convo: string, lines: PastLine[]) => void;
   /** The whole answer of a turn, however it ended: `onSay` has only the start of one worth saying. */
   onAnswer?: (convo: string, answer: { text: string; stop: string; agent: AgentRef }) => void;
+  onReplyPiece?: (convo: string, piece: string, agent: AgentRef) => void;
   /** A turn of a conversation began or ended. */
   onTurn?: (convo: string, phase: 'begin' | 'end', player?: PlayerSide) => void;
   timeouts?: Partial<Timeouts>;
@@ -535,6 +536,7 @@ class Host implements MinimalAcpHost {
       case 'reply':
         slot.activeAt = Date.now();
         if (front) callbacks.onAgentReply?.({ turn: event.turn, text: event.text, done: false, ...(event.thought ? { thought: true } : {}) });
+        if (!event.thought) this.opts.onReplyPiece?.(slot.key, event.text, agentRef(slot));
         break;
       case 'done':
         this.onDone(slot, event);

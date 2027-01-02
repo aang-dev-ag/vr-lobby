@@ -18,7 +18,7 @@ import { provideAgentSetup } from '../../persona/agentSetup.ts';
 import { handedOverNote, wakeContextNote } from './acp/prompts.ts';
 import { createAgentUiHost, type AgentUiPanels } from '../../agentUi/host/runtime.ts';
 import type { FederationManager, LinkReaderHost, McpSession, McpToolResult, MinimalBridgePrefs, MinimalStorage, MinimalTransport, SpeechHost } from '../../minimalBridge/contracts.ts';
-import { createAgentVoices } from '../../persona/host/agentVoices.ts';
+import { createAgentVoices, type SpokenTurn } from '../../persona/host/agentVoices.ts';
 import { createFederatedTransport, type FederatedTransport } from '../../minimalBridge/federatedTransport.ts';
 import { forgetConvos } from './forget.ts';
 import { createIdeasRepo } from '../../minimalBridge/ideasRepo.ts';
@@ -152,6 +152,11 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
   const said = new Map<string, string[]>();
   /** Conversations whose turn is the greeting: it says once that it is there. */
   const greeting = new Set<string>();
+  const replyStreams = new Map<string, SpokenTurn>();
+  const dropReplyStream = (convo: string): void => {
+    replyStreams.get(convo)?.cancel();
+    replyStreams.delete(convo);
+  };
   let personas: MinimalPersonaHost | null = null;
   let acp: MinimalAcpHost | null = null;
   let wakeHub: ProactiveWakeHub | null = null;
@@ -235,7 +240,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     onChange: () => personas?.refresh(),
   });
 
-  const voices = createAgentVoices({ speech, catalog, prefs, play, personas: () => personas, unspoken: voiceNote, ...(page.onSaying ? { saying: page.onSaying } : {}) });
+  const voices = createAgentVoices({ speech, catalog, prefs, personas: () => personas, unspoken: voiceNote, ...(page.onSaying ? { saying: page.onSaying } : {}) });
   const aloud = voices.aloud;
 
   /**
@@ -295,6 +300,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     },
     sharePhoto: (from, to, photo) => photos.send(from, to, photo),
     spoke: (convo, text) => {
+      dropReplyStream(convo);
       said.set(convo, [...(said.get(convo) ?? []), wordsOf(text)]);
     },
     onAgents: (agents) => {
@@ -320,7 +326,10 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       personas?.setTurnBy(convo, 'friend');
       photos.turn(convo, 'friend');
     },
-    spoke: (convo, text) => void said.set(convo, [...(said.get(convo) ?? []), wordsOf(text)]),
+    spoke: (convo, text) => {
+      dropReplyStream(convo);
+      said.set(convo, [...(said.get(convo) ?? []), wordsOf(text)]);
+    },
   });
 
   // Those of before are found in the personas' menus again.
@@ -385,14 +394,23 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     callbacks: {
       onSay: (text, agent, about) => {
         if (!about?.reply) return page.onSay(text, agent, about);
+        const stream = replyStreams.get(about.convo);
+        replyStreams.delete(about.convo);
         // The players hear what personas say to each other, and not what one tells about it.
-        if (talk.talkedIn(about.convo)) return;
+        if (talk.talkedIn(about.convo)) {
+          stream?.cancel();
+          return;
+        }
         const lines = said.get(about.convo) ?? [];
         // It has greeted already, or only repeats itself. What is new is said, however much it said before: it stands
         // in the conversation, and a line there that nobody hears looks like a voice that failed.
-        if (lines.length > 0 && (greeting.has(about.convo) || repeats(text, lines))) return;
+        if (lines.length > 0 && (greeting.has(about.convo) || repeats(text, lines))) {
+          stream?.cancel();
+          return;
+        }
         page.onSay(text, agent, about);
-        if (agent) aloud(text, agent, about.convo);
+        if (stream) stream.finish();
+        else if (agent) aloud(text, agent, about.convo);
       },
       onHostedAgent: (agent) => {
         mcp.hub.setHosted(agent ? { id: HOSTED_AGENT_ID, name: agent.name, listening: agent.status === 'idle' && !agent.paused } : null);
@@ -434,8 +452,18 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       onAgentReply: (reply) => page.onAgentReply?.(reply),
     },
     onAnswer: (convo, { text, agent }) => chat.add({ from: 'agent', text, agent, convo }),
+    onReplyPiece: (convo, piece, agent) => {
+      if (talk.talkedIn(convo) || (said.get(convo)?.length ?? 0) > 0) return;
+      let stream = replyStreams.get(convo);
+      if (!stream) {
+        stream = voices.beginStream(agent, convo);
+        replyStreams.set(convo, stream);
+      }
+      stream.push(piece);
+    },
     onTurn: (convo, phase, player) => {
       voices.unhush(convo);
+      dropReplyStream(convo);
       if (phase === 'begin') {
         personas?.setTurnBy(convo, player);
         photos.turn(convo, player);
@@ -704,6 +732,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     wakeHub: activeWakeHub,
     request: takeRequest,
     interrupt(key) {
+      dropReplyStream(key);
       voices.hush(key, hosted.busy(key));
       talk.stopped(key);
       if (hosted.instanceOf(key)) hosted.cancelConvo(key);
@@ -717,6 +746,8 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     gone() {
       mcp.wakes.stop();
       threads.stop();
+      for (const stream of replyStreams.values()) stream.cancel();
+      replyStreams.clear();
       speech.stopSpeaking();
       video.reset();
       if (front !== null) {
@@ -727,6 +758,8 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     async dispose() {
       mcp.wakes.stop();
       threads.stop();
+      for (const stream of replyStreams.values()) stream.cancel();
+      replyStreams.clear();
       // Personas first: they let go of their conversations, which the agent host then leaves to the next page.
       provideAgentSetup(null);
       summoner?.dispose();

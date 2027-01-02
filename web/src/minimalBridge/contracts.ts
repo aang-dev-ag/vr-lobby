@@ -406,6 +406,9 @@ export interface AgentUiHost extends Pick<AgentLink, 'agentChange' | 'sendUiInpu
 
 // --- Speech and links.
 
+/** Supplies audio for one chunk of an answer (`'usual'` falls back to default TTS; `null` skips it). */
+export type SoundProducer = (words: string) => Promise<{ audio_b64: string; mime: string } | 'usual' | null>;
+
 /**
  * `listen` gives the page's own `ListenStream`, which keeps the recording until its text is there:
  * give it a `connect` that answers as a Deepgram-style listen socket does, from the speech worker.
@@ -415,6 +418,14 @@ export interface SpeechHost extends Pick<AgentLink, 'canListen'> {
   listen(onText?: (text: string) => void, prefs?: SpeechToTextPrefs): ListenStream | null;
   /** Says what an agent said, sentence by sentence, through `play`; in `voice`, else in the player's usual one. */
   speak(text: string, about?: { agent?: AgentRef; convo?: string }, voice?: string): Promise<void>;
+  /** Queues pre-split chunks belonging to one `answer` ID, optionally synthesized by `produce`. */
+  speakChunks(
+    answer: number,
+    parts: readonly string[],
+    about?: { agent?: AgentRef; convo?: string },
+    voice?: string,
+    produce?: SoundProducer,
+  ): Promise<void>;
   /** Of one speaker (its conversation's key, or else its agent's id), or of all. */
   stopSpeaking(speaker?: string): void;
   dispose(): void;

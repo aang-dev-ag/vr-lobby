@@ -4,7 +4,8 @@
  * A voice that fails undoes nothing: it is only logged.
  */
 import type { AgentRef } from '../agents/agentChat.ts';
-import type { MinimalBridgePrefs, MinimalTransport, SpeechCallbacks, TextToSpeechPrefs } from '../minimalBridge/contracts.ts';
+import type { MinimalBridgePrefs, MinimalTransport, SoundProducer, SpeechCallbacks, TextToSpeechPrefs } from '../minimalBridge/contracts.ts';
+export type { SoundProducer };
 import { base64Length, fromBase64, toBase64 } from '../shared/bytes.ts';
 import { correctWavLengths, sniffSound } from './sounds.ts';
 import type { SpeechDsp } from './dsp.ts';
@@ -18,6 +19,10 @@ const TIMEOUT_MS = 30_000;
 export const MAX_VOICE_BYTES = 5 * 1024 * 1024;
 /** So many answers may wait for their turn. One more, and the oldest that waits is left unsaid. */
 const MAX_WAITING = 3;
+/** Conservative initial synthesis cost (~3x RTFx) so pipelined chunks start early enough. */
+const DEFAULT_MS_PER_CHAR = 25;
+const MIN_LEAD_MS = 1_500;
+const MAX_LEAD_MS = 8_000;
 /** How fast a voice reads, where the page does not say how long a sound is. */
 const CHARS_PER_SECOND = 15;
 const VOICE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -169,6 +174,8 @@ interface Said {
   about: About;
   /** Instead of the player's usual voice. */
   voice: string | undefined;
+  /** Custom per-chunk synthesizer (e.g. a persona's own voice). */
+  produce?: SoundProducer | undefined;
   done: () => void;
 }
 
@@ -181,6 +188,8 @@ export interface SpeakerOptions extends SpeechCallbacks {
 export interface Speaker {
   /** Resolves once it has been given to the page, or dropped. */
   speak(text: string, about?: About, voice?: string): Promise<void>;
+  /** Queues pre-split chunks under one `answer` ID, optionally synthesized by `produce`. */
+  speakChunks(answer: number, parts: readonly string[], about?: About, voice?: string, produce?: SoundProducer): Promise<void>;
   /** Of one speaker (`convo`, or else its agent's id), or of all: what waits or is being made is not played. */
   stop(speaker?: string): void;
 }
@@ -200,24 +209,44 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
   const stampOf = (about: About): string => `${generation}:${stops.get(speakerOf(about)) ?? 0}`;
   let wake: (() => void) | null = null;
   /** The sound the page has last: the next of the same answer is made shortly before it ends. */
-  let playing: { answer: number; until: number; lead: number } | null = null;
+  let playing: { answer: number; speaker: string; until: number; lastGenMs: number } | null = null;
+  let msPerChar = DEFAULT_MS_PER_CHAR;
 
   /** How many seconds the page was given to play; null when nothing came of it. */
   const say = async (said: Said, mine: string): Promise<number | null> => {
-    const prefs = options.prefs().tts;
-    if (!prefs || options.transport.state !== 'connected') return null;
-    const sound = await synthesize({ transport: options.transport, dsp: options.dsp, prefs, text: said.words, voice: said.voice ?? prefs.voice }).catch((err: unknown) => {
-      options.unspoken?.(`Not spoken: the voice “${prefs.source}” failed (${err instanceof Error ? err.message : String(err)}).`.slice(0, 300), said.about);
-      throw err;
-    });
+    let sound: Sound | null = null;
+    if (said.produce) {
+      const produced = await said.produce(said.words);
+      if (produced === null) return null;
+      if (produced !== 'usual') sound = produced;
+    }
+    if (!sound) {
+      const prefs = options.prefs().tts;
+      if (!prefs) {
+        if (!toldNone) options.unspoken?.(NO_VOICE, said.about);
+        toldNone = true;
+        return null;
+      }
+      if (options.transport.state !== 'connected') return null;
+      toldNone = false;
+      sound = await synthesize({ transport: options.transport, dsp: options.dsp, prefs, text: said.words, voice: said.voice ?? prefs.voice }).catch((err: unknown) => {
+        options.unspoken?.(`Not spoken: the voice “${prefs.source}” failed (${err instanceof Error ? err.message : String(err)}).`.slice(0, 300), said.about);
+        throw err;
+      });
+    }
     if (mine !== stampOf(said.about)) return null;
     const played = await options.play({ ...sound, ...said.about });
     const seconds = played && 'seconds' in played ? played.seconds : undefined;
     return typeof seconds === 'number' && seconds >= 0 && seconds < 600 ? seconds : said.words.length / CHARS_PER_SECOND;
   };
 
-  /** How long until the next of this answer is to be made. */
-  const due = (answer: number): number => (playing?.answer === answer ? playing.until - playing.lead - Date.now() : 0);
+  /** How long until the next chunk of this answer should start synthesizing. */
+  const due = (said: Said): number => {
+    if (playing?.answer !== said.answer) return 0;
+    const estimatedGenMs = Math.max(playing.lastGenMs, said.words.length * msPerChar);
+    const lead = Math.min(MAX_LEAD_MS, Math.max(MIN_LEAD_MS, estimatedGenMs * 1.5 + 500));
+    return playing.until - lead - Date.now();
+  };
 
   const pause = async (wait: number): Promise<void> => {
     await new Promise<void>((resolve) => {
@@ -234,7 +263,7 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
     busy = true;
     for (let first = waiting[0]; first; first = waiting[0]) {
       // It stays among the waiting meanwhile, where it can still be dropped.
-      const wait = due(first.answer);
+      const wait = due(first);
       if (wait > 0) await pause(wait);
       const said = waiting.shift();
       if (!said) break;
@@ -244,8 +273,12 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
         const seconds = await say(said, mine);
         if (seconds !== null && mine === stampOf(said.about)) {
           const now = Date.now();
+          const genMs = Math.max(1, now - asked);
+          if (said.words.length >= 10) {
+            msPerChar = msPerChar * 0.6 + Math.min(200, Math.max(2, genMs / said.words.length)) * 0.4;
+          }
           const from = playing?.answer === said.answer ? Math.max(playing.until, now) : now;
-          playing = { answer: said.answer, until: from + seconds * 1000, lead: (now - asked) * 1.5 + 500 };
+          playing = { answer: said.answer, speaker: speakerOf(said.about), until: from + seconds * 1000, lastGenMs: genMs };
         }
       } catch (err) {
         console.warn('[vr-lobby] it could not be spoken', err);
@@ -260,29 +293,34 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
     waiting = waiting.filter((said) => said.answer !== answer);
   };
 
+  const speakChunks: Speaker['speakChunks'] = (answer, parts, about = {}, voice, produce) => {
+    if (!parts.length) return Promise.resolve();
+    if (!produce && !options.prefs().tts) {
+      if (!toldNone) options.unspoken?.(NO_VOICE, about);
+      toldNone = true;
+      return Promise.resolve();
+    }
+    if (!produce) toldNone = false;
+    const all = parts.map(
+      (words) => new Promise<void>((done) => waiting.push({ answer, words, about, voice, produce, done })),
+    );
+    // An answer too many pushes out the oldest, all of it.
+    while (new Set(waiting.map((said) => said.answer)).size > MAX_WAITING) dropAnswer(waiting[0]!.answer);
+    if (!busy) void sayAll();
+    return Promise.all(all).then(() => {});
+  };
+
   return {
     speak(text, about = {}, voice) {
       const { id, parts } = Sentences.split(text);
-      if (!parts.length) return Promise.resolve();
-      if (!options.prefs().tts) {
-        if (!toldNone) options.unspoken?.(NO_VOICE, about);
-        toldNone = true;
-        return Promise.resolve();
-      }
-      toldNone = false;
-      const all = parts.map(
-        (words) => new Promise<void>((done) => waiting.push({ answer: id, words, about, voice, done })),
-      );
-      // An answer too many pushes out the oldest, all of it.
-      while (new Set(waiting.map((said) => said.answer)).size > MAX_WAITING) dropAnswer(waiting[0]!.answer);
-      if (!busy) void sayAll();
-      return Promise.all(all).then(() => {});
+      return speakChunks(id, parts, about, voice);
     },
+    speakChunks,
     stop(speaker) {
       if (speaker === undefined) generation++;
       else stops.set(speaker, (stops.get(speaker) ?? 0) + 1);
       const goes = (said: Said): boolean => speaker === undefined || speakerOf(said.about) === speaker;
-      playing = null;
+      if (speaker === undefined || playing?.speaker === speaker) playing = null;
       for (const said of waiting) if (goes(said)) said.done();
       waiting = waiting.filter((said) => !goes(said));
       wake?.();

@@ -1,19 +1,54 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { MinimalBridgePrefs } from '../../minimalBridge/contracts.ts';
+import type { MinimalBridgePrefs, SoundProducer } from '../../minimalBridge/contracts.ts';
 import { offerId } from './personaStage.ts';
 import { createAgentVoices, type AgentVoicesOptions } from './agentVoices.ts';
 
 const agent = { id: 'a1', name: 'Guppi' };
 
 function setup(over: Partial<AgentVoicesOptions> = {}) {
-  const speech = { speak: vi.fn(async () => {}), stopSpeaking: vi.fn() };
+  const play = vi.fn(async (_args: unknown) => ({ seconds: 1, from: 'body' as const, waiting: 0 }));
+  const stopped = new Map<string, number>();
+  const speech = {
+    speak: vi.fn(async (_text: string, _about?: { agent?: typeof agent; convo?: string }, _voice?: string) => {}),
+    speakChunks: vi.fn(
+      async (
+        _answer: number,
+        parts: readonly string[],
+        about?: { agent?: typeof agent; convo?: string },
+        voice?: string,
+        produce?: SoundProducer,
+      ) => {
+        const stopKey = about?.convo ?? about?.agent?.id ?? '';
+        const before = stopped.get(stopKey) ?? 0;
+        for (const part of parts) {
+          if ((stopped.get(stopKey) ?? 0) !== before) return;
+          if (produce) {
+            const made = await produce(part);
+            if ((stopped.get(stopKey) ?? 0) !== before || made === null) continue;
+            if (made === 'usual') {
+              if (voice === undefined) await speech.speak(part, about);
+              else await speech.speak(part, about, voice);
+              continue;
+            }
+            await play({ ...made, ...about });
+          } else if (voice === undefined) {
+            await speech.speak(part, about);
+          } else {
+            await speech.speak(part, about, voice);
+          }
+        }
+      },
+    ),
+    stopSpeaking: vi.fn((key?: string) => {
+      if (key !== undefined) stopped.set(key, (stopped.get(key) ?? 0) + 1);
+    }),
+  };
   const catalog = {
     offers: () => ({ agents: [], mcp: [], voices: [{ id: offerId('kokoro'), name: 'kokoro', voices: ['af_heart', 'am_onyx'] }] }),
     refresh: vi.fn(async () => {}),
   };
   const prefs = (): MinimalBridgePrefs => ({ tts: { protocol: 'openai-http', source: 'kokoro' } }) as MinimalBridgePrefs;
-  const play = vi.fn(async () => ({ seconds: 1, from: 'body' as const, waiting: 0 }));
-  const voices = createAgentVoices({ speech, catalog, prefs, play, personas: () => null, ...over });
+  const voices = createAgentVoices({ speech, catalog, prefs, personas: () => null, ...over });
   return { voices, speech, play };
 }
 
@@ -98,7 +133,11 @@ describe('the voice of an agent', () => {
     const ended: boolean[] = [];
     const saying = (text: string, about: unknown) => (said.push([text, about]), (voiced: boolean) => void ended.push(voiced));
     let spoken = (): void => {};
-    const speech = { speak: vi.fn(() => new Promise<void>((resolve) => (spoken = resolve))), stopSpeaking: vi.fn() };
+    const speech = {
+      speak: vi.fn(() => new Promise<void>((resolve) => (spoken = resolve))),
+      speakChunks: vi.fn(async () => {}),
+      stopSpeaking: vi.fn(),
+    };
     const { voices } = setup({ saying, speech });
     voices.aloud('One. Two.', agent);
     expect(said).toEqual([['One. Two.', { agent }]]);
@@ -107,7 +146,10 @@ describe('the voice of an agent', () => {
     await vi.waitFor(() => expect(ended).toEqual([true]));
 
     // A voice that fails ends it too.
-    const failing = setup({ saying, speech: { speak: vi.fn(async () => Promise.reject(new Error('no'))), stopSpeaking: vi.fn() } });
+    const failing = setup({
+      saying,
+      speech: { speak: vi.fn(async () => Promise.reject(new Error('no'))), speakChunks: vi.fn(async () => {}), stopSpeaking: vi.fn() },
+    });
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     failing.voices.aloud('Lost.', agent);
     await vi.waitFor(() => expect(ended).toEqual([true, true]));
@@ -129,5 +171,115 @@ describe('the voice of an agent', () => {
     persona.voices.hush('c1', true);
     persona.voices.aloud('Unsaid.', agent, 'c1');
     expect(said).toHaveLength(4);
+  });
+
+  it('pipelines persona voice chunks and cancels remaining chunks on hush', async () => {
+    const reply =
+      'Status report complete. All primary solar arrays are aligned and generating steady power across every sector. ' +
+      'Coolant loops remain balanced within nominal tolerances after the minor repair earlier today. ' +
+      'Backup communications are tested, verified, and standing by for your next instruction.';
+    const synthCalls: string[] = [];
+    const speak = vi.fn(async (_c: string, text: string) => {
+      synthCalls.push(text);
+      return { audio_b64: 'AAAA', mime: 'audio/wav', req: '', ok: true as const };
+    });
+    const { voices, play, speech } = setup({ personas: () => ({ speak, voiceOffer: () => offerId('kokoro') }) });
+    voices.aloud(reply, agent, 'c1');
+    await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(4));
+    expect(synthCalls[0]).toBe('Status report complete.');
+    expect(synthCalls.join(' ')).toBe(reply);
+    expect(speech.speak).not.toHaveBeenCalled();
+
+    let release = (): void => {};
+    const gated: string[] = [];
+    const gatedSpeak = vi.fn(async (_c: string, text: string) => {
+      gated.push(text);
+      if (gated.length === 1) await new Promise<void>((r) => (release = r));
+      return { audio_b64: 'AAAA', mime: 'audio/wav', req: '', ok: true as const };
+    });
+    const hushed = setup({ personas: () => ({ speak: gatedSpeak, voiceOffer: () => offerId('kokoro') }) });
+    hushed.voices.aloud(reply, agent, 'c1');
+    await vi.waitFor(() => expect(gated).toHaveLength(1));
+    hushed.voices.hush('c1', true);
+    release();
+    await Promise.resolve();
+    expect(gated).toHaveLength(1);
+    expect(hushed.play).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the usual voice for the rest of a failed answer, then retries persona voice next answer', async () => {
+    const reply =
+      'First line okay. Second line is a long sentence that forces another chunk through the persona voice engine. ' +
+      'Third line is another long sentence that keeps going past the chunk limit cleanly.';
+    let failNow = false;
+    const personaCalls: string[] = [];
+    const speak = vi.fn(async (_c: string, text: string) => {
+      personaCalls.push(text);
+      if (failNow) throw new Error('boom');
+      if (personaCalls.length === 2) {
+        failNow = true;
+        throw new Error('boom');
+      }
+      return { audio_b64: 'AAAA', mime: 'audio/wav', req: '', ok: true as const };
+    });
+    const { voices, play, speech } = setup({ personas: () => ({ speak, voiceOffer: () => offerId('kokoro') }) });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    voices.aloud(reply, agent, 'c1');
+    await vi.waitFor(() => expect(play.mock.calls.length + speech.speak.mock.calls.length).toBeGreaterThanOrEqual(3));
+    expect(play).toHaveBeenCalledTimes(1);
+    expect(speech.speak.mock.calls.length).toBeGreaterThanOrEqual(2);
+    const afterFirstAnswer = personaCalls.length;
+    expect(afterFirstAnswer).toBe(2);
+
+    // Next answer retries the persona voice again.
+    failNow = false;
+    voices.aloud('Back again.', agent, 'c1');
+    await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(2));
+    expect(personaCalls.length).toBe(afterFirstAnswer + 1);
+  });
+
+  it('streams chunks on push before finish, keeps saying active, cancels on hush, and defers NO_VOICE', async () => {
+    const synthCalls: string[] = [];
+    const ended: boolean[] = [];
+    let releaseLast = (): void => {};
+    const speak = vi.fn(async (_c: string, text: string) => {
+      synthCalls.push(text);
+      if (text === 'Second.') await new Promise<void>((r) => (releaseLast = r));
+      return { audio_b64: 'AAAA', mime: 'audio/wav', req: '', ok: true as const };
+    });
+    const saying = () => (voiced: boolean) => void ended.push(voiced);
+    const { voices, play } = setup({ saying, personas: () => ({ speak, voiceOffer: () => offerId('kokoro') }) });
+    const stream = voices.beginStream(agent, 'c1');
+    stream.push('First. ');
+    stream.push('Sec');
+    await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(1));
+    expect(synthCalls).toEqual(['First.']);
+    expect(ended).toEqual([]);
+    stream.push('ond.');
+    stream.finish();
+    await vi.waitFor(() => expect(synthCalls).toEqual(['First.', 'Second.']));
+    expect(ended).toEqual([]);
+    releaseLast();
+    await vi.waitFor(() => expect(ended).toEqual([true]));
+
+    // Hush cancels an active stream before finish flushes the tail.
+    const canceled = voices.beginStream(agent, 'c1');
+    canceled.push('Third. ');
+    canceled.push('Not flushed');
+    await vi.waitFor(() => expect(synthCalls).toContain('Third.'));
+    voices.hush('c1', true);
+    canceled.finish();
+    await Promise.resolve();
+    expect(synthCalls).not.toContain('Not flushed');
+
+    // No voice configured: NO_VOICE / speech.speak is deferred until finish().
+    const none = setup({ prefs: () => ({}) as MinimalBridgePrefs });
+    const silent = none.voices.beginStream(agent, 'c2');
+    silent.push('One. Two. ');
+    await Promise.resolve();
+    expect(none.speech.speak).not.toHaveBeenCalled();
+    silent.finish();
+    await vi.waitFor(() => expect(none.speech.speak).toHaveBeenCalledTimes(1));
+    expect(none.speech.speak).toHaveBeenCalledWith('One. Two. ', { agent, convo: 'c2' }, undefined);
   });
 });

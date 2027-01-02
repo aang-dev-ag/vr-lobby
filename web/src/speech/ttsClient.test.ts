@@ -30,7 +30,10 @@ const openai: TextToSpeechPrefs = { protocol: 'openai-http', source: 'http', voi
 const sentBody = (frame: unknown): Record<string, unknown> =>
   JSON.parse(new TextDecoder().decode(fromBase64((frame as { body_b64: string }).body_b64))) as Record<string, unknown>;
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 describe('text to speech', () => {
   it('says an answer sentence by sentence through an OpenAI server, in the chosen voice', async () => {
@@ -127,5 +130,98 @@ describe('text to speech', () => {
     expect([fixed.getUint32(4, true), fixed.getUint32(40, true), fixed.byteLength]).toEqual([6036, 6000, 6044]);
     expect(() => checkedSound(toBase64(new TextEncoder().encode('<html>')))).toThrow('not a WAV');
     expect(() => checkedSound('')).toThrow('no sound');
+  });
+
+  it('sends separate sequential requests for multi-chunk replies over 150 chars', async () => {
+    const reply =
+      'Status report complete. All primary solar arrays are aligned and generating steady power across every sector. ' +
+      'Coolant loops remain balanced within nominal tolerances after the minor repair earlier today. ' +
+      'Backup communications are tested, verified, and standing by for your next instruction.';
+    const fake = fakeTransport({ request: () => ({ ok: true, status: 200, body_b64: WAV }) });
+    const voices = speaker(fake.transport, openai);
+    await voices.speak(reply, { agent: AGENT, convo: 'c1' });
+    const inputs = fake.requests.map(sentBody).map((b) => b['input']);
+    expect(inputs).toHaveLength(4);
+    expect(inputs[0]).toBe('Status report complete.');
+    expect(inputs.join(' ')).toBe(reply);
+    expect(voices.played).toHaveLength(4);
+  });
+
+  it('supports custom chunk producers with usual fallback, skip on null, and per-speaker stop', async () => {
+    const fake = fakeTransport({ request: () => ({ ok: true, status: 200, body_b64: WAV }) });
+    const voices = speaker(fake.transport, openai);
+    const seen: string[] = [];
+    await voices.speakChunks(
+      901,
+      ['Own.', 'Skip.', 'Fallback.'],
+      { agent: AGENT, convo: 'c1' },
+      undefined,
+      async (words) => {
+        seen.push(words);
+        if (words === 'Skip.') return null;
+        if (words === 'Fallback.') return 'usual';
+        return { audio_b64: WAV, mime: 'audio/wav' };
+      },
+    );
+    expect(seen).toEqual(['Own.', 'Skip.', 'Fallback.']);
+    expect(fake.requests.map(sentBody).map((b) => b['input'])).toEqual(['Fallback.']);
+    expect(voices.played).toHaveLength(2);
+
+    let releaseFirst = (): void => {};
+    const produced: string[] = [];
+    const pending = voices.speakChunks(
+      902,
+      ['First.', 'Second.'],
+      { agent: AGENT, convo: 'c1' },
+      undefined,
+      async (words) => {
+        produced.push(words);
+        if (words === 'First.') {
+          await new Promise<void>((resolve) => {
+            releaseFirst = resolve;
+          });
+        }
+        return { audio_b64: WAV, mime: 'audio/wav' };
+      },
+    );
+    voices.stop('c1');
+    releaseFirst();
+    await pending;
+    expect(produced).toEqual(['First.']);
+    expect(voices.played).toHaveLength(2);
+  });
+
+  it('starts long next chunks immediately and pauses before short chunks with long playback headroom', async () => {
+    vi.useFakeTimers();
+    const durations = [1.5, 10.0, 1.5];
+    const requested: string[] = [];
+    const played: number[] = [];
+    const fake = fakeTransport({
+      request: (frame) => {
+        requested.push(String(sentBody(frame)['input']));
+        return { ok: true, status: 200, body_b64: WAV };
+      },
+    });
+    const settings = prefs({ tts: openai });
+    const voices = createSpeaker({
+      transport: fake.transport,
+      dsp: createSpeechDsp(() => null),
+      prefs: () => settings,
+      play: () => {
+        const seconds = durations[played.length] ?? 0;
+        played.push(seconds);
+        return Promise.resolve({ seconds, from: 'body', waiting: 0 });
+      },
+    });
+    const second =
+      'Telemetry confirms clean signal across all primary channels in this sector with backup reserves standing by.';
+    const done = voices.speakChunks(903, ['Short sentence.', second, 'Final short closing.'], { agent: AGENT, convo: 'c1' });
+    await vi.advanceTimersByTimeAsync(0);
+    // Chunk 1 (1.5 s) -> chunk 2 (107 chars) must start immediately; chunk 3 waits while 10 s plays.
+    expect(requested).toEqual(['Short sentence.', second]);
+    expect(played).toEqual([1.5, 10.0]);
+    voices.stop('c1');
+    await done;
+    expect(requested).toEqual(['Short sentence.', second]);
   });
 });
