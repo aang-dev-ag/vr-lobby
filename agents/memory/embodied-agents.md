@@ -247,3 +247,7 @@ with him"). While a request waited for the turn to end, a real persona held its 
 player's words stop the turn now. What `claude-agent-acp` 0.120.1 sends its model after `session/cancel`, seen with a
 pretend model: the stopped request, what it had written, "[Request interrupted by user]" and the new request, also when
 it is stopped before the first model call. The owner wants causes fixed, and no check that refuses a repeat.
+
+Real personas (Haiku, low effort) set `end: true` after 3 to 5 lines, often on a question, and then began another
+conversation to go on (2027-01-02). The player took that for a limit. So one `end` is an offer, `Talk.leaving`, and the
+second ends it; to the friend's page it goes as `closing`, which a page from before takes as an ordinary line.
