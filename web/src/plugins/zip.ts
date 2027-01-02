@@ -10,6 +10,19 @@ export interface ZipEntry {
   bytes: () => Promise<Blob>;
 }
 
+/**
+ * Handed over whole and not as the file's stream: each piece of a stream waits for its turn on the page, which draws the
+ * room meanwhile, and a large file has hundreds.
+ */
+async function inflate(packed: Blob): Promise<Blob> {
+  const bytes = new Uint8Array(await packed.arrayBuffer());
+  const unpacked = new DecompressionStream('deflate-raw');
+  const result = new Response(unpacked.readable).blob();
+  const writer = unpacked.writable.getWriter();
+  const [blob] = await Promise.all([result, writer.write(bytes), writer.close()]);
+  return blob;
+}
+
 const damaged = (): Error => new Error('that zip file is damaged, or not all of it is here');
 
 /** What is in it, folders left out; each is unpacked when it is asked for. Throws with words for the player. */
@@ -48,7 +61,7 @@ export async function readZip(zip: Blob): Promise<ZipEntry[]> {
         const from = headerAt + 30 + header.getUint16(26, true) + header.getUint16(28, true);
         const body = zip.slice(from, from + packed);
         try {
-          const blob = method === 0 ? body : await new Response(body.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
+          const blob = method === 0 ? body : await inflate(body);
           if (blob.size === size) return blob;
         } catch {
           // Said below.

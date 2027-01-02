@@ -68,7 +68,7 @@ export async function readPicked(picked: readonly PickedFile[]): Promise<PluginF
   if (odd) throw new Error(`"${odd.path}" cannot be the name of a file in a plugin`);
   if (mine.length > MAX_FILES) throw new Error(`it has ${mine.length} files, and a plugin can have ${MAX_FILES}`);
   if (mine.reduce((sum, { size }) => sum + size, 0) > MAX_BYTES) throw new Error(`it is larger than the ${MAX_BYTES / 1024 / 1024} MB a plugin can have`);
-  const files = new Map<string, Blob>();
-  for (const { path, bytes } of mine) files.set(path, (await bytes()).slice(0, undefined, typeOf(path)));
-  return { main: script.slice(root.length), files };
+  // All at once: what takes long is waiting for a turn between the page's frames.
+  const files = await Promise.all(mine.map(async ({ path, bytes }) => [path, (await bytes()).slice(0, undefined, typeOf(path))] as const));
+  return { main: script.slice(root.length), files: new Map(files) };
 }

@@ -320,11 +320,8 @@ export async function createPluginsHost(page: PluginsPage, parts: HostParts = {}
       files.close();
     }
   };
-  const putFiles = async (all: PluginFiles): Promise<KeptFile[]> => {
-    const files: KeptFile[] = [];
-    for (const [path, blob] of all.files) files.push({ path, size: blob.size, hash: await store.put(blob) });
-    return files;
-  };
+  const putFiles = (all: PluginFiles): Promise<KeptFile[]> =>
+    Promise.all([...all.files].map(async ([path, blob]) => ({ path, size: blob.size, hash: await store.put(blob) })));
   const roomFor = (id: string): void => {
     if (!kept.get(id) && kept.all().length >= MAX_PLUGINS) throw new Error(`There are ${MAX_PLUGINS} plugins already: remove one first.`);
   };
