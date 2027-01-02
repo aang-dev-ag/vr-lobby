@@ -64,6 +64,8 @@ export function sharedLines(chat: readonly ChatMessage[], you: string): ChatWind
 const MOVE_INTERVAL_MS = 100;
 const MOVED_M = 0.002;
 const TURNED_RAD = 0.005;
+/** One over a head turns to each reader on their page; one from before that is told a turn of this. */
+const HANGING_TURNED_RAD = 0.4;
 /** Older lines are sent once the window shows a message this near to the oldest the others have. */
 const AHEAD_LINES = 20;
 
@@ -72,6 +74,7 @@ interface SentState {
   title: string;
   status: string;
   sharedScroll: boolean;
+  over: string | undefined;
   you: string;
   pos: [number, number, number];
   yaw: number;
@@ -80,6 +83,21 @@ interface SentState {
   at: number;
   /** The id of the oldest line the others have; null when they have none. */
   oldest: number | null;
+}
+
+/** Anything but what is said in it is not as the others were told. */
+function standsElsewhere(w: SharedWindow, was: SentState): boolean {
+  const sharedScroll = w.sharedScroll === true;
+  return (
+    was.status !== (w.status ?? '') ||
+    was.sharedScroll !== sharedScroll ||
+    was.over !== w.over ||
+    Math.hypot(w.pos[0] - was.pos[0], w.pos[1] - was.pos[1], w.pos[2] - was.pos[2]) > MOVED_M ||
+    Math.abs(w.yaw - was.yaw) > (w.over === undefined ? TURNED_RAD : HANGING_TURNED_RAD) ||
+    w.size[0] !== was.size[0] ||
+    w.size[1] !== was.size[1] ||
+    (sharedScroll && Math.abs(w.up - was.up) > 0.01)
+  );
 }
 
 function baseMessage(w: SharedWindow, peerId: number): Extract<ChatWindowMessage, { open: true }> {
@@ -96,6 +114,7 @@ function baseMessage(w: SharedWindow, peerId: number): Extract<ChatWindowMessage
     ...(sharedScroll ? { up: Math.round(w.up * 100) / 100 } : {}),
     ...(w.status !== undefined ? { status: w.status.slice(0, 120) } : {}),
     shared_scroll: sharedScroll,
+    ...(w.over !== undefined ? { over: w.over } : {}),
   };
 }
 
@@ -136,18 +155,10 @@ export class ChatShareSender {
       const status = w.status ?? '';
       const sharedScroll = w.sharedScroll === true;
       const said = !was || was.chat !== w.chat || was.title !== w.title || was.you !== you;
-      const moved =
-        !was ||
-        was.status !== status ||
-        was.sharedScroll !== sharedScroll ||
-        Math.hypot(w.pos[0] - was.pos[0], w.pos[1] - was.pos[1], w.pos[2] - was.pos[2]) > MOVED_M ||
-        Math.abs(w.yaw - was.yaw) > TURNED_RAD ||
-        w.size[0] !== was.size[0] ||
-        w.size[1] !== was.size[1] ||
-        (sharedScroll && Math.abs(w.up - was.up) > 0.01);
+      const moved = !was || standsElsewhere(w, was);
       const due = !was || nowMs - was.at >= MOVE_INTERVAL_MS;
       const base = baseMessage(w, peerId);
-      const state: Omit<SentState, 'oldest'> = { chat: w.chat, title: w.title, status, sharedScroll, you, pos: w.pos, yaw: w.yaw, size: w.size, up: w.up, at: nowMs };
+      const state: Omit<SentState, 'oldest'> = { chat: w.chat, title: w.title, status, sharedScroll, over: w.over, you, pos: w.pos, yaw: w.yaw, size: w.size, up: w.up, at: nowMs };
       if (said) {
         const lines = sharedLines(w.chat, you);
         // What they had from further back is still theirs, unless these are another conversation's lines.

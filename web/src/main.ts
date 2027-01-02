@@ -555,7 +555,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   // Personas (docs/PERSONAS.md): custom agents the two players set up together, and the approvals only the player answers.
   // Personas (docs/PERSONAS.md): custom agents the two players set up together. With them, the questions only the player answers.
   const { personas, questions } = createOwnerQuestions({ stage: lobbyScene, peer: () => link.peer, link: () => agents.link, storage: browserKeys, friendName: () => session.friendName, say: (text) => captions.show(text), recordVoice: () => voicePicker.openRecorder(), windows: () => ({ openChat: (c) => agentWindows.openChat(c), isChatOpen: (c) => agentWindows.isChatOpen(c), callHere: (c) => agentWindows.callBody(c), stop: (c) => agentWindows.stop(c), resume: (c) => agentWindows.resume(c), isPaused: (c) => agentWindows.isPaused(c), hasPanel: (c) => agentWindows.hasPanel(c), togglePanel: (c) => agentWindows.togglePanelFor(c) }), bodyOf: (convo) => agentBodies.bodyOf(convo), friendAgentSays: (body, text, named) => { if (body === undefined || !puppetView.say(body, text, performance.now(), true)) captions.onPage(named); }, threads: { list: () => agents.talkable().flatMap((t) => { const body = t.to ? agentBodies.bodyOf(t.key) : undefined; return body === undefined ? [] : [{ agent: t.key, name: t.name, body, thread: t.thread === true }]; }), say: (agent, text) => void agents.link.sendRequest(text, { to: agent }) } });
-  const talkPanels = createTalkPanels(lobbyScene);
+  const talkPanels = createTalkPanels({
+    scene: lobbyScene.scene,
+    getListenerPose: () => lobbyScene.getListenerPose(),
+    over: (who, out) => roomPuppets.hangPanel(who, out),
+    hanging: () => [...chatPanel.hanging(), ...friendChats.hanging()],
+  });
   cleanups.push(() => talkPanels.dispose());
   // The conversations' windows, each owned by its agent's body (agents/body/agentWindows.ts).
   const agentWindows: AgentWindows = new AgentWindows({
@@ -640,7 +645,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   // Fetched apart: it is the flat page's Storage drawer only, and the entry chunk has no room.
   void import('./store/controls.ts').then((m) => m.wireStorageControls(captions.show));
 
-  const sharedChats = createSharedChats({ session, scene: lobbyScene.scene, own: chatPanel, onLink: readers.openFriendLink });
+  const sharedChats = createSharedChats({ session, scene: lobbyScene.scene, own: chatPanel, onLink: readers.openFriendLink, over: (puppet, out) => puppetView.hangPanel(puppet, false, out) });
   const friendChats = sharedChats.windows;
 
   // --- The agent the bridge itself hosts, and the panel it wrote for this player (protocol/agent-ui.md) ---
@@ -918,12 +923,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     pinned.update(worldMs);
     changes.update(!lobbyScene.inVR || lobbyScene.xrFramesRendered > 5, worldMs);
     agentWindows.update();
-    friendChats.update();
+    friendChats.update(listener.pos);
+    // Before the puppets: over one with a panel only its name is drawn.
+    talkPanels.update();
     puppetView.update(puppets.shown(), listener.pos, worldMs);
     if (peer) sharedChats.share();
     captions.panel.update(worldMs, aiPanel.obstacle);
     roomUi.update(dtSec);
-    talkPanels.update();
     readers.update();
     screenLink.update(worldMs);
     questions.update();

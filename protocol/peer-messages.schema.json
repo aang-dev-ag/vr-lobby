@@ -463,6 +463,9 @@
               "usable": {
                 "type": "boolean"
               },
+              "turns": {
+                "type": "boolean"
+              },
               "sound_mid": {
                 "type": "string",
                 "maxLength": 16
@@ -1236,6 +1239,10 @@
             },
             "shared_scroll": {
               "type": "boolean"
+            },
+            "over": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$"
             }
           },
           "required": [

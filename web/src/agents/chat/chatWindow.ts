@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ScenePanel } from '../../ui/scenePanel.ts';
+import type { UiWindow } from '../../ui/window.ts';
 import { PanelStack } from '../../scene/panelStack.ts';
 import { windowMovable, type Movable } from '../../ui/movable.ts';
 import { CHAT_WINDOW_KEY } from '../../protocol/controlMessages.ts';
@@ -25,20 +26,24 @@ const BELOW_EYES_M = 0.12;
 const PLACES = [0, 0.72, -0.72, 1.44, -1.44, 2.16, -2.16, 2.88, -2.88];
 /** After a failed fetch, it is not tried again on its own sooner than this. */
 const RETRY_MS = 30_000;
-/** `update` of a window wants the head only for one that follows a thing, which none of these does. */
-const NO_HEAD = new THREE.Vector3();
 
 /** The key a shared window has for the other player: only the hosted agent's conversations have keys of their own there. */
 export const sharedKey = (key: string): string => (CHAT_WINDOW_KEY.test(key) ? key : '');
 
-/** Where the player is as a window opens, and where the body it belongs to is. All in the room frame. */
+/** Where the player is as a window opens, in the room frame. */
 export interface WindowPlace {
   head: THREE.Vector3;
   forward: THREE.Vector3;
-  /** The body's eyes; without one the window opens around the player. */
-  anchor?: THREE.Vector3 | null | undefined;
   /** It comes back after a reload of the page: it stands where it was left, wherever the player and the body are now. */
   kept?: WindowPose;
+}
+
+/** The bodies the windows hang over. */
+export interface ChatBodies {
+  /** The puppet of the agent `key`, as the other player is told of it; undefined while it has none in this room. */
+  puppetOf(key: string): string | undefined;
+  /** Writes where the lower edge of a window over that puppet may be; false while it is not drawn. */
+  over(puppet: string, out: THREE.Vector3): boolean;
 }
 
 let impl: typeof import('./chatWindowImpl.ts') | null = null;
@@ -66,8 +71,9 @@ const mayRetry = (): boolean => !loading && performance.now() - failedAt > RETRY
 /**
  * The conversations with the player's agents as windows in the room, for VR, where the page around the canvas
  * cannot be seen. They stay in the room they were opened in, and each room has a window of its own for a
- * conversation (docs/ROOMS.md). Each belongs to one agent: it opens beside that agent's body, stays where it is in the room when
- * the body moves, and can be carried elsewhere by its gizmo (place/), whose menu also has its share switch.
+ * conversation (docs/ROOMS.md). Each belongs to one agent: it hangs over the head of that agent's body, goes with it and turns
+ * to each player, until it is carried elsewhere by its gizmo (place/), whose menu also has its share switch. There it
+ * stays; closed, it is back over the head, and closed there it is gone until it is opened again.
  */
 export class ChatWindows implements ScenePanel {
   readonly group = new THREE.Group();
@@ -91,6 +97,8 @@ export class ChatWindows implements ScenePanel {
   /** The windows of conversations that are kept under nothing yet, by their room and key: for this page only. */
   private readonly homeless = new Map<string, KeptChatWindow>();
   private room = roomNow();
+  /** The player's, as of the last frame. */
+  private readonly head = new THREE.Vector3();
   private readonly stopListening: () => void;
 
   /** `keptIn`: where the browser keeps how the windows stood and which were open, across a reload of the page (live/keptWindows.ts). */
@@ -102,7 +110,7 @@ export class ChatWindows implements ScenePanel {
     onPanel?(key: string): void;
     onRefresh?(key: string): void;
     onLink?(href: string, label: string): void;
-  }, private readonly keptIn?: KeptStore) {
+  }, private readonly keptIn?: KeptStore, private readonly bodies?: ChatBodies) {
     this.group.name = 'agent-chats';
     this.group.visible = false;
     this.selected = (key) => callbacks.onSelect(key);
@@ -160,7 +168,7 @@ export class ChatWindows implements ScenePanel {
   open(key: string, place: WindowPlace): boolean {
     if (!this.views.some((v) => v.key === key)) return false;
     if (this.isOpen(key)) return true;
-    this.asked.set(key, { head: place.head.clone(), forward: place.forward.clone(), anchor: place.anchor?.clone() });
+    this.asked.set(key, { head: place.head.clone(), forward: place.forward.clone() });
     this.group.visible = true;
     this.make();
     return true;
@@ -193,8 +201,8 @@ export class ChatWindows implements ScenePanel {
       if (place.kept) {
         window.setPose(place.kept.pos, place.kept.yaw);
         if (before?.private) this.privateKeys.add(key);
-      } else if (place.anchor) window.beside(place.anchor, place.head, this.windows.map((w) => w.window.group.position));
-      else window.openIn(place.head, place.forward, PLACES[this.windows.length % PLACES.length]!, { distance: DISTANCE_M, below: BELOW_EYES_M, lowest: Infinity });
+      } else window.openIn(place.head, place.forward, PLACES[this.windows.length % PLACES.length]!, { distance: DISTANCE_M, below: BELOW_EYES_M, lowest: Infinity });
+      if (!place.kept || !before?.moved) this.hang(made, place.head);
       this.group.add(window.group);
       this.windows.push(made);
       this.keep(made, true);
@@ -203,9 +211,34 @@ export class ChatWindows implements ScenePanel {
     this.group.visible = this.windows.length > 0;
   }
 
-  /** The player puts the window of `key` away: it stays closed, also after a reload of the page. */
+  /** Over the head of its agent's body, with which it goes from now on; one without a body stays where it is until there is one. */
+  private hang(w: ChatWindow, head: THREE.Vector3): void {
+    const { bodies } = this;
+    if (!bodies) return;
+    w.window.follow((out) => {
+      const puppet = bodies.puppetOf(w.key);
+      return puppet !== undefined && bodies.over(puppet, out);
+    }, head, 'tilt');
+  }
+
+  /** The player closes the window of `key`: one they had put elsewhere goes back over its agent's head, where that has a body. */
   close(key: string): void {
+    const w = this.windows.find((o) => o.key === key);
+    if (!w || w.window.follows || this.bodies?.puppetOf(key) === undefined) return this.putAway(key);
+    this.stack.clearAim();
+    this.stack.release();
+    this.hang(w, this.head);
+    this.keep(w, true);
+  }
+
+  /** The player puts the window of `key` away: it stays closed, also after a reload of the page. */
+  putAway(key: string): void {
     this.remove(key, false);
+  }
+
+  /** The body of `key` is taken out of the room: a window over its head goes with it. */
+  bodyGone(key: string): void {
+    if (this.windows.some((w) => w.key === key && w.window.follows)) this.putAway(key);
   }
 
   /** Takes the window of `key` out of the room. `open`: it is to be there again when its conversation is, as its conversation went and not the player's wish. */
@@ -234,6 +267,7 @@ export class ChatWindows implements ScenePanel {
     const record: KeptChatWindow = {
       ...w.pose(),
       open,
+      ...(this.bodies && !w.window.follows ? { moved: true } : {}),
       size: w.size,
       show: { v: 2, ...w.show },
       ...(this.privateKeys.has(w.key) ? { private: true } : {}),
@@ -250,7 +284,7 @@ export class ChatWindows implements ScenePanel {
   }
 
   hide(): void {
-    for (const key of [...this.windows.map((w) => w.key), ...this.asked.keys()]) this.close(key);
+    for (const key of [...this.windows.map((w) => w.key), ...this.asked.keys()]) this.putAway(key);
   }
 
   set(views: readonly ChatWindowView[]): void {
@@ -282,7 +316,7 @@ export class ChatWindows implements ScenePanel {
     for (const { key } of this.views) {
       const kept = this.keptOf(key);
       if (!kept?.open || this.isOpen(key)) continue;
-      this.asked.set(key, { head: NO_HEAD, forward: NO_HEAD, kept: { pos: kept.pos, yaw: kept.yaw } });
+      this.asked.set(key, { head: this.head, forward: this.head, kept: { pos: kept.pos, yaw: kept.yaw } });
     }
     if (this.asked.size === 0) return;
     this.group.visible = true;
@@ -334,7 +368,11 @@ export class ChatWindows implements ScenePanel {
       key: `chat:${key}`,
       title: () => w.title,
       sharing: { shared: () => this.isShared(key), set: (on) => this.setShared(key, on) },
-      options: () => [{ kind: 'button', id: 'close', label: 'Close', style: 'danger', press: () => this.close(key) }],
+      options: () => [
+        w.window.follows || this.bodies?.puppetOf(key) === undefined
+          ? { kind: 'button', id: 'close', label: 'Close', style: 'danger', press: () => this.close(key) }
+          : { kind: 'button', id: 'close', label: 'Back over its head', closes: true, press: () => this.close(key) },
+      ],
       // Taking it says "this one" as well as pressing it does.
       moved: () => {
         this.selected(key);
@@ -375,13 +413,25 @@ export class ChatWindows implements ScenePanel {
         size: w.size,
         up: w.scrollUp,
         topId: w.topId,
+        ...(w.window.follows ? this.overOf(w.key) : {}),
         ...w.pose(),
       }));
   }
 
-  /** Call once a frame. */
-  update(): void {
-    for (const w of this.windows) w.window.update(NO_HEAD);
+  private overOf(key: string): { over?: string } {
+    const over = this.bodies?.puppetOf(key);
+    return over === undefined ? {} : { over };
+  }
+
+  /** Those that hang over a head now. */
+  *hanging(): Iterable<UiWindow> {
+    for (const { window } of this.windows) if (window.follows) yield window;
+  }
+
+  /** Call once a frame, with the player's eyes in the room frame. */
+  update(head: THREE.Vector3): void {
+    this.head.copy(head);
+    for (const w of this.windows) w.window.update(head);
   }
 
   intersect(origin: THREE.Vector3, direction: THREE.Vector3, holding = false): number | null {

@@ -177,7 +177,7 @@ export function createPanelGuest(opts: PanelGuestOptions) {
     show(list: readonly FriendScreen[]): void {
       const scene = opts.scene();
       const name = opts.remoteName();
-      scene.screens.set('remote', list.map((s) => ({ id: s.id, stream: s.stream, label: `${name}'s ${s.label}`, placement: s.placement })));
+      scene.screens.set('remote', list.map((s) => ({ id: s.id, stream: s.stream, label: `${name}'s ${s.label}`, placement: s.placement, turns: s.turns })));
       usable.clear();
       scene.screens.usable.clear();
       for (const s of list) {

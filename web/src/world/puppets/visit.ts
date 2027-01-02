@@ -4,8 +4,9 @@
  * speaking. Of the friend's puppets only theirs turn on their own page, which is told who speaks (`persona_face`).
  */
 import { CLEAR_OF_PLAYER_M, CLEAR_OF_PUPPET_M } from '../../agents/body/agentBodies.ts';
-import type { PuppetVoice, WorldActor } from '../types.ts';
+import type { PuppetVoice } from '../types.ts';
 import type { Puppets } from './puppets.ts';
+import { puppetOfWho, type Who } from './who.ts';
 
 type Point = readonly number[];
 
@@ -43,18 +44,8 @@ export interface VisitOptions {
   wait?: (ms: number) => Promise<void>;
 }
 
-/** Whom an op means: a conversation of this side, or an agent's body of the friend's by its name. */
-interface Who {
-  convo?: unknown;
-  friend?: unknown;
-}
-
 export function createVisitOps({ puppets, bodyOf, heads, voiceOf, wait = (ms) => new Promise((done) => setTimeout(done, ms)) }: VisitOptions) {
-  const find = ({ convo, friend }: Who): { actor: WorldActor; own: boolean } | null => {
-    if (typeof friend === 'string') return puppets.shown().find(({ actor, own }) => !own && actor.agent && actor.name === friend) ?? null;
-    const actor = puppets.get((typeof convo === 'string' ? bodyOf(convo) : undefined) ?? '');
-    return actor && { actor, own: true };
-  };
+  const find = (who: Who) => puppetOfWho(who, puppets, bodyOf);
 
   /** `who` turns to `to`, where it is this side's and not in the very same place. */
   const face = (who: Who, to: Who): void => {

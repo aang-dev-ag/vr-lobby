@@ -107,7 +107,7 @@ export function windowMovable(window: UiWindow, of: WindowMovable): Movable {
       window.group.rotation.set(0, yaw, 0);
     },
     drop() {
-      window.putDown();
+      window.putDown(moved);
       if (moved) of.moved?.();
     },
     options() {

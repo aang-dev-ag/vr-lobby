@@ -157,7 +157,7 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
     const record = stored.get(talk.id);
     if (!record) return;
     const turn = talk.over ? null : ((talk.next ?? talk.sides[0])?.name ?? null);
-    void page.run('talk_show', { ...record, turn, ...(talk.ours ? {} : { past: true }) }).catch((error: unknown) => console.warn('[vr-lobby] a conversation is not shown', error));
+    void page.run('talk_show', { ...record, turn, here: talk.sides.map(who), ...(talk.ours ? {} : { past: true }) }).catch((error: unknown) => console.warn('[vr-lobby] a conversation is not shown', error));
   };
 
   const write = (talk: Talk, line?: Pick<Line, 'from' | 'text'>): void => {

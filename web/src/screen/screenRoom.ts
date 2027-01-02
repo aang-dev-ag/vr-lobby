@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { SHARED_EYE_HEIGHT_M } from '../avatar/spatialTemplate.ts';
 import type { VideoSources } from '../ui/video.ts';
-import { aboveFloor, clampPlacement, defaultPlacement, resizedWidth, tilted, type Placement } from './layout.ts';
+import { aboveFloor, clampPlacement, defaultPlacement, facing, resizedWidth, tilted, type Placement } from './layout.ts';
 import {
   VirtualScreen,
   type ScreenCanvas,
@@ -25,6 +25,8 @@ export interface RoomScreen {
   label: string;
   /** Null: its default place. */
   placement: Placement | null;
+  /** It turns to this player, wherever they are. */
+  turns?: boolean | undefined;
   /** The owner's corner and mark; only for one's own screens. */
   chrome?: ScreenChrome | undefined;
   /** Width / height, where it is known before the picture is. */
@@ -57,6 +59,7 @@ interface Entry {
   stream: MediaStream | null;
   canvas: ScreenCanvas | null;
   placement: Placement | null;
+  turns: boolean;
 }
 
 /**
@@ -126,7 +129,7 @@ export class ScreenRoom implements VideoSources {
           filter: this.filter,
         });
         this.group.add(screen.group);
-        entry = { owner, id: want.id, screen, stream: null, canvas: null, placement: null };
+        entry = { owner, id: want.id, screen, stream: null, canvas: null, placement: null, turns: false };
         this.layersDirty = true;
       }
       const canvas = want.canvasSource ?? null;
@@ -141,6 +144,7 @@ export class ScreenRoom implements VideoSources {
       entry.screen.setStatusText(want.stream ? want.label : 'Waiting for video…');
       entry.screen.setChrome(want.chrome ?? null);
       entry.placement = want.placement;
+      entry.turns = want.turns === true;
       return entry;
     });
     for (const gone of before.values()) {
@@ -168,6 +172,13 @@ export class ScreenRoom implements VideoSources {
     if (moved || group.rotation.y !== p.yaw || group.rotation.x !== p.pitch) entry.screen.layoutDirty = true;
     group.position.set(p.pos[0], p.pos[1], p.pos[2]);
     group.rotation.set(p.pitch, p.yaw, 0, 'YXZ');
+  }
+
+  /** Once a frame: those that turn to whoever looks at them turn to `head`. */
+  face(head: THREE.Vector3): void {
+    for (const entry of this.screens.remote) {
+      if (entry.turns && entry.placement) this.apply(entry, { ...entry.placement, ...facing(entry.placement.pos, head.toArray()) });
+    }
   }
 
   private find(owner: ScreenOwner, id: string): Entry | undefined {

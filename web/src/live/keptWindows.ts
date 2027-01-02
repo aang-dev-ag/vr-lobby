@@ -29,6 +29,8 @@ export interface KeptChatWindow extends WindowPose {
   size?: [number, number];
   /** Filter state (`v: 2` marks the new default with thoughts and logs on). */
   show?: { v?: number; chat?: boolean; thoughts: boolean; log: boolean };
+  /** The player put it where it stands; without this it hangs over its agent's head, where that has a body. */
+  moved?: boolean;
   /** The player keeps it to themselves. */
   private?: boolean;
   /** Whether the friend scrolls this window together with its owner (off by default). */
@@ -92,6 +94,7 @@ function readChatWindow(v: unknown): KeptChatWindow | null {
     open: v.open === true,
     ...(numbers(v.size, 2) ? { size: [...(v.size as [number, number])] as [number, number] } : {}),
     ...(isObject(show) && show.v === 2 ? { show: { v: 2, chat: show.chat !== false, thoughts: show.thoughts !== false, log: show.log !== false } } : {}),
+    ...(v.moved === true ? { moved: true } : {}),
     ...(v.private === true ? { private: true } : {}),
     ...(v.sharedScroll === true ? { sharedScroll: true } : {}),
   };

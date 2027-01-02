@@ -3,20 +3,21 @@ import * as THREE from 'three';
 import type { ControlMessage, ControlOf } from '../../protocol/controlMessages.ts';
 import { PanelStack } from '../../scene/panelStack.ts';
 import type { ScenePanel } from '../../ui/scenePanel.ts';
+import type { UiWindow } from '../../ui/window.ts';
 import { AgentTraces } from '../agentTrace.ts';
 import { ChatWindow, type ChatWindowHost } from './chatWindowImpl.ts';
 import { mergeLines, type ChatWindowView } from './chatWindowTypes.ts';
 
 /** About as many as a player opens around themself. */
 const MAX_THEIRS = 9;
-/** `update` of a window wants the head only for one that follows a thing, which none of these does. */
-const NO_HEAD = new THREE.Vector3();
 
 /** A window another player shares, as they last told of it. */
 interface Theirs {
   view: ChatWindowView;
   pos: [number, number, number];
   yaw: number;
+  /** Their puppet whose head it hangs over. */
+  over: string | undefined;
 }
 
 /**
@@ -38,7 +39,10 @@ export class FriendChatWindows implements ScenePanel {
   private olderAt = -Infinity;
   private readonly host: ChatWindowHost;
 
-  constructor(callbacks: { onLink?(href: string, label: string): void } = {}) {
+  private readonly head = new THREE.Vector3();
+
+  /** `over`: writes where the lower edge of a window over that puppet of theirs may be; false while it is not drawn. */
+  constructor(private readonly callbacks: { onLink?(href: string, label: string): void; over?(puppet: string, out: THREE.Vector3): boolean } = {}) {
     this.group.name = 'friend-chats';
     const none = (): void => undefined;
     this.host = {
@@ -105,7 +109,7 @@ export class FriendChatWindows implements ScenePanel {
       ...(size !== undefined ? { size } : {}),
       ...(up !== undefined ? { up } : {}),
     };
-    this.told.set(key, { view, pos: message.pos, yaw: message.yaw });
+    this.told.set(key, { view, pos: message.pos, yaw: message.yaw, over: message.over });
     this.make(key);
   }
 
@@ -130,7 +134,11 @@ export class FriendChatWindows implements ScenePanel {
       this.windows.set(key, w);
       this.group.add(w.window.group);
     }
-    w.window.setPose(theirs.pos, theirs.yaw);
+    const { over } = theirs;
+    if (over === undefined || !this.callbacks.over) return w.window.setPose(theirs.pos, theirs.yaw);
+    // Where that puppet is not drawn here yet, it is where they say.
+    if (!w.window.follows) w.window.setPose(theirs.pos, theirs.yaw);
+    w.window.follow((out) => this.callbacks.over?.(this.told.get(key)?.over ?? over, out) === true, this.head, 'tilt');
   }
 
   /** What the reader scrolled since this was last asked, for the windows' owner: at most 10 times a second. */
@@ -167,9 +175,15 @@ export class FriendChatWindows implements ScenePanel {
     this.stack.release();
   }
 
-  /** Call once a frame. */
-  update(): void {
-    for (const w of this.windows.values()) w.window.update(NO_HEAD);
+  /** Those that hang over a head now. */
+  *hanging(): Iterable<UiWindow> {
+    for (const { window } of this.windows.values()) if (window.follows) yield window;
+  }
+
+  /** Call once a frame, with the reader's eyes in the room frame. */
+  update(head: THREE.Vector3): void {
+    this.head.copy(head);
+    for (const w of this.windows.values()) w.window.update(head);
   }
 
   intersect(origin: THREE.Vector3, direction: THREE.Vector3, holding = false): number | null {

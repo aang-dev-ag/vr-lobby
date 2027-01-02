@@ -214,10 +214,21 @@ describe('what a window can have besides', () => {
     expect(window.picture()).toBeNull();
   });
 
-  it('opens beside a body, clear of it', () => {
+  it('leans down to a viewer under it with tilt, no further than half a right angle, and follows again after a press that did not move it', () => {
     const window = open(Window('W', []));
-    window.beside(new THREE.Vector3(0, 1.5, -1.5), head);
-    expect(window.group.position.x).toBeGreaterThan(window.widthM / 2);
+    const normal = (): THREE.Vector3 => new THREE.Vector3(0, 0, 1).applyQuaternion(window.group.quaternion);
+    window.follow((out) => (out.set(0, 2, -2), true), head, 'tilt');
+    window.update(new THREE.Vector3(0, 1.5, 0));
+    expect(normal().y).toBeLessThan(-0.1);
+    window.update(new THREE.Vector3(0, 1.5, -1.9));
+    expect(normal().y).toBeCloseTo(-Math.SQRT1_2);
+    window.take();
+    expect([window.follows, window.turns]).toEqual([true, false]);
+    window.putDown(false);
+    expect([window.follows, window.turns]).toEqual([true, true]);
+    window.take();
+    window.putDown();
+    expect([window.follows, window.turns]).toEqual([false, false]);
   });
 
   it('stands on posts down to the floor and takes them with it', () => {

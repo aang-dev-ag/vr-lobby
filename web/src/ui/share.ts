@@ -18,6 +18,8 @@ export interface Shareable {
   picture(): Picture | null;
   /** Where it stands; `size` is its width in metres. */
   placement(): Placement;
+  /** It turns to each viewer: to the friend where they stand. */
+  readonly turns?: boolean;
   /** The friend uses it. Absent: they only see it. */
   guest?(input: GuestInput): void;
 }
@@ -34,10 +36,14 @@ export interface SharedElement {
   placement: Placement;
   /** The friend can press it and type in it. */
   usable?: true;
+  /** It turns to whoever looks at it. */
+  turns?: true;
 }
 
 /** The friend's page hears of moves at most this often. */
 const TELL_MS = 100;
+/** Of one that turns to each viewer, a turn is told in steps of this. */
+const TURN_TOLD_RAD = 0.4;
 
 type MirrorOf = (picture: Picture) => Pick<Mirror, 'track' | 'width' | 'height' | 'refresh' | 'dispose'> | null;
 
@@ -90,7 +96,7 @@ export class SharedElements {
       entry.paints = element.paints;
       kept.add(element);
       const { track, width, height } = entry.mirror;
-      list.push({ id: entry.id, track, forwarded: false, mirrored: true, label: element.title.slice(0, 128), width, height, placement: element.placement(), ...(element.guest ? { usable: true as const } : {}) });
+      list.push({ id: entry.id, track, forwarded: false, mirrored: true, label: element.title.slice(0, 128), width, height, placement: element.placement(), ...(element.guest ? { usable: true as const } : {}), ...(element.turns ? { turns: true as const } : {}) });
     }
     for (const [element, entry] of this.entries) {
       if (kept.has(element)) continue;
@@ -100,8 +106,10 @@ export class SharedElements {
     }
     this.list = list;
     let now = '';
-    for (const { id, label, width, height, placement } of list) {
-      const { pos, yaw, pitch, size } = placement;
+    for (const { id, label, width, height, placement, turns } of list) {
+      const { pos, size } = placement;
+      // One that turns to each does so on the friend's page itself. A page from before that turns it when it is told.
+      const [yaw, pitch] = [placement.yaw, placement.pitch].map((angle) => (turns ? `~${Math.round(angle / TURN_TOLD_RAD)}` : angle));
       // The label comes last but one and its length is said, so that nothing in it reads as a field.
       now += `${id},${width},${height},${pos[0]},${pos[1]},${pos[2]},${yaw},${pitch},${size},${label.length}:${label};`;
     }

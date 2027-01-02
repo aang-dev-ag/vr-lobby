@@ -90,11 +90,11 @@ canvas.addEventListener('pointerdown', (e) => {
 canvas.addEventListener('pointerup', () => panels.release());
 canvas.addEventListener('wheel', (e) => panels.scroll(e.deltaY));
 renderer.setAnimationLoop(() => {
-  windows.update();
+  windows.update(new THREE.Vector3(0, 1.6, 0));
   if (friend) {
     sender.tick(performance.now(), windows.sharedNow(), 0, 'Abe', (m) => friend.apply(m, 'Abe'));
     for (const { key, up } of friend.takeScrolls(performance.now())) windows.applyScroll(key, up);
-    friend.update();
+    friend.update(new THREE.Vector3(0, 1.6, 0));
   }
   renderer.render(scene, camera);
 });

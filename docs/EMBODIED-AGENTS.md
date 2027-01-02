@@ -173,7 +173,9 @@ carries it ([`agentGizmo.ts`](../web/src/agents/body/agentGizmo.ts), [`agentWind
   that agent the one talked to: open or close the conversation, call it here, stop or resume the agent (for the hosted
   agent), its panel, a `Conversation` page
   (thoughts, log, sharing the window), a new agent, putting the puppet away.
-- **Pointing at the body itself and pressing** still opens its window beside it.
+- **Pointing at the body itself and pressing** opens its window over its head. It goes with the body and turns to each player
+  (each page turns it to its own). Its gizmo takes it elsewhere, where it stays; closed there, it is back over the head,
+  and closed there it is gone. While it hangs there, what the agent says and that it works is not drawn over the head too.
 - **The window** is one agent's: its lines only. It stays where it is in the room when the body moves, and can be carried elsewhere by its handle.
   Its buttons: `Stop` and `Resume` in the title bar (for the hosted agent: `Stop` cancels the turn and holds queued
   prompts and wakes; `Resume` restarts if needed and continues where it left off or drains the held queue); `thoughts`
