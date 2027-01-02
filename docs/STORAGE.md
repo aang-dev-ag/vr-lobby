@@ -197,7 +197,7 @@ what is kept, and a guest saves nothing of it.
 
 ### What a reload gives back, and what it does not
 
-A live update hands the next build what the page has only in memory (`AppHandoff` in `main.ts`). A reload has
+A live update hands the next build what the page has only in memory (`AppHandoff` in `live/pageHandoff.ts`). A reload has
 only what is stored, so each of those is either kept or deliberately not; `web/src/live/reloadKept.test.ts` has
 the list and fails when a field is added without a decision.
 

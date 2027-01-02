@@ -47,13 +47,6 @@
       }
     },
     {
-      "files": ["src/main.ts"],
-      "rules": {
-        "eslint/max-lines": ["error", { "max": 1172, "skipBlankLines": true, "skipComments": true }],
-        "eslint/complexity": ["error", { "max": 99 }]
-      }
-    },
-    {
       "files": ["src/world/physics/simpleBackend.ts"],
       "rules": {
         "eslint/max-lines": ["error", { "max": 1146, "skipBlankLines": true, "skipComments": true }]
