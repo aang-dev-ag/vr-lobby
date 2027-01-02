@@ -58,7 +58,6 @@ import { readStored, writeStored } from './storedSettings.ts';
 import { keepNetLimits } from './net/limits.ts';
 import { createSettings } from './settings/lazy.ts';
 import { adoptOldSettings, bootKept, browserKeys } from './store/kept.ts';
-import { createKeeping } from './sync/keeping.ts';
 import { DiagnosticsMonitor } from './diag/monitor.ts';
 import { DeferredChangeBoard } from './changes/deferredBoard.ts';
 import { createRoomPlacements } from './place/room.ts';
@@ -89,10 +88,7 @@ import {
   type UiScreenshot,
 } from './world/agentLink.ts';
 import { createBridgeLink } from './world/bridgeLink.ts';
-import { createAssetCache, indexedDbStorage, type AssetMeta } from './world/assets/assetCache.ts';
 import { createAssetOps } from './world/assets/assetOps.ts';
-import type { WorldSoundsSnapshot } from './world/assets/worldSounds.ts';
-import { createWorldMedia, type WorldMedia } from './world/worldMedia.ts';
 import type { CaptureView } from './scene/captureTypes.ts';
 import { chatOf, sessionName, sessionStateWord, panelSessions, withPersonas, type AgentRef, type SessionInfo } from './world/agentChat.ts';
 import { ChatShareSender } from './world/chatShare.ts';
@@ -121,30 +117,16 @@ import { createRoomUi } from './world/roomUi.ts';
 import { createOwnerQuestions } from './approval/ownerQuestions.ts';
 import { agentLinkText } from './world/agentLinkText.ts';
 import { listPhysicsEngines } from './world/physics/registry.ts';
-import { encodeBodyStatePackets } from './world/stateCodec.ts';
-import { WorldError, type EntitySpec, type WorldActor, type WorldActorMessage, type WorldChange, type WorldStore } from './world/types.ts';
-import { frameSandboxes } from './world/rules/frameSandbox.ts';
-import { keepRules, readKeptRules } from './world/rules/keptRules.ts';
-import { createRooms } from './world/rooms/rooms.ts';
-import { createRulesHost } from './world/rules/rulesHost.ts';
+import { WorldError, type WorldActor, type WorldActorMessage } from './world/types.ts';
+import { createBuiltWorld, type WorldAssetsHandoff, type WorldHandoff } from './world/builtWorld.ts';
+import { createRuleSets } from './world/rules/ruleSets.ts';
 import { createReloadKept, type Shown } from './live/reloadKept.ts';
 import { browserKept, CHAT_WINDOWS_KEY, ROOM_WINDOWS_KEY } from './live/keptStore.ts';
 import { checkEmit } from './world/rules/tableRules.ts';
-import { renderRulesPanel } from './world/rules/rulesPanel.ts';
-import { createFriendBehaviors } from './world/friendBehaviors.ts';
-import { createGamesFolder } from './world/gamesFolder.ts';
-import { createSavedGames } from './world/rules/savedGames.ts';
 import { agentPose, createPuppetActions, type AgentPose } from './world/puppetOps.ts';
-import type { RulesHost, RulesSnapshot } from './world/rules/types.ts';
-import { WorldInteract, combineInteractables } from './world/worldInteract.ts';
-import {
-  createWorldRuntime,
-  type WorldRuntime,
-  type WorldRuntimeSnapshot,
-  type WorldRuntimeStatus,
-} from './world/worldRuntime.ts';
-import { announceEngines, createWorldStore, peerEngines, restoreWorld, snapshotWorld, type WorldSnapshot } from './world/worldStore.ts';
-import { WorldView } from './world/worldView.ts';
+import type { RulesSnapshot } from './world/rules/types.ts';
+import { combineInteractables } from './world/worldInteract.ts';
+import { peerEngines } from './world/worldStore.ts';
 
 export { HANDOFF_CONTRACT } from './live/hotUpdate.ts';
 
@@ -165,12 +147,7 @@ export interface AppHandoff extends ConnectionHandoff {
     /** The page was opened from a lobby link and is waiting for the click that joins it. */
     autoJoinPending?: boolean;
     /** Agent world (absent when handed over by a build that predates it). */
-    world?: {
-      store: WorldSnapshot;
-      runtime: WorldRuntimeSnapshot;
-      /** The player has been told that the friend added things. */
-      friendAdded: boolean;
-    };
+    world?: WorldHandoff;
     /** The player's own AI agent, not the desktop helper (`agentWanted`). Same absence. */
     aiAgent?: {
       on: boolean;
@@ -190,14 +167,7 @@ export interface AppHandoff extends ConnectionHandoff {
       videos?: string[];
     };
     /** Assets of the agent world; the bytes themselves are in IndexedDB. Same absence. */
-    worldAssets?: {
-      uploaded: string[];
-      /** Those that could not be saved there. */
-      unsaved: Array<{ meta: AssetMeta; bytes: Uint8Array }>;
-      /** What the friend is waiting for. */
-      serving: string[];
-      sounds: WorldSoundsSnapshot;
-    };
+    worldAssets?: WorldAssetsHandoff;
     /** Rule sets that this player's agent loaded. Same absence. */
     rules?: RulesSnapshot;
   };
@@ -226,15 +196,6 @@ const AI_AGENT_ON_KEY = 'vr-lobby.ai.on';
 const COMFORT_KEY = 'vr-lobby.comfort';
 /** A request is about what the mouse rested on at most this long before the player went to type it. */
 const AI_POINTED_WITHIN_MS = 10_000;
-
-/** The agent world of one session: everything that depends on which peer this side is. */
-interface World {
-  store: WorldStore;
-  view: WorldView;
-  runtime: WorldRuntime;
-  interact: WorldInteract;
-  media: WorldMedia;
-}
 
 export function mountApp(handoff: AppHandoff | null = null): void {
   adoptOldSettings();
@@ -311,7 +272,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const aiChat = element<HTMLDivElement>('ai-chat');
   const btnAiPanel = element<HTMLButtonElement>('btn-ai-panel');
   const btnAiSend = element<HTMLButtonElement>('btn-ai-send');
-  const aiWorldLine = element<HTMLSpanElement>('ai-world');
   const btnAiClear = element<HTMLButtonElement>('btn-ai-clear');
   const btnAiBody = element<HTMLButtonElement>('btn-ai-body');
   const aiCaption = element<HTMLDivElement>('ai-caption');
@@ -661,13 +621,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     shelf: () => games.wanted,
     shelfText: () => games.menuText(),
     loadGames: () => void games.load(),
-    savedGames: () => savedGames.shown(),
-    assetFolders: () => savedGames.folders(),
-    fileSavedGame: (name, folder) => savedGames.file(name, folder),
-    addAssetFolder: (folder) => savedGames.addFolder(folder),
-    lookForGames: () => void gamesFolder.refresh(),
-    toggleSavedGame: (name) => void savedGames.toggle(name),
-    deleteSavedGame: (name) => savedGames.delete(name),
+    savedGames: () => ruleSets.saved.shown(),
+    assetFolders: () => ruleSets.saved.folders(),
+    fileSavedGame: (name, folder) => ruleSets.saved.file(name, folder),
+    addAssetFolder: (folder) => ruleSets.saved.addFolder(folder),
+    lookForGames: () => void ruleSets.folder.refresh(),
+    toggleSavedGame: (name) => void ruleSets.saved.toggle(name),
+    deleteSavedGame: (name) => ruleSets.saved.delete(name),
     ideas: () => (aiLink.ideas?.available ? () => readers.openIdeas() : null),
     micOn: () => voice.on,
     restartSound: () => monitor.press('diag_audio'),
@@ -754,171 +714,45 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   });
   lobbyScene.gizmos = room.arranger;
 
-  // --- Agent world: the objects the players' AI agents build in the room (docs/AGENT-WORLD.md) ---
-
-  let engineStatus: WorldRuntimeStatus = { state: 'loading', engine: '' };
-  /** Told once per session: status messages are for news, and an agent may add things all evening. */
-  let friendAdded = handoff?.state.world?.friendAdded ?? false;
-  /** Set when the previous build's world could not be taken over although the friend has one. */
-  let worldLost = false;
-  /** Engines that are registered but would not load here (a failed download, say). */
-  const failedEngines = new Set<string>();
-  const availableEngines = (): string[] => listPhysicsEngines().filter((engine) => !failedEngines.has(engine));
-
-  // Assets: models, textures and sounds that entities refer to by hash (world/assets/).
-  const aiAssetsLine = element<HTMLSpanElement>('ai-assets');
-  const assetCache = createAssetCache({ storage: () => indexedDbStorage(), pinned: () => keeping.assets() });
-  assetCache.adopt(handoff?.state.worldAssets?.unsaved ?? []);
-  for (const hash of handoff?.state.worldAssets?.uploaded ?? []) assetCache.uploaded.add(hash);
-
-  function renderAiAssets(): void {
-    if (handedOver || !(world as World | undefined)) return;
-    const { count, bytes, pending } = world.media.assets.summary();
-    aiAssetsLine.classList.toggle('hidden', count === 0);
-    const size = bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-    aiAssetsLine.textContent =
-      `${count} asset${count === 1 ? '' : 's'}, ${size}${pending ? ` (${pending} not here yet)` : ''}`;
-  }
-
-  // Its callbacks already run while it is being made, so it cannot be declared by its first value.
-  const keeping = createKeeping({ stage: lobbyScene, send: (chunk) => session.send(chunk), isHost: () => session.isHost, world: () => world.store, joined: link.greeted, room, personas: () => personas });
-  let world!: World;
-  world = resumeWorld();
-
-  function createWorld(): World {
-    const peerId = session.localPeerId;
-    const store = createWorldStore({
-      localPeerId: peerId,
-      engines: availableEngines,
-      send: (msg) => link.peer?.sendWorld(msg),
-      joinEvents: () => media.sounds.joinEvents(),
-    });
-    const media: WorldMedia = createWorldMedia({
-      store,
-      positionOf: (id) => view.objectFor(id)?.position ?? null,
-      cache: assetCache,
+  // The objects the players and their agents build in the room (docs/AGENT-WORLD.md).
+  const world = createBuiltWorld(
+    {
+      session,
       peer: () => link.peer,
-      graphics: lobbyScene.graphics,
+      stage: lobbyScene,
       audio: () => voiceEngine.audioContext,
-      changed: renderAiAssets,
-    });
-    const view: WorldView = new WorldView({ store, profile: lobbyScene.graphics, assets: media.visuals });
-    lobbyScene.scene.add(view.group);
-    const runtime = createWorldRuntime({
-      store,
-      localPeerId: peerId,
-      view,
-      encodeStates: (packet) => encodeBodyStatePackets(packet.peer_id, packet.seq, packet.bodies),
-      sendState: (bytes) => link.peer?.sendWorldState(bytes),
-      // A friend without a world is sent nothing.
-      canSend: () => peerEngines(store) !== null,
-      peerEngines: () => peerEngines(store),
-      status: (status) => {
-        engineStatus = status;
-        renderAiWorld();
-        // The friend's side simulates what this one cannot, and hands it back if the engine loads later.
-        const failed = status.state === 'unavailable';
-        if (status.state !== 'loading' && failedEngines.has(status.engine) !== failed) {
-          if (failed) failedEngines.add(status.engine);
-          else failedEngines.delete(status.engine);
-          announceEngines(store);
-        }
-        if (status.state === 'unavailable') {
-          console.warn(`[world] Physics engine "${status.engine}" is not available here:`, status.message);
-        }
+      room,
+      personas: () => personas,
+      joined: link.greeted,
+      channelWasOpen: Boolean(handoff?.peer?.worldDc),
+      grabbed: (id) => actors.taken(id),
+      friendAdded: (id) => {
+        const text = `${session.friendName} added objects to the room`;
+        roomUi.near(text, { things: [id] }, () => (statusText.textContent = text));
       },
-    });
-    const interact = new WorldInteract({ store, runtime, view, onGrab: (id) => actors.taken(id) });
-    store.subscribe(onWorldChange);
-    room.watch(store, peerId);
-    keeping.attach(store);
-    return { store, view, runtime, interact, media };
-  }
+      gone: () => handedOver,
+    },
+    handoff && { world: handoff.state.world, assets: handoff.state.worldAssets },
+  );
+  const { keeping } = world;
 
-  function disposeWorld(old: World): void {
-    old.runtime.dispose();
-    old.view.dispose();
-    old.media.dispose();
-  }
-
-  /** The world of the build before this one, or an empty one. */
-  function resumeWorld(): World {
-    const saved = handoff?.state.world;
-    const next = createWorld();
-    if (saved) {
-      try {
-        restoreWorld(next.store, saved.store);
-        next.runtime.restore(saved.runtime);
-        return next;
-      } catch (err) {
-        console.error('[vr-lobby] Could not take over the world; starting with an empty one:', err);
-        disposeWorld(next);
-      }
-    }
-    // The hello went out on the old channel, and nobody says it twice: only a new connection syncs.
-    worldLost = Boolean(handoff?.peer?.worldDc);
-    // Nothing was handed over: what this browser saved comes back.
-    const fresh = saved ? createWorld() : next;
-    keeping.restore();
-    return fresh;
-  }
-
-  /**
-   * This player turned out to be the guest (or the host again), which decides the network ids and
-   * owners of what they make: carries what is in the room over to a world made for that side.
-   */
+  /** This player turned out to be the guest (or the host again): the room is carried over to a world made for that side. */
   function rebuildWorld(): void {
-    const old = world;
-    room.arranger.releaseAll();
-    old.interact.releaseAll();
-    const entities = [...old.store.entities()];
-    const { physics } = old.store;
-    const motion = old.runtime.snapshot();
-    const sounds = old.media.sounds.snapshot();
-    const rules = rulesHost.snapshot();
-    rulesHost.dispose();
-    closeAiLink();
-    disposeWorld(old);
-    world = createWorld();
-    try {
-      world.store.setPhysics(physics);
-    } catch (err) {
-      console.warn('[world] Kept the default physics:', err);
-    }
-    for (const { nid: _nid, creator: _creator, owner: _owner, ...spec } of entities) {
-      try {
-        world.store.spawn(structuredClone(spec) as EntitySpec);
-      } catch (err) {
-        console.warn(`[world] Could not carry over "${spec.id}":`, err);
-      }
-    }
-    world.runtime.restore(motion);
-    world.media.sounds.restore(sounds);
+    let running: RulesSnapshot | undefined;
+    world.rebuild(() => {
+      running = ruleSets.stop();
+      closeAiLink();
+    });
     setInteractable();
-    rulesHost = createRules(rules);
+    ruleSets.start(running);
     aiLink = createAiLink();
     syncAiLink();
-    renderAiWorld();
-  }
-
-  function onWorldChange(change: WorldChange): void {
-    if (change.kind === 'owner' || change.kind === 'update' || change.kind === 'event') return;
-    renderAiWorld();
-    // What the friend's side sends on joining may include things this player made earlier.
-    if (change.kind === 'spawn' && change.remote && change.entity.creator !== session.localPeerId && !friendAdded) {
-      friendAdded = true;
-      const text = `${session.friendName} added objects to the room`;
-      roomUi.near(text, { things: [change.entity.id] }, () => (statusText.textContent = text));
-    }
+    world.render();
   }
 
   /** The table while it is there, and whatever the agents made: both can be pointed at and grabbed. */
   function setInteractable(): void {
     lobbyScene.interactable = games.table.on ? combineInteractables(gameDesk, world.interact) : world.interact;
-  }
-
-  function isHoldingWorldObject(): boolean {
-    return (['left', 'right', 'flat'] as const).some((source) => world.interact.isHolding(source));
   }
 
   // --- The player's own AI agent, through the lobby bridge. Not the desktop helper (`agent`). ---
@@ -988,7 +822,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     send: sendActor,
     onChange: () => {
       renderAiChat();
-      renderAiWorld();
+      world.render();
     },
     // Hands take things as a player's do (world/worldInteract.ts): the same claim, the same events, with the puppet named.
     world: {
@@ -1146,7 +980,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (left) return;
     left = true;
     keeping.save();
-    keepRules(browserKeys, rulesHost, undefined, keeping.room());
+    ruleSets.keep();
     reloadKept.keepShown(shownNow());
   }
   /** What shows through the lobby bridge, for the tab's next page or the next build. */
@@ -1244,62 +1078,23 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   btnAiPanel.onclick = hosted.toggle;
 
-  // --- Rule sets: what the player's agent loaded to run in this page (world/rules/) ---
-
-  // A live update hands them over; a page that starts anew has what this browser kept (world/rules/keptRules.ts).
-  let rulesHost = createRules(handoff ? handoff.state.rules : readKeptRules(browserKeys, undefined, keeping.room()), !handoff);
-
-  function createRules(saved?: RulesSnapshot, reloaded = false): RulesHost {
-    const { store, runtime, media } = world;
-    const host = createRulesHost({
-      store,
-      drive: (id, pos, rot, agoMs) => runtime.drive(id, pos, rot, agoMs),
+  // What agents load to run in this page, the games that are saved, and the rooms behind the portals.
+  const ruleSets = createRuleSets(
+    {
+      world,
+      send: (msg) => link.peer?.sendWorld(msg),
       players: describePlayers,
       puppet: gatedPuppets(puppets.act, { actors, bodies: agentBodies, front: frontKey, mayMove: (caller, target) => aiLink.mayMove?.(caller, target) ?? true }),
       wake: wakeAgent,
-      window: (op, args) => roomUi.ops[op](args),
-      say: (text, about) => (about ? roomUi.near(text, about, () => showCaption(text)) : showCaption(text)),
-      ...frameSandboxes,
-      requireAssets: (change) => media.assets.requireKnown(change),
-      peerReady: () => peerEngines(store) !== null,
-      send: (msg) => link.peer?.sendWorld(msg),
-      onChange: () => { renderAiRules(host); keepRules(browserKeys, host, undefined, keeping.room()); },
-    });
-    if (saved) host.restore(saved, { reloaded });
-    renderAiRules(host);
-    return host;
-  }
-
-  function renderAiRules(host: RulesHost): void {
-    if (!handedOver) renderRulesPanel(element<HTMLDivElement>('ai-rules'), host);
-  }
-
-  // Games that are files in a folder on this player's computer; the wrist menu has them with the saved ones.
-  const gamesFolder = createGamesFolder(() => savedGames.stale());
-
-  // Saved games: rule sets the agent asked this browser to keep (world/rules/savedGames.ts). The
-  // wrist menu has a button for each, which starts or stops it without the agent.
-  const savedGames = createSavedGames({
-    storage: browserKeys,
-    rules: () => rulesHost,
-    // The world is replaced by a live update, so it is looked up at each call.
-    store: { entities: () => world.store.entities(), remove: (id) => world.store.remove(id) },
-    assets: {
-      put: (bytes, mime) => world.media.assets.put(bytes, mime),
-      read: (hash) => world.media.assets.read(hash),
-      meta: (hash) => world.media.assets.meta(hash),
+      roomUi,
+      caption: showCaption,
+      room,
+      head: () => lobbyScene.getListenerPose().pos,
+      gone: () => handedOver,
     },
-    folder: gamesFolder,
-    say: showCaption,
-  });
-
-  const friendBehaviors = createFriendBehaviors({ connected: () => peerEngines(world.store) !== null, send: (msg) => link.peer?.sendWorld(msg), games: gamesFolder });
-
-  // --- End of rule sets ---
-
-  // Rooms and the portals between them (world/rooms/rooms.ts): each has its own things, physics and games.
-  const roomRules = { games: (): [typeof browserKeys, typeof rulesHost] => [browserKeys, rulesHost], arrive: (to: string) => void (rulesHost = createRules(readKeptRules(browserKeys, undefined, to), true)) };
-  const rooms = createRooms({ keeping, store: () => world.store, send: (msg) => link.peer?.sendWorld(msg), connected: () => peerEngines(world.store) !== null, head: () => lobbyScene.getListenerPose().pos, hands: () => [room.arranger, world.interact], rules: roomRules, quietly: (fill) => room.quietly(fill), say: showCaption });
+    handoff && { rules: handoff.state.rules },
+  );
+  const { rooms } = ruleSets;
   let aiLink = createAiLink();
 
   function createAiLink(): AgentLink {
@@ -1316,9 +1111,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       ...questions.link,
       takeScreenshot,
       onVideo: (video) => screenControls.onBridgeVideo(video),
-      rules: savedGames.agentRules,
-      friendBehaviors,
-      gamesFolder,
+      rules: ruleSets.saved.agentRules,
+      friendBehaviors: ruleSets.friends,
+      gamesFolder: ruleSets.folder,
       onAgents: renderAiAgent,
       onProviders: (providers) => {
         aiPanel.model.setProviders(providers);
@@ -1374,7 +1169,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   function syncAiLink(): void {
     if (aiOn && aiPairing) {
       // An agent may name assets from an earlier visit; know them before it asks.
-      void assetCache.ready;
+      void world.cache.ready;
       roomUi.preload();
       aiLink.connect(aiPairing.url, aiPairing.token);
     }
@@ -1501,17 +1296,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   aiTargetSelect.onchange = () => setAiTarget(talkList?.chooseRow(aiLink, aiTargetSelect.value) ?? null);
-
-  function renderAiWorld(): void {
-    if (handedOver) return;
-    const count = (world as World | undefined)?.store.size ?? 0;
-    const { engine, state } = engineStatus;
-    const note =
-      state === 'ready' ? '' : state === 'loading' ? ' (loading…)' : ' (not available on this PC, so nothing is simulated here)';
-    aiWorldLine.textContent =
-      `${count} object${count === 1 ? '' : 's'} in the room · physics: ${engine || 'simple'}${note}`;
-    btnAiClear.disabled = count === 0;
-  }
 
   /** From relative to a seat, as tracked and sent, to the room frame that entities are in. */
   function seatToRoom(seat: number, pos: [number, number, number], rot: [number, number, number, number]): AgentPose {
@@ -1987,7 +1771,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     actors.update(dtSec, worldMs);
     world.runtime.step(dtSec, worldMs);
     senses.track(sensedThings(), dtSec, worldMs);
-    rulesHost.update(world.runtime.timeMs); // Without the jitter of `worldMs`, which scripts would move things by.
+    ruleSets.host.update(world.runtime.timeMs); // Without the jitter of `worldMs`, which scripts would move things by.
     world.view.update(dtSec, listener.pos);
     world.media.sounds.update();
     roomVoices.update({ held: talk.holding, heard: localFace.speaking && voice.on, friend: voice.friendPeak() });
@@ -2057,7 +1841,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     voice.peerLeft();
     remoteSharing = false;
     lobbyScene.screens.set('remote', []);
-    if (ended) friendAdded = false;
+    if (ended) world.forgetFriend();
     games.peerLeft();
     screenControls.refreshControl();
   }
@@ -2104,7 +1888,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       if (typeof on === 'boolean') playEarcon(voiceEngine.audioContext, on ? 'start' : 'stop', out, out ? 1 : 0.6);
       return;
     }
-    if (world.media.assets.handleMessage(msg) || rulesHost.handleMessage(msg) || friendBehaviors.handleMessage(msg)) return;
+    if (world.media.assets.handleMessage(msg) || ruleSets.host.handleMessage(msg) || ruleSets.friends.handleMessage(msg)) return;
     world.store.handleMessage(msg);
     // A friend who is new, or back, hears of every body again.
     if (type === 'world_hello') {
@@ -2196,26 +1980,20 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     // Before the connection goes: letting go is something the friend's side has to hear.
     room.arranger.releaseAll();
     world.interact.releaseAll();
-    const worldHandoff = { store: snapshotWorld(world.store), runtime: world.runtime.snapshot(), friendAdded };
-    const rules = rulesHost.snapshot();
-    rulesHost.dispose();
+    const worldHandoff = world.handOver();
+    const rules = ruleSets.stop();
     // Closing the link closes the panel and ends the forwarded screen, so both are noted first.
     const aiShown = shownNow();
     // The bridge has room for one page, so this one leaves before the next build connects.
     closeAiLink();
-    const worldAssets = {
-      uploaded: [...assetCache.uploaded],
-      unsaved: assetCache.unsaved(),
-      serving: world.media.assets.serving(),
-      sounds: world.media.sounds.snapshot(),
-    };
+    const worldAssets = world.handOverAssets();
     const connection = link.handOver();
     screenSink.onEnded = () => {};
     const agentWanted = agent.enabled;
     helper.dispose();
     gameDesk.releaseAll();
-    disposeWorld(world);
-    assetCache.close();
+    world.dispose();
+    world.cache.close();
     captionPanel.dispose();
     roomUi.dispose();
     questions.dispose();
@@ -2264,7 +2042,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     return (
       lobbyScene.isInteracting ||
       games.busy ||
-      isHoldingWorldObject() ||
+      world.holding ||
       !talk.idle ||
       personas.hearing ||
       link.busy ||
@@ -2346,8 +2124,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     screenControls.bindSink();
 
     if (link.signaling) {
-      link.adopt(h.peer, worldLost);
-      if (!worldLost) {
+      link.adopt(h.peer, world.lost);
+      if (!world.lost) {
         if (h.peer) {
           personas.peerArrived();
           keeping.peerArrived();
@@ -2387,7 +2165,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
     helper.sync();
     screenControls.refreshControl();
-    if (!worldLost && !session.connected) setStatus(h.state.statusText || `Updated to build ${BUILD_ID}`);
+    if (!world.lost && !session.connected) setStatus(h.state.statusText || `Updated to build ${BUILD_ID}`);
     if (h.state.autoJoinPending) door.waitAgain();
     console.info(`[vr-lobby] Live update applied: now running build ${BUILD_ID}`);
   }
@@ -2435,7 +2213,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       entities: world.store.size,
       /** The engine running now; `none` while the room's is loading for the first time. */
       engine: world.runtime.engine,
-      engineState: engineStatus.state,
+      engineState: world.engineState,
       /** `pick`: how the talk control finds whom it is for; `nextPick` is the wrist menu's button, for automated tests. */
       link: { state: aiLink.state, agents: aiLink.agents, list: aiLink.agentList, target: aiTarget, pick: talkPick, nextPick: personasPage.cycle },
       chat: { messages: aiLink.chat, panel: chatPanel.visible },
@@ -2452,18 +2230,18 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         shown: world.media.visuals.shown,
         playing: world.media.sounds.playingIds,
         transferred: world.media.assets.transferred,
-        persistent: assetCache.persistent,
+        persistent: world.cache.persistent,
         /** On the GPU, the whole scene's. */
         memory: { ...lobbyScene.renderer.info.memory },
       },
       talk: { ...talk.snapshot(), choice: talkChoice() },
       screenshots: { ...shotTally.shots },
-      rules: { sets: rulesHost.list(), friend: rulesHost.friendSets(), copies: rulesHost.copies() },
+      rules: { sets: ruleSets.host.list(), friend: ruleSets.host.friendSets(), copies: ruleSets.host.copies() },
     },
     /** The world itself, for reading and driving it from automated tests. */
     worldStore: world.store,
     /** Its games, rule sets and gizmo, and what is kept of it, for the same (scripts/check-room-cycles.mjs). */
-    roomCheck: { games: savedGames, rules: () => rulesHost, arranger: room.arranger, keeping, media: () => world.media, fireworks, rooms },
+    roomCheck: { games: ruleSets.saved, rules: () => ruleSets.host, arranger: room.arranger, keeping, media: () => world.media, fireworks, rooms },
     /** Page coordinates of a cartridge (`owner:appId`) in the flatscreen view, for automated tests. */
     cartClientXY: (key: string) => {
       const cart = gameDesk.snapshot.find((c) => c.key === key);
@@ -2562,9 +2340,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     faceDriver.dispose();
     remoteAvatar.dispose();
     voice.dispose();
-    rulesHost.dispose();
+    ruleSets.host.dispose();
     closeAiLink();
-    disposeWorld(world);
+    world.dispose();
     captionPanel.dispose();
     roomUi.dispose();
     questions.dispose();
