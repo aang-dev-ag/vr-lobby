@@ -115,7 +115,7 @@ const state = (page) =>
     return {
       joined: d.peerState === 'connected',
       room: d.roomCheck.rooms.current(),
-      plugins: host.view().plugins.map((p) => `${p.name}:${p.state}${p.problem ? ` (${p.problem})` : ''}`).join(),
+      plugins: host.view().plugins.map((p) => `${p.name}:${p.state}${p.asks ? ` asks ${p.asks}` : ''}${p.problem ? ` (${p.problem})` : ''}`).join(),
       shown: host.interactable !== null,
       screens: host.screens().length,
       color: window.moonColor ?? null,
@@ -153,7 +153,7 @@ try {
   await pages.host.evaluate(() => document.getElementById('btn-plugins').click());
   await pages.host.waitForFunction(() => window.__vrLobbyDiag().roomCheck.plugins.part.window?.open);
   await host('host', '(h, url) => h.add(url)', ADDRESS);
-  await expect('one adds it and the other is asked', { ...LOBBY, plugins: { host: 'Moon Deck:on', guest: 'moon-deck.js:asking' } });
+  await expect('one adds it and the other is asked', { ...LOBBY, plugins: { host: 'Moon Deck:on', guest: 'moon-deck.js:asking asks new' } });
   await pages.guest.waitForFunction(() => window.__vrLobbyDiag().roomCheck.plugins.part.window?.open);
   await host('guest', '(h, url) => h.setOn(url, true)', ADDRESS);
   await expect('both have it', { ...LOBBY, plugins: 'Moon Deck:on' });
@@ -171,7 +171,7 @@ try {
   await reload('guest');
   await expect('another file at the address changes nothing', { ...DECK, plugins: 'Moon Deck:on' });
   await host('guest', '(h, url) => h.update(url)', ADDRESS);
-  await expect('an update is asked about too', { ...DECK, plugins: { host: 'Moon Deck:on', guest: 'Moon Deck 2:on' } });
+  await expect('an update is asked about too', { ...DECK, plugins: { host: 'Moon Deck:on asks update', guest: 'Moon Deck 2:on' } });
   await host('host', '(h, url) => h.setOn(url, true)', ADDRESS);
   await expect('both run the newer one', { ...DECK, plugins: 'Moon Deck 2:on' });
 
