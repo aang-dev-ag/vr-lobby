@@ -6,11 +6,11 @@
 import { Button, Card, Text, Window, ownerOnly, type BarButton, type UiContent, type UiElement } from '../../ui/elements.ts';
 import type { Grant } from '../../agents/linkFrames.ts';
 import type { Persona } from '../messages.ts';
-import { chosen, grid, type PanelActions, type PanelModel, type Screen, type Tab } from './model.ts';
+import { chosen, grid, TAB_LABELS, type PanelActions, type PanelModel, type Screen, type Tab } from './model.ts';
 import { permissionPicker } from './permissions.ts';
 import { allowed, room } from './persona.ts';
 
-type Shown = Exclude<Tab, 'who'>;
+type Shown = Exclude<Tab, 'voice' | 'character' | 'tools'>;
 
 /**
  * Each choice is the owner's alone to press: it is kept in their browser, and their Assistant comes on it
@@ -45,13 +45,17 @@ function runsOn(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
       ...agent.efforts.map((level) => pick(effort === level, level, () => on({ ...same, effort: level }))),
     ])));
   }
+  return out;
+}
+
+/** How much it does without asking, and what was allowed. */
+function acts(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
   // An empty digest: for what it is now, whichever version that is (instances.ts `SetPermissionsFrame`).
   const now = { persona_id: p.id, digest: '', peer: 'self' } as Grant;
-  out.push(Card('Permissions', [
+  return [Card('Without asking you', [
     ...permissionPicker(m.modes[p.agent.offer], m.assistantMode, (mode) => a.setPermissions(now, mode.id, p.agent.offer)),
     Text('One of its agent’s own modes. A mode that does not ask about everything is asked about in your window first. Without a choice here, it goes by Ask before acting under All settings, Personas.', 'muted'),
-  ]));
-  return out;
+  ]), ...allowed(m, a, p, true)];
 }
 
 export function assistantPage(m: PanelModel, a: PanelActions, p: Persona, at: Extract<Screen, { at: 'edit' }>): UiContent {
@@ -61,14 +65,14 @@ export function assistantPage(m: PanelModel, a: PanelActions, p: Persona, at: Ex
     id, label, on: tab === id, ...(tab === id ? { style: 'primary' as const } : {}), press: () => a.open({ at: 'edit', id: p.id, tab: id }),
   });
   const notice = m.notice === '' ? [] : [Text(m.notice, 'warn')];
-  const body = tab === 'brain' ? runsOn(m, a, p) : tab === 'allowed' ? allowed(m, a, p) : room(m, a, p, at.removing);
+  const body = tab === 'brain' ? runsOn(m, a, p) : tab === 'allowed' ? acts(m, a, p) : room(m, a, p, at.removing);
   return {
     ...Window(`Persona: ${p.name}`, [...notice, ...body]),
     bar: [
       { id: 'inspect', label: 'Inspect', press: () => a.open({ at: 'inspect', id: p.id, tab: 'told' }) },
       { id: 'back', label: '‹ All', press: () => a.open({ at: 'list' }) },
     ],
-    chips: [chip('brain', 'Runs on'), chip('allowed', 'Allowed'), chip('room', here > 0 ? `In the room · ${here}` : 'In the room')],
+    chips: [chip('brain', TAB_LABELS.brain), chip('allowed', TAB_LABELS.allowed), chip('room', here > 0 ? `${TAB_LABELS.room} · ${here}` : TAB_LABELS.room)],
     footer: [Button(here > 0 ? `+ Add another ${p.name} to the room` : `+ Add ${p.name} to the room`, () => a.start(p, { fresh: true }), 'primary')],
   };
 }

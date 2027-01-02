@@ -65,17 +65,22 @@ const OWN: OwnMenu = {
   problem: '',
 };
 
+const PERSONAS_TAB: OwnMenu['tabs'][number] = { id: 'p', label: 'Personas', parts: [{ id: 'a', width: 'full', kind: 'page', page: 'agent', label: 'Personas' }] };
+
 /** Every page in every one of its states, with all that can be on it. */
 function everyLayout(): Array<{ name: string; view: MenuView; widgets: Widget[] }> {
   const out: Array<{ name: string; view: MenuView; widgets: Widget[] }> = [];
   const insides: Array<Partial<MenuUi>> = [
     {},
     { roster: { ...INITIAL_UI.roster, page: 1 } },
-    { roster: { ...INITIAL_UI.roster, picked: ['c1', 'c5'] } },
-    { roster: { ...INITIAL_UI.roster, asked: ['c1'] } },
-    { roster: { ...INITIAL_UI.roster, tab: 'personas' } },
-    { roster: { ...INITIAL_UI.roster, tab: 'personas', picked: [] } },
-    { roster: { ...INITIAL_UI.roster, tab: 'new' } },
+    { roster: { ...INITIAL_UI.roster, at: 'persona', of: 'scout' } },
+    { roster: { ...INITIAL_UI.roster, at: 'persona', of: 'scout', asked: ['scout'] } },
+    { roster: { ...INITIAL_UI.roster, at: 'copies', of: 'scout' } },
+    { roster: { ...INITIAL_UI.roster, at: 'copies', page: 1 } },
+    { roster: { ...INITIAL_UI.roster, at: 'copies', picked: ['c1', 'c5'] } },
+    { roster: { ...INITIAL_UI.roster, at: 'copies', asked: ['c1'] } },
+    { roster: { ...INITIAL_UI.roster, at: 'new' } },
+    { roster: { ...INITIAL_UI.roster, at: 'more' } },
     { clipboardPage: 1 },
     { clipboardView: 'h0' },
     { clipboardTab: 'pictures' },
@@ -155,7 +160,6 @@ describe('wrist menu layout', () => {
     expect(seen.get('config_search')).toBe('quick');
     expect(seen.get('set:comfort.recentre=run')).toBe('quick');
     expect(seen.get('set:sound.friend_volume=150')).toBe('quick');
-    expect(seen.get('agent_picture')).toBe('agent');
     expect(seen.get('diag_tab:fix')).toBe('status');
   });
 
@@ -270,27 +274,44 @@ describe('wrist menu layout', () => {
     expect(new Set(row.map((w) => w.rect.y)).size).toBe(1);
   });
 
-  it('lists the instances first, those in the room before those put away, to talk to, edit and delete', () => {
-    const state = fullMenuState();
-    const first = targets(layout('agent', state));
-    expect(first).toEqual(expect.arrayContaining(['roster:talk:c1', 'roster:away:c1', 'roster:open:c1', 'roster_ui:ask:c1', 'roster:back:c5', 'roster:activity', 'roster_ui:select', 'agent_picture']));
-    expect(first).not.toContain('roster:back:c1');
-    expect(first).not.toContain('roster:away:c6');
-    expect(targets(layout('agent', state, { roster: { ...INITIAL_UI.roster, page: 1 } }))).toContain('roster:back:c6');
+  const roster = (more: Partial<MenuUi['roster']>, state = fullMenuState(), view: MenuView = 'menu') => targets(layout(view, state, { page: 'agent', roster: { ...INITIAL_UI.roster, ...more } }));
+
+  it('lists each persona once, with a switch, and its page behind its name', () => {
+    expect(roster({})).toEqual(expect.arrayContaining(['roster_ui:persona:scout', 'roster:off:scout', 'roster_ui:new', 'roster_ui:more']));
+    const nobody = { ...fullMenuState(), roster: { ...fullMenuState().roster!, instances: [] } };
+    expect(roster({}, nobody)).toContain('roster:on:scout');
+    expect(roster({ at: 'more' })).toEqual(expect.arrayContaining(['roster:activity', 'roster:cleanup', 'roster_ui:copies:', 'open:personas', 'agent_picture']));
+    // On a menu with no tab for the clipboard, it leads there. By itself in the room it cannot.
+    const own = { ...fullMenuState(), own: { ...OWN, tabs: [PERSONAS_TAB] } };
+    expect(targets(layout('menu', own))).toContain('tab:clipboard');
+    expect(targets(layout('agent', own))).not.toContain('tab:clipboard');
   });
 
-  it('lists the personas as templates to add from, with one button for a new one', () => {
-    const found = targets(layout('agent', fullMenuState(), { roster: { ...INITIAL_UI.roster, tab: 'personas' } }));
-    expect(found).toEqual(expect.arrayContaining(['roster:add:scout', 'roster:edit:scout', 'roster_ui:ask:scout', 'roster_ui:tab:new']));
-    const starting = targets(layout('agent', fullMenuState(), { roster: { ...INITIAL_UI.roster, tab: 'new' } }));
-    expect(starting).toEqual(expect.arrayContaining(['roster:new:empty', 'roster:new:guppi', 'roster_ui:tab:personas']));
+  it('has a row for each thing a persona is set to, and talks to its next copy', () => {
+    const page = roster({ at: 'persona', of: 'scout' });
+    expect(page).toEqual(expect.arrayContaining(['roster:off:scout', 'roster:talk:c2', 'roster:voice:scout', 'roster:character:scout', 'roster:brain:scout', 'roster:allowed:scout', 'roster:tools:scout', 'roster_ui:copies:scout', 'roster_ui:ask:scout', 'roster:add:scout']));
+    // Deleted meanwhile, the list is back.
+    expect(roster({ at: 'persona', of: 'gone' })).toContain('roster_ui:persona:scout');
+  });
+
+  it('lists the copies, those in the room first, to open, send away and bring back', () => {
+    const first = roster({ at: 'copies', of: 'scout' });
+    expect(first).toEqual(expect.arrayContaining(['roster:open:c1', 'roster:away:c1', 'roster_ui:select', 'roster:add:scout']));
+    expect(first).not.toContain('roster:back:c1');
+    expect(roster({ at: 'copies', of: 'scout', page: 1 })).toContain('roster:back:c7');
   });
 
   it('asks before it deletes', () => {
-    const found = targets(layout('agent', fullMenuState(), { roster: { ...INITIAL_UI.roster, asked: ['c1', 'c5'] } }));
-    expect(found).toContain('roster:delete:c1,c5');
-    expect(found).toContain('roster_ui:keep');
-    expect(found.some((t) => t.startsWith('roster:talk'))).toBe(false);
+    const copies = roster({ at: 'copies', asked: ['c1', 'c5'] });
+    expect(copies).toEqual(expect.arrayContaining(['roster:delete:c1,c5', 'roster_ui:keep']));
+    expect(copies).not.toContain('roster:open:c1');
+    expect(roster({ at: 'persona', of: 'scout', asked: ['scout'] })).toContain('roster:drop:scout');
+  });
+
+  it('says on the tab that leads to them that there are new pictures', () => {
+    const state = { ...fullMenuState(), own: { ...OWN, tabs: [PERSONAS_TAB] } };
+    state.pictures = [{ ...state.pictures[0]!, unseen: true }];
+    expect(layout('menu', state).some((w) => w.kind === 'choice' && w.label === 'Personas (1 new)')).toBe(true);
   });
 
   it('gives a page that stands by itself no grip, and no tabs', () => {
@@ -502,17 +523,19 @@ describe('wrist menu in use', () => {
     press('config');
     press('set:screens.show.s0=on');
     press('tab:agent');
-    press('roster:talk:c2');
     // What only changes the page stays with the menu.
+    press('roster_ui:persona:scout');
+    press('roster:talk:c2');
+    press('roster_ui:copies:scout');
     press('roster_ui:select');
     press('roster_ui:tick:c1');
-    press('roster_ui:tick:c5');
-    press('roster_ui:ask:c1,c5');
-    press('roster:delete:c1,c5');
+    press('roster_ui:tick:c2');
+    press('roster_ui:ask:c1,c2');
+    press('roster:delete:c1,c2');
     expect(menu.targetPosition('roster:open:c1')).not.toBeNull();
     press('mic');
     press('pull:agent');
-    expect(pressed).toEqual(['config', 'set:screens.show.s0=on', 'roster:talk:c2', 'roster:delete:c1,c5', 'mic', 'pull:agent']);
+    expect(pressed).toEqual(['config', 'set:screens.show.s0=on', 'roster:talk:c2', 'roster:delete:c1,c2', 'mic', 'pull:agent']);
     menu.dispose();
   });
 

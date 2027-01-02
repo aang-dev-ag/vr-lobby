@@ -184,8 +184,9 @@ export interface SettingsMenu {
 export interface RosterInstance {
   id: string;
   name: string;
-  /** The persona it is made from. */
+  /** The persona it is made from: its name, and its id. */
   persona: string;
+  of: string;
   state: 'room' | 'away' | 'theirs' | 'visitor';
   /** What pressing its name talks to, where this player can choose it. */
   talk?: string;
@@ -200,16 +201,21 @@ export interface RosterInstance {
   thread?: true;
 }
 
+/** What can be changed of a persona, each on a tab of its window (persona/view/model.ts `Tab`). */
+export const PERSONA_PARTS = ['voice', 'character', 'brain', 'tools', 'allowed', 'room'] as const;
+export type PersonaPart = (typeof PERSONA_PARTS)[number];
+
 export interface RosterPersona {
   id: string;
   name: string;
-  about: string;
   /** The other player's, which runs on their computer. */
   shared: boolean;
   /** This player can add an instance of it. */
   add: boolean;
-  /** Not to be edited or deleted. */
+  /** Not to be deleted, and only what it runs on and may do is chosen. */
   fixed: boolean;
+  /** What it is set to, in a few words each. */
+  set: Readonly<Record<PersonaPart, string>>;
 }
 
 export interface Roster {
@@ -218,8 +224,6 @@ export interface Roster {
   friend: string | null;
   /** Instances are kept, so they can be deleted. */
   keeps: boolean;
-  /** This player's default assistant while none of its instances is in the room, to add it from. */
-  missing?: RosterPersona;
 }
 
 /** The screens the player's lobby bridge forwards, and the switch for the mouse on them. */

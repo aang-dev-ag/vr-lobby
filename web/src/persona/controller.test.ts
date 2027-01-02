@@ -832,10 +832,11 @@ describe('the Assistant’s own page', () => {
     t.personas.open();
     item('Assistant').press!();
     await vi.waitFor(() => expect((shown.get('personas')!.content as UiContent).title).toBe('Persona: Assistant'));
-    expect(buttons((shown.get('personas')!.content as UiContent).children).filter((b) => (b as { style?: string }).style === 'primary').map((b) => b.label)).toContain('Auto');
     const before = sendPeer.mock.calls.length;
     press('personas', 'high');
     item('m2').press!();
+    t.personas.actions.open({ at: 'edit', id: assistant.id, tab: 'allowed' });
+    expect(buttons((shown.get('personas')!.content as UiContent).children).filter((b) => (b as { style?: string }).style === 'primary').map((b) => b.label)).toContain('Auto');
     press('personas', 'Manual');
     expect(t.sent.slice(-3)).toEqual([
       { type: 'persona.assistant', agent: { offer: 'oc', effort: 'high' } },

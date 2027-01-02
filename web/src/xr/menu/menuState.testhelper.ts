@@ -32,10 +32,10 @@ export function fullMenuState(): MenuState {
     ],
     roster: {
       instances: [
-        ...Array.from({ length: 4 }, (_, i) => ({ id: `c${i + 1}`, name: `Scout ${i + 1}`, persona: 'Scout', state: 'room' as const, talk: `c${i + 1}`, talking: i === 0, status: 'Working' })),
-        ...Array.from({ length: 3 }, (_, i) => ({ id: `c${i + 5}`, name: `Scout ${i + 5}`, persona: 'Scout', state: 'away' as const, about: 'Lamp colours' })),
+        ...Array.from({ length: 4 }, (_, i) => ({ id: `c${i + 1}`, name: `Scout ${i + 1}`, persona: 'Scout', of: 'scout', state: 'room' as const, talk: `c${i + 1}`, talking: i === 0, status: 'Working' })),
+        ...Array.from({ length: 3 }, (_, i) => ({ id: `c${i + 5}`, name: `Scout ${i + 5}`, persona: 'Scout', of: 'scout', state: 'away' as const, about: 'Lamp colours' })),
       ],
-      personas: [{ id: 'scout', name: 'Scout', about: '4 in the room', shared: false, add: true, fixed: false }],
+      personas: [{ id: 'scout', name: 'Scout', shared: false, add: true, fixed: false, set: { voice: 'af_heart', character: 'Dry, brief', brain: 'Claude Code, usual model', allowed: 'Asks you first', tools: 'Room, 2 others', room: '4 here, 3 away' } }],
       friend: 'Alex',
       keeps: true,
     },

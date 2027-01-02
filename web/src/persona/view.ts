@@ -34,7 +34,7 @@ export function personaPanel(m: PanelModel, a: PanelActions): UiContent {
   // The assistant is the lobby's own wording: only what it runs on is chosen, on a page of its own.
   if (own && at.at === 'edit') return assistantPage?.(m, a, own, at) ?? list(m, a);
   if (at.at === 'inspect') return inspectView(m, a, of, at);
-  if (at.at === 'edit') return persona(m, a, of, at.tab ?? 'who', at.deleting === true, at.removing);
+  if (at.at === 'edit') return persona(m, a, of, at.tab ?? 'character', at.deleting === true, at.removing);
   if (at.at === 'theirs') return theirs(m, a, of, at) ?? persona(m, a, of, 'room', false);
   return instance(m, a, of, at) ?? (own ? list(m, a) : persona(m, a, of, 'room', false));
 }

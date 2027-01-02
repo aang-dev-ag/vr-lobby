@@ -99,9 +99,9 @@ function pageHint(page: MenuPage, state: MenuState, ui: MenuUi): string {
   return level === 'ok' ? 'all good' : `${problems.length} to check`;
 }
 
-function pageBody(page: MenuPage, ui: MenuUi, state: MenuState, options: LayoutOptions): Widget[] {
+function pageBody(page: MenuPage, ui: MenuUi, state: MenuState, options: LayoutOptions, alone = false): Widget[] {
   if (page === 'quick') return state.settings ? settingsPage(state.settings, ui.settingsPage) : quickPage(state);
-  if (page === 'agent') return rosterPage(state, ui.roster);
+  if (page === 'agent') return rosterPage(state, ui.roster, alone);
   if (page === 'clipboard') return clipboardPage(state, ui);
   return statusPage(state, ui, options);
 }
@@ -198,7 +198,7 @@ export function layoutMenu(view: MenuView, ui: MenuUi, state: MenuState, options
 function laidOut(view: MenuView, ui: MenuUi, state: MenuState, options: LayoutOptions): Widget[] {
   if (view === 'menu' && state.own) return ownMenu(state.own, ui, state, options);
   const page = view === 'menu' ? ui.page : view;
-  const body = [titleStrip(page, ui, state, options), ...pageBody(page, ui, state, options)];
+  const body = [titleStrip(page, ui, state, options), ...pageBody(page, ui, state, options, true)];
   return view === 'menu' ? [...header(state, ui, options.worn), ...body, ...dock(state)] : body;
 }
 

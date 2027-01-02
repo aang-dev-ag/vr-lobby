@@ -76,6 +76,8 @@ export function paintLabel(ctx: Ctx2D, text: string, font: Font | { size: number
 export interface ButtonLook extends ControlState {
   /** A second, smaller line under the label: what is going on. */
   status?: string | undefined;
+  /** What it is set to, small at its right. */
+  value?: string | undefined;
   font?: Font | undefined;
   statusFont?: Font | undefined;
   align?: 'left' | 'center' | undefined;
@@ -97,6 +99,12 @@ export function paintButton(ctx: Ctx2D, r: Rect, label: string, look: ButtonLook
   const inner = { x: r.x + pad, y: r.y, w: r.w - 2 * pad - (look.arrow ? ARROW_PX : 0), h: r.h };
   const color = off || look.dim ? PALETTE.muted : PALETTE.ink;
   if (look.arrow) paintArrow(ctx, r.x + r.w - 34, r.y + r.h / 2);
+  if (look.value) {
+    const half = inner.w / 2;
+    paintLabel(ctx, look.value, look.statusFont ?? TYPE.small, PALETTE.muted, { ...inner, x: inner.x + half, w: half }, 'right', look.measure);
+    paintLabel(ctx, label, font, color, { ...inner, w: half - 12 }, 'left', look.measure);
+    return;
+  }
   if (!look.status) {
     paintLabel(ctx, label, font, color, inner, look.align ?? 'center', look.measure);
     return;

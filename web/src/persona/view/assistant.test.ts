@@ -39,8 +39,8 @@ describe('the Assistant’s page', () => {
   it('shows what it runs on, of this player’s own agents alone, with the chosen ones marked', () => {
     const page = assistantPage(model(), actions().a, assistant, { at: 'edit', id: assistant.id });
     const titles = pressable(page).map((e) => e.title ?? e.label);
-    expect(titles).toEqual(['✓ Claude Code', 'Codex', 'Its usual model', '✓ opus', 'haiku', 'Its usual', 'low', 'high', 'Manual', 'Accept edits', 'Auto']);
-    expect(page.chips?.map((c) => c.label)).toEqual(['Runs on', 'Allowed', 'In the room']);
+    expect(titles).toEqual(['✓ Claude Code', 'Codex', 'Its usual model', '✓ opus', 'haiku', 'Its usual', 'low', 'high']);
+    expect(page.chips?.map((c) => c.label)).toEqual(['Runs on', 'Acts on your PC', 'Copies']);
     // Its name, words and tools are not there to be changed.
     expect(all(page.children).some((e) => e.type === 'Field')).toBe(false);
   });
@@ -71,8 +71,8 @@ describe('the Assistant’s page', () => {
     const names = ['Manual', 'Accept edits', 'Auto', 'Ask every time', 'auto'];
     const lit = (page: UiContent): unknown[] => pressable(page).filter((e) => (e as { style?: string }).style === 'primary' && names.includes(e.label ?? '')).map((e) => e.label);
     // Nothing chosen: the one that asks.
-    expect(lit(assistantPage(model(), a, assistant, { at: 'edit', id: assistant.id }))).toEqual(['Manual']);
-    const page = assistantPage(model({ assistantMode: 'auto' }), a, assistant, { at: 'edit', id: assistant.id });
+    expect(lit(assistantPage(model(), a, assistant, { at: 'edit', id: assistant.id, tab: 'allowed' }))).toEqual(['Manual']);
+    const page = assistantPage(model({ assistantMode: 'auto' }), a, assistant, { at: 'edit', id: assistant.id, tab: 'allowed' });
     expect(lit(page)).toEqual(['Auto']);
     // What the chosen one does is said under the buttons.
     expect(all(page.children).some((e) => e.type === 'Text' && e.text === 'Auto: it decides routine things itself, asks about the rest.')).toBe(true);
@@ -83,7 +83,7 @@ describe('the Assistant’s page', () => {
       [{ persona_id: assistant.id, digest: '', peer: 'self' }, 'acceptEdits', 'claude'],
     ]);
     // Before its agent has said which modes it has: the one chosen, and that it asks.
-    const early = assistantPage(model({ assistantMode: 'auto', modes: {} }), a, assistant, { at: 'edit', id: assistant.id });
+    const early = assistantPage(model({ assistantMode: 'auto', modes: {} }), a, assistant, { at: 'edit', id: assistant.id, tab: 'allowed' });
     expect(pressable(early).slice(-2).map((e) => e.label)).toEqual(['Ask every time', 'auto']);
     expect(lit(early)).toEqual(['auto']);
   });

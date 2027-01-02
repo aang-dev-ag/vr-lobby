@@ -6,6 +6,7 @@
 import { BODY_BOTTOM, BODY_Y, DOCK_H, DOCK_Y, GAP, INNER_W, PAD, PAGE_Y, TABS_H, TABS_Y, TITLE_H, button, cell, clampPage, note, pager } from './cells.ts';
 import { blocksOf, CELL_GAP, HEADING_H, PAGER_H, paged, ROW_H, type Block, type Span } from './settingsPage.ts';
 import type { MenuState, MenuTarget, OwnMenu, OwnPart, OwnPlace, PartWidth, SettingRow } from './types.ts';
+import { unseenPictures } from './picturesList.ts';
 import { micButton, talkButtons } from './voiceButtons.ts';
 import type { Rect, Widget } from './widgets.ts';
 
@@ -192,6 +193,13 @@ function tabSpots(own: OwnMenu, handle: number): Spot[] {
 /** A tab, or a sub tab, with room for its handle. */
 const tabWidget = (target: MenuTarget, label: string, { rect, handle }: Spot, selected: boolean): Widget => ({ kind: 'choice', rect: { ...rect, x: rect.x + handle.w, w: rect.w - handle.w }, target, label, selected });
 
+/** The tab that new pictures are behind: the one with the clipboard on it, else the personas', whose page leads there. */
+function newsTab(own: OwnMenu): number {
+  const has = (page: string) => (tab: OwnMenu['tabs'][number]): boolean => [tab, ...(tab.tabs ?? [])].some((place) => place.parts.some((p) => p.kind === 'page' && p.page === page));
+  const at = own.tabs.findIndex(has('clipboard'));
+  return at >= 0 ? at : own.tabs.findIndex(has('agent'));
+}
+
 /** The sub tabs of the open tab in a line above what is on them, where a page of the room's menu has its title. */
 export function ownSubs(own: OwnMenu, { tab, sub }: OwnAt, { handle }: OwnOptions): Pick<OwnLayout, 'widgets' | 'subs'> {
   const all = own.tabs[tab]?.tabs ?? [];
@@ -233,9 +241,11 @@ export function ownFrame(own: OwnMenu, open: number | null, state: MenuState, { 
   const tabs = tabSpots(own, handle);
   const shown = handle > 0 ? own.dock : own.dock.filter((p) => p.kind !== 'missing');
   const dock = dockSpots(shown, handle);
+  const unseen = handle > 0 ? 0 : unseenPictures(state);
+  const news = unseen ? newsTab(own) : -1;
   return {
     widgets: [
-      ...own.tabs.map((tab, i) => tabWidget(`own_tab:${i}`, tab.label, tabs[i]!, i === open)),
+      ...own.tabs.map((tab, i) => tabWidget(`own_tab:${i}`, i === news ? `${tab.label} (${unseen} new)` : tab.label, tabs[i]!, i === open)),
       ...shown.flatMap((part, i) => dockPart(part, dock[i]!, state)),
     ],
     tabs,
