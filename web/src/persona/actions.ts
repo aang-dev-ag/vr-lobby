@@ -11,7 +11,8 @@ import type { PersonaOptions } from './options.ts';
 import type { PersonaStore } from './store.ts';
 import type { Grant, PageMessage } from '../agents/linkFrames.ts';
 import { personaDefaults } from '../services/peer.ts';
-import { loadAssistantPage, type PanelActions, type PanelModel } from './view.ts';
+import { recipeOf, type PanelActions, type PanelModel } from './view/model.ts';
+import { loadAssistantPage } from './view.ts';
 
 const newId = (): string => [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
@@ -107,7 +108,7 @@ export function createPanelActions(deps: {
       const voiceNote = updated.voice?.voice ? ` (voice: ${updated.voice.voice})` : '';
       note(
         isRunning
-          ? `Updated ${updated.name} from template${voiceNote}. Press Refresh to apply to the running instance.`
+          ? `Updated ${updated.name} from template${voiceNote}. Press Refresh on the running instance to apply.`
           : `Updated ${updated.name} from template${voiceNote}.`,
       );
     },
@@ -159,6 +160,63 @@ export function createPanelActions(deps: {
     stop(id, instance) {
       const frame: StopFrame = { type: 'persona.stop', persona_id: id, ...(instance !== undefined ? { instance } : {}) };
       opts.sendBridge(frame);
+    },
+    openRefresh(id, convo) {
+      commitField();
+      const recipe = recipeOf(model, id);
+      const run = model.running.find((r) => r.id === id && r.convo === convo);
+      const away = run ? undefined : model.putAway?.find((x) => x.persona.id === id && x.instance === convo);
+      const name = run?.name ?? away?.name;
+      if (!recipe || name === undefined || model.putAway === null) return;
+      const outdated = run ? run.rev !== recipe.rev : away!.persona.rev !== recipe.rev;
+      const memoryCount = model.memories?.find((mem) => mem.instance === convo)?.notes.length ?? 0;
+      model.refreshDialog = { id, convo, name, outdated, memoryCount, bring: { memory: true, history: false } };
+      render();
+    },
+    closeRefresh() {
+      if (!model.refreshDialog) return;
+      model.refreshDialog = null;
+      render();
+    },
+    setRefreshBring(patch) {
+      if (!model.refreshDialog) return;
+      model.refreshDialog = { ...model.refreshDialog, bring: { ...model.refreshDialog.bring, ...patch } };
+      render();
+    },
+    confirmRefresh() {
+      const r = model.refreshDialog;
+      if (!r) return;
+      model.refreshDialog = null;
+      const recipe = recipeOf(model, r.id);
+      if (!recipe) return render();
+      actions.start(recipe, { refresh: r.convo, bring: r.bring });
+      render();
+    },
+    refreshAllOutdated() {
+      commitField();
+      for (const r of model.running) {
+        if (r.convo === undefined) continue;
+        const recipe = recipeOf(model, r.id);
+        if (recipe && recipe.rev !== r.rev) {
+          actions.start(recipe, { refresh: r.convo, bring: { memory: true, history: false } });
+        }
+      }
+    },
+    openChat(convo) {
+      opts.windows?.().openChat(convo);
+    },
+    callHere(convo) {
+      opts.windows?.().callHere(convo);
+    },
+    togglePause(convo) {
+      const w = opts.windows?.();
+      if (!w) return;
+      if (w.isPaused(convo)) w.resume(convo);
+      else w.stop(convo);
+      render();
+    },
+    togglePanel(convo) {
+      opts.windows?.().togglePanel(convo);
     },
     callAssistant() {
       const helper = model.assistant;

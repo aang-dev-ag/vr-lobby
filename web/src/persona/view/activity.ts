@@ -1,9 +1,9 @@
 /** Everything every agent of this page was asked, said, did and was asked leave for, the newest first. */
 import { Button, Transcript, Window, type BarButton, type TranscriptLine, type UiContent, type UiElement } from '../../ui/elements.ts';
 import type { ActivityKind } from '../agentSetup.ts';
-import type { ActivityShow, PanelActions, PanelModel, Screen } from './model.ts';
+import { ACTIVITY_PAGE, studioNav, type ActivityShow, type PanelActions, type PanelModel, type Screen } from './model.ts';
 
-export const ACTIVITY_PAGE = 40;
+export { ACTIVITY_PAGE };
 
 const SHOWN: Record<Exclude<ActivityShow, 'wire'>, readonly ActivityKind[]> = {
   all: ['asked', 'said', 'did', 'permission'],
@@ -45,7 +45,7 @@ export function activityView(m: PanelModel, a: PanelActions, at: Extract<Screen,
   return {
     ...Window('Activity', out),
     subtitle: at.show === 'wire' ? 'Raw ACP messages since the page was loaded' : 'All your personas, the newest first',
-    bar: [{ id: 'back', label: '‹ All', press: () => a.open({ at: 'list' }) }],
+    bar: studioNav('activity', a),
     chips: [chip('all', 'Everything'), chip('talk', 'Talk'), chip('did', 'Tools and asks'), { ...chip('wire', 'Raw ACP'), ownerOnly: true as const }],
   };
 }

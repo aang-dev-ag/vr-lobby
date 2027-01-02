@@ -41,12 +41,18 @@ const fields = (elements: readonly UiElement[]): Array<Extract<UiElement, { type
   elements.flatMap((e) => (e.type === 'Field' ? [e] : 'children' in e ? fields(e.children as UiElement[]) : []));
 const press = (window: string, label: string): void => {
   const content = shown.get(window)!.content as UiContent;
-  const button = [...buttons([...content.children, ...(content.footer ?? [])]), ...(content.bar ?? [])].find((b) => b.label === label);
+  const button = [
+    ...buttons([...(content.header ?? []), ...content.children, ...(content.footer ?? []), ...(content.dialog ?? [])]),
+    ...(content.bar ?? []),
+    ...(content.chips ?? []),
+  ].find((b) => b.label === label);
   button?.press?.();
 };
+const tiles = (elements: readonly UiElement[]): Array<Extract<UiElement, { type: 'Tile' }>> =>
+  elements.flatMap((e) => (e.type === 'Tile' ? [e] : 'children' in e ? tiles(e.children as UiElement[]) : []));
 const newPersona = (from = 'Empty'): void => {
   press('personas', '+ New persona');
-  item(from).press!();
+  press('personas', from === 'GUPPI' ? 'Create GUPPI' : 'Create empty');
 };
 const lit = (label: string): boolean =>
   (buttons((shown.get('personas')!.content as UiContent).children).find((b) => b.label === label) as { style?: string } | undefined)?.style === 'primary';
@@ -56,7 +62,10 @@ const item = (title: string) => items((shown.get('personas')!.content as UiConte
 const fieldOf = (label: string) => fields((shown.get('personas')!.content as UiContent).children).find((f) => f.label === label)!;
 const toggles = (elements: readonly UiElement[]): Array<Extract<UiElement, { type: 'Toggle' }>> =>
   elements.flatMap((e) => (e.type === 'Toggle' ? [e] : 'children' in e ? toggles(e.children as UiElement[]) : []));
-const toggle = (label: string) => toggles((shown.get('personas')!.content as UiContent).children).find((t) => t.label === label)!;
+const toggle = (label: string) => {
+  const content = shown.get('personas')!.content as UiContent;
+  return toggles([...content.children, ...(content.dialog ?? [])]).find((t) => t.label === label)!;
+};
 
 function fakeField(): { input: FieldInput; element: () => (FieldElement & { isConnected: boolean }) | null } {
   let active: (FieldElement & { isConnected: boolean }) | null = null;
@@ -285,9 +294,9 @@ describe('what the friend who is shown the window may not press', () => {
     t.personas.open();
     newPersona();
     const { id } = t.personas.store.list()[0]!;
-    expect(found(content().footer!, 'Delete persona')!.ownerOnly).toBeUndefined();
     // Before anything was allowed there is no switch of the recipe's own: the permission mode is chosen on what was allowed.
-    t.personas.actions.open({ at: 'edit', id, tab: 'allowed' });
+    t.personas.actions.open({ at: 'edit', id, tab: 'permissions' });
+    expect(found(content().children, 'Delete persona')!.ownerOnly).toBeUndefined();
     expect(found(content().children, 'Auto-approve')).toBeUndefined();
     expect(content().children.filter((e) => e.type === 'Toggle')).toEqual([]);
     t.personas.frame({
@@ -296,12 +305,12 @@ describe('what the friend who is shown the window may not press', () => {
       put_away: [],
       approvals: [{ persona_id: id, persona_name: 'New persona', rev: 1, digest: 'd', peer: 'self', peer_name: 'you', session: false } as never],
     } as StateMessage);
-    t.personas.actions.open({ at: 'edit', id, tab: 'allowed' });
+    t.personas.actions.open({ at: 'edit', id, tab: 'permissions' });
     expect(found(content().children, 'Take it back')!.ownerOnly).toBe(true);
     // Its permission mode is its owner's to choose.
     expect(found(content().children, 'Ask every time')!.ownerOnly).toBe(true);
     t.personas.actions.open({ at: 'list' });
-    expect(found(content().children, '+ Add')!.ownerOnly).toBeUndefined();
+    expect(found(content().footer!, '+ New persona')!.ownerOnly).toBeUndefined();
     // What goes between the page and the agents holds tokens.
     t.personas.actions.open({ at: 'activity', show: 'all', limit: 10 });
     expect(content().chips!.map((c) => c.ownerOnly === true)).toEqual([false, false, false, true]);
@@ -466,7 +475,7 @@ describe('several personas at once', () => {
     const t = await page();
     t.personas.open();
     newPersona();
-    press('personas', '‹ All');
+    press('personas', '‹ All personas');
     newPersona();
     const [first, second] = t.personas.store.list();
     t.personas.frame({
@@ -474,7 +483,7 @@ describe('several personas at once', () => {
       running: [first!, second!].map((p, i) => ({ id: p.id, name: p.name, rev: p.rev, convo: `c${i}` })),
       approvals: [],
     });
-    t.personas.actions.open({ at: 'edit', id: second!.id, tab: 'room' });
+    t.personas.actions.open({ at: 'edit', id: second!.id, tab: 'instances' });
     press('personas', 'Put away');
     expect(t.sent.filter((f) => f.type === 'persona.stop')).toEqual([{ type: 'persona.stop', persona_id: second!.id }]);
   });
@@ -496,8 +505,8 @@ describe('several personas at once', () => {
       approvals: [],
     };
     t.personas.frame(state);
-    t.personas.actions.open({ at: 'edit', id, tab: 'room' });
-    press('personas', `+ Add another ${name} to the room`);
+    t.personas.actions.open({ at: 'edit', id, tab: 'instances' });
+    press('personas', '+ Spawn another');
     // The second of the two rows.
     const content = shown.get('personas')!.content as UiContent;
     buttons(content.children).filter((x) => x.label === 'Put away')[1]!.press!();
@@ -529,10 +538,10 @@ describe('outdated instances and their notes', () => {
     };
     t.personas.frame(state);
     expect([t.personas.outdated('c1'), t.personas.outdated('c2'), t.personas.outdated('c3'), t.personas.outdated(undefined)]).toEqual([true, false, false, false]);
-    t.personas.actions.open({ at: 'edit', id, tab: 'room' });
-    item(name).press!();
-    toggle('Keep what was said').set!(true);
-    press('personas', `Update to today’s ${name}`);
+    t.personas.actions.open({ at: 'edit', id, tab: 'instances' });
+    press('personas', 'Refresh…');
+    toggle('Keep chat transcript (last 100 lines)').set!(true);
+    press('personas', `Refresh ${name} now`);
     expect(t.sent.filter((f) => f.type === 'persona.start')).toEqual([
       { type: 'persona.start', persona: made, refresh: 'c1', bring: { memory: true, history: true } },
     ]);
@@ -568,7 +577,7 @@ describe('outdated instances and their notes', () => {
       put_away: [],
       approvals: [],
     } as StateMessage);
-    t.personas.actions.open({ at: 'edit', id, tab: 'room' });
+    t.personas.actions.open({ at: 'edit', id, tab: 'instances' });
     press('personas', 'Delete');
     expect(t.sent.filter((f) => f.type.startsWith('persona.delete'))).toEqual([]);
     press('personas', `Yes, delete ${name}`);
@@ -583,10 +592,10 @@ describe('outdated instances and their notes', () => {
     const t = await page();
     t.personas.open();
     newPersona();
-    press('personas', '‹ All');
+    press('personas', '‹ All personas');
     newPersona('GUPPI');
-    press('personas', '‹ All');
-    press('personas', 'Clean up…');
+    press('personas', '‹ All personas');
+    press('personas', 'Clean up');
     press('personas', 'Delete personas (1)');
     expect(t.personas.store.list()).toHaveLength(2);
     press('personas', 'Yes: delete personas');
@@ -612,7 +621,7 @@ describe('step 7 UI controls on minimal bridge', () => {
     } as StateMessage);
     t.personas.open();
     newPersona();
-    press('personas', 'Teal');
+    tiles((shown.get('personas')!.content as UiContent).children).find((x) => x.label === 'Teal')!.press!();
     t.personas.actions.open({ at: 'edit', id: t.personas.store.list()[0]!.id, tab: 'brain' });
     press('personas', 'high');
     const saved = t.personas.store.list()[0]! as { agent: { effort?: string }; color?: string };
@@ -655,7 +664,7 @@ describe('step 7 UI controls on minimal bridge', () => {
       approvals: [{ persona_id: id, persona_name: 'New persona', rev: 1, digest: 'd1', peer: 'self', peer_name: 'you', session: false, mode: 'auto' } as never],
       modes: { oc: MODES },
     } as StateMessage);
-    t.personas.actions.open({ at: 'edit', id, tab: 'allowed' });
+    t.personas.actions.open({ at: 'edit', id, tab: 'permissions' });
     press('personas', 'Accept edits');
     expect(t.sent.at(-1)).toEqual({ type: 'persona.permissions', persona_id: id, digest: 'd1', peer: 'self', on: true, mode: 'acceptEdits', offer: 'oc' });
   });
@@ -683,7 +692,7 @@ describe('step 7 UI controls on minimal bridge', () => {
     expect(created?.color).toBe('#2ec4b6');
     expect(created?.voice).toEqual({ owner: created?.voice?.owner, offer: 'kokoro-tts', voice: 'bm_george' });
     expect(created?.instructions).toContain(CHARACTER_OPENING);
-    expect((shown.get('personas')!.content as UiContent).title).toBe('Persona: GUPPI');
+    expect((shown.get('personas')!.content as UiContent).title).toBe('GUPPI');
   });
 
   it('updates an existing GUPPI persona in place and surfaces Refresh at the top', async () => {
@@ -733,7 +742,8 @@ describe('step 7 UI controls on minimal bridge', () => {
     expect(updated.color).toBe('#2ec4b6');
 
     t.personas.refreshFor('c1');
-    expect(buttons((shown.get('personas')!.content as UiContent).children).map((x) => x.label)).toContain('Update to today’s GUPPI');
+    expect(buttons((shown.get('personas')!.content as UiContent).dialog ?? []).map((x) => x.label)).toContain('Refresh GUPPI now');
+    t.personas.actions.closeRefresh();
     t.personas.actions.open({ at: 'edit', id: stored.id });
 
     const revAfterUpdate = updated.rev;
@@ -741,7 +751,7 @@ describe('step 7 UI controls on minimal bridge', () => {
     expect(t.personas.store.get(stored.id)?.rev).toBe(revAfterUpdate);
   });
 
-  it('exposes personaOf, editFor, and refreshFor for running persona bodies only', async () => {
+  it('exposes personaOf, editFor, instancesFor, and refreshFor for running instances including Assistant', async () => {
     const t = await page();
     const stored = t.personas.store.put({
       id: 'guppi-1',
@@ -760,25 +770,31 @@ describe('step 7 UI controls on minimal bridge', () => {
       ],
       put_away: [],
       approvals: [],
+      assistant: { id: 'player-assistant', rev: 1, name: 'Assistant', instructions: 'The lobby’s.', agent: { owner: 'self', offer: 'oc' }, room_tools: [], mcp: [] },
     } as StateMessage);
 
     expect(t.personas.personaOf(undefined)).toBeNull();
     expect(t.personas.personaOf('missing')).toBeNull();
-    expect(t.personas.personaOf('c2')).toBeNull();
-    expect(t.personas.personaOf('c1')).toEqual({ id: 'guppi-1', name: 'GUPPI', outdated: false, canRefresh: false });
+    expect(t.personas.personaOf('c2')).toEqual({ id: 'player-assistant', name: 'Assistant', outdated: false, canRefresh: true });
+    expect(t.personas.personaOf('c1')).toEqual({ id: 'guppi-1', name: 'GUPPI', outdated: false, canRefresh: true });
 
+    // Up-to-date instances can still open the inline Refresh dialog.
     t.personas.refreshFor('c1');
-    expect(shown.has('personas')).toBe(false);
+    expect(buttons((shown.get('personas')!.content as UiContent).dialog ?? []).map((x) => x.label)).toContain('Refresh GUPPI now');
+    t.personas.actions.closeRefresh();
 
     t.personas.editFor('c1');
-    // The window of this instance, not of the persona.
     expect((shown.get('personas')!.content as UiContent).title).toBe('GUPPI');
+
+    t.personas.instancesFor('c1');
+    expect((shown.get('personas')!.content as UiContent).chips?.find((c) => c.on)?.id).toBe('instances');
 
     t.personas.store.put({ ...stored, name: 'GUPPI', instructions: 'Updated.' });
     expect(t.personas.personaOf('c1')).toEqual({ id: 'guppi-1', name: 'GUPPI', outdated: true, canRefresh: true });
 
     t.personas.refreshFor('c1');
     expect((shown.get('personas')!.content as UiContent).title).toBe('GUPPI');
+    expect((shown.get('personas')!.content as UiContent).dialog).toBeDefined();
   });
 });
 
@@ -840,12 +856,12 @@ describe('the Assistant’s own page', () => {
     });
     t.personas.frame({ type: 'persona.state', running: [], put_away: [], approvals: [], assistant, assistant_mode: 'auto', modes: { oc: MODES } } as StateMessage);
     t.personas.open();
-    item('Assistant').press!();
+    press('personas', 'Edit');
     await vi.waitFor(() => expect((shown.get('personas')!.content as UiContent).title).toBe('Persona: Assistant'));
     const before = sendPeer.mock.calls.length;
     press('personas', 'high');
     item('m2').press!();
-    t.personas.actions.open({ at: 'edit', id: assistant.id, tab: 'allowed' });
+    t.personas.actions.open({ at: 'edit', id: assistant.id, tab: 'permissions' });
     expect(buttons((shown.get('personas')!.content as UiContent).children).filter((b) => (b as { style?: string }).style === 'primary').map((b) => b.label)).toContain('Auto');
     press('personas', 'Manual');
     expect(t.sent.slice(-3)).toEqual([

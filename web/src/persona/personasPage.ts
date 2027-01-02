@@ -3,6 +3,7 @@
  * player talks to among it.
  */
 import type { RosterVerb } from './roster.ts';
+import type { InstanceWindowControls } from './options.ts';
 import type { MenuActions } from '../xr/menu/wiring.ts';
 import type { MenuState, Roster, RosterInstance } from '../xr/menu/types.ts';
 import type { Talkable } from '../agents/body/agentBodies.ts';
@@ -30,6 +31,8 @@ export interface PersonasPageDeps {
   comesBack(instance: string): void;
   /** Takes the body of one that connected by itself out of the room. */
   dismiss(key: string): void;
+  /** Live conversation, puppet and panel controls for standing instances. */
+  windows?: () => InstanceWindowControls;
   personas(): {
     roster(): Roster;
     press(verb: RosterVerb, ids: readonly string[]): void;
@@ -67,13 +70,28 @@ export function createPersonasPage(deps: PersonasPageDeps) {
     const listed = deps.personas().roster();
     const talkable = deps.talkable();
     const talking = deps.pick() === 'puppet' ? null : deps.talkKey();
+    const w = deps.windows?.();
     const instances = listed.instances.map((i): RosterInstance => {
       const t = i.state === 'room' ? talkable.find((x) => x.convo === i.id) : undefined;
-      return t ? { ...i, talk: t.key, talking: t.key === talking, status: STATUS[t.state], ...where(t) } : i;
+      const live = i.state === 'room' && w
+        ? { paused: w.isPaused(i.id), chatOpen: w.isChatOpen(i.id), hasPanel: w.hasPanel(i.id) }
+        : {};
+      return t ? { ...i, talk: t.key, talking: t.key === talking, status: STATUS[t.state], ...live, ...where(t) } : { ...i, ...live };
     });
     const visitors = talkable
       .filter((t) => t.to !== undefined)
-      .map((t): RosterInstance => ({ id: t.key, name: t.name, persona: t.name, of: t.key, state: 'visitor', talk: t.key, talking: t.key === talking, ...(t.thread ? { thread: true as const } : {}), ...where(t) }));
+      .map((t): RosterInstance => ({
+        id: t.key,
+        name: t.name,
+        persona: t.name,
+        of: t.key,
+        state: 'visitor',
+        talk: t.key,
+        talking: t.key === talking,
+        ...(w ? { chatOpen: w.isChatOpen(t.key), hasPanel: w.hasPanel(t.key) } : {}),
+        ...(t.thread ? { thread: true as const } : {}),
+        ...where(t),
+      }));
     return { ...listed, instances: [...instances, ...visitors] };
   };
 
@@ -86,6 +104,19 @@ export function createPersonasPage(deps: PersonasPageDeps) {
       if (verb === 'come') return ids.forEach((id) => deps.bring(id));
       if (verb === 'back' || verb === 'on') {
         for (const i of deps.personas().roster().instances) if (i.state === 'away' && ids.includes(verb === 'back' ? i.id : i.of)) deps.comesBack(i.id);
+      }
+      if (verb === 'chat' || verb === 'call' || verb === 'pause' || verb === 'resume' || verb === 'panel') {
+        const w = deps.windows?.();
+        if (w) {
+          for (const id of ids) {
+            if (verb === 'chat') w.openChat(id);
+            else if (verb === 'call') w.callHere(id);
+            else if (verb === 'pause') w.stop(id);
+            else if (verb === 'resume') w.resume(id);
+            else w.togglePanel(id);
+          }
+          return;
+        }
       }
       if (verb !== 'talk') return deps.personas().press(verb as RosterVerb, ids);
       const key = ids[0]!;

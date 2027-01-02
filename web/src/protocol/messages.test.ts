@@ -16,7 +16,7 @@ const SIGNALING: Record<keyof typeof SIGNALING_SCHEMAS, object> = {
   SignalingBye: { type: 'bye', reason: 'left' },
 };
 const CONTROL: Record<keyof typeof CONTROL_SCHEMAS, object> = {
-  ControlPeerInfo: { type: 'peer_info', peer_id: 1, display_name: 'Ann', platform: 'steam-frame', seat_index: 1, version: 2, screen_sound: true, files: true },
+  ControlPeerInfo: { type: 'peer_info', peer_id: 1, display_name: 'Ann', platform: 'steam-frame', seat_index: 1, version: 2, screen_sound: true, files: true, chat_trace: true },
   ControlLayoutChange: { type: 'layout_change', layout: 'co-watch' },
   ControlBackdropChange: { type: 'backdrop_change', backdrop: 'aurora' },
   ControlFireworks: { type: 'fireworks', on: true, at_ms: 1500 },
@@ -34,10 +34,15 @@ const CONTROL: Record<keyof typeof CONTROL_SCHEMAS, object> = {
   ControlRoomTool: { type: 'room_tool', peer_id: 1, tool: 'game_table', on: true },
   ControlPlacement: { type: 'placement', peer_id: 0, items: [{ key: 'world:ball', at: 5, pos: [1, 0, 1], yaw: 0.5, from: [0, 0, 0] }] },
   ControlChatWindow: {
-    type: 'chat_window', peer_id: 0, key: 'c1', open: true, title: 'Ball', pos: [0, 1, -1], yaw: 0, older: false, size: [27, 14], up: 0,
-    lines: [{ agent: true, who: 'Claude', text: 'Done.', id: 4 }],
+    type: 'chat_window', peer_id: 0, key: 'c1', open: true, title: 'Ball', pos: [0, 1, -1], yaw: 0, older: false, size: [27, 14], up: 0, status: 'working', shared_scroll: true,
+    lines: [{ agent: true, who: 'Claude', text: 'Done.', id: 4, at_ms: 1000, speaker: 'agent', past: false }],
   },
   ControlChatScroll: { type: 'chat_scroll', peer_id: 1, owner: 0, key: 'c1', up: 2 },
+  ControlChatTrace: {
+    type: 'chat_trace', peer_id: 0, key: 'c1', reset: true,
+    pieces: [{ seq: 1, at_ms: 1000, kind: 'thought', text: 'Thinking…', append: false }],
+  },
+  ControlChatOlder: { type: 'chat_older', peer_id: 1, owner: 0, key: 'c1', before: 10 },
   ControlPersona: { type: 'persona', id: 1, part: 0, parts: 2, data: '{' },
   ControlSync: { type: 'sync', id: 1, part: 1, parts: 2, data: '}' },
   ControlPlugin: { type: 'plugin', id: 1, part: 0, parts: 1, data: '{}' },

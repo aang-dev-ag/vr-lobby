@@ -68,6 +68,9 @@ export interface ChatMessage {
   convo?: string;
   /** Said before the conversation was opened: told again from the agent's record of it. */
   past?: true;
+  /** Who spoke when it was not the owner (e.g. the friend's name). */
+  speaker?: string;
+  speaker_side?: 'owner' | 'friend';
 }
 
 /** One line, without control characters: these are shown in a list and drawn on a canvas. */
@@ -104,6 +107,9 @@ export function readChatMessage(raw: unknown): ChatMessage | null {
     if (raw.undelivered === true) message.undelivered = true;
     const host = typeof raw.host === 'string' ? oneLine(raw.host, 120) : '';
     if (host) message.host = host;
+    const speaker = typeof raw.speaker === 'string' ? oneLine(raw.speaker, MAX_AGENT_NAME_CHARS) : '';
+    if (speaker) message.speaker = speaker;
+    if (raw.speaker_side === 'owner' || raw.speaker_side === 'friend') message.speaker_side = raw.speaker_side;
   }
   return message;
 }
@@ -264,7 +270,7 @@ export function chatLine(message: ChatMessage): ChatLine {
   }
   const { agent, taken_by: taker } = message;
   // What a game told an agent is not what the player said.
-  const from = message.rules ? `Game “${message.rules}”` : (message.event ?? 'You');
+  const from = message.rules ? `Game “${message.rules}”` : (message.event ?? message.speaker ?? 'You');
   const who = agent ? `${from} → ${agent.name}` : from;
   // What was said before is told as it was: who received it then is not known.
   if (message.past) return { who: 'You', text: message.text, status: 'earlier', failed: false };

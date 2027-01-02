@@ -6,8 +6,8 @@ import type { MenuPage, MenuView } from './types.ts';
 import type { Rect, Widget } from './widgets.ts';
 
 export interface RosterUi {
-  at: 'list' | 'persona' | 'new' | 'more' | 'copies';
-  /** The persona whose page, or copies, are shown; null for the copies of all. */
+  at: 'room' | 'library' | 'instance' | 'persona' | 'new' | 'more' | 'copies';
+  /** The persona or instance whose page (or copies) are shown; null for the copies of all. */
   of: string | null;
   page: number;
   /** Set while several copies are being chosen. */
@@ -16,7 +16,7 @@ export interface RosterUi {
   asked: readonly string[] | null;
 }
 
-export const ROSTER_UI: Readonly<RosterUi> = { at: 'list', of: null, page: 0, picked: null, asked: null };
+export const ROSTER_UI: Readonly<RosterUi> = { at: 'room', of: null, page: 0, picked: null, asked: null };
 
 /** What the menu itself keeps: which page it shows and where it is within it. */
 export interface MenuUi extends ClipboardUi {

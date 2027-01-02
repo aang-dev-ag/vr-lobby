@@ -36,7 +36,7 @@ export interface ConnectionEvents {
   peerMade(peer: WebRTCPeer): void;
   linked(): void;
   /** The friend's page has said who it is, and can be told what it has to know. */
-  arrived(): void;
+  arrived(chatTrace: boolean): void;
   /** The friend said that they are leaving. */
   bye(): void;
   /** The connection is about to be closed, and has been. `ended`: the lobby with it. */
@@ -175,7 +175,7 @@ export function createConnection(deps: ConnectionDeps, handed: (ConnectionHandof
           if (msg.type === 'peer_info') {
             remotePeerId = msg.peer_id;
             friendName = msg.display_name;
-            on.arrived();
+            on.arrived(msg.chat_trace === true);
           } else {
             on.control(msg);
           }
@@ -336,7 +336,7 @@ export function createConnection(deps: ConnectionDeps, handed: (ConnectionHandof
     close,
     rename(name: string): void {
       localName = name;
-      session.send({ type: 'peer_info', peer_id: localPeerId, display_name: name, platform: 'web', seat_index: localPeerId });
+      session.send({ type: 'peer_info', peer_id: localPeerId, display_name: name, platform: 'web', seat_index: localPeerId, chat_trace: true });
     },
     /** Goes on with what the build before handed over. `lost`: not with the peer, whose world is gone. */
     adopt(before: PeerHandoff | null, lost: boolean): void {

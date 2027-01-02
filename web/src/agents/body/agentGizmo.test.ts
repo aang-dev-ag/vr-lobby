@@ -7,23 +7,16 @@ const choices = (more: Partial<AgentChoices> = {}): AgentChoices => ({
   state: 'idle',
   conversation: { open: false, toggle: () => {} },
   callHere: () => {},
-  thoughts: { on: false, set: () => {} },
-  log: { on: false, set: () => {} },
   putAway: () => {},
   ...more,
 });
 const ids = (a: AgentChoices): string[] => agentOptions(a).map((o) => o.id);
 
 describe('an agent’s menu', () => {
-  it('offers what there is for this agent, with the conversation’s settings under a menu of their own', () => {
-    expect(ids(choices())).toEqual(['state', 'talk', 'come', 'conversation', 'away']);
-    const all = choices({
-      panel: { open: false, unread: true, toggle: () => {} },
-      shared: { on: false, set: () => {} },
-    });
-    expect(ids(all)).toEqual(['state', 'talk', 'come', 'panel', 'conversation', 'away']);
-    const under = agentOptions(all).find((o) => o.kind === 'menu');
-    expect(under?.kind === 'menu' && under.options.map((o) => o.id)).toEqual(['thoughts', 'log', 'friend']);
+  it('offers streamlined top-level controls and puts instance management under its submenu', () => {
+    expect(ids(choices())).toEqual(['state', 'talk', 'come', 'away']);
+    const withPanel = choices({ panel: { open: false, unread: true, toggle: () => {} } });
+    expect(ids(withPanel)).toEqual(['state', 'talk', 'come', 'panel', 'away']);
 
     const paused = agentOptions(choices({ paused: true, resume: () => {} }));
     expect(paused[0]).toMatchObject({ kind: 'note', id: 'state', label: 'Paused.' });
@@ -32,11 +25,14 @@ describe('an agent’s menu', () => {
     const active = agentOptions(choices({ state: 'working', stop: () => {} }));
     expect(active.map((o) => o.id)).toContain('stop');
 
-    const withPersona = agentOptions(choices({ persona: { edit: () => {} } }));
-    expect(withPersona.map((o) => o.id)).toEqual(['state', 'talk', 'come', 'edit-persona', 'conversation', 'away']);
+    const withPersona = agentOptions(choices({ persona: { edit: () => {}, instances: () => {}, refresh: () => {} } }));
+    expect(withPersona.map((o) => o.id)).toEqual(['state', 'talk', 'come', 'manage', 'away']);
+    const manage = withPersona.find((o) => o.id === 'manage');
+    expect(manage?.kind === 'menu' && manage.options.map((o) => o.id)).toEqual(['manage-refresh', 'edit-persona', 'instances-persona']);
 
-    const outdatedPersona = agentOptions(choices({ persona: { edit: () => {}, refresh: () => {} } }));
-    expect(outdatedPersona.map((o) => o.id)).toEqual(['state', 'talk', 'come', 'refresh-persona', 'edit-persona', 'conversation', 'away']);
+    const outdatedPersona = agentOptions(choices({ persona: { outdated: true, edit: () => {}, instances: () => {}, refresh: () => {} } }));
+    expect(outdatedPersona.map((o) => o.id)).toEqual(['state', 'talk', 'refresh-persona', 'come', 'manage', 'away']);
+    expect(outdatedPersona[0]).toMatchObject({ kind: 'note', id: 'state', label: 'Waiting for you. Outdated.' });
   });
 });
 

@@ -109,17 +109,21 @@ type ElementKind =
   | { type: 'Transcript'; lines: readonly TranscriptLine[]; empty: string; allowLocalLinks?: boolean };
 
 export interface TranscriptLine {
-  /** `who`: a name over what was said; `thought` and `log`: what an agent thought and did. */
-  kind: 'who' | 'text' | 'thought' | 'log';
+  /** `who`: a name over what was said; `thought` and `log`: what an agent thought and did; `divider`: a section break. */
+  kind: 'who' | 'text' | 'thought' | 'log' | 'divider';
   text: string;
-  /** `agent` and `user` colour a name, `warn` marks what failed, `muted` what did not come through. */
-  tone?: 'agent' | 'user' | 'warn' | 'muted';
+  /** `agent`, `user`, and `friend` colour a name, `warn` marks what failed, `muted` what did not come through, `good`/`accent` log status. */
+  tone?: 'agent' | 'user' | 'friend' | 'warn' | 'muted' | 'good' | 'accent';
   /** The message it is of, the same for all its lines: what a reader looks at stays put by it. */
   id?: number;
   /** Of a long one only this many of its last rows. */
   keep?: number;
   /** Lay `text` out as Markdown (markdown.ts) instead of plain text. */
   markdown?: boolean;
+  /** Short timestamp (e.g. `01:12`) shown muted beside `who` or in a `thought` header. */
+  at?: string;
+  /** Compact right-aligned status text on a `log` row (e.g. `running`, `done`, `failed`). */
+  badge?: string;
 }
 
 /** A small button of a window's bar, or of the row under it. */

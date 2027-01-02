@@ -111,9 +111,13 @@ export function windowMovable(window: UiWindow, of: WindowMovable): Movable {
       if (moved) of.moved?.();
     },
     options() {
+      const isShared = !of.private && (of.sharing === 'both' || of.sharing === 'seen' || of.sharing.shared());
+      const scrollOption: readonly ThingOption[] = isShared
+        ? [{ kind: 'toggle', id: 'shared-scroll', label: 'Shared scroll', value: window.sharedScroll, set: (on) => window.setSharedScroll(on) }]
+        : [];
       // A video from an address brings its own sound; every window that shows one has its mute and volume here.
       const video = window.videoSound;
-      return [...(video ? soundOptions(video, (patch) => window.setVideoSound(patch), 1) : []), ...of.options()];
+      return [...scrollOption, ...(video ? soundOptions(video, (patch) => window.setVideoSound(patch), 1) : []), ...of.options()];
     },
   };
 }

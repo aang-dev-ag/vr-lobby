@@ -28,43 +28,31 @@ export interface AgentChoices {
   callHere(): void;
   /** The panel the agent wrote itself. */
   panel?: { open: boolean; unread: boolean; toggle(): void };
-  persona?: { edit(): void; refresh?(): void };
-  thoughts: { on: boolean; set(on: boolean): void };
-  log: { on: boolean; set(on: boolean): void };
-  /** Of the conversation's window, while it shows: whether the friend is shown it. */
-  shared?: { on: boolean; set(on: boolean): void };
+  persona?: {
+    outdated?: boolean;
+    edit(): void;
+    instances?(): void;
+    refresh?(): void;
+  };
   putAway(): void;
 }
 
 const STATES: Record<AgentChoices['state'], string> = { idle: 'Waiting for you.', working: 'Working.', asking: 'Asks you something.' };
 
 export function agentOptions(a: AgentChoices, sound: readonly ThingOption[] = []): ThingOption[] {
-  const { conversation, panel, shared } = a;
-  return [
-    { kind: 'note', id: 'state', label: a.paused ? 'Paused.' : STATES[a.state] },
-    { kind: 'button', id: 'talk', label: conversation.open ? 'Close conversation' : 'Open conversation', style: 'primary', closes: true, press: () => conversation.toggle() },
-    { kind: 'button', id: 'come', label: 'Call here', closes: true, press: () => a.callHere() },
-    ...(a.stop ? [{ kind: 'button', id: 'stop', label: 'Stop', style: 'danger', closes: true, press: () => a.stop?.() } as const] : []),
-    ...(a.resume ? [{ kind: 'button', id: 'resume', label: 'Resume', style: 'primary', closes: true, press: () => a.resume?.() } as const] : []),
-    ...(panel
-      ? [{ kind: 'button', id: 'panel', label: panel.open ? 'Close panel' : panel.unread ? '● Open panel' : 'Open panel', closes: true, press: () => panel.toggle() } as const]
+  const { conversation, panel, persona } = a;
+  const baseState = a.paused ? 'Paused.' : STATES[a.state];
+  const stateLabel = persona?.outdated ? `${baseState} Outdated.` : baseState;
+  const manageOptions: ThingOption[] = [
+    ...(persona?.refresh
+      ? [{ kind: 'button', id: 'manage-refresh', label: 'Refresh instance…', style: 'primary', closes: true, press: () => persona.refresh?.() } as const]
       : []),
-    ...(a.persona?.refresh
-      ? [{ kind: 'button', id: 'refresh-persona', label: 'Refresh persona', style: 'primary', closes: true, press: () => a.persona?.refresh?.() } as const]
+    ...(persona
+      ? [{ kind: 'button', id: 'edit-persona', label: 'Edit persona ↗', closes: true, press: () => persona.edit() } as const]
       : []),
-    ...(a.persona
-      ? [{ kind: 'button', id: 'edit-persona', label: 'Details', closes: true, press: () => a.persona?.edit() } as const]
+    ...(persona?.instances
+      ? [{ kind: 'button', id: 'instances-persona', label: 'Instances & memory ↗', closes: true, press: () => persona.instances?.() } as const]
       : []),
-    {
-      kind: 'menu',
-      id: 'conversation',
-      label: 'Conversation',
-      options: [
-        { kind: 'toggle', id: 'thoughts', label: 'Show thoughts', value: a.thoughts.on, set: (on) => a.thoughts.set(on) },
-        { kind: 'toggle', id: 'log', label: 'Show log', value: a.log.on, set: (on) => a.log.set(on) },
-        ...(shared ? [{ kind: 'toggle', id: 'friend', label: 'Show your friend', value: shared.on, set: (on: boolean) => shared.set(on) } as const] : []),
-      ],
-    },
     ...(a.talks?.length
       ? [
           {
@@ -75,6 +63,20 @@ export function agentOptions(a: AgentChoices, sound: readonly ThingOption[] = []
           } as const,
         ]
       : []),
+  ];
+  return [
+    { kind: 'note', id: 'state', label: stateLabel },
+    { kind: 'button', id: 'talk', label: conversation.open ? 'Close chat' : 'Open chat', style: 'primary', closes: true, press: () => conversation.toggle() },
+    ...(persona?.outdated && persona.refresh
+      ? [{ kind: 'button', id: 'refresh-persona', label: `↻ Refresh ${a.name}`, style: 'primary', closes: true, press: () => persona.refresh?.() } as const]
+      : []),
+    { kind: 'button', id: 'come', label: 'Call here', closes: true, press: () => a.callHere() },
+    ...(a.stop ? [{ kind: 'button', id: 'stop', label: 'Stop', style: 'danger', closes: true, press: () => a.stop?.() } as const] : []),
+    ...(a.resume ? [{ kind: 'button', id: 'resume', label: 'Resume', style: 'primary', closes: true, press: () => a.resume?.() } as const] : []),
+    ...(panel
+      ? [{ kind: 'button', id: 'panel', label: panel.open ? 'Close panel' : panel.unread ? '● Open panel' : 'Open panel', closes: true, press: () => panel.toggle() } as const]
+      : []),
+    ...(manageOptions.length > 0 ? [{ kind: 'menu', id: 'manage', label: 'Manage instance', options: manageOptions } as const] : []),
     ...sound,
     { kind: 'button', id: 'away', label: 'Put away', style: 'danger', closes: true, press: () => a.putAway() },
   ];

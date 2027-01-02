@@ -1,11 +1,11 @@
 /** The windows another player shares with this one. Fetched when they first share one (sharedChats.ts). */
 import * as THREE from 'three';
-import type { ControlMessage } from '../../protocol/controlMessages.ts';
+import type { ControlMessage, ControlOf } from '../../protocol/controlMessages.ts';
 import { PanelStack } from '../../scene/panelStack.ts';
 import type { ScenePanel } from '../../ui/scenePanel.ts';
-import { mergeLines } from './chatShare.ts';
+import { AgentTraces } from '../agentTrace.ts';
 import { ChatWindow, type ChatWindowHost } from './chatWindowImpl.ts';
-import type { ChatWindowView } from './chatWindowTypes.ts';
+import { mergeLines, type ChatWindowView } from './chatWindowTypes.ts';
 
 /** About as many as a player opens around themself. */
 const MAX_THEIRS = 9;
@@ -27,10 +27,15 @@ export class FriendChatWindows implements ScenePanel {
   readonly group = new THREE.Group();
   private readonly told = new Map<string, Theirs>();
   private readonly windows = new Map<string, ChatWindow>();
+  private readonly traces = new AgentTraces();
   private readonly stack = new PanelStack(() => [...this.windows.values()].map((w) => w.window));
-  /** Scrolled here, and not yet told to their owner. */
+  /** Scrolled here while shared scroll is on, and not yet told to their owner. */
   private readonly scrolled = new Map<string, number>();
+  /** Independent scroll reached near the oldest cached message id. */
+  private readonly olderWanted = new Map<string, number>();
+  private readonly olderAsked = new Map<string, number>();
   private toldAt = -Infinity;
+  private olderAt = -Infinity;
   private readonly host: ChatWindowHost;
 
   constructor(callbacks: { onLink?(href: string, label: string): void } = {}) {
@@ -44,9 +49,20 @@ export class FriendChatWindows implements ScenePanel {
       onResume: none,
       onCome: none,
       onPanel: none,
-      onScroll: (key, up) => this.scrolled.set(key, up),
+      onScroll: (key, up) => {
+        if (this.told.get(key)?.view.sharedScroll) this.scrolled.set(key, up);
+      },
+      onNeedOlder: (key) => this.noteOlder(key),
       ...(callbacks.onLink ? { onLink: (href, label) => callbacks.onLink?.(href, label) } : {}),
     };
+  }
+
+  private noteOlder(key: string): void {
+    const w = this.windows.get(key);
+    const oldest = w?.oldestLineId ?? null;
+    const top = w?.topId ?? null;
+    if (!w || oldest === null || top === null || top - oldest > 20 || this.olderAsked.get(key) === oldest) return;
+    this.olderWanted.set(key, oldest);
   }
 
   get count(): number {
@@ -58,6 +74,9 @@ export class FriendChatWindows implements ScenePanel {
     const { key } = message;
     if (!message.open || !message.pos || message.yaw === undefined) {
       this.told.delete(key);
+      this.olderWanted.delete(key);
+      this.olderAsked.delete(key);
+      this.traces.apply(key, [], true);
       this.windows.get(key)?.dispose();
       this.windows.delete(key);
       return;
@@ -65,15 +84,39 @@ export class FriendChatWindows implements ScenePanel {
     const before = this.told.get(key)?.view;
     if (!before && this.told.size >= MAX_THEIRS) return;
     const size = message.size ?? before?.size;
-    const up = message.up ?? before?.up;
+    const sharedScroll =
+      message.shared_scroll !== undefined
+        ? message.shared_scroll
+        : before?.sharedScroll !== undefined
+          ? before.sharedScroll
+          : message.up !== undefined;
+    const up = sharedScroll ? (message.up ?? before?.up) : undefined;
+    const mark = message.status ?? before?.mark ?? '';
     const view: ChatWindowView = {
-      key, title: message.title ?? '', mark: '', selected: false, chat: before?.chat ?? [], owner,
+      key,
+      title: message.title ?? '',
+      mark,
+      selected: false,
+      chat: before?.chat ?? [],
+      trace: this.traces.get(key),
+      owner,
+      sharedScroll,
       lines: message.lines ? mergeLines(before?.lines ?? [], message.lines, message.older === true) : before?.lines ?? [],
       ...(size !== undefined ? { size } : {}),
       ...(up !== undefined ? { up } : {}),
     };
     this.told.set(key, { view, pos: message.pos, yaw: message.yaw });
     this.make(key);
+  }
+
+  /** A `chat_trace` message of the other player: updates thoughts, tool calls, notes and errors. */
+  applyTrace(message: ControlOf<'chat_trace'>): void {
+    const { key } = message;
+    this.traces.apply(key, message.pieces.map((p) => (p.append ? { ...p, append: true as const } : { seq: p.seq, at_ms: p.at_ms, kind: p.kind, text: p.text })), message.reset === true);
+    const theirs = this.told.get(key);
+    if (!theirs) return;
+    theirs.view = { ...theirs.view, trace: this.traces.get(key) };
+    this.windows.get(key)?.set(theirs.view);
   }
 
   /** Makes or changes the window of `key`. */
@@ -99,9 +142,24 @@ export class FriendChatWindows implements ScenePanel {
     return out;
   }
 
+  /** Requests for older lines from independent scrolling (at most twice a second). */
+  takeOlder(nowMs: number): Array<{ key: string; before: number }> {
+    if (this.olderWanted.size === 0 || nowMs - this.olderAt < 500) return [];
+    this.olderAt = nowMs;
+    const out = [...this.olderWanted].map(([key, before]) => {
+      this.olderAsked.set(key, before);
+      return { key, before };
+    });
+    this.olderWanted.clear();
+    return out;
+  }
+
   /** The other player has gone. */
   clear(): void {
     this.scrolled.clear();
+    this.olderWanted.clear();
+    this.olderAsked.clear();
+    this.traces.clear();
     this.told.clear();
     for (const w of this.windows.values()) w.dispose();
     this.windows.clear();

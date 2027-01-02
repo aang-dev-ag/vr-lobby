@@ -20,7 +20,7 @@ function part(m: PanelModel, a: PanelActions, at: At, p: Part, index: number): U
   } else {
     out.push({ type: 'Text', text: p.text, tone: 'plain', font: 'small', lines: 3 });
   }
-  if (p.edit === 'persona') out.push(ownerOnly(Button('Edit', () => a.open({ at: 'edit', id: at.id, tab: 'character' }))));
+  if (p.edit === 'persona') out.push(ownerOnly(Button('Edit', () => a.open({ at: 'edit', id: at.id, tab: 'identity' }))));
   else if (p.edit === undefined && p.text.length > SHORT) {
     const { open: _, ...closed } = at;
     out.push(Button(whole ? 'Show less' : 'Show all', () => a.open(whole ? closed : { ...at, open: index })));
@@ -86,7 +86,7 @@ export function inspectView(m: PanelModel, a: PanelActions, p: Persona, at: At):
   return {
     ...Window(`Inspect: ${run?.name ?? p.name}`, out),
     subtitle: run ? 'What this one is given' : `What a new ${p.name} is given`,
-    bar: [{ id: 'back', label: '‹ Back', press: () => a.open(run?.convo === undefined ? { at: 'edit', id: p.id } : { at: 'instance', id: p.id, convo: run.convo, bring: { memory: true, history: false } }) }],
+    bar: [{ id: 'back', label: '‹ Back', press: () => a.open(run?.convo === undefined ? { at: 'edit', id: p.id } : { at: 'edit', id: p.id, tab: 'instances' }) }],
     chips: [chip('told', 'What it is told'), chip('tools', 'Tools'), chip('settings', 'Settings')],
   };
 }

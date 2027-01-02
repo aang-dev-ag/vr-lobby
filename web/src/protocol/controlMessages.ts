@@ -21,6 +21,8 @@ const peerInfo = z.object({
   screen_sound: maybe(z.boolean()),
   /** The sender takes the data channel `files` (fileShare/). */
   files: maybe(z.boolean()),
+  /** The sender takes `chat_trace` and `chat_older` (agents/chat/sharedChats.ts). */
+  chat_trace: maybe(z.boolean()),
 });
 
 /** Deprecated: there is one seating, 'co-watch'. Kept for peers built before that. */
@@ -217,6 +219,9 @@ const chatLine = z.object({
   text: textUpTo(CHAT_WINDOW_MAX_TEXT),
   /** Rises with every line of its owner's conversations: puts lines that arrive in several messages in order. */
   id: maybe(z.int().check(z.gte(0))),
+  at_ms: maybe(z.int().check(z.gte(0))),
+  speaker: maybe(z.enum(['owner', 'friend', 'agent', 'rules', 'event'])),
+  past: maybe(z.boolean()),
 });
 export type ChatWindowLine = z.infer<typeof chatLine>;
 
@@ -224,7 +229,7 @@ const chatKey = matching(CHAT_WINDOW_KEY);
 
 /**
  * A conversation window that its owner chose to show to the others: where it stands and, when they changed, its
- * lines. Nothing of a conversation is sent unless its owner switched this on.
+ * lines.
  */
 const chatShown = z.object({
   type: z.literal('chat_window'),
@@ -249,6 +254,10 @@ const chatShown = z.object({
   size: maybe(z.tuple([wholeWithin(...CHAT_WINDOW_COLS), wholeWithin(...CHAT_WINDOW_ROWS)])),
   /** How many rows it is scrolled up from its newest line. */
   up: maybe(scrolledUp),
+  /** Live agent status & current activity shown in the subtitle. */
+  status: maybe(textUpTo(120)),
+  /** Whether the owner enabled shared scrolling on this window (off by default). */
+  shared_scroll: maybe(z.boolean()),
 });
 /** It is taken away. */
 const chatGone = z.object({ type: z.literal('chat_window'), peer_id: peerId, key: chatKey, open: z.literal(false) });
@@ -256,6 +265,34 @@ const chatWindow = z.discriminatedUnion('open', [chatShown, chatGone]);
 
 /** Someone (`peer_id`) scrolled a shared conversation window that is `owner`'s: its owner scrolls theirs to match. */
 const chatScroll = z.object({ type: z.literal('chat_scroll'), peer_id: peerId, owner: peerId, key: chatKey, up: scrolledUp });
+
+/** A piece of an agent's thoughts, tool calls or notes streamed for a shared conversation window. */
+const tracePiece = z.object({
+  seq: z.int(),
+  at_ms: z.int().check(z.gte(0)),
+  kind: z.enum(['thought', 'tool', 'note', 'error']),
+  text: textUpTo(CHAT_WINDOW_MAX_TEXT),
+  append: maybe(z.boolean()),
+});
+const chatTrace = z.object({
+  type: z.literal('chat_trace'),
+  peer_id: peerId,
+  key: chatKey,
+  reset: maybe(z.boolean()),
+  pieces: z.array(tracePiece).check(
+    z.maxLength(CHAT_WINDOW_MAX_LINES),
+    z.refine((pieces) => pieces.reduce((chars, { text }) => chars + text.length, 0) <= CHAT_WINDOW_MAX_CHARS),
+  ),
+});
+
+/** A reader scrolling independently asks the window's owner for older lines before `before`. */
+const chatOlder = z.object({
+  type: z.literal('chat_older'),
+  peer_id: peerId,
+  owner: peerId,
+  key: chatKey,
+  before: z.int().check(z.gte(0)),
+});
 
 // --- Talk of other parts of the page, in pieces. Each has a version of its own.
 
@@ -296,6 +333,8 @@ export const CONTROL_SCHEMAS = {
   ControlPlacement: placement,
   ControlChatWindow: chatWindow,
   ControlChatScroll: chatScroll,
+  ControlChatTrace: chatTrace,
+  ControlChatOlder: chatOlder,
   ControlPersona: persona,
   ControlSync: sync,
   ControlPlugin: plugin,
@@ -303,7 +342,7 @@ export const CONTROL_SCHEMAS = {
 
 const controlMessage = z.discriminatedUnion('type', [
   peerInfo, layoutChange, backdropChange, fireworks, screenLimits, screenState, screens, voiceState, pointer, panelInputMessage, panelEditMessage,
-  rtcSignal, gameLibrary, gameArt, cartridge, roomTool, placement, chatWindow, chatScroll, persona, sync, plugin,
+  rtcSignal, gameLibrary, gameArt, cartridge, roomTool, placement, chatWindow, chatScroll, chatTrace, chatOlder, persona, sync, plugin,
 ]);
 export type ControlMessage = z.infer<typeof controlMessage>;
 /** The one of that `type`. */

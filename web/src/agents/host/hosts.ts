@@ -623,7 +623,13 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
         heard: (convo, text, from) => {
           talk.attended();
           talk.interrupt(convo);
-          return chat.add({ from: 'player', text: from === undefined ? text : `${from}: ${text}`, agent: hostedRef(convo), convo });
+          return chat.add({
+            from: 'player',
+            text,
+            ...(from !== undefined ? { speaker: from, speaker_side: 'friend' as const } : {}),
+            agent: hostedRef(convo),
+            convo,
+          });
         },
         lost: (line) => chat.amend(line, (m) => ({ ...m, undelivered: true })),
         modeOf: (convo) => personas?.modeOf(convo) ?? null,

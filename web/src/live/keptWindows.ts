@@ -27,9 +27,12 @@ export interface KeptChatWindow extends WindowPose {
   open: boolean;
   /** Its width in letters' heights and its rows of text (`ChatWindow.size`). */
   size?: [number, number];
-  show?: { thoughts: boolean; log: boolean };
+  /** Filter state (`v: 2` marks the new default with thoughts and logs on). */
+  show?: { v?: number; chat?: boolean; thoughts: boolean; log: boolean };
   /** The player keeps it to themselves. */
   private?: boolean;
+  /** Whether the friend scrolls this window together with its owner (off by default). */
+  sharedScroll?: boolean;
 }
 
 /**
@@ -88,8 +91,9 @@ function readChatWindow(v: unknown): KeptChatWindow | null {
     ...pose,
     open: v.open === true,
     ...(numbers(v.size, 2) ? { size: [...(v.size as [number, number])] as [number, number] } : {}),
-    ...(isObject(show) ? { show: { thoughts: show.thoughts === true, log: show.log === true } } : {}),
+    ...(isObject(show) && show.v === 2 ? { show: { v: 2, chat: show.chat !== false, thoughts: show.thoughts !== false, log: show.log !== false } } : {}),
     ...(v.private === true ? { private: true } : {}),
+    ...(v.sharedScroll === true ? { sharedScroll: true } : {}),
   };
 }
 

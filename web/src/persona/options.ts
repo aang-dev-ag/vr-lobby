@@ -10,7 +10,20 @@ import type { PersonaChunk } from './peer.ts';
 import type { Storage } from './store.ts';
 import type { ThreadPuppets } from './threadPuppets.ts';
 
+export interface InstanceWindowControls {
+  openChat(convo: string): void;
+  isChatOpen(convo: string): boolean;
+  callHere(convo: string): void;
+  stop(convo: string): void;
+  resume(convo: string): void;
+  isPaused(convo: string): boolean;
+  hasPanel(convo: string): boolean;
+  togglePanel(convo: string): void;
+}
+
 export interface PersonaOptions {
+  /** Live conversation, puppet and panel controls for running instances. */
+  windows?: () => InstanceWindowControls;
   /** The puppet in the room that is the body of this conversation. */
   bodyOf?: (convo: string) => string | undefined;
   /** The puppets of this player's agents that are no personas, which the friend speaks to as well. */
