@@ -10,7 +10,8 @@ import type { MinimalStorage, StoredPanel } from '../../minimalBridge/contracts.
 import { Changes, type Before } from './changes.ts';
 import { compose, emptyComposed, LAYOUT_PATH, widgetPath, type Composed, type Files } from './composer.ts';
 import { PanelStore, type Effect, type Origin, type Refusal } from './state.ts';
-import { isId, isObject, jsonBytes, prefix, sanitizeText, validateLayout, validateWidget, type Json } from './validator.ts';
+import { isId, jsonBytes, prefix, sanitizeText, validateLayout, validateWidget } from './validator.ts';
+import { isObject, type Json } from '../../shared/json.ts';
 import type { PlayerSide } from '../../ui/guest.ts';
 
 /** Time and timers, so that a test can bring its own. */

@@ -19,7 +19,7 @@ import {
   type Permission,
   type PermissionOptionKind,
 } from '../../../agentUi/types.ts';
-import { isObject, type Json } from './client.ts';
+import { isObject, type Json } from '../../../shared/json.ts';
 import { currentTool } from '../mcp/oldNames.ts';
 import { readsFile, ROOM_SERVER, UNASKED_ROOM_TOOLS } from './roomTools.ts';
 import { SANDBOX_CLAUDE_TOOLS } from './sandbox.ts';
@@ -31,8 +31,6 @@ const LONG_VALUE = 520;
 /** More files than this in one call are not looked at one by one: the player is asked. */
 const MAX_PATHS = 64;
 const MAX_DEPTH = 6;
-
-
 
 /*
  * What `rawInput` may hold for a call to be allowed without asking. ONE field that is not listed here,

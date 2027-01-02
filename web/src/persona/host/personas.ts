@@ -247,7 +247,6 @@ export interface MinimalPersonaHost extends PersonaHost {
 /** The mode of an approval; one from before modes were chosen stands for the agent's `auto` mode. */
 const modeOfGrant = (g: Pick<StoredApproval, 'mode' | 'auto_approve'> | undefined): string | null => g?.mode ?? (g?.auto_approve === true ? CLASSIFIER_MODE : null);
 
-
 interface Approval extends StoredApproval {
   persona_name?: string;
   rev?: number;

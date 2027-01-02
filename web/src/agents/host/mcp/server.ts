@@ -12,7 +12,7 @@ import type {
   PageFrameOf,
 } from '../../../minimalBridge/contracts.ts';
 import { currentCall } from './oldNames.ts';
-import { isObject } from './text.ts';
+import { isObject } from '../../../shared/json.ts';
 
 /** Those with sessions, newest first. */
 export const MCP_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'] as const;

@@ -3,6 +3,7 @@
  * are kept by the page's agent link (agents/host/mcp/chat.ts and sessions.ts).
  * Here: their shapes, and putting them into words for the page and for the panel in VR.
  */
+import { isObject } from '../shared/json.ts';
 
 export const MAX_AGENT_NAME_CHARS = 24;
 /** How much of the conversation the bridge keeps, and the page with it. */
@@ -68,9 +69,6 @@ export interface ChatMessage {
   /** Said before the conversation was opened: told again from the agent's record of it. */
   past?: true;
 }
-
-const isObject = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** One line, without control characters: these are shown in a list and drawn on a canvas. */
 const oneLine = (text: string, max: number): string => text.replace(/\p{C}+/gu, ' ').trim().slice(0, max);

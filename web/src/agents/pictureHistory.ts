@@ -5,6 +5,7 @@
 import type { Picture } from './linkFrames.ts';
 import type { Backend } from '../store/db.ts';
 import { copyOnce, diskStore, record, valuesOfKind } from '../store/records.ts';
+import { fromBase64 } from '../shared/bytes.ts';
 
 export const MAX_PICTURES = 24;
 /** Wide enough to tell what is in one when shown large on the menu. */
@@ -92,7 +93,7 @@ export async function openPictureStorage(): Promise<PictureStorage> {
 
 export async function decodePreview({ mime, data_b64 }: Picture): Promise<Preview | undefined> {
   if (typeof createImageBitmap !== 'function') return undefined;
-  const bytes = Uint8Array.from(atob(data_b64), (c) => c.charCodeAt(0));
+  const bytes = fromBase64(data_b64);
   return createImageBitmap(new Blob([bytes], { type: mime }), { resizeWidth: PREVIEW_W, resizeQuality: 'medium' });
 }
 

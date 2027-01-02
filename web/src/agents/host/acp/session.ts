@@ -6,17 +6,8 @@
 import { cleanText, type AgentStatus, type HostedAgent } from '../../../agentUi/types.ts';
 import type { TracePiece } from '../../agentTrace.ts';
 import type { McpIngressManifest } from '../../../minimalBridge/wire.ts';
-import {
-  ACP_PROTOCOL_VERSION,
-  AcpConnection,
-  AUTH_REQUIRED,
-  isObject,
-  REQUEST_CANCELLED,
-  RpcFailure,
-  type Json,
-  type LineChannel,
-  type RpcId,
-} from './client.ts';
+import { ACP_PROTOCOL_VERSION, AcpConnection, AUTH_REQUIRED, REQUEST_CANCELLED, RpcFailure, type LineChannel, type RpcId } from './client.ts';
+import { isObject, type Json } from '../../../shared/json.ts';
 import type { PermissionChoice } from '../../../agentUi/permissionModes.ts';
 import { askingMode, knownAskMode, MAX_MODE_CHARS, modeLabel, modeProblem, notInMode, offeredModes, SessionModes, wrongMode, type ModeSelector } from './modes.ts';
 import { SessionOptions, type ConfigKind, type OptionsSnapshot } from './options.ts';

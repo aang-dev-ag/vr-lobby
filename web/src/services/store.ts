@@ -5,6 +5,7 @@
  */
 import type { TalkStream } from '../agents/talk/agentTalk.ts';
 import type { Offers } from '../persona/messages.ts';
+import { isObject } from '../shared/json.ts';
 
 export type ServiceKind = 'stt' | 'tts' | 'agent' | 'tool';
 export type Side = 'mine' | 'friend';
@@ -66,7 +67,6 @@ interface Store {
   setItem(key: string, value: string): void;
 }
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string') : []);
 
 function readDefault(v: unknown): Default | null {

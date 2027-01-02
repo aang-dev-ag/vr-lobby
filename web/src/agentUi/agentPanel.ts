@@ -16,7 +16,6 @@ const BELOW_EYES_M = 0.06;
 const LOWEST_BELOW_EYES_M = 0.75;
 export const METRES_PER_PX = WIDTH_M / PANEL_PX;
 
-
 /** Whether a control has something to do shows on it, so it is part of what was shown; what it does is not. */
 const presence = (_key: string, value: unknown): unknown => (typeof value === 'function' ? true : value);
 

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MinimalBridgePrefs, SpeechToTextPrefs } from '../minimalBridge/contracts.ts';
-import { fromBase64, toBase64 } from '../minimalBridge/bytes.ts';
+import { fromBase64, toBase64 } from '../shared/bytes.ts';
 import { FakeStream, fakeTransport, prefs } from '../minimalBridge/fakeTransport.testhelper.ts';
 import { createSpeechHost, type SpeechHostOptions } from './sttClient.ts';
 import { WyomingDecoder, encodeWyoming } from './wyoming.ts';

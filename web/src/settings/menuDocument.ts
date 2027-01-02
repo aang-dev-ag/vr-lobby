@@ -4,6 +4,7 @@
  * All settings. Which there are and which is on the wrist: menuProfiles.ts.
  */
 import type { PartWidth } from '../xr/menu/types.ts';
+import { isObject } from '../shared/json.ts';
 
 /**
  * One thing on a menu. `use`: the key of a setting (`sound.microphone`); all settings that begin so, as they come and
@@ -121,7 +122,6 @@ export const copyOf = (profile: Profile, name: string): Profile => ({
 
 // --- Reading a document
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const KEY = /^[a-z0-9_]+(\.[^\s*][^*]*)?(\.\*)?$/i;
 const REF = /^@[a-z]+\/(\*|[^*\p{Cc}]+)$/u;
 const WIDTHS: readonly PartWidth[] = ['full', 'half', 'third'];

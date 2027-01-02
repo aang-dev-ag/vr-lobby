@@ -9,8 +9,9 @@ import type { ListenStream } from '../audio/listenStream.ts';
 import type { VoiceTemplateAccess, VoiceTemplateSaved, VoiceTemplateTarget } from '../agents/voices/templateLink.ts';
 import { ttsSources } from './sources.ts';
 import type { MinimalBridgePrefs, MinimalTransport } from '../minimalBridge/contracts.ts';
-import { fromBase64, toBase64 } from '../minimalBridge/bytes.ts';
+import { fromBase64, toBase64 } from '../shared/bytes.ts';
 import { checkedSound } from './ttsClient.ts';
+import { isObject } from '../shared/json.ts';
 
 const PROBE_TIMEOUT_MS = 3_000;
 const UPLOAD_TIMEOUT_MS = 30_000;
@@ -19,9 +20,6 @@ const DEFAULT_MAX_SECONDS = 5.0;
 
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 function parseJson(bodyB64: string | undefined): Record<string, unknown> | null {
   if (!bodyB64) return null;

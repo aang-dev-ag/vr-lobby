@@ -16,6 +16,7 @@ import type { FolderGameInfo, GamesFolder } from '../gamesFolderTypes.ts';
 import { WorldError, type WorldEntity } from '../types.ts';
 import { createAssetFolders } from './assetFolders.ts';
 import type { RuleSetInfo, RulesHost, RulesLoadArgs, Scalar } from './types.ts';
+import { fromBase64, toBase64 } from '../../shared/bytes.ts';
 
 /** The menu has pages of them, by folder; how much they take together is what ends it sooner. */
 export const SAVED_GAMES_MAX = 48;
@@ -108,19 +109,6 @@ export interface SavedGames {
   toggle(name: string): Promise<void>;
   /** The rule sets and the saved games as the link to the agents takes them. */
   readonly agentRules: NonNullable<AgentLinkOptions['rules']>;
-}
-
-function toBase64(bytes: Uint8Array): string {
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
-}
-
-function fromBase64(text: string): Uint8Array {
-  const binary = atob(text);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return bytes;
 }
 
 function isSavedGame(value: unknown): value is SavedGame {

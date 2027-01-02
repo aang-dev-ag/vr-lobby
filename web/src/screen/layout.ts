@@ -3,6 +3,7 @@
  * between visits and what the friend is sent, so both see each screen in the same spot.
  */
 import type { Placement } from '../protocol/controlMessages.ts';
+import { clamp } from '../shared/numbers.ts';
 
 export type { Placement };
 
@@ -14,8 +15,6 @@ export const ROOM_LIMIT_M = 9;
 export const HEIGHT_LIMIT_M: readonly [number, number] = [0.1, 5];
 /** Screens a player can have at once; the protocol carries no more. */
 export const MAX_SCREENS = 16;
-
-const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
 export function clampPlacement(p: Placement): Placement {
   return {

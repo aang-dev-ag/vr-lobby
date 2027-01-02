@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createLinkReaderHost, imageDataUri, sniffImage, splitLineSuffix, type ReadWorker } from './linkReader.ts';
 import { htmlToMarkdown, read, renderFile, type ReadRequest } from './linkWorker.ts';
-import { toBase64 } from './bytes.ts';
+import { toBase64 } from '../shared/bytes.ts';
 import { fakeTransport } from './fakeTransport.testhelper.ts';
 
 const b64 = (text: string): string => toBase64(new TextEncoder().encode(text));

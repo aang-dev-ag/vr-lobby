@@ -22,6 +22,7 @@ import type { OpCaller } from './body/agentBodies.ts';
 import type { PlayerSide } from '../ui/guest.ts';
 import type { AgentInput } from '../screen/desktopAgent.ts';
 import type { KeyboardInput } from '../screen/forwardedScreens.ts';
+import { isObject } from '../shared/json.ts';
 
 /**
  * What the page's link to the player's bridge is: the local program through which the player's own AI
@@ -422,9 +423,6 @@ export interface AgentLink {
   readonly voiceTemplates?: VoiceTemplateAccess | undefined;
   dispose(): void;
 }
-
-const isObject = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
 
 // --- Pairing: the bridge's address and token, from the link it prints.
 

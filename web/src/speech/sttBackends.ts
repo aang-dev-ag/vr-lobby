@@ -4,7 +4,7 @@
  * (OpenAI's batch transcription), or one run of a program.
  */
 import type { MinimalStream, MinimalTransport, SpeechToTextPrefs } from '../minimalBridge/contracts.ts';
-import { base64Length, fromBase64 } from '../minimalBridge/bytes.ts';
+import { base64Length, fromBase64 } from '../shared/bytes.ts';
 import type { SpeechDsp } from './dsp.ts';
 import { INPUT_RATE, REALTIME_RATE, pcmBytes } from './sttWorker.ts';
 import type { Utterance } from './utterance.ts';

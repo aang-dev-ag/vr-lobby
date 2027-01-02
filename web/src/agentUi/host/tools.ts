@@ -5,7 +5,8 @@ import type { McpToolDefinition, McpToolResult } from '../../minimalBridge/contr
 import { PanelError, type Panel } from './panel.ts';
 import { AGENT_UI_GUIDE, RECIPE_INDEX, RECIPES } from './recipes.ts';
 import { LIMITS } from '../panelSchema.ts';
-import { isObject, jsonBytes, prefix, type Json } from './validator.ts';
+import { jsonBytes, prefix } from './validator.ts';
+import { isObject, type Json } from '../../shared/json.ts';
 
 const MAX_STATE_CHARS = 2000;
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];

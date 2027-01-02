@@ -27,7 +27,6 @@ const MAX_ERRORS = 24;
 /** Deeper nesting than this is refused, so that nothing here can overflow the stack. */
 const MAX_JSON_DEPTH = 128;
 
-export type Json = Record<string, unknown>;
 
 /** A widget that passed. */
 export interface ValidWidget {
@@ -46,10 +45,6 @@ export interface ValidWidget {
 }
 
 export type Checked<T> = { ok: true; value: T } | { ok: false; errors: string[] };
-
-export function isObject(v: unknown): v is Json {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
 
 /** Removes control, zero-width and bidirectional control characters (§3), without cutting. */
 export function sanitizeText(text: string, keepNewlines = false): string {

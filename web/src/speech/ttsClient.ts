@@ -5,7 +5,8 @@
  */
 import type { AgentRef } from '../agents/agentChat.ts';
 import type { MinimalBridgePrefs, MinimalTransport, SpeechCallbacks, TextToSpeechPrefs } from '../minimalBridge/contracts.ts';
-import { base64Length, correctWavLengths, fromBase64, sniffSound, toBase64 } from '../minimalBridge/bytes.ts';
+import { base64Length, fromBase64, toBase64 } from '../shared/bytes.ts';
+import { correctWavLengths, sniffSound } from './sounds.ts';
 import type { SpeechDsp } from './dsp.ts';
 import { Sentences } from './sentences.ts';
 import { WyomingDecoder, encodeWyoming, type WyomingEvent } from './wyoming.ts';

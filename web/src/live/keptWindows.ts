@@ -12,6 +12,7 @@
  */
 import type { Vec3Tuple } from '../protocol/packets.ts';
 import type { KeptStore } from './keptStore.ts';
+import { isObject } from '../shared/json.ts';
 
 /** Where a window stands: its middle, and its turn about the vertical. In the frame of the room's scene. */
 export interface WindowPose {
@@ -68,7 +69,6 @@ export const MAX_ROOM_WINDOWS = 24;
 export const MAX_KEPT_CODE_CHARS = 40_000;
 const MAX_ID_CHARS = 200;
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const numbers = (v: unknown, n: number): boolean => Array.isArray(v) && v.length === n && v.every(finite);
 

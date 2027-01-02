@@ -50,7 +50,6 @@ export interface WireHands {
   right?: WireHand;
 }
 
-
 export interface AvatarPacket {
   peerId: number;
   flags: number;

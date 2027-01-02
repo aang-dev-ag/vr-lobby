@@ -4,6 +4,7 @@
  */
 import { canonical } from '../sync/ledger.ts';
 import type { Backend, Key, Write } from './db.ts';
+import { fromBase64, toBase64 } from '../shared/bytes.ts';
 
 export const BACKUP_FORMAT = 'vr-lobby-backup';
 export const BACKUP_VERSION = 1;
@@ -18,13 +19,6 @@ export interface Backup {
 }
 
 export type ImportMode = 'merge' | 'replace';
-
-const toBase64 = (bytes: Uint8Array): string => {
-  let text = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(text);
-};
-const fromBase64 = (text: string): Uint8Array<ArrayBuffer> => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
 /** JSON has no bytes: `Blob`s and buffers are written as marked objects. */
 async function packed(value: unknown): Promise<unknown> {

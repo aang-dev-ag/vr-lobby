@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createOfferCatalog, MCP_RETRY_MS } from './offerCatalog.ts';
 import { offerId } from './personaStage.ts';
-import { toBase64 } from '../../minimalBridge/bytes.ts';
+import { toBase64 } from '../../shared/bytes.ts';
 import { encodeWyoming } from '../../speech/wyoming.ts';
 import { createMemoryMinimalStorage, defaultPrefs } from '../../minimalBridge/storage.ts';
 import type { MinimalBridgePrefs } from '../../minimalBridge/contracts.ts';

@@ -11,7 +11,7 @@
  * mode its owner chose. The bypass mode stays off, so the adapter does not offer it: that would take
  * both `allowDangerouslySkipPermissions` and `disableBypassPermissionsMode` away (`allowBypass` there).
  */
-import type { Json } from './client.ts';
+import type { Json } from '../../../shared/json.ts';
 import { plain } from './modes.ts';
 
 /** Built-in Claude Code tools whitelisted inside the sandbox. */

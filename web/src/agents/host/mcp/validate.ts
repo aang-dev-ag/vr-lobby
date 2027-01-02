@@ -1,5 +1,5 @@
 /** Checks a tool's arguments against its schema: the part of JSON Schema that the tool tables use. */
-import { isObject } from './text.ts';
+import { isObject } from '../../../shared/json.ts';
 
 const MAX_FINDINGS = 3;
 

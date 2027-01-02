@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fromBase64 } from '../minimalBridge/bytes.ts';
+import { fromBase64 } from '../shared/bytes.ts';
 import { createSpeechDsp, type DspWorker } from './dsp.ts';
 import { INPUT_RATE, LinearResampler, createDspHandler, cutPoint, encodeWav, endsInPause, multipartBody } from './sttWorker.ts';
 

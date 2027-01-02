@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { AcpConnection, ExecChannel, ExecRouter, type ChannelListener, type Json } from './client.ts';
+import { AcpConnection, ExecChannel, ExecRouter, type ChannelListener } from './client.ts';
 import { FakeBridge, MANIFEST } from './fake.testhelper.ts';
 import { askingMode, classifyMode, knownAskMode, SessionModes, wrongMode } from './modes.ts';
 import { agentSources, SessionOptions } from './options.ts';
 import { firstPrompt, lobbyContext, ownWords, personaPrompt, roomMcpServers, withContext } from './prompts.ts';
 import { AcpSession, DEFAULT_TIMEOUTS } from './session.ts';
+import type { Json } from '../../../shared/json.ts';
 
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 

@@ -20,6 +20,7 @@ import {
   type SandboxFactory,
   type Vars,
 } from './types.ts';
+import { isObject } from '../../shared/json.ts';
 
 /** Batches on their way that the script has not worked through yet. More would only pile up. */
 const MAX_IN_FLIGHT = 2;
@@ -65,7 +66,6 @@ export interface ScriptSetOptions {
   onFailed: (reason: string, unanswered?: { ran: boolean }) => void;
 }
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const round = (v: number): number => Math.round(v * 1e4) / 1e4;
 
 export class ScriptSet {

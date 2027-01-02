@@ -8,6 +8,7 @@
  */
 import { LOBBY } from '../rooms/roomIds.ts';
 import { RULES_LIST_LOG_LINES, RULES_MAX_SETS, type RulesHost, type RulesSnapshot } from './types.ts';
+import { isObject } from '../../shared/json.ts';
 
 export const KEPT_RULES_KEY = 'vr-lobby.rule-sets.v1';
 
@@ -20,8 +21,6 @@ export const keptRulesKey = (room: string = LOBBY): string => (room === LOBBY ? 
 type SnapshotSet = RulesSnapshot['sets'][number];
 /** A set as it is kept: when it was loaded instead of how long ago, so that it reads the same each time it is written. */
 type KeptSet = Omit<SnapshotSet, 'age_ms'> & { loaded_at: number };
-
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Whatever comes from disk; the host checks names, variables, rules and scripts itself. */
 function isKeptSet(value: unknown): value is KeptSet {

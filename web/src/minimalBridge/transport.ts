@@ -15,6 +15,7 @@ import {
   MINIMAL_WS_PATH,
 } from './wire.ts';
 import type { BridgeFrame, Manifest, PageFrame } from './wire.ts';
+import { isObject } from '../shared/json.ts';
 
 export const RETRY_MIN_MS = 1_000;
 export const RETRY_MAX_MS = 30_000;
@@ -132,8 +133,6 @@ interface StreamEntry {
   /** `stream.closed` came. */
   ended(code: number | undefined): void;
 }
-
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 function parseFrame(data: unknown): BridgeFrame | null {
   if (typeof data !== 'string') return null;

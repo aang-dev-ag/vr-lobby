@@ -15,7 +15,7 @@ import {
   type ProvidersState,
 } from '../../../agentUi/types.ts';
 import type { Manifest } from '../../../minimalBridge/wire.ts';
-import { isObject, type Json } from './client.ts';
+import { isObject, type Json } from '../../../shared/json.ts';
 import { plain } from './modes.ts';
 
 export type ConfigKind = 'model' | 'effort';

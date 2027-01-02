@@ -3,7 +3,7 @@ import type { BridgeFiles } from '../../world/gamesFolderTypes.ts';
 import { WorldError } from '../../world/types.ts';
 import type { MinimalTransport } from '../../minimalBridge/contracts.ts';
 import { fileText } from '../../agents/host/mcp/text.ts';
-import { concatBytes, fromBase64, toBase64 } from '../../minimalBridge/bytes.ts';
+import { concatBytes, fromBase64, toBase64 } from '../../shared/bytes.ts';
 
 /** `fs.list`, and `fs.read` in pieces, came with this version. */
 const LIST_VERSION = 3;

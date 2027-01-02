@@ -8,7 +8,8 @@
 import type { PanelState } from '../panelSchema.ts';
 import { MAX_CHANGES, type Change } from '../types.ts';
 import type { Files } from './composer.ts';
-import { isId, isObject } from './validator.ts';
+import { isId } from './validator.ts';
+import { isObject } from '../../shared/json.ts';
 
 const LABEL_CHARS = 80;
 

@@ -4,7 +4,7 @@ import type { CaptureView } from '../scene/captureTypes.ts';
 import type { LobbyScene } from '../scene/lobbyScene.ts';
 import { element } from '../ui/dom.ts';
 import type { Screenshot, UiScreenshot } from './agentLink.ts';
-import { blobToBase64 } from '../world/base64.ts';
+import { blobToBase64 } from '../shared/bytes.ts';
 import type { BuiltWorld } from '../world/builtWorld.ts';
 import type { RoomPuppets } from '../world/puppets/roomPuppets.ts';
 import { createShotTally } from '../world/shotTally.ts';

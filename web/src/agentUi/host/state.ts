@@ -11,7 +11,8 @@
  * press asks for.
  */
 import { LIMITS, STATE_KEY_IS, type ControlNode, type PanelAction, type PanelState, type Scalar, type WorldOp } from '../panelSchema.ts';
-import { isObject, isScalar, isStateKey, isTimerKey, jsonBytes, prefix, sanitizeText, TIMER_FIELDS, type Json } from './validator.ts';
+import { isScalar, isStateKey, isTimerKey, jsonBytes, prefix, sanitizeText, TIMER_FIELDS } from './validator.ts';
+import { isObject, type Json } from '../../shared/json.ts';
 import { actingPlayer, type PlayerSide } from '../../ui/guest.ts';
 
 export const PROMPT_INTERVAL_MS = 2000;

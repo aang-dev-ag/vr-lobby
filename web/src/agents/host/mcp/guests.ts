@@ -9,6 +9,7 @@ import { readThreadState } from '../t3/threadState.ts';
 import type { CallT3 } from '../t3/watcher.ts';
 import { ONLY_NEW } from './instructions.ts';
 import { playerTitle, type PlayerSide } from '../../../ui/guest.ts';
+import { isObject } from '../../../shared/json.ts';
 
 export type { GuestThread, StoredGuest };
 
@@ -54,8 +55,6 @@ export interface GuestOptions {
   save: (guests: StoredGuest[]) => void;
   link: ThreadLink;
 }
-
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 const target = (thread: GuestThread): Record<string, string> => ({
   threadId: thread.thread_id,
