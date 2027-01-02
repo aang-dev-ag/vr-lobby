@@ -5,7 +5,8 @@ import { CHANGES, LOOKS, PLAYERS, TAKES_AWAY, choice, flag, id, list, number, ob
 import type { RoomTool } from './schema.ts';
 
 /** Which puppet; its own body where none is named, as help_read and the room's manual say. */
-const puppet = id('Default: your own body');
+/** One's own body where none is named: the instructions say so once. */
+const puppet = id();
 const hand = choice(HANDS);
 const speed = { ...number('m/s', ACTOR_SPEED.min, ACTOR_SPEED.max), default: ACTOR_SPEED.default };
 const TARGET = { at: point(), entity: id(), player: choice(PLAYERS) };
@@ -22,7 +23,7 @@ export const PUPPET_TOOLS: readonly RoomTool[] = [
   {
     name: 'puppet_spawn',
     title: 'Add a puppet',
-    description: 'Adds a puppet besides your own: a floating head with two hands that you move and see from. Remove those you no longer need.',
+    description: 'Adds a puppet besides your own: a floating head with two hands that you move and see from.',
     annotations: CHANGES,
     inputSchema: object({ id: id(), name: text('Shown over its head'), pos: point('[x, y, z] of its eyes'), look_at: point(), color: { ...text('"#rrggbb"'), pattern: '^#[0-9a-fA-F]{6}$' } }, ['pos']),
     run: { page: 'puppet_spawn' },

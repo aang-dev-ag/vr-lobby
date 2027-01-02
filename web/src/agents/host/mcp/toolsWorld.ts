@@ -9,8 +9,9 @@ import { DEFAULT_EVENTS, MAX_EVENTS } from './limits.ts';
 import { ASSET_MIMES, CHANGES, LOOKS, TAKES_AWAY, choice, flag, id, list, number, object, point, text } from './schema.ts';
 import type { RoomTool } from './schema.ts';
 
-/** "box [x, y, z]; sphere [radius]; ...": what the numbers of each kind are. */
-const SIZES = SHAPE_KINDS.map((kind) => `${kind} [${SHAPE_SIZES[kind].join(', ')}]`).join('; ');
+const numbersOf = (kind: (typeof SHAPE_KINDS)[number]): string => `[${SHAPE_SIZES[kind].join(', ')}]`;
+/** "box [x, y, z]; cylinder, cone [radius, height]; ...": what the numbers of each kind are. */
+const SIZES = [...new Set(SHAPE_KINDS.map(numbersOf))].map((numbers) => `${SHAPE_KINDS.filter((kind) => numbersOf(kind) === numbers).join(', ')} ${numbers}`).join('; ');
 
 const ENTITY = {
   pos: point('[x,y,z] centre'),
@@ -110,7 +111,7 @@ export const WORLD_TOOLS: readonly RoomTool[] = [
     description: 'Brings a model (.glb), picture or sound into the room and returns its hash, for model.asset, material.texture or sound.asset, with a model\'s size in metres. Give path or data_b64 with mime. At most 4 MiB.',
     annotations: CHANGES,
     inputSchema: object({
-      path: text('Absolute, on your player\'s computer, where the lobby may read files'),
+      path: text('Absolute, on your player\'s computer'),
       data_b64: text(),
       mime: choice(ASSET_MIMES),
     }),

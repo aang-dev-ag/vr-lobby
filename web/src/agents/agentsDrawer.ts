@@ -2,8 +2,8 @@
 import { stripAgentFragment, parseAgentFragment, parseAgentPairing, type AgentLinkState, type AgentPairing } from './agentLink.ts';
 import { element } from '../ui/dom.ts';
 import { chatOf, sessionName, sessionStateWord, withPersonas, type SessionInfo } from './agentChat.ts';
-import { agentLinkText } from './agentLinkText.ts';
-import { renderChatList } from './chat/chatList.ts';
+import type { renderChatList } from './chat/chatList.ts';
+import type { TraceEntry } from './agentTrace.ts';
 import type { OwnAgents } from './ownAgents.ts';
 
 /** In the list of conversations: none of them, but a new one. */
@@ -22,6 +22,7 @@ export interface AgentsDrawerDeps {
   /** Whether there is a body to call to the player. */
   hasBodies: () => boolean;
   callBody: () => void;
+  traceOf?: (convo: string | null) => readonly TraceEntry[];
   openLink: NonNullable<Parameters<typeof renderChatList>[2]>['onLink'];
   /** Sends what was written. `sinceMs`: when the player went to write it. Returns what it is about, or false. */
   send: (text: string, sinceMs: number) => { about: string | null } | false;
@@ -45,8 +46,21 @@ export function createAgentsDrawer(deps: AgentsDrawerDeps) {
   const sessionArchive = element<HTMLButtonElement>('ai-session-archive');
   const sessionArchived = element<HTMLSelectElement>('ai-session-archived');
   const chat = element<HTMLDivElement>('ai-chat');
+  const showChatBox = element<HTMLInputElement>('ai-show-chat');
+  const showThoughtsBox = element<HTMLInputElement>('ai-show-thoughts');
+  const showLogBox = element<HTMLInputElement>('ai-show-log');
   const bodyButton = element<HTMLButtonElement>('btn-ai-body');
   let requestFocusMs = -Infinity;
+  const syncFilters = (ev?: Event): void => {
+    if (!showChatBox.checked && !showThoughtsBox.checked && !showLogBox.checked) {
+      if (ev?.target instanceof HTMLInputElement) ev.target.checked = true;
+      else showChatBox.checked = true;
+    }
+    renderChat();
+  };
+  showChatBox.onchange = syncFilters;
+  showThoughtsBox.onchange = syncFilters;
+  showLogBox.onchange = syncFilters;
 
   // Not in the entry chunk, which is at its size budget: the list is empty until this has come.
   let talkList: typeof import('./talk/talkList.ts') | null = null;
@@ -54,12 +68,22 @@ export function createAgentsDrawer(deps: AgentsDrawerDeps) {
     talkList = module;
     renderAgents();
   });
+  let chatList: typeof import('./chat/chatList.ts') | null = null;
+  void import('./chat/chatList.ts').then((module) => {
+    chatList = module;
+    renderChat();
+  });
+  let linkText: typeof import('./agentLinkText.ts') | null = null;
+  void import('./agentLinkText.ts').then((module) => {
+    linkText = module;
+    render();
+  });
 
   function statusText(state: AgentLinkState): string {
     const { replaced, pairing, link } = deps.agents();
     if (replaced) return 'Personas are running in your other tab. Turn them on here to use them in this one.';
     if (!pairing) return 'Not paired. Start the lobby bridge on this PC and open the pairing link it gives, or paste it here.';
-    return agentLinkText(state, link, window.location.origin);
+    return linkText?.agentLinkText(state, link, window.location.origin) ?? '';
   }
 
   function render(): void {
@@ -90,7 +114,9 @@ export function createAgentsDrawer(deps: AgentsDrawerDeps) {
     bodyButton.disabled = link.state !== 'connected' || !deps.hasBodies();
     // On the page there is one list: of the conversation that is talked to, where there are several.
     const front = link.sessions?.front ?? null;
-    renderChatList(chat, chatOf(link.chat, front, front), { onLink: deps.openLink, onReady: renderChat });
+    const trace = deps.traceOf?.(front) ?? [];
+    const show = { chat: showChatBox.checked, thoughts: showThoughtsBox.checked, log: showLogBox.checked };
+    chatList?.renderChatList(chat, chatOf(link.chat, front, front), { onLink: deps.openLink, onReady: renderChat, trace, show });
   }
 
   /** The conversations to choose from: the running personas are in it too. */

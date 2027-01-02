@@ -30,8 +30,22 @@ export function createPersonas(opts: PersonaOptions) {
   const now = opts.now ?? (() => performance.now());
   const store = new PersonaStore(opts.storage);
   // The player's own settings, stored keys included, so they show them to the friend by hand; the friend then uses
-  // them too (ui/guest.ts).
-  const windows = new UiWindows(undefined, undefined, undefined, undefined, () => opts.field.ownerBusy());
+  // them too (ui/guest.ts). Reflowing Studio dashboard sized for side-by-side cards.
+  const windows = new UiWindows(
+    undefined,
+    undefined,
+    {
+      widthPx: 1600,
+      viewPx: 1100,
+      fixedHeight: true,
+      metresPerPx: 1.3 / 1600,
+      resizable: 'reflow',
+      limits: { width: [960, 2400], view: [400, 1600] },
+      forBoth: true,
+    },
+    undefined,
+    () => opts.field.ownerBusy(),
+  );
   /** A set of its own: no agent's window op reaches it, and it takes the pointer first. */
   const prompts = new UiWindows(undefined, undefined, { frame: 'approval' });
   opts.scene.add(windows.group, prompts.group);
@@ -59,6 +73,7 @@ export function createPersonas(opts: PersonaOptions) {
     say: '',
     lines: [],
     notice: '',
+    refreshDialog: null,
     inspection: null,
     activity: [],
     activityMore: false,
@@ -102,6 +117,8 @@ export function createPersonas(opts: PersonaOptions) {
   const actions = createPanelActions({ model, store, opts, fields, friend, save, note, render, read: inspection.read, forBridge });
   const takeUp = createTakeUp({ model, store, save, forBridge, sendBridge: opts.sendBridge, start: (persona, wish) => actions.start(persona, wish) });
 
+  const recipeOf = (id: string): Persona | undefined => (model.assistant?.id === id ? model.assistant : store.get(id) ?? undefined);
+
   const ready = opts.key.then((key) => {
     friend.identified(key);
     render();
@@ -124,26 +141,29 @@ export function createPersonas(opts: PersonaOptions) {
     /** Whether the instance of `convo` was made from an earlier version of its persona. Asked every frame. */
     outdated(convo: string | undefined): boolean {
       if (convo === undefined) return false;
-      for (const r of model.running) if (r.convo === convo) return (store.get(r.id)?.rev ?? r.rev) !== r.rev;
+      for (const r of model.running) if (r.convo === convo) return (recipeOf(r.id)?.rev ?? r.rev) !== r.rev;
       return false;
     },
     personaOf(convo: string | undefined): { id: string; name: string; outdated: boolean; canRefresh: boolean } | null {
       if (convo === undefined) return null;
       const run = model.running.find((r) => r.convo === convo);
       if (!run) return null;
-      const def = store.get(run.id);
+      const def = recipeOf(run.id);
       if (!def) return null;
       const outdated = def.rev !== run.rev;
-      return { id: run.id, name: run.name, outdated, canRefresh: model.putAway !== null && outdated };
+      return { id: run.id, name: run.name, outdated, canRefresh: model.putAway !== null };
     },
     editFor(convo: string): void {
       const run = model.running.find((r) => r.convo === convo);
-      if (!run || !store.get(run.id)) return;
-      fields.commitField();
-      // Where there are instances, this one; a bridge that runs each persona once has the persona alone.
-      model.screen = model.putAway === null ? { at: 'edit', id: run.id } : { at: 'instance', id: run.id, convo, bring: { memory: true, history: false } };
-      model.notice = '';
+      if (!run || !recipeOf(run.id)) return;
       openPanel();
+      actions.open({ at: 'edit', id: run.id, tab: run.id === ASSISTANT_ID ? 'brain' : 'identity' });
+    },
+    instancesFor(convo: string): void {
+      const run = model.running.find((r) => r.convo === convo);
+      if (!run || !recipeOf(run.id)) return;
+      openPanel();
+      actions.open({ at: 'edit', id: run.id, tab: 'instances' });
     },
     show(screen: 'activity' | 'cleanup'): void {
       openPanel();
@@ -159,12 +179,11 @@ export function createPersonas(opts: PersonaOptions) {
     },
     refreshFor(convo: string): void {
       const run = model.running.find((r) => r.convo === convo);
-      const def = run ? store.get(run.id) : null;
-      if (!run || !def || def.rev === run.rev || model.putAway === null) return;
-      fields.commitField();
-      model.screen = { at: 'instance', id: run.id, convo, bring: { memory: true, history: false } };
-      model.notice = '';
+      const away = run ? undefined : model.putAway?.find((x) => x.instance === convo);
+      const id = run?.id ?? away?.persona.id;
+      if (id === undefined || !recipeOf(id) || model.putAway === null) return;
       openPanel();
+      actions.openRefresh(id, convo);
     },
     /** The approval prompt: the scene points at it before anything else (scene/panelStack.ts). */
     question: prompts,

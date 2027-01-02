@@ -48,7 +48,7 @@ function actsOf(m: PanelModel, p: Persona, fixed: boolean): string {
 
 export function rosterOf(m: PanelModel): Roster {
   const named = (id: string): string => id.startsWith(THREAD_PREFIX) ? 'a T3 Code thread' : id.startsWith(AGENT_PREFIX) ? 'an agent that connected' : m.personas.find((p) => p.id === id)?.name ?? (m.assistant?.id === id ? m.assistant.name : 'a deleted persona');
-  const rev = (id: string): number | undefined => m.personas.find((p) => p.id === id)?.rev;
+  const rev = (id: string): number | undefined => m.assistant?.id === id ? m.assistant.rev : m.personas.find((p) => p.id === id)?.rev;
   const older = (id: string, made: number): { older?: true } => ((rev(id) ?? made) !== made ? { older: true } : {});
   const instances: RosterInstance[] = [
     // A bridge that runs each persona once knows its instance by the persona alone.
@@ -61,12 +61,14 @@ export function rosterOf(m: PanelModel): Roster {
     const count = (state: RosterInstance['state']): number => instances.filter((i) => i.of === p.id && i.state === state).length;
     const here = count(shared ? 'theirs' : 'room');
     const away = count('away');
+    const outdatedCount = instances.filter((i) => i.of === p.id && i.state === 'room' && i.older).length;
     return {
       id: p.id,
       name: p.name,
       shared,
       add: (fixed || p.agent.owner === m.me) && !(m.putAway === null && m.running.some((r) => r.id === p.id)),
       fixed,
+      ...(outdatedCount > 0 ? { outdatedCount } : {}),
       set: {
         voice: voiceOf(m, p),
         character: characterOf(p),
@@ -86,59 +88,73 @@ export function rosterOf(m: PanelModel): Roster {
 }
 
 /** A tab of a persona's window is a verb too: it opens there. */
-export type RosterVerb = Tab | 'on' | 'off' | 'add' | 'edit' | 'drop' | 'open' | 'away' | 'back' | 'delete' | 'new' | 'activity' | 'cleanup';
+export type RosterVerb = Tab | 'on' | 'off' | 'add' | 'edit' | 'drop' | 'open' | 'away' | 'back' | 'delete' | 'new' | 'activity' | 'cleanup' | 'studio' | 'refresh' | 'refresh_now' | 'chat' | 'call' | 'pause' | 'resume' | 'panel';
 
 const isTab = (verb: RosterVerb): verb is Tab => Object.hasOwn(TAB_LABELS, verb);
 
-/** `ids`: of instances for `open`, `away`, `back` and `delete`, of personas for the rest; for `new` the template. */
-export function pressRoster(verb: RosterVerb, ids: readonly string[], m: PanelModel, a: PanelActions, show: (screen: Screen) => void): void {
-  const persona = (id: string) => m.personas.find((p) => p.id === id) ?? (m.assistant?.id === id ? m.assistant : undefined);
+const findRecipe = (m: PanelModel, id: string): Persona | undefined =>
+  m.personas.find((p) => p.id === id) ?? (m.assistant?.id === id ? m.assistant : undefined);
+
+function pressInstance(verb: RosterVerb, id: string, m: PanelModel, a: PanelActions, show: (screen: Screen) => void): void {
+  const run = m.running.find((r) => (r.convo ?? r.id) === id);
+  const away = m.putAway?.find((x) => x.instance === id);
+  if (verb === 'chat') return a.openChat(id);
+  if (verb === 'call') return a.callHere(id);
+  if (verb === 'pause' || verb === 'resume') return a.togglePause(id);
+  if (verb === 'panel') return a.togglePanel(id);
+  if (verb === 'delete') return a.deleteInstance(id);
+  if (verb === 'away') {
+    if (run) a.stop(run.id, run.convo);
+    return;
+  }
+  if (verb === 'back') {
+    if (away) a.start(away.persona, { instance: away.instance });
+    return;
+  }
+  const of = run?.id ?? away?.persona.id;
+  if (of === undefined) return;
+  if (verb === 'open') show(m.putAway === null ? { at: 'edit', id: of } : { at: 'instance', id: of, convo: id, bring: { memory: true, history: false } });
+  else if (verb === 'refresh') {
+    show({ at: 'edit', id: of, tab: 'instances' });
+    a.openRefresh(of, id);
+  } else if (verb === 'refresh_now') {
+    const recipe = findRecipe(m, of);
+    if (recipe) a.start(recipe, { refresh: id, bring: { memory: true, history: false } });
+  }
+}
+
+function pressPersona(verb: RosterVerb, id: string, m: PanelModel, a: PanelActions, show: (screen: Screen) => void): void {
+  const persona = findRecipe(m, id);
   const add = (p: Persona): void => a.start(p, m.putAway === null ? {} : { fresh: true });
+  if (isTab(verb)) return show({ at: 'edit', id, tab: verb });
+  if (verb === 'edit') return show({ at: 'edit', id });
+  if (verb === 'drop') {
+    if (persona) a.remove(id);
+    return;
+  }
+  if (verb === 'add') {
+    if (persona) add(persona);
+    return;
+  }
+  if (verb === 'on') {
+    const last = m.putAway?.find((x) => x.persona.id === id);
+    if (last) a.start(last.persona, { instance: last.instance });
+    else if (persona) add(persona);
+    return;
+  }
+  for (const r of m.running.filter((one) => one.id === id)) a.stop(r.id, m.putAway === null ? undefined : r.convo);
+}
+
+const PERSONA_VERBS: ReadonlySet<string> = new Set(['edit', 'drop', 'add', 'on', 'off']);
+
+/** `ids`: of instances for instance verbs, of personas for the rest; for `new` the template. */
+export function pressRoster(verb: RosterVerb, ids: readonly string[], m: PanelModel, a: PanelActions, show: (screen: Screen) => void): void {
+  if (verb === 'studio') return show({ at: 'list' });
   if (verb === 'activity') return show({ at: 'activity', show: 'all', limit: ACTIVITY_PAGE });
   if (verb === 'cleanup') return show({ at: 'cleanup', keepTemplates: true });
   if (verb === 'new') return ids[0] === 'guppi' ? a.createGuppi() : a.create();
   for (const id of ids) {
-    if (isTab(verb)) {
-      show({ at: 'edit', id, tab: verb });
-      continue;
-    }
-    const run = m.running.find((r) => (r.convo ?? r.id) === id);
-    const away = m.putAway?.find((x) => x.instance === id);
-    const p = persona(id);
-    switch (verb) {
-      case 'on': {
-        // The one that was here last comes back, with what it knows; else a new one.
-        const last = m.putAway?.find((x) => x.persona.id === id);
-        if (last) a.start(last.persona, { instance: last.instance });
-        else if (p) add(p);
-        break;
-      }
-      case 'off':
-        for (const r of m.running.filter((one) => one.id === id)) a.stop(r.id, m.putAway === null ? undefined : r.convo);
-        break;
-      case 'add':
-        if (p) add(p);
-        break;
-      case 'edit':
-        show({ at: 'edit', id });
-        break;
-      case 'drop':
-        if (p) a.remove(id);
-        break;
-      case 'open': {
-        const of = run?.id ?? away?.persona.id;
-        if (of !== undefined) show(m.putAway === null ? { at: 'edit', id: of } : { at: 'instance', id: of, convo: id, bring: { memory: true, history: false } });
-        break;
-      }
-      case 'away':
-        if (run) a.stop(run.id, run.convo);
-        break;
-      case 'back':
-        if (away) a.start(away.persona, { instance: away.instance });
-        break;
-      case 'delete':
-        a.deleteInstance(id);
-        break;
-    }
+    if (isTab(verb) || PERSONA_VERBS.has(verb)) pressPersona(verb, id, m, a, show);
+    else pressInstance(verb, id, m, a, show);
   }
 }

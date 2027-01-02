@@ -1,16 +1,22 @@
 /** What the persona windows are made from and what pressing in them asks for, with the parts they share. */
 import type { PermissionChoice } from '../../agentUi/permissionModes.ts';
-import { Button, Field, Item, Label, type UiElement } from '../../ui/elements.ts';
+import { Button, Field, Item, Label, type BarButton, type UiElement } from '../../ui/elements.ts';
 import type { Grant, RunningPersona } from '../../agents/linkFrames.ts';
 import type { GuestChat, GuestInstance, Offers, Persona } from '../messages.ts';
 import type { ActivityLine, Inspection, WireLine } from '../agentSetup.ts';
 import type { Bring, InstanceMemory, PutAway, StartWish } from '../instances.ts';
 
-/** The tabs of one persona, the same six things the wrist menu has of it: how it sounds, who it is, what it runs on, its tools, what it may do, and its copies. */
-export type Tab = 'voice' | 'character' | 'brain' | 'tools' | 'allowed' | 'room';
-export const TAB_LABELS: Readonly<Record<Tab, string>> = { voice: 'Voice', character: 'Character', brain: 'Runs on', tools: 'Tools', allowed: 'Acts on your PC', room: 'Copies' };
+/** Four consolidated tabs of a persona in Personas Studio. */
+export type Tab = 'identity' | 'brain' | 'permissions' | 'instances';
+export const TAB_LABELS: Readonly<Record<Tab, string>> = {
+  identity: 'Identity',
+  brain: 'Brain & Tools',
+  permissions: 'Permissions',
+  instances: 'Instances',
+};
 
 /** Which lines of the activity log are shown, and which part of what a persona is given. */
+export const ACTIVITY_PAGE = 40;
 export type ActivityShow = 'all' | 'talk' | 'did' | 'wire';
 export type InspectTab = 'told' | 'tools' | 'settings';
 
@@ -29,9 +35,19 @@ export type Screen =
   | { at: 'activity'; show: ActivityShow; limit: number }
   /** What a persona, or with `convo` one instance of it, is given. `open`: the part that shows whole. */
   | { at: 'inspect'; id: string; tab: InspectTab; convo?: string; open?: number };
+
 /** What can be done to everything at once. */
 export type CleanUp = 'scratch' | 'room' | 'personas' | 'approvals';
 export type FieldId = 'name' | 'character' | 'instructions' | 'say' | 'told_all' | 'told_program' | 'var_name' | 'var_value' | 'instance_name';
+
+export interface RefreshDialogState {
+  id: string;
+  convo: string;
+  name: string;
+  outdated: boolean;
+  memoryCount: number;
+  bring: Bring;
+}
 
 export interface PanelModel {
   screen: Screen;
@@ -68,6 +84,8 @@ export interface PanelModel {
   /** What was said to and by each persona, the other player's included. */
   lines: ReadonlyArray<{ id: string; text: string }>;
   notice: string;
+  /** Inline modal for refreshing any instance without navigating away. */
+  refreshDialog: RefreshDialogState | null;
   /** For the screen `inspect`; null where the page's own persona host is not there. */
   inspection: Inspection | null;
   /** For the screen `activity`, the newest first; `activityMore`: there are older ones. */
@@ -93,6 +111,17 @@ export interface PanelActions {
   start(persona: Persona, wish?: StartWish): void;
   /** Puts away one instance by the key of its conversation, or all of the persona's. */
   stop(id: string, instance?: string): void;
+  /** Inline Refresh modal controls. */
+  openRefresh(id: string, convo: string): void;
+  closeRefresh(): void;
+  setRefreshBring(patch: Partial<Bring>): void;
+  confirmRefresh(): void;
+  refreshAllOutdated(): void;
+  /** Live instance controls (delegated to `AgentWindows` when present). */
+  openChat(convo: string): void;
+  callHere(convo: string): void;
+  togglePause(convo: string): void;
+  togglePanel(convo: string): void;
   /** Lets the other player talk to it, or use what of ours it uses. */
   allowFriend(persona: Persona): void;
   /** Asks the other player for what of theirs it uses. */
@@ -134,6 +163,17 @@ export function offered<K extends 'agents' | 'voices' | 'mcp'>(m: PanelModel, ki
   return [...of(m.mine, m.me, 'yours'), ...of(m.theirs, m.friend?.key ?? null, `${m.friend?.name ?? 'friend'}'s`)];
 }
 
+export const recipeOf = (m: PanelModel, id: string): Persona | undefined =>
+  m.assistant?.id === id ? m.assistant : m.personas.find((p) => p.id === id);
+
+export function studioNav(active: 'list' | 'activity' | 'cleanup', a: PanelActions): BarButton[] {
+  return [
+    { id: 'nav:list', label: 'Personas', on: active === 'list', press: () => a.open({ at: 'list' }) },
+    { id: 'nav:activity', label: 'Activity log', on: active === 'activity', press: () => a.open({ at: 'activity', show: 'all', limit: ACTIVITY_PAGE }) },
+    { id: 'nav:cleanup', label: 'Clean up', on: active === 'cleanup', press: () => a.open({ at: 'cleanup', keepTemplates: true }) },
+  ];
+}
+
 export const chosen = (on: boolean, label: string, detail: string, press: () => void): UiElement => Item(on ? `✓ ${label}` : label, detail, press);
 
 export function field(m: PanelModel, a: PanelActions, id: FieldId, label: string, value: string): UiElement {
@@ -156,6 +196,21 @@ export function side(first: UiElement, ...rest: Array<[UiElement, number]>): UiE
   };
 }
 
+/** Cards arranged in a responsive wrapping grid inside the 1600px reflowing Studio window. */
+export const STUDIO_CARD_W = 680;
+export function cardsGrid(cards: readonly UiElement[]): UiElement {
+  return {
+    type: 'Flex',
+    direction: 'row',
+    gap: 18,
+    padding: 0,
+    justify: 'start',
+    align: 'stretch',
+    wrap: true,
+    children: cards.map((card): UiElement => ({ ...card, sizing: { width: STUDIO_CARD_W, grow: 1 } })),
+  };
+}
+
 /** The second press before an instance is deleted, and the way out of it. */
 export function deleteConfirm(name: string, yes: () => void, no: () => void): UiElement[] {
   return [
@@ -170,7 +225,7 @@ export function grid(per: number, items: readonly UiElement[]): UiElement[] {
   for (let i = 0; i < items.length; i += per) {
     rows.push({
       type: 'Flex', direction: 'row', gap: 14, padding: 0, justify: 'start', align: 'stretch',
-      children: items.slice(i, i + per).map((el) => ({ ...el, sizing: { grow: 1, width: Math.floor(900 / per) } })),
+      children: items.slice(i, i + per).map((el) => ({ ...el, sizing: { grow: 1, width: Math.floor(640 / per) } })),
     });
   }
   return rows;

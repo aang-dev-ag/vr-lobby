@@ -47,9 +47,9 @@ export function createFriendEvents(page: FriendEventsDeps) {
   const { session, avatars, backdrop, fireworks, games, keeping, personas, plugins, room, roomPuppets, ruleSets, screenControls, screenLimits, screenLink, sharedChats, voice, world } = page;
 
   /** The friend's page can hear this one: bring it up to date with how things stand here. */
-  function arrived(): void {
+  function arrived(chatTrace = false): void {
     personas.peerArrived();
-    sharedChats.peerArrived();
+    sharedChats.peerArrived(chatTrace);
     keeping.peerArrived();
     plugins.part?.host.peerArrived();
     screenLimits.send();

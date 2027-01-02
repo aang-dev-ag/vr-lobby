@@ -118,14 +118,24 @@ export interface PromptAbout {
   notes?: readonly string[];
   /** The words are no player's: `player` did what led to them. */
   woke?: true;
+  /** They are a player's own, said to it: they stop the turn it is in. */
+  said?: true;
   /** Who of the two said or did what brought this; none where neither did. */
   player?: PlayerSide;
 }
 
+/** To an agent whose turn was stopped because a player said something. `asked`: what it was at, which it may not have got to read. */
+function stoppedNote(asked: string): string {
+  const was = asked.replace(/["\s]+/g, ' ').trim();
+  return `You were stopped in the middle of your turn so that you hear this at once.${was ? ` You were at: "${was}".` : ''} What you did and said so far is done: do not do or say it again. If this changes what you were at, or calls it off, go by this. Otherwise do both: see to this, and go on from where you were.`;
+}
+
 /** What the lobby adds behind a request, or nothing. */
-export function lobbyContext(about: PromptAbout & { resumed?: boolean; wake?: WakeContext }): string {
+export function lobbyContext(about: PromptAbout & { resumed?: boolean; stopped?: string | undefined; meanwhile?: boolean | undefined; wake?: WakeContext }): string {
   // One paragraph, which [`ownWords`] takes off again.
   const notes: string[] = (about.notes ?? []).map((note) => note.replace(/\s+/g, ' '));
+  if (about.stopped !== undefined) notes.push(stoppedNote(about.stopped));
+  else if (about.meanwhile) notes.push('This was said during the turn before this one. Do not do again what you have done since.');
   if (about.resumed) notes.push('Your owner pressed Resume. Continue from where you left off.');
   if (about.rules !== undefined) {
     const rules = about.rules.replace(/[^a-z0-9_-]/g, '').slice(0, 48);

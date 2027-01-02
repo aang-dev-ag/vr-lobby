@@ -10,7 +10,7 @@ import { debugEvent, debugEvents, debugView } from '../../../diag/debugLog.ts';
 import { BUILD_ID } from '../../../live/hotUpdate.ts';
 import { HOSTED_AGENT_ID, type AgentInfo, type AgentSessions } from '../../agentChat.ts';
 import type { AcpRecord } from '../acp/records.ts';
-import type { MinimalAcpHost } from '../acp/slots.ts';
+import type { MinimalAcpHost } from '../acp/hostContract.ts';
 import type { McpSession, McpToolDefinition, McpToolProvider, McpToolResult, MinimalStorage } from '../../../minimalBridge/contracts.ts';
 
 const DEFAULT_EVENTS = 100;
@@ -22,7 +22,7 @@ const MAX_FORGOTTEN = 100;
 export const DEBUG_TOOL: McpToolDefinition = {
   name: 'debug_get',
   description:
-    'For a coding agent that looks into how the lobby page behaves: a snapshot (build, conversations, agents, bodies, puppets, entities that were found broken) and the latest events. Ids, names and states only; it changes nothing.',
+    'For a coding agent that looks into how the lobby page behaves: a snapshot (build, conversations, agents, bodies, puppets, entities that were found broken) and the latest events. Ids, names and states only.',
   inputSchema: {
     type: 'object',
     properties: {

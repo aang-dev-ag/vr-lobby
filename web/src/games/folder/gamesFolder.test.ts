@@ -5,7 +5,7 @@ import type { WorldBehaviorsMessage, WorldEntity } from '../../world/types.ts';
 import { createBehaviorExchange } from '../../agents/host/mcp/behaviorExchange.ts';
 import { createBehaviorStore } from '../../agents/host/mcp/behaviors.ts';
 import { jsonOf, memoryStorage, setup, textOf } from '../../agents/host/mcp/mcp.testhelper.ts';
-import { createBridgeFiles } from './bridgeFiles.ts';
+import { createBridgeFiles, readBlob } from './bridgeFiles.ts';
 import { fakeFolder, type FakeFolder } from './folder.testhelper.ts';
 import { createFolderReader, LOOK_EVERY_MS, MAX_FOLDERS, WAIT_MS } from './folderReader.ts';
 
@@ -242,6 +242,15 @@ describe('without the bridge', () => {
   it('is what a bridge counts as that reads no files, or is too old to list them', () => {
     expect(createBridgeFiles(fakeFolder(TOSS, { file_read: false }).transport)).toBeNull();
     expect(createBridgeFiles(fakeFolder(TOSS, { version: 2 }).transport)).toBeNull();
+  });
+
+  it('gives a file as it is for sharing, whole or not at all', async () => {
+    const text = 'x'.repeat(300_000);
+    const { transport } = fakeFolder({ 'maps/cave.txt': text });
+    expect(await (await readBlob(transport, 'maps/cave.txt', 300_000)).text()).toBe(text);
+    await expect(readBlob(transport, 'maps/cave.txt', 299_999)).rejects.toMatchObject({ code: 'limit' });
+    await expect(readBlob(transport, 'maps/none.txt', 10)).rejects.toMatchObject({ code: 'not_found' });
+    await expect(readBlob(fakeFolder({}, { file_read: false }).transport, 'a', 10)).rejects.toMatchObject({ code: 'disabled' });
   });
 
   it('works where the browser keeps nothing', async () => {

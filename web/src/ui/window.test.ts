@@ -287,4 +287,46 @@ describe('what a window can have besides', () => {
     turning.update(new THREE.Vector3(-2, 1.4, 1));
     expect(turning.group.quaternion.angleTo(takenTurn)).toBeCloseTo(0);
   });
+
+  it('defaults sharedScroll to false, blocks guest scrolling when off, and allows it when on', () => {
+    const onSharedScroll = vi.fn();
+    const lines = Array.from({ length: 30 }, (_, i) => ({ kind: 'text' as const, text: `Line ${i + 1}` }));
+    const win = open(Window('Scrollable', [{ type: 'Transcript', lines, empty: '' }]), {
+      viewPx: 200,
+      fixedHeight: true,
+      stickToEnd: true,
+      dragScroll: true,
+      onSharedScroll,
+    });
+    expect(win.sharedScroll).toBe(false);
+    win.guest({ kind: 'scroll', u: 0.5, v: 0.5, dy: -120 }, true);
+    expect(win.scrollFromEnd).toBe(0);
+    win.guest({ kind: 'down', u: 0.5, v: 0.5 }, true);
+    win.guest({ kind: 'move', u: 0.5, v: 0.8 }, true);
+    win.guest({ kind: 'up', u: 0.5, v: 0.8 }, true);
+    expect(win.scrollFromEnd).toBe(0);
+
+    win.setSharedScroll(true);
+    expect(win.sharedScroll).toBe(true);
+    expect(onSharedScroll).toHaveBeenCalledWith(true);
+    win.guest({ kind: 'scroll', u: 0.5, v: 0.5, dy: -120 }, true);
+    expect(win.scrollFromEnd).toBeGreaterThan(0);
+  });
+
+  it('adds Shared scroll option on windowMovable only for shared, non-private panels', async () => {
+    const { windowMovable } = await import('./movable.ts');
+    const win = open(Window('Panel', []));
+    const shared = windowMovable(win, { key: 's', title: () => 'S', sharing: 'both', options: () => [] });
+    const opt = shared.options!().find((o) => o.id === 'shared-scroll');
+    expect(opt?.kind).toBe('toggle');
+    if (opt?.kind === 'toggle') {
+      expect(opt.value).toBe(false);
+      opt.set?.(true);
+      expect(win.sharedScroll).toBe(true);
+    }
+    const priv = windowMovable(win, { key: 'p', title: () => 'P', sharing: 'both', private: true, options: () => [] });
+    expect(priv.options!().find((o) => o.id === 'shared-scroll')).toBeUndefined();
+    const unshared = windowMovable(win, { key: 'u', title: () => 'U', sharing: { shared: () => false, set: () => {} }, options: () => [] });
+    expect(unshared.options!().find((o) => o.id === 'shared-scroll')).toBeUndefined();
+  });
 });

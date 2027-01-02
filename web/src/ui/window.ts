@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { Placement } from '../protocol/controlMessages.ts';
 import { openSpot } from '../scene/openSpot.ts';
 import { drawOps, type Ctx2D } from './draw.ts';
-import { asGuest, type GuestInput } from './guest.ts';
+import { asGuest, guestActing, type GuestInput } from './guest.ts';
 import type { BarButton, UiContent } from './elements.ts';
 import { FlatPanel, type Aim, type Grip } from './flatPanel.ts';
 import { defaultMeasure } from './fonts.ts';
@@ -59,6 +59,9 @@ export type WindowPart = 'close' | 'bar' | 'resize' | 'body' | 'scroll' | `bar:$
 export type Anchor = (out: THREE.Vector3) => boolean | number;
 
 export interface UiWindowOptions {
+  /** Whether the friend can scroll this window together with its owner (default false). */
+  sharedScroll?: boolean;
+  onSharedScroll?: (on: boolean) => void;
   /** The player pressed the close button. Without it there is none. */
   onClose?: () => void;
   /** Without a canvas (a test in Node) text is measured roughly. */
@@ -155,6 +158,7 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   private slots: LiveOp[] = [];
   /** What its player chose, if they did; else `byDefault` counts. */
   private chosenShared: boolean | null = null;
+  private sharedScrollOn = false;
   private byDefault = false;
   /** Whether the bar as laid out says it is shared. */
   private drawnShared = false;
@@ -169,6 +173,7 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
     this.measure = options.measure ?? defaultMeasure();
     this.widthPx = options.widthPx ?? WINDOW_PX;
     this.viewPx = options.viewPx ?? VIEW_PX;
+    this.sharedScrollOn = options.sharedScroll === true;
     this.videos = new VideoSet(options.videos ?? {}, () => this.relayout());
     this.group.add(this.videos.group);
     this.setContent({ title: '', children: [] });
@@ -209,6 +214,18 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   /** Whether the friend sees it while its player has said nothing about it. */
   shareByDefault(on: boolean): void {
     this.byDefault = on;
+  }
+
+  /** Whether scrolling is shared with the friend on this panel (off by default). */
+  get sharedScroll(): boolean {
+    return this.sharedScrollOn;
+  }
+
+  setSharedScroll(on: boolean): void {
+    if (this.sharedScrollOn === on) return;
+    this.sharedScrollOn = on;
+    this.options.onSharedScroll?.(on);
+    this.dirty = true;
   }
 
   /** How wide its canvas is, and how much room its content has, as the player pulled it. */
@@ -775,8 +792,9 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
     const x = input.u * this.frame.width;
     const y = input.v * this.frame.height;
     asGuest(() => {
-      if (input.kind === 'scroll') this.scroll(input.dy);
-      else if (input.kind === 'move') this.guestMove(x, y);
+      if (input.kind === 'scroll') {
+        if (this.sharedScrollOn) this.scroll(input.dy);
+      } else if (input.kind === 'move') this.guestMove(x, y);
       else if (input.kind === 'up') this.guestRelease(x, y);
       else if (!this.options.guestWaits?.()) this.guestPress(x, y, (part) => this.guestMay(part));
     });
@@ -784,7 +802,8 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
 
   private guestMay(part: WindowPart): boolean {
     if (part === 'resize') return false;
-    if (part === 'body' || part === 'bar' || part === 'close' || part === 'scroll') return true;
+    if (part === 'scroll') return this.sharedScrollOn;
+    if (part === 'body' || part === 'bar' || part === 'close') return true;
     return !(this.buttonOf(part) ?? this.regionOf(part))?.ownerOnly;
   }
 
@@ -833,7 +852,7 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
     const hit = this.regionOf(part);
     if (hit?.slide) return this.takeSlider(part, at, hit.slide);
     if (hit?.select) return this.takeSelect(part, at, hit.select);
-    if (part === 'body' && this.options.dragScroll && this.maxScroll > 0) return this.takeContent(at);
+    if (part === 'body' && this.options.dragScroll && this.maxScroll > 0 && (!guestActing() || this.sharedScrollOn)) return this.takeContent(at);
     return null;
   }
 

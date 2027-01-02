@@ -197,6 +197,10 @@ export interface RosterInstance {
   status?: string;
   about?: string;
   older?: boolean;
+  /** Live window state filled in by `personasPage`. */
+  paused?: boolean;
+  chatOpen?: boolean;
+  hasPanel?: boolean;
   /** Why the room did not bring it back by itself. */
   why?: string;
   /** A guest, or the friend's, that is the puppet of a T3 Code thread. */
@@ -216,6 +220,8 @@ export interface RosterPersona {
   add: boolean;
   /** Not to be deleted, and only what it runs on and may do is chosen. */
   fixed: boolean;
+  /** Number of running instances whose persona was edited since they started. */
+  outdatedCount?: number;
   /** What it is set to, in a few words each. */
   set: Readonly<Record<PersonaPart, string>>;
 }

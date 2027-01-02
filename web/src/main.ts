@@ -136,7 +136,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
           screenControls.refreshControl();
         },
         linked: () => pinned.repaint(),
-        arrived: () => friend.arrived(),
+        arrived: (chatTrace) => friend.arrived(chatTrace),
         bye: () => {
           personas.peerLeft();
           keeping.peerLeft();
@@ -366,6 +366,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     comesBack: (key) => agentBodies.comesBack(key),
     dismiss: (key) => agentWindows.putAway(key),
     personas: () => personas,
+    windows: () => ({ openChat: (c) => agentWindows.openChat(c), isChatOpen: (c) => agentWindows.isChatOpen(c), callHere: (c) => agentWindows.callBody(c), stop: (c) => agentWindows.stop(c), resume: (c) => agentWindows.resume(c), isPaused: (c) => agentWindows.isPaused(c), hasPanel: (c) => agentWindows.hasPanel(c), togglePanel: (c) => agentWindows.togglePanelFor(c) }),
   });
 
   const wrist = createWristPanels({
@@ -539,6 +540,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     changed: () => agentWindows.changed(),
     hasBodies: () => roomPuppets.bodies.size > 0 || roomPuppets.bodies.anyToCall,
     callBody: () => agentWindows.callBody(agents.frontKey()),
+    traceOf: (convo) => agentWindows.traceOf(convo),
     openLink: (...opened) => readers.openOwnLink(...opened),
     send: (text, sinceMs) => sendWritten(text, sinceMs),
     gone: () => handedOver,
@@ -552,7 +554,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   status.alsoInRoom(roomUi.note);
   // Personas (docs/PERSONAS.md): custom agents the two players set up together, and the approvals only the player answers.
   // Personas (docs/PERSONAS.md): custom agents the two players set up together. With them, the questions only the player answers.
-  const { personas, questions } = createOwnerQuestions({ stage: lobbyScene, peer: () => link.peer, link: () => agents.link, storage: browserKeys, friendName: () => session.friendName, say: (text) => captions.show(text), recordVoice: () => voicePicker.openRecorder(), bodyOf: (convo) => agentBodies.bodyOf(convo), friendAgentSays: (body, text, named) => { if (body === undefined || !puppetView.say(body, text, performance.now(), true)) captions.onPage(named); }, threads: { list: () => agents.talkable().flatMap((t) => { const body = t.to ? agentBodies.bodyOf(t.key) : undefined; return body === undefined ? [] : [{ agent: t.key, name: t.name, body, thread: t.thread === true }]; }), say: (agent, text) => void agents.link.sendRequest(text, { to: agent }) } });
+  const { personas, questions } = createOwnerQuestions({ stage: lobbyScene, peer: () => link.peer, link: () => agents.link, storage: browserKeys, friendName: () => session.friendName, say: (text) => captions.show(text), recordVoice: () => voicePicker.openRecorder(), windows: () => ({ openChat: (c) => agentWindows.openChat(c), isChatOpen: (c) => agentWindows.isChatOpen(c), callHere: (c) => agentWindows.callBody(c), stop: (c) => agentWindows.stop(c), resume: (c) => agentWindows.resume(c), isPaused: (c) => agentWindows.isPaused(c), hasPanel: (c) => agentWindows.hasPanel(c), togglePanel: (c) => agentWindows.togglePanelFor(c) }), bodyOf: (convo) => agentBodies.bodyOf(convo), friendAgentSays: (body, text, named) => { if (body === undefined || !puppetView.say(body, text, performance.now(), true)) captions.onPage(named); }, threads: { list: () => agents.talkable().flatMap((t) => { const body = t.to ? agentBodies.bodyOf(t.key) : undefined; return body === undefined ? [] : [{ agent: t.key, name: t.name, body, thread: t.thread === true }]; }), say: (agent, text) => void agents.link.sendRequest(text, { to: agent }) } });
   const talkPanels = createTalkPanels(lobbyScene);
   cleanups.push(() => talkPanels.dispose());
   // The conversations' windows, each owned by its agent's body (agents/body/agentWindows.ts).
@@ -755,12 +757,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         ...createAssetOps(world.store, world.media.assets),
         ...agentWindows.logged(roomPuppets.ops, (args) => agentBodies.keyOf(roomPuppets.bodyOf(args) ?? '')),
         ...roomVoices.ops,
+        ...fileShare.ops,
         ...roomPuppets.bodyOps,
         ...roomUi.ops,
         ...talkPanels.ops,
         ...roomPuppets.roomOps(rooms.ops),
       },
-      onTrace: (convo, pieces, reset) => agentWindows.trace(convo, pieces, reset),
+      onTrace: (convo, pieces, reset) => (agentWindows.trace(convo, pieces, reset), drawer.renderChat()),
       requireAssets: (change) => world.media.assets.requireKnown(change),
       onSay: personas.hears(agentSays),
       onSaying: (text, about) => roomVoices.saying(text, about),

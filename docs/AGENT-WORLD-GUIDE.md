@@ -381,6 +381,8 @@ Until 2027-01 some had other names: [TOOL-NAMES.md](TOOL-NAMES.md).
 | `puppet_sense` | none | `{}` for your body, or `{"id":"scout","radius":6,"tag":"ball"}`: what is around it, how far, to which side, and how it moves |
 | `asset_upload` | `asset_put` in examples; `POST /v2/asset` | `{"path":"/home/me/chair.glb"}`: [bring in files](#models-pictures-and-sounds) |
 | `asset_list` | `asset_list` | `{}` |
+| `file_share` | none | `{"path":"/home/me/map.pdf","about":"The map"}`, `{"text":"…","name":"plan.md"}` or `{"picture":"pic-3"}`: the friend is asked whether to download it. Up to 500 MB. A path is on the computer of your player's bridge, in a folder it may read |
+| `file_list` | none | `{}`, or `{"take_back":"<id>"}` to end an offer of your player's |
 | `world_play_sound` | `play_sound` | `{"id":"bell"}`, or `{"id":"bell","stop":true}` |
 | `rules_load` | `rules_load` | `{"name":"game","rules":[…]}` or `{"name":"game","script":"…"}`: [rules](#rules-that-run-in-the-room) |
 | `rules_unload` | `rules_unload` | `{"name":"game"}` |

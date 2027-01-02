@@ -27,7 +27,19 @@ const model = (over: Partial<PanelModel> = {}): PanelModel =>
     ...over,
   }) as unknown as PanelModel;
 
-const actions = () => ({ start: vi.fn(), stop: vi.fn(), remove: vi.fn(), deleteInstance: vi.fn(), create: vi.fn(), createGuppi: vi.fn() });
+const actions = () => ({
+  start: vi.fn(),
+  stop: vi.fn(),
+  remove: vi.fn(),
+  deleteInstance: vi.fn(),
+  create: vi.fn(),
+  createGuppi: vi.fn(),
+  openRefresh: vi.fn(),
+  openChat: vi.fn(),
+  callHere: vi.fn(),
+  togglePause: vi.fn(),
+  togglePanel: vi.fn(),
+});
 const press = (verb: Parameters<typeof pressRoster>[0], ids: string[], m = model()) => {
   const a = actions();
   const show = vi.fn();
@@ -44,9 +56,9 @@ describe('the lists of personas and instances', () => {
     ]);
   });
 
-  it('offers to add only one’s own, and says how many there are of each', () => {
+  it('offers to add only one’s own, counts outdated running instances, and says how many there are of each', () => {
     expect(rosterOf(model()).personas).toMatchObject([
-      { id: 'scout', add: true, shared: false, set: { room: '1 here, 1 away' } },
+      { id: 'scout', add: true, shared: false, outdatedCount: 1, set: { room: '1 here, 1 away' } },
       { id: 'quiz', add: false, shared: true },
     ]);
   });
@@ -71,8 +83,18 @@ describe('the lists of personas and instances', () => {
     expect(press('off', ['scout']).stop.mock.calls).toEqual([['scout', 'c1']]);
   });
 
-  it('opens its window on what was pressed', () => {
-    expect(press('voice', ['scout']).show).toHaveBeenCalledWith({ at: 'edit', id: 'scout', tab: 'voice' });
+  it('opens its window on what was pressed and handles instance quick verbs', () => {
+    expect(press('identity', ['scout']).show).toHaveBeenCalledWith({ at: 'edit', id: 'scout', tab: 'identity' });
+    expect(press('studio', []).show).toHaveBeenCalledWith({ at: 'list' });
+    const ref = press('refresh', ['c1']);
+    expect(ref.show).toHaveBeenCalledWith({ at: 'edit', id: 'scout', tab: 'instances' });
+    expect(ref.openRefresh).toHaveBeenCalledWith('scout', 'c1');
+    expect(press('refresh_now', ['c1']).start).toHaveBeenCalledWith(scout, { refresh: 'c1', bring: { memory: true, history: false } });
+    expect(press('chat', ['c1']).openChat).toHaveBeenCalledWith('c1');
+    expect(press('call', ['c1']).callHere).toHaveBeenCalledWith('c1');
+    expect(press('pause', ['c1']).togglePause).toHaveBeenCalledWith('c1');
+    expect(press('resume', ['c1']).togglePause).toHaveBeenCalledWith('c1');
+    expect(press('panel', ['c1']).togglePanel).toHaveBeenCalledWith('c1');
   });
 
   it('adds a new instance of a persona, and starts a new persona from what was picked', () => {
@@ -114,6 +136,6 @@ describe('who came from where', () => {
     roster.instances = (['away', 'theirs', 'visitor', 'room'] as const).map((state) => ({ id: state, name: state, persona: 'P', of: state, state }));
     const state = { roster, pictures: [] } as unknown as MenuState;
     const headings = [0, 1].flatMap((page) => rosterPage(state, { ...ROSTER_UI, page }).flatMap((w) => (w.kind === 'text' && w.style === 'heading' ? [w.text] : [])));
-    expect([...new Set(headings)]).toEqual(['Yours · switch: in the room or away', 'Guests · came in by themselves', 'Ann’s']);
+    expect([...new Set(headings)]).toEqual(['Yours', 'Guests · came in by themselves', 'Ann’s']);
   });
 });

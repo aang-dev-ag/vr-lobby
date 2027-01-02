@@ -210,6 +210,26 @@ await Promise.all([
       await picture(from, `has-it-${size}`);
     }
   }),
+  scenario('an agent offers a text, which arrives in its name, and takes another back', async ({ open }) => {
+    const host = await open('host');
+    const guest = await open('guest');
+    await reachable(host, guest);
+    const ops = 'window.__vrLobbyDiag().roomCheck.fileShare.ops';
+    const offer = (name) => host.evaluate(`${ops}.file_offer({ name: '${name}', blob: new Blob(['# Plan']), about: 'For tonight', agent: 'Billy' })`);
+    const { id } = await offer('other.md');
+    await until(guest, '(f) => f.list().length === 1');
+    await host.evaluate(`${ops}.file_offers({ take_back: '${id}' })`);
+    await until(guest, '(f) => f.list().length === 0');
+    await offer('plan.md');
+    await until(guest, "(f) => f.list()[0]?.about === 'From Billy: For tonight'");
+    await picture(guest, 'agent-asks');
+    const waiting = guest.waitForEvent('download', { timeout: 60_000 });
+    await accept(guest);
+    same(await saved(waiting), createHash('sha256').update('# Plan').digest('hex'));
+    await until(host, DONE);
+    const { files } = await host.evaluate(`${ops}.file_offers({})`);
+    if (files.at(-1)?.state !== 'done') throw new Error(`the agent is told ${JSON.stringify(files)}`);
+  }),
   scenario('a file offered to nobody waits, and the friend is asked when they come', async ({ open, ready }) => {
     const host = await open('host');
     await until(host, '() => true');

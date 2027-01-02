@@ -58,8 +58,9 @@ describe('chat windows', () => {
     const said = (thoughts: boolean, log: boolean, of = trace) => windowLines(chat, of, { thoughts, log }).filter((l) => l.kind !== 'who').map((l) => l.text);
     expect(said(false, false)).toEqual(['go', 'done']);
     expect(said(true, false)).toEqual(['go', 'hm\n\nso', 'done']);
-    expect(said(true, true)).toEqual(['go', 'hm\n\nso', 'Read', 'done']);
-    expect(said(false, true, [])).toEqual(['go', 'done', 'Nothing in the log yet.']);
+    expect(said(true, true)).toEqual(['go', 'hm\n\nso', '✕ Read', 'done']);
+    expect(said(false, true, [])).toEqual(['go', 'done']);
+    expect(windowLines(chat, [], { chat: false, thoughts: false, log: true }).map((l) => l.text)).toEqual(['Nothing in the log yet.']);
     expect(windowLines(chat, trace, { thoughts: false, log: true }).find((l) => l.kind === 'log')?.tone).toBe('warn');
     expect(windowLines(chat, trace, { thoughts: true, log: false }).find((l) => l.kind === 'thought')?.markdown).toBe(true);
     expect(windowLines(chat, trace, { thoughts: false, log: false }).filter((l) => l.kind === 'text').map((l) => l.markdown)).toEqual([undefined, true]);
@@ -99,27 +100,31 @@ describe('chat windows', () => {
     expect(onLink).toHaveBeenNthCalledWith(3, 'https://example.org/b', 'docs');
   });
 
-  it('asks for what its buttons stand for', () => {
+  it('asks for what its buttons stand for, keeps all filters on by default, and stays strictly read-only', () => {
     const { asked, pressRow, made } = held(view({ panel: 'closed' }));
+    expect(made.show).toEqual({ chat: true, thoughts: true, log: true });
+    const content = (made.window as unknown as { content: { children: Array<{ type: string }> } }).content;
+    expect(content.children.some((e) => e.type === 'Field')).toBe(false);
     pressRow();
     expect(asked).toEqual(['come c1', 'panel c1']);
-    expect(made.show).toEqual({ thoughts: true, log: true });
+    // Last remaining filter stays enabled so the view is never blank.
+    expect(made.show).toEqual({ chat: false, thoughts: false, log: true });
   });
 
   it('keeps a size within what can be told to the other player', () => {
     expect(windowSize(1, 99)).toEqual([16, 30]);
-    expect(held(view()).made.size).toEqual([26, 12]);
+    expect(held(view()).made.size).toEqual([28, 14]);
     expect(held(view({ size: [30, 8] })).made.size).toEqual([30, 8]);
   });
 
   it('is scrolled in rows from the newest line, and says which message is at the top', () => {
     const { made } = held(view({ chat: long }));
-    expect([made.scrollUp, made.topId]).toEqual([0, 35]);
+    expect([made.scrollUp, made.topId]).toEqual([0, 34]);
     made.setScroll(4);
-    expect([made.scrollUp, made.topId]).toEqual([4, 33]);
+    expect([made.scrollUp, made.topId]).toEqual([4, 32]);
     // A reader who scrolled up stays at what they read; one at the end goes with what is added.
     made.set(view({ chat: [...long, { id: 41, at_ms: 41, from: 'agent', text: 'more' }] }));
-    expect(made.topId).toBe(33);
+    expect(made.topId).toBe(32);
     made.setScroll(1000);
     expect(made.topId).toBe(1);
   });
@@ -163,22 +168,22 @@ describe('chat windows', () => {
     };
 
     const stoppable = held(view({ mark: 'working', control: 'stop' }));
-    expect(barOf(stoppable.made)).toEqual(['bar:stop']);
+    expect(barOf(stoppable.made)).toEqual(['bar:share', 'bar:stop']);
     pressBar(stoppable.made, 'bar:stop');
     expect(stoppable.asked).toEqual(['stop c1']);
 
     const resumable = held(view({ mark: 'paused', control: 'resume' }));
-    expect(barOf(resumable.made)).toEqual(['bar:resume']);
+    expect(barOf(resumable.made)).toEqual(['bar:share', 'bar:resume']);
     pressBar(resumable.made, 'bar:resume');
     expect(resumable.asked).toEqual(['resume c1']);
 
     const stopping = held(view({ mark: 'stopping…', control: 'stopping' }));
-    expect(barOf(stopping.made)).toEqual(['bar:stopping']);
+    expect(barOf(stopping.made)).toEqual(['bar:share', 'bar:stopping']);
     pressBar(stopping.made, 'bar:stopping');
     expect(stopping.asked).toEqual([]);
 
     const resuming = held(view({ mark: 'resuming…', control: 'resuming' }));
-    expect(barOf(resuming.made)).toEqual(['bar:resuming']);
+    expect(barOf(resuming.made)).toEqual(['bar:share', 'bar:resuming']);
     pressBar(resuming.made, 'bar:resuming');
     expect(resuming.asked).toEqual([]);
 
@@ -224,17 +229,37 @@ describe('chat windows', () => {
     expect([windows.isOpen('c1'), windows.visible, windows.group.visible, windows.movables()]).toEqual([false, false, false, []]);
   });
 
-  it('shows what the other player shares, and tells them how far it was scrolled here', () => {
+  it('shows what the other player shares, supports independent or shared scrolling, N-1 payloads, and streamed traces', () => {
     const friend = new FriendChatWindows();
     const lines = long.map((m) => ({ agent: true, who: 'Claude', text: m.text, id: m.id }));
-    friend.apply({ type: 'chat_window', peer_id: 1, key: 'c1', open: true, title: 'Lamp', pos: [0, 1.5, -1], yaw: 0, lines, size: [20, 8], up: 2 }, 'Abe');
-    expect([friend.count, friend.group.children.length]).toEqual([1, 1]);
     const at = new THREE.Vector3(0, 1.5, 0);
     const ahead = new THREE.Vector3(0, 0, -1);
+
+    // shared_scroll: false — scrolls independently and asks for older lines instead of echoing scroll to owner.
+    friend.apply({ type: 'chat_window', peer_id: 1, key: 'c1', open: true, title: 'Lamp', pos: [0, 1.5, -1], yaw: 0, lines, size: [20, 8], shared_scroll: false }, 'Abe');
+    expect([friend.count, friend.group.children.length]).toEqual([1, 1]);
+    expect(friend.aim(at, ahead)).toBeCloseTo(1, 5);
+    friend.scroll(-2000);
+    expect(friend.takeScrolls(1000)).toEqual([]);
+    expect(friend.takeOlder(1000)).toEqual([{ key: 'c1', before: 1 }]);
+
+    // applyTrace attaches thoughts and logs to the shared window.
+    friend.applyTrace({ type: 'chat_trace', peer_id: 1, key: 'c1', reset: true, pieces: [{ seq: 1, at_ms: 2, kind: 'thought', text: 'checking' }] });
+    friend.apply({ type: 'chat_window', peer_id: 1, key: 'c1', open: false }, 'Abe');
+
+    // shared_scroll: true — echoes scroll offset to the owner.
+    friend.apply({ type: 'chat_window', peer_id: 1, key: 'c3', open: true, title: 'Synced', pos: [0, 1.5, -1], yaw: 0, lines, size: [20, 8], up: 2, shared_scroll: true }, 'Abe');
     expect(friend.aim(at, ahead)).toBeCloseTo(1, 5);
     friend.scroll(-100);
-    expect(friend.takeScrolls(1000)).toEqual([{ key: 'c1', up: 4 }]);
-    friend.apply({ type: 'chat_window', peer_id: 1, key: 'c1', open: false }, 'Abe');
+    expect(friend.takeScrolls(1200)).toEqual([{ key: 'c3', up: 4 }]);
+    friend.apply({ type: 'chat_window', peer_id: 1, key: 'c3', open: false }, 'Abe');
+
+    // N-1 payload with `up` and no `shared_scroll` stays synced.
+    friend.apply({ type: 'chat_window', peer_id: 1, key: 'c2', open: true, title: 'Old', pos: [0, 1.5, -1], yaw: 0, lines, size: [20, 8], up: 2 }, 'Abe');
+    expect(friend.aim(at, ahead)).toBeCloseTo(1, 5);
+    friend.scroll(-100);
+    expect(friend.takeScrolls(1400)).toEqual([{ key: 'c2', up: 4 }]);
+    friend.apply({ type: 'chat_window', peer_id: 1, key: 'c2', open: false }, 'Abe');
     expect([friend.count, friend.group.children.length]).toEqual([0, 0]);
   });
 });

@@ -62,7 +62,8 @@ export type SessionEvent =
   | { type: 'changed' }
   /** The request is with the agent: a later page has to know before it can send it again. */
   | { type: 'sent' }
-  | { type: 'reply'; turn: number; text: string; thought: boolean }
+  /** `again`: all that was written in the turn before the page was loaded again. */
+  | { type: 'reply'; turn: number; text: string; thought: boolean; again?: true }
   | { type: 'done'; turn: number; text: string; stop: string }
   | { type: 'trace'; piece: TracePiece }
   | { type: 'title'; title: string }
@@ -500,6 +501,11 @@ export class AcpSession {
     return this.turn !== null;
   }
 
+  /** Whether the agent was given the turn: it may have to change its mode first. */
+  get turnSent(): boolean {
+    return this.turn?.sent === true;
+  }
+
   /** Starts a turn. False when it cannot take one now. */
   prompt(text: string): boolean {
     if (this.status !== 'idle' || this.turn) return false;
@@ -514,7 +520,7 @@ export class AcpSession {
   private async runTurn(turn: Turn, text: string): Promise<void> {
     // It may have changed its mode since the last turn, and be on its way back.
     await this.guard;
-    // Whose turn it is counts for the mode, and is known by now (slots.ts `send`, `settingsOf`).
+    // Whose turn it is counts for the mode, and is known by now (requests.ts `send`, modeControl.ts `modeFor`).
     this.modesChanged();
     while (this.guard) await this.guard;
     if (this.turn !== turn) return;
@@ -990,7 +996,7 @@ export class AcpSession {
     this.turn = turn;
     this.status = 'working';
     void this.awaitTurn(turn, connection.expect(kept.rpc_id));
-    if (kept.text) this.config.emit({ type: 'reply', turn: turn.n, text: kept.text, thought: false });
+    if (kept.text) this.config.emit({ type: 'reply', turn: turn.n, text: kept.text, thought: false, again: true });
     for (const q of live.questions) this.onPermission(q.rpc_id, q.params);
     this.alive();
   }

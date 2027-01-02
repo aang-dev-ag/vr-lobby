@@ -19,7 +19,7 @@ const model = (over: Partial<PanelModel> = {}): PanelModel => ({
   mine: { agents: [{ id: 'claude', name: 'Claude Code', models: ['opus', 'haiku'], efforts: ['low', 'high'] }, { id: 'codex', name: 'Codex', models: [] }], voices: [], mcp: [], room_tools: [] },
   theirs: { agents: [{ id: 'theirs', name: 'Their agent', models: [] }], voices: [], mcp: [], room_tools: [] },
   assistant, assistantMode: null, modes: { claude: MODES }, personas: [], running: [], putAway: [], memories: null, approvals: [], friendRunning: [], yours: null, theirChat: null, granted: [],
-  field: null, say: '', lines: [], notice: '', inspection: null, activity: [], activityMore: false, wire: [], draft: { name: '', value: '' },
+  field: null, say: '', lines: [], notice: '', refreshDialog: null, inspection: null, activity: [], activityMore: false, wire: [], draft: { name: '', value: '' },
   ...over,
 });
 
@@ -40,7 +40,7 @@ describe('the Assistant’s page', () => {
     const page = assistantPage(model(), actions().a, assistant, { at: 'edit', id: assistant.id });
     const titles = pressable(page).map((e) => e.title ?? e.label);
     expect(titles).toEqual(['✓ Claude Code', 'Codex', 'Its usual model', '✓ opus', 'haiku', 'Its usual', 'low', 'high']);
-    expect(page.chips?.map((c) => c.label)).toEqual(['Runs on', 'Acts on your PC', 'Copies']);
+    expect(page.chips?.map((c) => c.label)).toEqual(['Brain & Tools', 'Permissions', 'Instances']);
     // Its name, words and tools are not there to be changed.
     expect(all(page.children).some((e) => e.type === 'Field')).toBe(false);
   });
@@ -71,8 +71,8 @@ describe('the Assistant’s page', () => {
     const names = ['Manual', 'Accept edits', 'Auto', 'Ask every time', 'auto'];
     const lit = (page: UiContent): unknown[] => pressable(page).filter((e) => (e as { style?: string }).style === 'primary' && names.includes(e.label ?? '')).map((e) => e.label);
     // Nothing chosen: the one that asks.
-    expect(lit(assistantPage(model(), a, assistant, { at: 'edit', id: assistant.id, tab: 'allowed' }))).toEqual(['Manual']);
-    const page = assistantPage(model({ assistantMode: 'auto' }), a, assistant, { at: 'edit', id: assistant.id, tab: 'allowed' });
+    expect(lit(assistantPage(model(), a, assistant, { at: 'edit', id: assistant.id, tab: 'permissions' }))).toEqual(['Manual']);
+    const page = assistantPage(model({ assistantMode: 'auto' }), a, assistant, { at: 'edit', id: assistant.id, tab: 'permissions' });
     expect(lit(page)).toEqual(['Auto']);
     // What the chosen one does is said under the buttons.
     expect(all(page.children).some((e) => e.type === 'Text' && e.text === 'Auto: it decides routine things itself, asks about the rest.')).toBe(true);
@@ -83,7 +83,7 @@ describe('the Assistant’s page', () => {
       [{ persona_id: assistant.id, digest: '', peer: 'self' }, 'acceptEdits', 'claude'],
     ]);
     // Before its agent has said which modes it has: the one chosen, and that it asks.
-    const early = assistantPage(model({ assistantMode: 'auto', modes: {} }), a, assistant, { at: 'edit', id: assistant.id, tab: 'allowed' });
+    const early = assistantPage(model({ assistantMode: 'auto', modes: {} }), a, assistant, { at: 'edit', id: assistant.id, tab: 'permissions' });
     expect(pressable(early).slice(-2).map((e) => e.label)).toEqual(['Ask every time', 'auto']);
     expect(lit(early)).toEqual(['auto']);
   });
@@ -93,9 +93,9 @@ describe('the Assistant’s page', () => {
       running: [{ id: assistant.id, name: 'Assistant', rev: 1, convo: 'c1' }],
       approvals: [{ persona_id: assistant.id, persona_name: 'Assistant', rev: 1, digest: 'd', peer: 'self', peer_name: 'you', session: false }],
     });
-    const room = assistantPage(m, actions().a, assistant, { at: 'edit', id: assistant.id, tab: 'room' });
+    const room = assistantPage(m, actions().a, assistant, { at: 'edit', id: assistant.id, tab: 'instances' });
     expect(pressable(room).map((e) => e.title ?? e.label)).toContain('Put away');
-    const allowed = assistantPage(m, actions().a, assistant, { at: 'edit', id: assistant.id, tab: 'allowed' });
+    const allowed = assistantPage(m, actions().a, assistant, { at: 'edit', id: assistant.id, tab: 'permissions' });
     expect(pressable(allowed).map((e) => e.title ?? e.label)).toEqual(['Manual', 'Accept edits', 'Auto', 'Take it back']);
   });
 

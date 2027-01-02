@@ -3,9 +3,8 @@ import type { ScenePanel } from '../../ui/scenePanel.ts';
 import { PanelStack } from '../../scene/panelStack.ts';
 import { windowMovable, type Movable } from '../../ui/movable.ts';
 import { CHAT_WINDOW_KEY } from '../../protocol/controlMessages.ts';
-import type { SharedWindow } from './chatShare.ts';
 import type { ChatWindow, ChatWindowHost } from './chatWindowImpl.ts';
-import type { ChatWindowView } from './chatWindowTypes.ts';
+import type { ChatShow, ChatWindowView, SharedWindow } from './chatWindowTypes.ts';
 import { keepsAny, type KeptStore } from '../../live/keptStore.ts';
 import { onRoom, roomNow } from '../../shared/roomNow.ts';
 import { keptKey, readKeptKey } from '../../world/rooms/roomIds.ts';
@@ -80,7 +79,8 @@ export class ChatWindows implements ScenePanel {
   private readonly privateKeys = new Set<string>();
   /** As large as the player made each, and what they had it show; a window that comes back has both again. */
   private readonly sizes = new Map<string, [number, number]>();
-  private readonly shows = new Map<string, { thoughts: boolean; log: boolean }>();
+  private readonly shows = new Map<string, ChatShow>();
+  private readonly sharedScrolls = new Map<string, boolean>();
   private views: readonly ChatWindowView[] = [];
   private readonly host: ChatWindowHost;
   private readonly moving = new WeakMap<ChatWindow, Movable>();
@@ -100,6 +100,7 @@ export class ChatWindows implements ScenePanel {
     onResume?(key: string): void;
     onCome?(key: string): void;
     onPanel?(key: string): void;
+    onRefresh?(key: string): void;
     onLink?(href: string, label: string): void;
   }, private readonly keptIn?: KeptStore) {
     this.group.name = 'agent-chats';
@@ -108,12 +109,18 @@ export class ChatWindows implements ScenePanel {
     this.stopListening = onRoom((room) => this.enter(room));
     this.host = {
       shared: (key) => this.isShared(key),
+      onToggleShare: (key) => this.setShared(key, !this.isShared(key)),
+      onSharedScroll: (key, on) => {
+        this.sharedScrolls.set(key, on);
+        this.keepAll(key);
+      },
       onSelect: (key) => callbacks.onSelect(key),
       onClose: (key) => this.close(key),
       onStop: (key) => callbacks.onStop?.(key),
       onResume: (key) => callbacks.onResume?.(key),
       onCome: (key) => callbacks.onCome?.(key),
       onPanel: (key) => callbacks.onPanel?.(key),
+      onRefresh: (key) => callbacks.onRefresh?.(key),
       onScroll: () => undefined,
       onResize: (key) => this.keepAll(key),
       ...(callbacks.onLink ? { onLink: (href, label) => callbacks.onLink?.(href, label) } : {}),
@@ -177,7 +184,11 @@ export class ChatWindows implements ScenePanel {
       const view = this.views.find((v) => v.key === key);
       if (!view) continue;
       const before = this.keptOf(key);
-      const made = new impl.ChatWindow(view, this.host, { size: before?.size ?? this.sizes.get(key), show: this.shows.get(key) ?? before?.show });
+      const made = new impl.ChatWindow(view, this.host, {
+        size: before?.size ?? this.sizes.get(key),
+        show: this.shows.get(key) ?? before?.show,
+        sharedScroll: this.sharedScrolls.get(key) ?? before?.sharedScroll,
+      });
       const { window } = made;
       if (place.kept) {
         window.setPose(place.kept.pos, place.kept.yaw);
@@ -220,7 +231,14 @@ export class ChatWindows implements ScenePanel {
   /** Writes down where a window stands and how it is, for the page that follows this one. */
   private keep(w: ChatWindow, open: boolean): void {
     const home = this.homes.get(w.key);
-    const record: KeptChatWindow = { ...w.pose(), open, size: w.size, show: { ...w.show }, ...(this.privateKeys.has(w.key) ? { private: true } : {}) };
+    const record: KeptChatWindow = {
+      ...w.pose(),
+      open,
+      size: w.size,
+      show: { v: 2, ...w.show },
+      ...(this.privateKeys.has(w.key) ? { private: true } : {}),
+      ...(w.window.sharedScroll ? { sharedScroll: true } : {}),
+    };
     if (home === undefined) return void this.homeless.set(keptKey(this.room, w.key), record);
     this.homeless.delete(keptKey(this.room, w.key));
     this.places?.set(keptKey(this.room, home), record);
@@ -284,15 +302,16 @@ export class ChatWindows implements ScenePanel {
       this.privateKeys.delete(key);
       for (const { key: other } of this.windows) if (other !== key && sharedKey(other) === sharedKey(key)) this.privateKeys.add(other);
     }
+    for (const w of this.windows) if (w.key === key || sharedKey(w.key) === sharedKey(key)) w.refresh();
     this.keepAll();
   }
 
-  /** What of the agent's own business the window of `key` shows, or will when it opens. */
-  showOf(key: string): { thoughts: boolean; log: boolean } {
-    return this.windows.find((w) => w.key === key)?.show ?? this.shows.get(key) ?? { thoughts: false, log: false };
+  /** What of the conversation the window of `key` shows, or will when it opens (all on by default). */
+  showOf(key: string): ChatShow {
+    return this.windows.find((w) => w.key === key)?.show ?? this.shows.get(key) ?? { chat: true, thoughts: true, log: true };
   }
 
-  setShow(key: string, which: 'thoughts' | 'log', on: boolean): void {
+  setShow(key: string, which: keyof ChatShow, on: boolean): void {
     const open = this.windows.find((w) => w.key === key);
     if (open) {
       open.setShow(which, on);
@@ -327,6 +346,7 @@ export class ChatWindows implements ScenePanel {
   private drop(w: ChatWindow): void {
     this.sizes.set(w.key, w.size);
     this.shows.set(w.key, { ...w.show });
+    this.sharedScrolls.set(w.key, w.window.sharedScroll);
     w.dispose();
   }
 
@@ -335,14 +355,28 @@ export class ChatWindows implements ScenePanel {
     return this.windows.find((w) => w.key === key)?.pose() ?? null;
   }
 
-  /** The other player scrolled their view of a window that is shared with them: this one goes along. */
+  /** The other player scrolled their view of a window with shared scroll enabled: this one goes along. */
   applyScroll(key: string, up: number): void {
-    this.windows.find((w) => this.isShared(w.key) && sharedKey(w.key) === key)?.setScroll(up);
+    const found = this.windows.find((w) => this.isShared(w.key) && sharedKey(w.key) === key);
+    if (found?.window.sharedScroll) found.setScroll(up);
   }
 
-  /** The windows the other player is to see now: those that are shared and show here. A window that is put away is not seen by anyone. */
+  /** The windows the other player is to see now: those that are shared and show here. */
   sharedNow(): SharedWindow[] {
-    return this.windows.filter((w) => this.isShared(w.key)).map((w) => ({ key: sharedKey(w.key), title: w.title, chat: w.chat, size: w.size, up: w.scrollUp, topId: w.topId, ...w.pose() }));
+    return this.windows
+      .filter((w) => this.isShared(w.key))
+      .map((w) => ({
+        key: sharedKey(w.key),
+        title: w.title,
+        status: w.status,
+        sharedScroll: w.window.sharedScroll,
+        chat: w.chat,
+        trace: w.trace,
+        size: w.size,
+        up: w.scrollUp,
+        topId: w.topId,
+        ...w.pose(),
+      }));
   }
 
   /** Call once a frame. */

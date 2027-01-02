@@ -9,7 +9,7 @@ import type { TalkStream } from '../agents/talk/agentTalk.ts';
 import type { BridgeMessage, PageMessage } from '../agents/linkFrames.ts';
 import type { FriendListener } from '../agents/talk/talkAim.ts';
 import type { Personas } from './controller.ts';
-import type { PersonaOptions } from './options.ts';
+import type { PersonaOptions, InstanceWindowControls } from './options.ts';
 import type { RosterVerb } from './roster.ts';
 import type { Roster } from '../xr/menu/types.ts';
 import type { Shareable } from '../ui/share.ts';
@@ -41,6 +41,8 @@ export interface PersonaPage {
   onQuestion?: (up: boolean) => void;
   /** Opens the Voice recorder window. */
   recordVoice?: () => void;
+  /** Live conversation, puppet and panel controls for running instances. */
+  windows?: () => InstanceWindowControls;
 }
 
 export function createPersonaDoor(page: PersonaPage) {
@@ -76,6 +78,7 @@ export function createPersonaDoor(page: PersonaPage) {
           ...(page.threads ? { threads: page.threads } : {}),
           ...(page.onQuestion ? { onQuestion: page.onQuestion } : {}),
           ...(page.recordVoice ? { recordVoice: page.recordVoice } : {}),
+          ...(page.windows ? { windows: page.windows } : {}),
         });
         impl.compare(compared);
         return impl;
@@ -141,6 +144,7 @@ export function createPersonaDoor(page: PersonaPage) {
     outdated: (convo: string | undefined): boolean => impl?.outdated(convo) ?? false,
     personaOf: (convo: string | undefined) => impl?.personaOf(convo) ?? null,
     editFor: (convo: string): void => use((p) => p.editFor(convo)),
+    instancesFor: (convo: string): void => use((p) => p.instancesFor(convo)),
     /** The wrist menu's two lists; empty until the persona code is here. */
     roster: (): Roster => impl?.roster() ?? { instances: [], personas: [], friend: null, keeps: true },
     press: (verb: RosterVerb, ids: readonly string[]): void => use((p) => p.press(verb, ids)),

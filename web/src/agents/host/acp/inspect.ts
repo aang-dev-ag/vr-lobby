@@ -1,7 +1,7 @@
 /**
  * Everything a persona's next instance, or one that exists, is given: what it is told part by part, which
  * tools it has and which of them run unasked, and every setting. Made from the same parts the agent is
- * started with (slots.ts, launch.ts), so that what is shown is what it gets.
+ * started with (processes.ts, launch.ts), so that what is shown is what it gets.
  */
 import type { AgentSetup, Inspection, Part, ToolSection, Variable } from '../../../persona/agentSetup.ts';
 import type { Persona } from '../../../persona/messages.ts';

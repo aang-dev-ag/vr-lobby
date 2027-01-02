@@ -35,8 +35,13 @@ describe('what is kept of the windows', () => {
 
     expect(keptChatWindows(browser('{')).entries()).toEqual([]);
     expect(keptChatWindows(browser('[["x",{"pos":[1,2],"yaw":0,"open":true}],["y",{"pos":[1,2,3],"yaw":null}],[5,{}],"z"]')).entries()).toEqual([]);
+    // Legacy v1 `show` (no `v: 2`) is dropped so updated defaults (chat + thoughts + logs on) apply.
     expect(keptChatWindows(browser('[["0|agent:Ada",{"pos":[1,2,3],"yaw":0.5,"open":true,"size":[30,"x"],"show":{"log":true},"private":1}]]')).entries()).toEqual([
-      ['0|agent:Ada', { pos: [1, 2, 3], yaw: 0.5, open: true, show: { thoughts: false, log: true } }],
+      ['0|agent:Ada', { pos: [1, 2, 3], yaw: 0.5, open: true }],
+    ]);
+    // v2 `show` and `sharedScroll` round-trip cleanly.
+    expect(keptChatWindows(browser('[["0|agent:Ada",{"pos":[1,2,3],"yaw":0.5,"open":true,"show":{"v":2,"chat":true,"thoughts":false,"log":true},"sharedScroll":true}]]')).entries()).toEqual([
+      ['0|agent:Ada', { pos: [1, 2, 3], yaw: 0.5, open: true, show: { v: 2, chat: true, thoughts: false, log: true }, sharedScroll: true }],
     ]);
     const long = 'x'.repeat(MAX_KEPT_CODE_CHARS + 1);
     expect(keptRoomWindows(browser(JSON.stringify([['w', { code: long }], ['v', { code: 'root = Window("V", [])', by: 7, pose: { pos: [0, 1, 0], yaw: 0 } }]]))).entries()).toEqual([
@@ -61,7 +66,7 @@ describe('the conversations’ windows over a reload of the page', () => {
     moving!.grab!();
     moving!.moveTo(new THREE.Vector3(2, 1.2, -3), 0.7);
     moving!.drop!();
-    before.setShow('c1', 'log', true);
+    before.setShow('c1', 'thoughts', false);
     before.setShared('c2', false);
     const size = before.sharedNow()[0]!.size;
     const stood = before.poseOf('c2')!;
@@ -74,7 +79,7 @@ describe('the conversations’ windows over a reload of the page', () => {
     expect([after.isOpen('c7'), after.isOpen('c4'), after.isOpen('c5')]).toEqual([true, true, false]);
     const pose = after.poseOf('c7')!;
     expect([near(pose.pos), near([pose.yaw])]).toEqual([[2, 1.2, -3], [0.7]]);
-    expect(after.showOf('c7')).toEqual({ thoughts: false, log: true });
+    expect(after.showOf('c7')).toEqual({ chat: true, thoughts: false, log: true });
     expect(after.sharedNow().map((w) => [w.title, w.size])).toEqual([['Ada', size]]);
     expect(rounded(after.poseOf('c4'))).toEqual(rounded(stood));
   });

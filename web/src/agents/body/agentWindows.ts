@@ -83,6 +83,7 @@ export interface AgentWindowsOptions {
   personas?: {
     personaOf(convo: string | undefined): { id: string; name: string; outdated: boolean; canRefresh: boolean } | null;
     editFor(convo: string): void;
+    instancesFor?(convo: string): void;
     refreshFor(convo: string): void;
   };
   /** What the agent `convo` and other personas said to each other (agents/talks/). */
@@ -128,6 +129,10 @@ export class AgentWindows {
       onResume: (key) => this.resumeAgent(key),
       onCome: (key) => this.callBody(key),
       onPanel: (key) => this.togglePanel(key),
+      onRefresh: (key) => {
+        const convo = this.o.talkable().find((x) => x.key === key)?.convo;
+        if (convo !== undefined) this.o.personas?.refreshFor(convo);
+      },
       ...(o.onLink ? { onLink: (href, label) => o.onLink?.(href, label) } : {}),
     }, o.kept?.store);
     // An agent that is deleted takes its window's place along, as its body's goes (bodyPlaces.ts).
@@ -215,6 +220,41 @@ export class AgentWindows {
     return { mark, control, paused };
   }
 
+  /** Trace entries for `convo` (or the front conversation), for the flatscreen `#ai-chat` drawer. */
+  traceOf(convo: string | null): readonly import('../agentTrace.ts').TraceEntry[] {
+    return this.traces.get(convo ?? this.traceKey());
+  }
+
+  /** Instance controls exposed to Personas Studio and the wrist menu. */
+  openChat(convo: string): void {
+    const key = this.o.talkable().find((x) => x.convo === convo)?.key ?? convo;
+    this.open(key);
+  }
+  isChatOpen(convo: string): boolean {
+    const key = this.o.talkable().find((x) => x.convo === convo)?.key ?? convo;
+    return this.windows.isOpen(key);
+  }
+  stop(convo: string): void {
+    const key = this.o.talkable().find((x) => x.convo === convo)?.key ?? convo;
+    this.stopAgent(key);
+  }
+  resume(convo: string): void {
+    const key = this.o.talkable().find((x) => x.convo === convo)?.key ?? convo;
+    this.resumeAgent(key);
+  }
+  isPaused(convo: string): boolean {
+    const t = this.o.talkable().find((x) => x.convo === convo);
+    return t ? this.convoControl(t, this.o.link()).paused : false;
+  }
+  hasPanel(convo: string): boolean {
+    const t = this.o.talkable().find((x) => x.convo === convo);
+    return t !== undefined && t.to === undefined && this.o.link().hostedAgent !== null;
+  }
+  togglePanelFor(convo: string): void {
+    const key = this.o.talkable().find((x) => x.convo === convo)?.key ?? convo;
+    this.togglePanel(key);
+  }
+
   private stopAgent(key: string): void {
     const link = this.o.link();
     const t = this.o.talkable().find((x) => x.key === key);
@@ -291,6 +331,7 @@ export class AgentWindows {
       const { mark, control } = this.convoControl(t, link);
       const isSelected = t.key === selected;
       const inFront = t.convo === undefined || t.convo === front;
+      const persona = t.convo !== undefined ? (this.o.personas?.personaOf(t.convo) ?? null) : null;
       return {
         key: t.key,
         ...(t.home !== undefined && this.o.kept ? { home: `${this.o.kept.seat()}|${t.home}` } : {}),
@@ -300,6 +341,7 @@ export class AgentWindows {
         selected: isSelected,
         chat: chatOfAgent(link.chat, { convo: t.convo, id: t.to?.id ?? HOSTED_AGENT_ID }, isSelected, front),
         trace: this.traces.get(t.convo ?? (hosted ? this.traceKey() : t.key)),
+        ...(persona ? { outdated: persona.outdated, canRefresh: persona.canRefresh } : {}),
         ...(hosted
           ? { panel: panel.visible() && inFront ? ('open' as const) : panel.unread() && inFront ? ('changed' as const) : ('closed' as const) }
           : { noThoughts: true }),
@@ -456,13 +498,7 @@ export class AgentWindows {
     const t = this.o.talkable().find((x) => x.key === key);
     const hosted = t !== undefined && t.to === undefined;
     const inFront = t?.convo === undefined || t.convo === all?.front;
-    const show = this.windows.showOf(key);
     const shows = this.windows.isOpen(key);
-    const set = (which: 'thoughts' | 'log') => (on: boolean): void => {
-      this.windows.setShow(key, which, on);
-      // Asked to see it: the window it is in comes.
-      if (on) this.open(key);
-    };
     const { paused, control } = t ? this.convoControl(t, link) : { paused: false, control: undefined };
     const convo = t?.convo;
     const persona = convo !== undefined ? (this.o.personas?.personaOf(convo) ?? null) : null;
@@ -481,14 +517,13 @@ export class AgentWindows {
       ...(persona !== null && convo !== undefined
         ? {
             persona: {
+              ...(persona.outdated ? { outdated: true } : {}),
               edit: () => this.o.personas?.editFor(convo),
+              ...(this.o.personas?.instancesFor ? { instances: () => this.o.personas?.instancesFor?.(convo) } : {}),
               ...(persona.canRefresh ? { refresh: () => this.o.personas?.refreshFor(convo) } : {}),
             },
           }
         : {}),
-      thoughts: { on: show.thoughts, set: set('thoughts') },
-      log: { on: show.log, set: set('log') },
-      ...(shows ? { shared: { on: this.windows.isShared(key), set: (on: boolean) => this.windows.setShared(key, on) } } : {}),
       putAway: () => this.putAway(key),
     };
   }

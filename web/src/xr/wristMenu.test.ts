@@ -77,6 +77,8 @@ function everyLayout(): Array<{ name: string; view: MenuView; widgets: Widget[] 
   const insides: Array<Partial<MenuUi>> = [
     {},
     { roster: { ...INITIAL_UI.roster, page: 1 } },
+    { roster: { ...INITIAL_UI.roster, at: 'library' } },
+    { roster: { ...INITIAL_UI.roster, at: 'instance', of: 'c1' } },
     { roster: { ...INITIAL_UI.roster, at: 'persona', of: 'scout' } },
     { roster: { ...INITIAL_UI.roster, at: 'persona', of: 'scout', asked: ['scout'] } },
     { roster: { ...INITIAL_UI.roster, at: 'copies', of: 'scout' } },
@@ -280,38 +282,41 @@ describe('wrist menu layout', () => {
 
   const roster = (more: Partial<MenuUi['roster']>, state = fullMenuState(), view: MenuView = 'menu') => targets(layout(view, state, { page: 'agent', roster: { ...INITIAL_UI.roster, ...more } }));
 
-  it('lists each persona once, with a switch, and its page behind its name', () => {
-    expect(roster({})).toEqual(expect.arrayContaining(['roster_ui:persona:scout', 'roster:off:scout', 'roster_ui:new', 'roster_ui:more']));
+  it('lists standing instances in the room and persona recipes under All with explicit actions', () => {
+    expect(roster({})).toEqual(expect.arrayContaining(['roster_ui:room', 'roster_ui:library', 'roster_ui:instance:c1', 'roster:studio', 'roster_ui:more']));
+    const library = roster({ at: 'library' });
+    expect(library).toEqual(expect.arrayContaining(['roster_ui:persona:scout', 'roster_ui:copies:scout', 'roster_ui:new', 'roster_ui:more']));
     const nobody = { ...fullMenuState(), roster: { ...fullMenuState().roster!, instances: [] } };
-    expect(roster({}, nobody)).toContain('roster:on:scout');
-    expect(roster({ at: 'more' })).toEqual(expect.arrayContaining(['roster:activity', 'roster:cleanup', 'roster_ui:copies:', 'open:personas', 'agent_picture']));
+    expect(roster({}, nobody)).toContain('roster:add:scout');
+    expect(roster({ at: 'more' })).toEqual(expect.arrayContaining(['roster:studio', 'roster:activity', 'roster:cleanup', 'roster_ui:copies:', 'open:personas', 'agent_picture']));
     // On a menu with no tab for the clipboard, it leads there. By itself in the room it cannot.
     const own = { ...fullMenuState(), own: { ...OWN, tabs: [PERSONAS_TAB] } };
     expect(targets(layout('menu', own))).toContain('tab:clipboard');
     expect(targets(layout('agent', own))).not.toContain('tab:clipboard');
   });
 
-  it('calls one that stayed in another room with its switch', () => {
+  it('offers to bring one that stayed in another room into this one', () => {
     const state = fullMenuState();
     const instances = state.roster!.instances.map((i) => (i.of === 'scout' && i.state === 'room' ? { ...i, talk: 'c1', elsewhere: true as const } : i));
     const there = { ...state, roster: { ...state.roster!, instances } };
-    expect(roster({}, there)).toContain('roster:come:c1');
-    expect(roster({}, there)).not.toContain('roster:off:scout');
-    expect(roster({ at: 'copies', of: 'scout' }, there)).toContain('roster:come:c1');
+    expect(roster({ at: 'library' }, there)).toContain('roster:come:c1');
+    expect(roster({ at: 'instance', of: 'c1' }, there)).toContain('roster:come:c1');
   });
 
-  it('has a row for each thing a persona is set to, and talks to its next copy', () => {
+  it('shows quick actions on the instance card and instances first on the persona card', () => {
+    const inst = roster({ at: 'instance', of: 'c1' });
+    expect(inst).toEqual(expect.arrayContaining(['roster:chat:c1', 'roster:call:c1', 'roster:refresh:c1', 'roster:pause:c1', 'roster:edit:scout', 'roster:away:c1']));
     const page = roster({ at: 'persona', of: 'scout' });
-    expect(page).toEqual(expect.arrayContaining(['roster:off:scout', 'roster:talk:c2', 'roster:voice:scout', 'roster:character:scout', 'roster:brain:scout', 'roster:allowed:scout', 'roster:tools:scout', 'roster_ui:copies:scout', 'roster_ui:ask:scout', 'roster:add:scout']));
+    expect(page).toEqual(expect.arrayContaining(['roster_ui:instance:c1', 'roster:edit:scout', 'roster_ui:ask:scout', 'roster:add:scout']));
     // Deleted meanwhile, the list is back.
-    expect(roster({ at: 'persona', of: 'gone' })).toContain('roster_ui:persona:scout');
+    expect(roster({ at: 'persona', of: 'gone' })).toContain('roster_ui:instance:c1');
   });
 
-  it('lists the copies, those in the room first, to open, send away and bring back', () => {
+  it('lists the copies, those in the room first, to inspect, send away and bring back', () => {
     const first = roster({ at: 'copies', of: 'scout' });
-    expect(first).toEqual(expect.arrayContaining(['roster:open:c1', 'roster:away:c1', 'roster_ui:select', 'roster:add:scout']));
+    expect(first).toEqual(expect.arrayContaining(['roster_ui:instance:c1', 'roster_ui:select', 'roster:add:scout']));
     expect(first).not.toContain('roster:back:c1');
-    expect(roster({ at: 'copies', of: 'scout', page: 1 })).toContain('roster:back:c7');
+    expect(roster({ at: 'copies', of: 'scout', page: 1 })).toContain('roster_ui:instance:c7');
   });
 
   it('asks before it deletes', () => {
@@ -537,18 +542,21 @@ describe('wrist menu in use', () => {
     press('set:screens.show.s0=on');
     press('tab:agent');
     // What only changes the page stays with the menu.
+    press('roster_ui:instance:c1');
+    press('roster:chat:c1');
+    press('roster_ui:room');
+    press('roster_ui:library');
     press('roster_ui:persona:scout');
-    press('roster:talk:c2');
     press('roster_ui:copies:scout');
     press('roster_ui:select');
     press('roster_ui:tick:c1');
     press('roster_ui:tick:c2');
     press('roster_ui:ask:c1,c2');
     press('roster:delete:c1,c2');
-    expect(menu.targetPosition('roster:open:c1')).not.toBeNull();
+    expect(menu.targetPosition('roster_ui:instance:c1')).not.toBeNull();
     press('mic');
     press('pull:agent');
-    expect(pressed).toEqual(['config', 'set:screens.show.s0=on', 'roster:talk:c2', 'roster:delete:c1,c2', 'mic', 'pull:agent']);
+    expect(pressed).toEqual(['config', 'set:screens.show.s0=on', 'roster:chat:c1', 'roster:delete:c1,c2', 'mic', 'pull:agent']);
     menu.dispose();
   });
 

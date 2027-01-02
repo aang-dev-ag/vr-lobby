@@ -1,5 +1,5 @@
-/** One instance: whether its persona has changed since, and what it remembers. */
-import { Button, Card, Item, Text, Toggle, Window, type UiContent, type UiElement } from '../../ui/elements.ts';
+/** One instance: quick actions, refresh dialog trigger, rename, and what it remembers. */
+import { Button, Card, Item, Text, Window, type UiContent, type UiElement } from '../../ui/elements.ts';
 import type { Persona } from '../messages.ts';
 import { deleteConfirm, field, side, type PanelActions, type PanelModel, type Screen } from './model.ts';
 
@@ -8,20 +8,32 @@ export function instance(m: PanelModel, a: PanelActions, p: Persona, at: Extract
   const away = run ? undefined : m.putAway?.find((x) => x.instance === at.convo);
   const name = run?.name ?? away?.name;
   if (name === undefined) return null;
+  const outdated = run ? run.rev !== p.rev : (away?.persona.rev ?? p.rev) !== p.rev;
   const out: UiElement[] = m.notice === '' ? [] : [Text(m.notice, 'warn')];
-  const back = (): void => a.open({ at: 'edit', id: p.id, tab: 'room' });
+  const back = (): void => a.open({ at: 'edit', id: p.id, tab: 'instances' });
   if (away?.why) out.push(Text(away.why, 'warn'));
   if (m.putAway !== null) out.push(field(m, a, 'instance_name', 'Name', name));
-  if (run && run.rev !== p.rev && m.putAway !== null) {
-    const bring = (part: Partial<typeof at.bring>): void => a.open({ ...at, bring: { ...at.bring, ...part } });
-    out.push(Card(`${p.name} has changed since this one was made`, [
-      Text('A new one takes its name and spot. This one is put away, so you can bring it back.', 'muted'),
-      Toggle('Keep its memory', at.bring.memory, (memory) => bring({ memory })),
-      Toggle('Keep what was said', at.bring.history, (history) => bring({ history })),
-      Button(`Update to today’s ${p.name}`, () => {
-        a.start(p, { refresh: at.convo, bring: at.bring });
-        back();
-      }, 'primary'),
+  const quick: UiElement[] = [];
+  if (run) {
+    quick.push(Button('Chat', () => a.openChat(at.convo), 'primary'));
+    quick.push(Button('Call here', () => a.callHere(at.convo)));
+  }
+  if (m.putAway !== null) {
+    quick.push(Button('Refresh…', () => a.openRefresh(p.id, at.convo), outdated ? 'primary' : 'normal'));
+  }
+  if (quick.length > 0) {
+    out.push(Card(outdated ? `${p.name} has changed since this one was made` : 'Instance actions', [
+      Text(outdated ? 'Refresh replaces this instance with the latest persona settings. The old one is kept put away.' : 'Chat with it, call it over, or start a fresh copy with current settings.', outdated ? 'warn' : 'muted'),
+      {
+        type: 'Flex',
+        direction: 'row',
+        gap: 12,
+        padding: 0,
+        justify: 'start',
+        align: 'stretch',
+        wrap: true,
+        children: quick.map((b) => ({ ...b, sizing: { width: 190, grow: 1 } })),
+      },
     ]));
   }
   const memory = m.memories?.find((x) => x.instance === at.convo);

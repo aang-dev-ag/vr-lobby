@@ -241,3 +241,9 @@ thinking overlaps the speech; the next speaker waits for silence in `persona_lis
 `roomVoices.voiceOf`. The page on which a conversation began shows its panel to both; the other page only has it in its
 menus. A page that draws nothing moves nobody, so the walk is waited for 13 s at most. `visit.ts` and the panels are
 loaded on demand: the entry chunk is near its 200 KiB.
+
+Speech with a pause in it arrives as two requests ("go to Carl and compliment him", 3 s later "initiate a conversation
+with him"). While a request waited for the turn to end, a real persona held its conversation twice (2027-01-02), so a
+player's words stop the turn now. What `claude-agent-acp` 0.120.1 sends its model after `session/cancel`, seen with a
+pretend model: the stopped request, what it had written, "[Request interrupted by user]" and the new request, also when
+it is stopped before the first model call. The owner wants causes fixed, and no check that refuses a repeat.

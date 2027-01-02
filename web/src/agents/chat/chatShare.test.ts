@@ -10,10 +10,17 @@ const answer = (text: string): ChatMessage => ({ id: ++serial, at_ms: 0, from: '
 
 describe('a conversation window shown to the other player', () => {
   it('is told in names they can read, without what was the owner\'s business', () => {
-    const chat = [said('make a ball', { taken_by: agent }), answer('Done.'), said('auto mode on', { host: 'permissions: auto mode asked for' }), said('lost', { undelivered: true })];
+    const chat = [
+      said('make a ball', { taken_by: agent }),
+      said('from friend', { speaker: 'Bob', speaker_side: 'friend' }),
+      answer('Done.'),
+      said('auto mode on', { host: 'permissions: auto mode asked for' }),
+      said('lost', { undelivered: true }),
+    ];
     expect(sharedLines(chat, 'Abe')).toEqual([
-      { agent: false, who: 'Abe', text: 'make a ball', id: chat[0].id },
-      { agent: true, who: 'Claude Code', text: 'Done.', id: chat[1].id },
+      { agent: false, who: 'Abe', text: 'make a ball', id: chat[0].id, at_ms: 0, speaker: 'owner' },
+      { agent: false, who: 'Bob', text: 'from friend', id: chat[1].id, at_ms: 0, speaker: 'friend' },
+      { agent: true, who: 'Claude Code', text: 'Done.', id: chat[2].id, at_ms: 0, speaker: 'agent' },
     ]);
     expect(sharedLines([said('hi')], '')[0].who).toBe('Player');
   });
@@ -41,29 +48,45 @@ describe('a conversation window shown to the other player', () => {
     sender.tick(0, [], 0, 'Abe', send);
     expect(sent).toEqual([]);
     sender.tick(0, [w], 0, 'Abe', send);
-    expect(sent).toEqual([{ type: 'chat_window', peer_id: 0, key: 'c2', open: true, title: 'Red ball', pos: [0, 1.4, -1], yaw: 0, size: [27, 14], up: 0, lines: [{ agent: false, who: 'Abe', text: 'hello', id: chat[0].id }] }]);
+    expect(sent).toEqual([{
+      type: 'chat_window',
+      peer_id: 0,
+      key: 'c2',
+      open: true,
+      title: 'Red ball',
+      pos: [0, 1.4, -1],
+      yaw: 0,
+      size: [27, 14],
+      shared_scroll: false,
+      lines: [{ agent: false, who: 'Abe', text: 'hello', id: chat[0].id, at_ms: 0, speaker: 'owner' }],
+    }]);
     // Nothing new, nothing sent; moved, but not more often than ten times a second, and without its lines.
     sender.tick(16, [w], 0, 'Abe', send);
     sender.tick(32, [{ ...w, pos: [0.5, 1.4, -1] }], 0, 'Abe', send);
     expect(sent).toHaveLength(1);
     sender.tick(120, [{ ...w, pos: [0.5, 1.4, -1], yaw: 0.3 }], 0, 'Abe', send);
-    expect(sent[1]).toEqual({ type: 'chat_window', peer_id: 0, key: 'c2', open: true, title: 'Red ball', pos: [0.5, 1.4, -1], yaw: 0.3, size: [27, 14], up: 0 });
-    // Made larger, and scrolled: told like a move, without the lines.
+    expect(sent[1]).toEqual({ type: 'chat_window', peer_id: 0, key: 'c2', open: true, title: 'Red ball', pos: [0.5, 1.4, -1], yaw: 0.3, size: [27, 14], shared_scroll: false });
+    // Made larger, and scrolled while sharedScroll is off: size sent, `up` omitted.
     sender.tick(121, [{ ...w, pos: [0.5, 1.4, -1], yaw: 0.3, size: [40, 20], up: 3.456 }], 0, 'Abe', send);
     expect(sent).toHaveLength(2);
     sender.tick(230, [{ ...w, pos: [0.5, 1.4, -1], yaw: 0.3, size: [40, 20], up: 3.456 }], 0, 'Abe', send);
-    expect(sent.pop()).toMatchObject({ size: [40, 20], up: 3.46 });
+    const resized = sent.pop();
+    expect(resized).toMatchObject({ size: [40, 20], shared_scroll: false });
+    expect(resized && 'up' in resized).toBe(false);
     expect(sent).toHaveLength(2);
+    // Turning sharedScroll on sends `shared_scroll: true` and `up`.
+    sender.tick(340, [{ ...w, pos: [0.5, 1.4, -1], yaw: 0.3, size: [40, 20], up: 3.456, sharedScroll: true }], 0, 'Abe', send);
+    expect(sent.pop()).toMatchObject({ size: [40, 20], shared_scroll: true, up: 3.46 });
     // Something was said: at once, with the lines.
-    sender.tick(130, [{ ...w, pos: [0.5, 1.4, -1], yaw: 0.3, chat: [...chat, answer('Hi.')] }], 0, 'Abe', send);
+    sender.tick(350, [{ ...w, pos: [0.5, 1.4, -1], yaw: 0.3, chat: [...chat, answer('Hi.')] }], 0, 'Abe', send);
     expect(sent[2]).toMatchObject({ lines: [{ who: 'Abe' }, { who: 'Claude Code', text: 'Hi.' }] });
     // No longer shared, or put away.
-    sender.tick(140, [], 0, 'Abe', send);
+    sender.tick(360, [], 0, 'Abe', send);
     expect(sent[3]).toEqual({ type: 'chat_window', peer_id: 0, key: 'c2', open: false });
     // To a player who is new everything is told again.
-    sender.tick(150, [w], 0, 'Abe', send);
+    sender.tick(370, [w], 0, 'Abe', send);
     sender.reset();
-    sender.tick(160, [w], 0, 'Abe', send);
+    sender.tick(380, [w], 0, 'Abe', send);
     expect(sent.slice(4).map((m) => 'lines' in m && m.lines !== undefined)).toEqual([true, true]);
   });
 
@@ -75,7 +98,7 @@ describe('a conversation window shown to the other player', () => {
       if (m.type === 'chat_window' && m.open) sent.push(m);
     };
     const chat = Array.from({ length: 130 }, (_, i) => said(`line ${i}`));
-    const at = (i: number): SharedWindow => ({ key: 'c1', title: 'Long', pos: [0, 1, 0], yaw: 0, chat, size: [27, 14], up: 0, topId: chat[i].id });
+    const at = (i: number, sharedScroll = true): SharedWindow => ({ key: 'c1', title: 'Long', pos: [0, 1, 0], yaw: 0, chat, size: [27, 14], up: 0, topId: chat[i].id, sharedScroll });
     let had: ReturnType<typeof sharedLines> = [];
     const read = (): void => {
       for (const m of sent.splice(0)) if (m.lines) had = mergeLines(had, m.lines, m.older === true);
@@ -84,21 +107,27 @@ describe('a conversation window shown to the other player', () => {
     expect(sent[0].older).toBeUndefined();
     read();
     expect(had.map((l) => l.text)).toEqual(chat.slice(-CHAT_WINDOW_MAX_LINES).map((m) => m.text));
-    // Near the end nothing more is needed; nearer than 20 lines to the oldest they have, the 40 before it follow.
+    // With sharedScroll off, scrolling the owner's window does not push older lines on its own.
+    sender.tick(150, [at(105, false)], 0, 'A', send);
+    sent.length = 0;
+    // With sharedScroll on, nearer than 20 lines to the oldest they have, the 40 before it follow.
     sender.tick(200, [at(115)], 0, 'A', send);
-    expect(sent).toEqual([]);
+    expect(sent.filter((m) => m.older)).toEqual([]);
+    sent.length = 0;
     sender.tick(400, [at(105)], 0, 'A', send);
     expect(sent).toHaveLength(1);
     expect(sent[0].older).toBe(true);
     expect(sent[0].lines!.map((l) => l.text)).toEqual(chat.slice(50, 90).map((m) => m.text));
     read();
-    // Not twice, and not more often than it is told of moves; then on to the beginning, and no further.
-    sender.tick(410, [at(60)], 0, 'A', send);
-    expect(sent).toEqual([]);
-    sender.tick(600, [at(60)], 0, 'A', send);
-    sender.tick(800, [at(0)], 0, 'A', send);
-    sender.tick(1000, [at(0)], 0, 'A', send);
-    expect(sent.map((m) => m.lines?.length)).toEqual([40, 10]);
+    // Explicit independent-scroll fetch serves lines strictly older than `beforeId`.
+    sender.sendOlder(at(125, false), had[0].id!, 0, 'A', send);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].older).toBe(true);
+    expect(sent[0].lines!.map((l) => l.text)).toEqual(chat.slice(10, 50).map((m) => m.text));
+    read();
+    sender.sendOlder(at(125, false), had[0].id!, 0, 'A', send);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].lines!.map((l) => l.text)).toEqual(chat.slice(0, 10).map((m) => m.text));
     read();
     expect(had.map((l) => l.text)).toEqual(chat.map((m) => m.text));
     // Something new is said: the newest again, and what the reader had from further back stays.

@@ -75,4 +75,29 @@ describe('transcript', () => {
     expect(onLink).toHaveBeenNthCalledWith(1, 'https://example.org/', 'site');
     expect(onLink).toHaveBeenNthCalledWith(2, 'https://example.org/bare', 'https://example.org/bare');
   });
+
+  it('renders thought cards, log rails with badges, dividers, friend tone, and timestamps', () => {
+    const layout = layoutElements(
+      [
+        Transcript([
+          { kind: 'who', text: 'Bob', tone: 'friend', at: '12:34' },
+          { kind: 'thought', text: 'Working out the plan.', at: '12:34' },
+          { kind: 'log', text: '✓ Read main.ts', tone: 'good', badge: 'ok' },
+          { kind: 'log', text: '✕ Build failed', tone: 'warn', badge: 'err' },
+          { kind: 'divider', text: 'Refreshed · earlier messages above' },
+        ]),
+      ],
+      W,
+      roughMeasure,
+    );
+    const texts = layout.ops.filter((op): op is TextOp => op.op === 'text');
+    const boxes = layout.ops.filter((op) => op.op === 'box');
+    expect(texts.some((t) => t.text === 'Bob' && t.color === PALETTE.friend)).toBe(true);
+    expect(texts.some((t) => t.text === ' · 12:34')).toBe(true);
+    expect(texts.some((t) => t.text === 'Thought · 12:34')).toBe(true);
+    expect(texts.some((t) => t.text === 'ok' && t.mono)).toBe(true);
+    expect(texts.some((t) => t.text === 'err' && t.mono)).toBe(true);
+    expect(texts.some((t) => t.text === 'Refreshed · earlier messages above')).toBe(true);
+    expect(boxes.length).toBeGreaterThanOrEqual(6);
+  });
 });

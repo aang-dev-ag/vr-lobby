@@ -10,7 +10,7 @@ export function theirs(m: PanelModel, a: PanelActions, p: Persona, at: Extract<S
   if (!one || !m.friend) return null;
   const whose = m.friend.name;
   const chat = m.theirChat?.convo === at.convo ? m.theirChat : null;
-  const back = (): void => a.open({ at: 'edit', id: p.id, tab: 'room' });
+  const back = (): void => a.open({ at: 'edit', id: p.id, tab: 'instances' });
   const out: UiElement[] = m.notice === '' ? [] : [Text(m.notice, 'warn')];
   if (chat === null) out.push(Text('Asking for what was said…', 'muted'));
   else if (chat.lines.length === 0) out.push(Text('Nothing has been said yet.', 'muted'));

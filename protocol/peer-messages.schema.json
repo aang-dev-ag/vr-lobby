@@ -83,6 +83,12 @@
           "$ref": "#/$defs/ControlChatScroll"
         },
         {
+          "$ref": "#/$defs/ControlChatTrace"
+        },
+        {
+          "$ref": "#/$defs/ControlChatOlder"
+        },
+        {
           "$ref": "#/$defs/ControlPersona"
         },
         {
@@ -243,6 +249,9 @@
           "type": "boolean"
         },
         "files": {
+          "type": "boolean"
+        },
+        "chat_trace": {
           "type": "boolean"
         }
       },
@@ -1168,6 +1177,24 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 9007199254740991
+                  },
+                  "at_ms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "speaker": {
+                    "type": "string",
+                    "enum": [
+                      "owner",
+                      "friend",
+                      "agent",
+                      "rules",
+                      "event"
+                    ]
+                  },
+                  "past": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -1202,6 +1229,13 @@
               "type": "number",
               "minimum": 0,
               "maximum": 100000
+            },
+            "status": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "shared_scroll": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -1277,6 +1311,109 @@
         "owner",
         "key",
         "up"
+      ]
+    },
+    "ControlChatTrace": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "chat_trace"
+        },
+        "peer_id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^(c\\d{1,9})?$"
+        },
+        "reset": {
+          "type": "boolean"
+        },
+        "pieces": {
+          "maxItems": 40,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "seq": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "at_ms": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thought",
+                  "tool",
+                  "note",
+                  "error"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "append": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "seq",
+              "at_ms",
+              "kind",
+              "text"
+            ]
+          }
+        }
+      },
+      "required": [
+        "type",
+        "peer_id",
+        "key",
+        "pieces"
+      ]
+    },
+    "ControlChatOlder": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "chat_older"
+        },
+        "peer_id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "owner": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^(c\\d{1,9})?$"
+        },
+        "before": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "type",
+        "peer_id",
+        "owner",
+        "key",
+        "before"
       ]
     },
     "ControlPersona": {

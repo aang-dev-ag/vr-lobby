@@ -191,7 +191,7 @@ async function screenSound(lab, report) {
   const page = await lab.open(context);
   const seen = await page.evaluate(async () => {
     const P = window.__player;
-    const MENU = ['Share sound', 'Pick a window or tab…'];
+    const MENU = ['Share sound', 'Tilt ▲'];
     document.getElementById('btn-share').click();
     let middle = null;
     for (let i = 0; i < 90 && !middle; i++) {
@@ -221,7 +221,7 @@ async function screenSound(lab, report) {
     window.__pick = 'nothing';
     const off = await press('Share sound');
     window.__pick = 'sound';
-    const on = await press('Pick a window or tab…');
+    const on = await press('Share sound');
     const stopped = await press('Share sound');
     return { menu, off, on, stopped, picks: window.__picks };
   });

@@ -4,7 +4,7 @@ import { CHANGES, LOOKS, TAKES_AWAY, flag, id, list, object, text } from './sche
 import type { RoomTool } from './schema.ts';
 
 const script = { ...text('JavaScript'), maxLength: MAX_SCRIPT_CHARS };
-const path = text('A file with the script on your player\'s computer, where the lobby may read files');
+const path = text('On your player\'s computer');
 const vars = object(undefined, undefined, 'First values, such as {"score":0}');
 
 export const RULES_TOOLS: readonly RoomTool[] = [
@@ -55,7 +55,7 @@ export const RULES_TOOLS: readonly RoomTool[] = [
   {
     name: 'behavior_save',
     title: 'Keep a script by name',
-    description: 'Keeps a script that worked, for every agent of both players. Take what may differ (which puppet, how fast) from world.vars. Give script or path. Yours is used before any other of that name.',
+    description: 'Keeps a script that worked, for every agent of both players. Take what may differ (which puppet, how fast) from world.vars. Give script or path. Yours goes before others of that name.',
     annotations: CHANGES,
     inputSchema: object({ name: id(), about: { ...text('One line: what it does and what each variable means'), maxLength: MAX_ABOUT_CHARS }, script, path, vars }, ['name', 'about']),
     run: { builtin: 'behavior_save' },

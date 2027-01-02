@@ -5,7 +5,7 @@
 import type { Photo } from '../../photos/channel.ts';
 import type { Delivered } from '../../photos/ops.ts';
 import { playerName, type PlayerSide } from '../../ui/guest.ts';
-import type { MinimalAcpHost } from './acp/slots.ts';
+import type { MinimalAcpHost } from './acp/hostContract.ts';
 import type { PictureStore } from './mcp/pictures.ts';
 import type { Caller } from './mcp/sessions.ts';
 import type { PageOpsRunner } from './pageOps.ts';

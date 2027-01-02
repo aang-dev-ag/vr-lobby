@@ -162,6 +162,7 @@ export class WebRTCPeer {
   /** For shared files (fileShare/), which bind it themselves; made once the friend's page says it takes them. */
   filesDc: RTCDataChannel | null = null;
   private friendTakesFiles = false;
+  private friendTakesChatTrace = false;
   private voiceSender: RTCRtpSender | null = null;
   private pendingIce: RTCIceCandidateInit[] = [];
   private remoteDescSet = false;
@@ -647,7 +648,9 @@ export class WebRTCPeer {
             const hears = this.screens.setFriendHears(parsed.screen_sound === true);
             const files = parsed.files === true && !this.friendTakesFiles;
             if (files) this.friendTakesFiles = true;
-            if (version || hears || files) this.sendPeerInfo();
+            const chatTrace = parsed.chat_trace === true && !this.friendTakesChatTrace;
+            if (chatTrace) this.friendTakesChatTrace = true;
+            if (version || hears || files || chatTrace) this.sendPeerInfo();
             // Not before: a build without files would drop the channel, and be without one after its live update.
             if (parsed.files && this.role === 'host' && /^clos|^$/.test(this.filesDc?.readyState ?? '')) this.filesDc = this.pc?.createDataChannel('files') ?? null;
           }
@@ -670,6 +673,7 @@ export class WebRTCPeer {
       version: PROTOCOL_VERSION,
       screen_sound: true,
       files: true,
+      chat_trace: true,
     });
   }
 

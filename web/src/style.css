@@ -595,6 +595,58 @@ button.danger {
   color: #5eead4;
 }
 
+.ai-chat-line.from-friend .who {
+  color: #d6c8ff;
+}
+
+.ai-chat-line.is-thought {
+  border-left: 3px solid #c4b5fd;
+  background: rgba(196, 181, 253, 0.1);
+  border-radius: 0 6px 6px 0;
+  padding: 4px 8px;
+  font-style: italic;
+}
+
+.ai-chat-line.is-thought .who {
+  color: #c4b5fd;
+  font-style: normal;
+  font-size: 11px;
+}
+
+.ai-chat-line.is-log {
+  border-left: 3px solid #64748b;
+  background: rgba(30, 41, 59, 0.72);
+  border-radius: 0 6px 6px 0;
+  padding: 3px 8px;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+.ai-chat-line.is-log.ok {
+  border-left-color: #34d399;
+}
+
+.ai-chat-line.is-log.run {
+  border-left-color: #7dd3fc;
+}
+
+.ai-chat-line.is-log.warn {
+  border-left-color: #fbbf24;
+  background: rgba(251, 191, 36, 0.1);
+}
+
+.ai-chat-filters {
+  gap: 12px;
+  font-size: 12px;
+}
+
+.ai-chat-filters label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
 .ai-chat-line .meta {
   font-size: 12px;
   opacity: 0.7;
