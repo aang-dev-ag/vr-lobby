@@ -7,10 +7,10 @@
 import { isValidVoiceName } from '../audio/wavEncode.ts';
 import type { ListenStream } from '../audio/listenStream.ts';
 import type { VoiceTemplateAccess, VoiceTemplateSaved, VoiceTemplateTarget } from '../world/voices/templateLink.ts';
-import { ttsSources } from './bridgeConfigView.ts';
-import type { MinimalBridgePrefs, MinimalTransport } from './contracts.ts';
-import { fromBase64, toBase64 } from './speech/bytes.ts';
-import { checkedSound } from './speech/ttsClient.ts';
+import { ttsSources } from './sources.ts';
+import type { MinimalBridgePrefs, MinimalTransport } from '../minimalBridge/contracts.ts';
+import { fromBase64, toBase64 } from '../minimalBridge/bytes.ts';
+import { checkedSound } from './ttsClient.ts';
 
 const PROBE_TIMEOUT_MS = 3_000;
 const UPLOAD_TIMEOUT_MS = 30_000;

@@ -2,7 +2,7 @@
 
 The running FluidVoice app (1.6.16) can transcribe for the lobby with the model it already has loaded.
 `POST http://127.0.0.1:47733/v1/audio/transcriptions` (multipart `file`, answers `{"text": …}`) matches the
-page's `openai-batch` STT backend (`web/src/minimalBridge/speech/sttBackends.ts`), reached through an `http` endpoint of the bridge.
+page's `openai-batch` STT backend (`web/src/speech/sttBackends.ts`), reached through an `http` endpoint of the bridge.
 On a Mac with Cohere v2: 9.6 s of speech in 0.3 s.
 
 - Off by default and no switch found in the app's source: `defaults write com.FluidApp.app LocalAPIEnabled -bool true`,

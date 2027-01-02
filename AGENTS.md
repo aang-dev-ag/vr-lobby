@@ -10,7 +10,7 @@ the code and git history do not show.
 - **The only bridge is the Minimal Bridge (`minimal-bridge/`, protocol `minimal/v1`, [docs/MINIMAL-BRIDGE-PLAN.md](docs/MINIMAL-BRIDGE-PLAN.md)).** The earlier bridges (the JavaScript/Node one in `tools/lobby-bridge/` and the Rust `bridge/`, `vr-lobby-bridge`, protocol v2, with its shared pack and extensions) and the page's client for them **are removed (2026-12-30)**. Do **not** reference, rely on, or recreate them.
   - **Bridge sole responsibility:** Forward only operations impossible inside a web browser (authenticated loopback/TLS link & OS secret injection, allowlisted executable spawning, transparent inbound `/mcp` JSON-RPC forwarding, allowlisted `http`/`ws`/`tcp` forwarding, Moonlight sidecar + `str0m` WebRTC/input forwarding, and opt-in raw `web_fetch` / `open_url` / scoped `file_read`).
   - **Bridge config sole scope:** Declare only enabled features and the URLs, protocols, or executables backing them (plus minimal host security boundaries). How an agent is set up (variables, private folders, permission rules) is the page's (`web/src/minimalBridge/acp/launch.ts`, `page_env`). Never add UI labels, runtime model/voice/language/resolution preferences, or remote config mutation.
-  - **Product logic lives in `web/src/minimalBridge/`:** UI state, prompts, tool schemas, persistence, audio DSP, and settings.
+  - **Product logic lives in the page:** speech and audio DSP in `web/src/speech/`; UI state, prompts, tool schemas, persistence and settings in `web/src/minimalBridge/`, which is being divided into one folder per subject.
   - **Claude Desktop handoff is permanently eliminated:** Do not extend, wire new features into, or rely on Claude Desktop handoff.
 - **The native Steam Frame VR client (`frame/`) is removed (2026-12-30).** What is kept for the Steam Frame is the Frame Communicator (`communicator/`), a voice client and panel. The Rust crates it shares with the Minimal Bridge and its tray are in `crates/` (`proto`, `net`, `voice`, `updater`).
 
@@ -32,7 +32,7 @@ non-negotiable ([docs/MINIMAL-BRIDGE-PLAN.md](docs/MINIMAL-BRIDGE-PLAN.md)):
 validation/runtime/timers, ACP orchestration/prompts/permissions/modes/catalogs, Claude Desktop handoff, OpenCode
 isolation hacks, Persona logic/approvals, room tool schemas (`tools.json`), chat/behavior/picture stores,
 HTML-to-Markdown conversion, STT/TTS DSP or sentence splitting, two-role `endpoint`/`yamux`/mDNS clustering, tray
-GUIs, self-updaters, or OS service installers. All of that belongs in `web/src/minimalBridge/` (or is eliminated).
+GUIs, self-updaters, or OS service installers. All of that belongs in the page, `web/src/` (or is eliminated).
 The one exception to where it goes: the tray icon, with restart and a manual update, is a program of its own,
 [`minimal-bridge-tray/`](minimal-bridge-tray/) (user's decision, 2026-12-30). It runs the bridge as a child; keep it
 at that, and none of it in the bridge.

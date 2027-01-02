@@ -75,12 +75,23 @@ module.exports = {
       to: { path: '^src/(?:world|games|agentUi|net|audio|screen|live)/|^src/main\\.ts$' },
     },
     {
-      name: 'core-free-of-minimal-bridge',
+      name: 'core-free-of-agent-code',
       severity: 'error',
       comment:
-        'src/minimalBridge/ is loaded on demand (docs/MINIMAL-BRIDGE-PLAN.md): scene/, xr/, ui/, net/ and protocol/ never import it.',
+        'src/minimalBridge/ and src/speech/ are loaded on demand (docs/MINIMAL-BRIDGE-PLAN.md): scene/, xr/, ui/, net/ and protocol/ never import them.',
       from: { path: '^src/(?:scene|xr|ui|net|protocol)/' },
-      to: { path: '^src/minimalBridge/' },
+      to: { path: '^src/(?:minimalBridge|speech)/' },
+    },
+    {
+      name: 'speech-knows-no-agents',
+      severity: 'error',
+      comment:
+        "src/speech/ turns sound into text and text into sound, for whoever asks. Of the bridge it knows the link's types and bytes, and nothing of agents, personas, tools or panels.",
+      from: { path: '^src/speech/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
+      to: {
+        path: '^src/(?:minimalBridge|persona|agentUi|scene|xr|net|live|games)/|^src/main\\.ts$',
+        pathNot: '^src/minimalBridge/(?:contracts|wire|bytes)\\.ts$',
+      },
     },
   ],
   options: {

@@ -403,7 +403,7 @@ written down, and the text becomes a request like a typed one, marked `spoken: t
 - **Transcription is pluggable, and nothing is built in.** The bridge's configuration names a program on this
   computer (`[[features.executables]]`) or a server (`[[features.endpoints]]`) that speaks one of a few common
   protocols, and the player picks one under **Bridge ▸ Configure**; the page does the rest
-  (`web/src/minimalBridge/speech/`). A model
+  (`web/src/speech/`). A model
   in the page would have cost every visitor a large download, and a fixed service would have sent voices to a third
   party by default. Without one the page says that speech is not set up.
 - **Audio stays on the PC** with a program or a server there, as long as it does not send it on.

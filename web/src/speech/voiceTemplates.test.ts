@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { MinimalTransport, RequestBody } from './contracts.ts';
-import { fromBase64, toBase64 } from './speech/bytes.ts';
-import { defaultPrefs } from './storage.ts';
+import type { MinimalTransport, RequestBody } from '../minimalBridge/contracts.ts';
+import { fromBase64, toBase64 } from '../minimalBridge/bytes.ts';
+import { defaultPrefs } from '../minimalBridge/storage.ts';
 import { createVoiceTemplates } from './voiceTemplates.ts';
-import type { Manifest } from './wire.ts';
+import type { Manifest } from '../minimalBridge/wire.ts';
 
 const encoder = new TextEncoder();
 const jsonB64 = (obj: unknown): string => toBase64(encoder.encode(JSON.stringify(obj)));

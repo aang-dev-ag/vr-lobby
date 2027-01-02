@@ -22,7 +22,7 @@ import type { McpToolDefinition, McpToolResult, MinimalStorage, PersonaCallbacks
 import { COMEBACK_WAIT_MS } from './acp/comeback.ts';
 import type { MemoryStore } from './mcp/memory.ts';
 import { createMoveGate, type MoveGate } from './moveGate.ts';
-import { MAX_SPOKEN_CHARS, utf16Prefix } from './speech/spokenText.ts';
+import { MAX_SPOKEN_CHARS, utf16Prefix } from '../speech/spokenText.ts';
 import type { PlayerSide } from '../ui/guest.ts';
 
 /** The person key of the owner themself, in an approval. */

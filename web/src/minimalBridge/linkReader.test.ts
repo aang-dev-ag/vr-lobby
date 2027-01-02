@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createLinkReaderHost, imageDataUri, sniffImage, splitLineSuffix, type ReadWorker } from './linkReader.ts';
 import { htmlToMarkdown, read, renderFile, type ReadRequest } from './linkWorker.ts';
-import { toBase64 } from './speech/bytes.ts';
-import { fakeTransport } from './speech/fakeTransport.testhelper.ts';
+import { toBase64 } from './bytes.ts';
+import { fakeTransport } from './fakeTransport.testhelper.ts';
 
 const b64 = (text: string): string => toBase64(new TextEncoder().encode(text));
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 1]);

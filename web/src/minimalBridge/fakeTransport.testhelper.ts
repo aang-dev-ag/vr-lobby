@@ -1,6 +1,6 @@
 /** A `MinimalTransport` that answers from the test. */
-import type { MinimalBridgePrefs, MinimalStream, MinimalTransport } from '../contracts.ts';
-import type { BridgeFrame, Manifest } from '../wire.ts';
+import type { MinimalBridgePrefs, MinimalStream, MinimalTransport } from './contracts.ts';
+import type { BridgeFrame, Manifest } from './wire.ts';
 
 export const MANIFEST: Manifest = {
   executables: [{ id: 'cli', kind: 'oneshot-file' }],

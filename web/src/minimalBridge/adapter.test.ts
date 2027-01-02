@@ -1,4 +1,4 @@
-import { NO_VOICE } from './speech/ttsClient.ts';
+import { NO_VOICE } from '../speech/ttsClient.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ASSISTANT_ID } from '../persona/instances.ts';
 import { ASSISTANT_GREETING, assistantPersona } from './assistant/template.ts';

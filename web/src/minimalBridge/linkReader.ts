@@ -5,8 +5,8 @@
 import type { LinkFetchResult } from '../world/agentLink.ts';
 import type { LinkReaderHost, MinimalTransport } from './contracts.ts';
 import { read, type LineRange, type ReadRequest, type ReadResult } from './linkWorker.ts';
-import { base64Length, fromBase64 } from './speech/bytes.ts';
-import { utf16Prefix } from './speech/spokenText.ts';
+import { base64Length, fromBase64 } from './bytes.ts';
+import { utf16Prefix } from '../speech/spokenText.ts';
 
 const LINK_FETCH_TIMEOUT_MS = 20_000;
 const MAX_URL_CHARS = 4096;

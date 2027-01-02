@@ -2,7 +2,7 @@
  * The sound work of speech, off the render thread: resampling to 24 kHz, WAV and base64, and the
  * search for a pause to cut at. The helpers are pure; in a worker, `onmessage` serves `DspRequest`s.
  */
-import { concatBytes, toBase64, wrapWav } from './bytes.ts';
+import { concatBytes, toBase64, wrapWav } from '../minimalBridge/bytes.ts';
 
 export const INPUT_RATE = 16_000;
 export const REALTIME_RATE = 24_000;

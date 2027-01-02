@@ -12,7 +12,7 @@ import { RULES_MAX_SOURCE_BYTES } from '../../world/rules/types.ts';
 import { WORLD_ID_PATTERN, WorldError } from '../../world/types.ts';
 import { checkBehavior } from '../mcp/behaviors.ts';
 import { isObject } from '../mcp/text.ts';
-import { fromBase64 } from '../speech/bytes.ts';
+import { fromBase64 } from '../bytes.ts';
 
 export const GAME_FILE = 'game.json';
 export const MAX_GAME_FILE_BYTES = 65_536;

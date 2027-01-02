@@ -2,12 +2,12 @@
  * Which voice each agent speaks in: the one it chose for itself (`voice_set`), else its persona's, else
  * the player's usual one. A choice is the agent's alone, changes no persona and lasts as long as the page.
  */
-import type { AgentRef } from '../../world/agentChat.ts';
-import type { MinimalBridgePrefs, SpeechCallbacks, SpeechHost } from '../contracts.ts';
-import type { OfferCatalog } from '../offerCatalog.ts';
-import { offerId } from '../personaStage.ts';
-import type { MinimalPersonaHost } from '../personas.ts';
-import { spokenText } from './spokenText.ts';
+import type { AgentRef } from '../world/agentChat.ts';
+import type { MinimalBridgePrefs, SpeechCallbacks, SpeechHost } from './contracts.ts';
+import type { OfferCatalog } from './offerCatalog.ts';
+import { offerId } from './personaStage.ts';
+import type { MinimalPersonaHost } from './personas.ts';
+import { spokenText } from '../speech/spokenText.ts';
 
 export interface AgentVoicesOptions {
   speech: Pick<SpeechHost, 'speak' | 'stopSpeaking'>;

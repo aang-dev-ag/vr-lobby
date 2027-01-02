@@ -4,7 +4,7 @@
  */
 import type { MinimalAcpHost } from './acp/slots.ts';
 import type { AgentUiPanels } from './agentUi/runtime.ts';
-import { readVoiceCommand, type VoiceCommand } from './voiceCommands.ts';
+import { readVoiceCommand, type VoiceCommand } from '../speech/voiceCommands.ts';
 
 export interface LobbyCommandsOptions {
   acp: MinimalAcpHost;
