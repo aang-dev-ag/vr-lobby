@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { AgentPanel } from '../agentUi/agentPanel.ts';
-import { ChatWindows, loadChatWindows, type ChatWindowView } from '../world/chatWindow.ts';
+import { ChatWindows, loadChatWindows, type ChatWindowView } from '../agents/chat/chatWindow.ts';
 import { createRoomUiImpl } from '../world/roomUiImpl.ts';
 import type { RoomUiImpl } from '../world/roomUiTypes.ts';
 import { createWorldStore } from '../world/worldStore.ts';

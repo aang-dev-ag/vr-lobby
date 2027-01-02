@@ -49,7 +49,7 @@ What follows from it (Minimal Bridge code):
 - **Name has no owner.** A persona's conversation takes the persona's name, but a later `title` from its agent replaces
   it ([slots.ts](../web/src/agents/host/acp/slots.ts), `case 'title'`), which renames the body. Not reproduced.
 - **A persona does not stay itself.** Its conversation is not saved, and a body's place is remembered by conversation
-  id ([agentBodies.ts](../web/src/world/agentBodies.ts), `home`), so each start is a stranger in a new spot. The legacy
+  id ([agentBodies.ts](../web/src/agents/body/agentBodies.ts), `home`), so each start is a stranger in a new spot. The legacy
   bridge kept both, and gave each persona a workspace; here all share the program's folder.
 - **A persona can pick very little:** only the model you already use for your current agent, the one voice you set
   up, and no MCP tools ([personaStage.ts](../web/src/persona/host/personaStage.ts)).
@@ -132,7 +132,7 @@ A persona's voice borrowed from the friend cannot be swapped there, so the choic
 
 The Voices window (2026-12-29, [EMBODIED-AGENTS.md §5](EMBODIED-AGENTS.md)) chose a voice per agent body with the
 legacy bridge. Here it says that a voice is a persona's. Its parts are the page's
-([`voices/`](../web/src/world/voices/voicePicker.ts)): the list by accent and gender, the samples from the puppet
+([`voices/`](../web/src/agents/voices/voicePicker.ts)): the list by accent and gender, the samples from the puppet
 and the kept choices ask only a `VoiceLink` of the bridge's link, so a persona's or an instance's voice can be
 chosen and sampled with them once the adapter gives one.
 
@@ -159,7 +159,7 @@ Puppets are not world objects: `world_update` does not reach them. So this sits 
 `world.puppet`, not on the tools that change the room.
 
 As built: the question is [moveGate.ts](../web/src/agents/host/moveGate.ts), whose body a puppet is
-[agentBodies.ts](../web/src/world/agentBodies.ts). A tool call waits for the answer. A script cannot: its move fails
+[agentBodies.ts](../web/src/agents/body/agentBodies.ts). A tool call waits for the answer. A script cannot: its move fails
 while the question stands, and one that goes on trying gets through on a yes. After a no it is not asked again for a
 minute. The question keeps agents out of each other's way: a player moves any of their page's bodies, and so does a copy of the friend's shared script.
 

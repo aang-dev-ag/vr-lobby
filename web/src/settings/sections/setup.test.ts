@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentLink } from '../../world/agentLink.ts';
+import type { AgentLink } from '../../agents/agentLink.ts';
 import { configContent, configKey, type ConfigActions, type ConfigModel } from '../configContent.ts';
 import { setupSettings } from './setup.ts';
 

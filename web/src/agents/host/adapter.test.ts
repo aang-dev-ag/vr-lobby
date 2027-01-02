@@ -2,7 +2,7 @@ import { NO_VOICE } from '../../speech/ttsClient.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ASSISTANT_ID } from '../../persona/instances.ts';
 import { ASSISTANT_GREETING, assistantPersona } from '../../persona/host/assistant/template.ts';
-import type { AgentLink, AgentLinkOptions, AgentLinkState } from '../../world/agentLink.ts';
+import type { AgentLink, AgentLinkOptions, AgentLinkState } from '../agentLink.ts';
 import { DEFAULT_PHYSICS, type WorldChange, type WorldStore } from '../../world/types.ts';
 import { FakeAgent, FakeBridge, MANIFEST, memoryStorage } from './acp/fake.testhelper.ts';
 import { createMinimalAgentLink } from './adapter.ts';
@@ -106,7 +106,7 @@ afterEach(() => {
   for (const link of links.splice(0)) link.dispose();
 });
 
-/** Every caller has its puppet, as the page sees to it (world/agentBodies.ts `bodyOp`). */
+/** Every caller has its puppet, as the page sees to it (agents/body/agentBodies.ts `bodyOp`). */
 const embodied = { agent_body: async () => ({ puppet: 'p1' }) };
 
 /** With a plain conversation to talk to, which the app itself does not keep. */

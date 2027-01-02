@@ -1,5 +1,5 @@
 /** What one conversation thought and did, kept for the page's window of it. */
-import { TRACE_MAX_ENTRIES, TRACE_MAX_TEXT, type TraceEntry, type TraceKind, type TracePiece } from '../../../world/agentTrace.ts';
+import { TRACE_MAX_ENTRIES, TRACE_MAX_TEXT, type TraceEntry, type TraceKind, type TracePiece } from '../../agentTrace.ts';
 
 export class TraceLog {
   private readonly entries: TraceEntry[] = [];

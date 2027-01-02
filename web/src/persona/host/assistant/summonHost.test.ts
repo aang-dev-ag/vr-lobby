@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { settle } from '../../../agents/host/settle.testhelper.ts';
 import { ASSISTANT_ID, type StartWish, type StateMessage } from '../../instances.ts';
-import type { BridgeMessage } from '../../../world/linkFrames.ts';
+import type { BridgeMessage } from '../../../agents/linkFrames.ts';
 import type { Persona } from '../../messages.ts';
 import { COMEBACK_WAIT_MS } from '../../../agents/host/acp/comeback.ts';
 import type { MinimalStorage } from '../../../minimalBridge/contracts.ts';

@@ -18,18 +18,18 @@ import type { LocalScreens } from '../screen/localScreens.ts';
 import type { PcHelper } from '../screen/pcHelper.ts';
 import type { createScreenLimits } from '../screen/screenLimits.ts';
 import type { MenuTarget } from '../xr/wristMenu.ts';
-import type { PuppetSpec } from '../world/actors.ts';
-import type { createAgentPictures } from '../world/agentPictures.ts';
-import type { AgentWindows } from '../world/agentWindows.ts';
+import type { PuppetSpec } from '../world/puppets/actors.ts';
+import type { createAgentPictures } from '../agents/agentPictures.ts';
+import type { AgentWindows } from '../agents/body/agentWindows.ts';
 import type { BuiltWorld } from '../world/builtWorld.ts';
 import type { Captions } from '../world/captions.ts';
-import type { OwnAgents } from '../world/ownAgents.ts';
-import type { createPersonasPage } from '../world/personasPage.ts';
-import type { RoomPuppets } from '../world/roomPuppets.ts';
+import type { OwnAgents } from '../agents/ownAgents.ts';
+import type { createPersonasPage } from '../persona/personasPage.ts';
+import type { RoomPuppets } from '../world/puppets/roomPuppets.ts';
 import type { createRoomUi } from '../world/roomUi.ts';
 import type { createRuleSets } from '../world/rules/ruleSets.ts';
-import type { createTalkControl } from '../world/talkControl.ts';
-import type { createVoiceTools } from '../world/voices/voiceTools.ts';
+import type { createTalkControl } from '../agents/talk/talkControl.ts';
+import type { createVoiceTools } from '../agents/voices/voiceTools.ts';
 import type { DiagnosticsMonitor } from './monitor.ts';
 
 export interface PageParts {

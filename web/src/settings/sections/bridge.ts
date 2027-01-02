@@ -1,8 +1,8 @@
 /**
  * What the bridge client offers to choose (minimalBridge/bridgeConfigView.ts), each under the section it belongs to and by the name the menu has for it, and the words of the speech services.
  */
-import type { AgentLink } from '../../world/agentLink.ts';
-import type { BridgeSetting } from '../../world/linkFrames.ts';
+import type { AgentLink } from '../../agents/agentLink.ts';
+import type { BridgeSetting } from '../../agents/linkFrames.ts';
 import { OFF, ON, type SectionId, type Setting } from '../registry.ts';
 import { PC_SOUND_GROUP } from './screens.ts';
 

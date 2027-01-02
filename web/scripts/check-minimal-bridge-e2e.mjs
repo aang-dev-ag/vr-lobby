@@ -115,8 +115,8 @@ createInterface({ input: process.stdin }).on('line', (line) => process.stdout.wr
 function harnessSource() {
   const src = (path) => JSON.stringify(join(WEB, 'src', path));
   return `
-import { parseAgentFragment } from ${src('world/agentLink.ts')};
-import { createBridgeLink } from ${src('world/bridgeLink.ts')};
+import { parseAgentFragment } from ${src('agents/agentLink.ts')};
+import { createBridgeLink } from ${src('agents/bridgeLink.ts')};
 import { createWorldStore } from ${src('world/worldStore.ts')};
 import { createPersonas } from ${src('persona/controller.ts')};
 import { indexedKeyStorage, loadPersonKey } from ${src('persona/identity.ts')};
@@ -136,7 +136,7 @@ const link = createBridgeLink({
   getPlayers: () => ({ marker: 'e2e-player' }),
   listEngines: () => ['simple'],
   onSay: (text) => told.push(text),
-  // Every caller has its puppet, as the page sees to it (world/agentBodies.ts).
+  // Every caller has its puppet, as the page sees to it (agents/body/agentBodies.ts).
   asyncOps: { agent_body: async () => ({ puppet: 'p1' }) },
   onStatus: (next) => statuses.push(next),
   onPersonaBridge: (up) => personas.bridge(up),
@@ -172,7 +172,7 @@ window.e2e = {
   state: () => state,
   questions,
   told,
-  // As the page's request box and its talk control send what its own player typed or said (world/requestPicture.ts).
+  // As the page's request box and its talk control send what its own player typed or said (agents/requestPicture.ts).
   own: (text, context) => asOwnWords(() => link.sendRequest(text, context)),
   // The same from a panel the friend is shown.
   friend: (text) => asGuest(() => asOwnWords(() => link.sendRequest(text))),

@@ -9,7 +9,7 @@ import type { AssistantFrame, DeleteFrame, ForgetFrame, ResetFrame, SetPermissio
 import type { Persona } from './messages.ts';
 import type { PersonaOptions } from './options.ts';
 import type { PersonaStore } from './store.ts';
-import type { Grant, PageMessage } from '../world/linkFrames.ts';
+import type { Grant, PageMessage } from '../agents/linkFrames.ts';
 import { personaDefaults } from '../services/peer.ts';
 import { loadAssistantPage, type PanelActions, type PanelModel } from './view.ts';
 

@@ -3,9 +3,9 @@
  * Those of the room come from where the page does (world/types.ts and others).
  */
 
-/** UTF-16 code units in one `chat_say`, as `MAX_SAY_CHARS` of world/agentLink.ts (schema.test.ts holds them equal). */
+/** UTF-16 code units in one `chat_say`, as `MAX_SAY_CHARS` of agents/agentLink.ts (schema.test.ts holds them equal). */
 export const MAX_SAY_CHARS = 500;
-/** As `MAX_REQUEST_CHARS` of world/agentLink.ts. */
+/** As `MAX_REQUEST_CHARS` of agents/agentLink.ts. */
 export const MAX_REQUEST_CHARS = 100_000;
 /** Pictures that go with a request after the first one. */
 export const MAX_MORE_PICTURES = 3;

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { puppetVoiceEvent } from '../puppetSpeech.ts';
+import { puppetVoiceEvent } from '../puppets/puppetSpeech.ts';
 import { WorldError, type EntitySpec, type WorldEvent, type WorldStore } from '../types.ts';
 import { createWorldStore } from '../worldStore.ts';
 import { createFakeSandboxes, createInlineSandbox } from './fakeSandbox.testhelper.ts';

@@ -9,7 +9,7 @@
  * is let go, as it did before. Either way a recording is given to the persona whole and once, or not at all.
  */
 import { CLIP_RATE } from '../audio/clip.ts';
-import type { TalkStream } from '../world/agentTalk.ts';
+import type { TalkStream } from '../agents/talk/agentTalk.ts';
 import type { PeerMessage } from './messages.ts';
 
 /** What one message between the pages can carry, with room to spare. It goes in paced pieces (paced.ts). */

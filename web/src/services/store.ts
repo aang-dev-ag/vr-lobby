@@ -3,7 +3,7 @@
  * now (docs/SERVICES.md). The choices are this browser's own; what the friend shares lives as long as the
  * connection. Small and free of the DOM: the page, the persona windows and the settings menu all read it.
  */
-import type { TalkStream } from '../world/agentTalk.ts';
+import type { TalkStream } from '../agents/talk/agentTalk.ts';
 import type { Offers } from '../persona/messages.ts';
 
 export type ServiceKind = 'stt' | 'tts' | 'agent' | 'tool';

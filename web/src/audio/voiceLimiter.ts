@@ -1,5 +1,5 @@
 /**
- * The one way out for agents' voices (world/agentVoice.ts): a gentle limiter, so that a voice never reaches the
+ * The one way out for agents' voices (agents/voices/agentVoice.ts): a gentle limiter, so that a voice never reaches the
  * output above full scale. A voice engine may make its sound at full scale already; on top of that come the
  * loudness each player and each agent sets (up to 2 each), what the head-related panning adds at the near ear,
  * and two voices at once. Without this the output clipped hard.

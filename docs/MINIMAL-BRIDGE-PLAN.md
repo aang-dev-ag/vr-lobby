@@ -53,7 +53,7 @@ Dead/unimplemented stubs also identified in its `config.rs` (must not be carried
 All of the following technical realities were verified against the codebase and explicitly accepted as design boundaries:
 
 1. **Moonlight Video Must Keep `str0m` ICE-Lite WebRTC in the Bridge:**
-   - `web/src/world/bridgeVideo.ts` relies on `RTCPeerConnection` delivering a hardware-decoded `MediaStreamTrack`, which `web/` both renders and **re-shares directly to the friend over WebRTC P2P**.
+   - `web/src/screen/bridgeVideo.ts` relies on `RTCPeerConnection` delivering a hardware-decoded `MediaStreamTrack`, which `web/` both renders and **re-shares directly to the friend over WebRTC P2P**.
    - Dropping WebRTC for WebCodecs-only would require `MediaStreamTrackGenerator` (Chromium-only) or a GPU→canvas copy to re-share. Therefore, `minimal-bridge/` keeps `str0m` ICE-Lite WebRTC (and optional raw binary WS fallback) as legitimate native forwarding, while moving `width`, `height`, `fps`, `bitrate_kbps`, and `app` out of `config.toml` into runtime `video.start` arguments from `web/`.
 2. **Page Reload Survival Requires Reconnectable `exec` Handles with Grace TTL:**
    - Because `web/` now owns ACP state and turns, immediately killing child processes on WebSocket close would abort in-flight agent turns on page reload or live update.
@@ -65,7 +65,7 @@ All of the following technical realities were verified against the codebase and 
    - Moving ACP permission classification, asking-mode checks, tool allowlists, and Persona approvals into `web/` means the bridge trusts the paired `web/` page to drive any capability declared in `config.toml`.
    - The bridge strictly enforces the **host boundary**: only allowlisted executables, URLs, protocols, Moonlight `control` flags, and `file_read` roots can be invoked; OS secrets (`keyring:`/`file:`/`env:`) are injected server-side and never sent to `web/`.
 5. **WebXR Performance Gate (`>72 FPS`, `<= 1.5 ms/frame` JS) & Bundle Budget (`<= 200 KiB` Gzipped):**
-   - `web/scripts/check-bundle.mjs` enforces `index-*.js <= 204,800 bytes` gzipped (`web/perf-budgets.json`). **All `web/src/minimalBridge/` code MUST live behind dynamic `import()`**, loaded at the first connection to a bridge (`web/src/world/bridgeLink.ts`).
+   - `web/scripts/check-bundle.mjs` enforces `index-*.js <= 204,800 bytes` gzipped (`web/perf-budgets.json`). **All `web/src/minimalBridge/` code MUST live behind dynamic `import()`**, loaded at the first connection to a bridge (`web/src/agents/bridgeLink.ts`).
    - Audio DSP (16→24 kHz resampling, WAV encoding, pause detection) and HTML-to-Markdown parsing MUST execute off the WebXR render thread (in Web Workers / AudioWorklets).
 6. **Browser Storage Quotas (`IndexedDB`, Not `localStorage`):**
    - `localStorage` is capped at ~5 MiB per origin (already shared with `savedGames.ts`). All migrated bridge persistence (chat history, agent UI panels/state/snapshots, saved behaviors, cached screenshots as `Blob`s, persona approvals, conversation archive/titles) MUST live in **IndexedDB** (`vr-lobby.minimal-bridge.v1`), with single-active-tab coordination.
@@ -227,7 +227,7 @@ No `role = "endpoint"` mode, no `yamux`, and no mDNS are needed:
 
 ### 3.5 Address and the Page's Client
 - Minimal Bridge uses default port **`47815`** (`/minimal/v1`, `vr-lobby-minimal-bridge`), with pairing link `#agent=ws%3A%2F%2F127.0.0.1%3A47815%2Fminimal%2Fv1%3Ftoken%3D...`.
-- In `web/`, `web/src/world/bridgeLink.ts` dynamically imports `web/src/agents/host/adapter.ts` (`import('../minimalBridge/adapter.ts')`) at the first `connect`, and gives `web/src/main.ts` the `AgentLink` interface. There is no other client and no routing by URL.
+- In `web/`, `web/src/agents/bridgeLink.ts` dynamically imports `web/src/agents/host/adapter.ts` (`import('../minimalBridge/adapter.ts')`) at the first `connect`, and gives `web/src/main.ts` the `AgentLink` interface. There is no other client and no routing by URL.
 
 ---
 
@@ -309,8 +309,8 @@ One dedicated **Orchestrator** thread coordinates all waves, never writes large 
 #### Wave 3 — Orchestrator Integration & End-to-End Verification (`V1`)
 - **Orchestrator tasks:**
   1. Wire `minimal-bridge/crates/vr-lobby-minimal-bridge/src/http.rs` dispatch to R2–R5 modules.
-  2. Create `web/src/agents/host/adapter.ts` implementing the `AgentLink` surface and add the lazy loader (dynamic `import()`, now `web/src/world/bridgeLink.ts`) (keeping `main.ts` edits minimal and below its line limit!).
-  3. Update the wrist menu Bridge tab (`web/src/xr/menu/bridgePage.ts` / `web/src/world/bridgeSettings.ts`) to display the read-only capability manifest when connected to Minimal Bridge and route runtime knobs (video quality, STT language, TTS voice, persona lending) to browser IndexedDB preferences.
+  2. Create `web/src/agents/host/adapter.ts` implementing the `AgentLink` surface and add the lazy loader (dynamic `import()`, now `web/src/agents/bridgeLink.ts`) (keeping `main.ts` edits minimal and below its line limit!).
+  3. Update the wrist menu Bridge tab (`web/src/xr/menu/bridgePage.ts` / `web/src/agents/bridgeSettings.ts`) to display the read-only capability manifest when connected to Minimal Bridge and route runtime knobs (video quality, STT language, TTS voice, persona lending) to browser IndexedDB preferences.
 - **Verifier Sub-Agent (`V1`) tasks:**
   1. Build Rust mock-fixture integration tests + headless Chromium Playwright E2E tests covering: ACP stdio + page-reload `exec.attach`, tunneled second-bridge federation (MacBook→Windows simulation), inbound `/mcp` + `panel_*` Keep/Undo, Moonlight video WebRTC + `control = false` enforcement, STT/TTS (all protocols incl. mock Wyoming TCP), voice commands, Personas 2-tab P2P, and Link Reader.
   2. Run the full verification matrix:

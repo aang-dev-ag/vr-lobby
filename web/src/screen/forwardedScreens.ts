@@ -1,11 +1,11 @@
 /**
  * The screens the player's lobby bridge forwards, as the player controls them: which ones are shown, and
  * whether their pointer moves that computer's mouse. Used by the wrist menu and by the page's buttons.
- * The link to the bridge itself is world/bridgeVideo.ts.
+ * The link to the bridge itself is screen/bridgeVideo.ts.
  */
 import { keyEvents, type KeyEvent, type KeyStroke } from '../protocol/keys.ts';
 import type { ScreenMenu } from '../xr/menu/types.ts';
-import type { BridgeVideoState } from '../world/bridgeVideo.ts';
+import type { BridgeVideoState } from './bridgeVideo.ts';
 import type { AgentInput } from './desktopAgent.ts';
 
 export interface ForwardedScreensOptions {

@@ -6,7 +6,7 @@ import type * as THREE from 'three';
 import { browserKeys } from '../../store/kept.ts';
 import { element } from '../../ui/dom.ts';
 import type { BuiltWorld } from '../builtWorld.ts';
-import { createFriendBehaviors } from '../friendBehaviors.ts';
+import { createFriendBehaviors } from '../../agents/friendBehaviors.ts';
 import { createGamesFolder } from '../gamesFolder.ts';
 import { createRooms, type RoomsHost } from '../rooms/rooms.ts';
 import type { createRoomUi } from '../roomUi.ts';

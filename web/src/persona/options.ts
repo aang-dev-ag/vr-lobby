@@ -1,8 +1,8 @@
 /** What the page lends the personas (controller.ts and the modules it is made of). */
 import type * as THREE from 'three';
 import type { Named } from '../services/store.ts';
-import type { TalkStream } from '../world/agentTalk.ts';
-import type { PageMessage } from '../world/linkFrames.ts';
+import type { TalkStream } from '../agents/talk/agentTalk.ts';
+import type { PageMessage } from '../agents/linkFrames.ts';
 import type { FieldInput } from './field.ts';
 import type { PersonKey } from './identity.ts';
 import type { Line } from './paced.ts';

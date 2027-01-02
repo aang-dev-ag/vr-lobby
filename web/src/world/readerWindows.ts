@@ -7,7 +7,7 @@ import type { Movable } from '../ui/movable.ts';
 import { guestActing } from '../ui/guest.ts';
 import type { ScenePanel } from '../ui/scenePanel.ts';
 import type { Shareable } from '../ui/share.ts';
-import type { IdeasSource } from './agentLink.ts';
+import type { IdeasSource } from '../agents/agentLink.ts';
 import { createIdeasViewer } from './ideasViewer.ts';
 import { createLinkViewer, type LinkBridge, type LinkViewerStage } from './linkViewer.ts';
 

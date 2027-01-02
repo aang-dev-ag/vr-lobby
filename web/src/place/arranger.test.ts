@@ -5,7 +5,7 @@ import { roughMeasure } from '../ui/fonts.ts';
 import { windowMovable, type Movable, type ThingOption } from '../ui/movable.ts';
 import { menuContent } from '../ui/optionsMenu.ts';
 import { ScreenRoom } from '../screen/screenRoom.ts';
-import { agentMovable } from '../world/agentGizmo.ts';
+import { agentMovable } from '../agents/body/agentGizmo.ts';
 import { Window } from '../ui/elements.ts';
 import { UiWindow } from '../ui/window.ts';
 import { Arranger, WRIST_DEADZONE_RAD, WRIST_TURN_GAIN, wristRoll } from './arranger.ts';

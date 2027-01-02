@@ -6,7 +6,7 @@ import type { ScenePanel } from '../ui/scenePanel.ts';
 import type { Shareable } from '../ui/share.ts';
 import type { VideoSources } from '../ui/video.ts';
 import { MAX_WINDOWS, UiWindows } from '../ui/windows.ts';
-import type { LinkFetchResult } from './agentLink.ts';
+import type { LinkFetchResult } from '../agents/agentLink.ts';
 
 export interface LinkBridge {
   readonly canFetchLinks: boolean;

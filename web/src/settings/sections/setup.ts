@@ -1,5 +1,5 @@
 /** Setup: what is set once. The bridge and the helper on this player's PC; the services are in services.ts. No TURN relay: agents/memory/turn-relay.md. */
-import type { AgentLink } from '../../world/agentLink.ts';
+import type { AgentLink } from '../../agents/agentLink.ts';
 import type { Setting } from '../registry.ts';
 import { fill } from './room.ts';
 

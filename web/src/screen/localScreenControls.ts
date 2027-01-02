@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import type { KeyStroke } from '../protocol/keys.ts';
 import type { WebRTCPeer } from '../net/webrtcPeer.ts';
 import type { LobbyScene, ScreenHit } from '../scene/lobbyScene.ts';
-import type { BridgeVideoState } from '../world/bridgeVideo.ts';
+import type { BridgeVideoState } from './bridgeVideo.ts';
 import type { Movable, ThingOption } from '../ui/movable.ts';
 import type { SharedElement } from '../ui/share.ts';
 import type { FriendScreen } from '../net/screenChannel.ts';

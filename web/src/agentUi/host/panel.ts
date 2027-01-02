@@ -5,7 +5,7 @@
  */
 import { ID_IS, LIMITS, type PanelDoc, type PanelState, type WorldOp } from '../panelSchema.ts';
 import type { Change } from '../types.ts';
-import type { UiFrame, UiInput } from '../../world/agentLink.ts';
+import type { UiFrame, UiInput } from '../../agents/agentLink.ts';
 import type { MinimalStorage, StoredPanel } from '../../minimalBridge/contracts.ts';
 import { Changes, type Before } from './changes.ts';
 import { compose, emptyComposed, LAYOUT_PATH, widgetPath, type Composed, type Files } from './composer.ts';

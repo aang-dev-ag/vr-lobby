@@ -1,6 +1,6 @@
 import { NEAR_M } from '../ui/nearMessages.ts';
 import type { Vec3Tuple } from '../protocol/packets.ts';
-import { HOSTED_AGENT_ID, type ChatMessage } from './agentChat.ts';
+import { HOSTED_AGENT_ID, type ChatMessage } from '../agents/agentChat.ts';
 import type { RoomPresence } from './roomUiTypes.ts';
 
 /** For this long after the player said something to an agent, what it shows comes to them. */

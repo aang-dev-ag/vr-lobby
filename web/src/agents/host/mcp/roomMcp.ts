@@ -3,8 +3,8 @@
  * the ingress that the bridges' `mcp.*` frames go to. What else has tools (the agent's panel) adds
  * them with `host.addTools`.
  */
-import type { AgentInfo, ChatMessage } from '../../../world/agentChat.ts';
-import type { FriendBehaviors } from '../../../world/friendBehaviorTypes.ts';
+import type { AgentInfo, ChatMessage } from '../../agentChat.ts';
+import type { FriendBehaviors } from '../../friendBehaviorTypes.ts';
 import type { GamesFolder } from '../../../world/gamesFolderTypes.ts';
 import type { McpIngressHost, McpSession, MinimalStorage } from '../../../minimalBridge/contracts.ts';
 import { createBehaviorStore, type BehaviorStore } from './behaviors.ts';

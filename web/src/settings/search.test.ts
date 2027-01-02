@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultDisplaySettings } from '../scene/displaySettings.ts';
-import type { AgentLink } from '../world/agentLink.ts';
+import type { AgentLink } from '../agents/agentLink.ts';
 import { DEFAULT_COMFORT } from '../xr/comfort.ts';
 import { GROUPS, inMenuOrder, SECTIONS, sectionWords, type Setting } from './registry.ts';
 import { createPageSettings, type PageAccess } from './pageSettings.ts';

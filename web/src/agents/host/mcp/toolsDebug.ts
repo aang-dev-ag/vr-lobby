@@ -8,7 +8,7 @@
  */
 import { debugEvent, debugEvents, debugView } from '../../../diag/debugLog.ts';
 import { BUILD_ID } from '../../../live/hotUpdate.ts';
-import { HOSTED_AGENT_ID, type AgentInfo, type AgentSessions } from '../../../world/agentChat.ts';
+import { HOSTED_AGENT_ID, type AgentInfo, type AgentSessions } from '../../agentChat.ts';
 import type { AcpRecord } from '../acp/records.ts';
 import type { MinimalAcpHost } from '../acp/slots.ts';
 import type { McpSession, McpToolDefinition, McpToolProvider, McpToolResult, MinimalStorage } from '../../../minimalBridge/contracts.ts';

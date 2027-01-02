@@ -1,6 +1,6 @@
 /**
  * The ways a photo travels, kept apart from who offers them: the wrist menu takes what is for this player
- * (world/requestPicture.ts), and the link to the friend's page takes what is for them (persona/friendLink.ts).
+ * (agents/requestPicture.ts), and the link to the friend's page takes what is for them (persona/friendLink.ts).
  * Each says so here when it is there, as the players' names are told to ui/guest.ts.
  */
 

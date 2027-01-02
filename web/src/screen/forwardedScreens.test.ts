@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { BridgeVideoState } from '../world/bridgeVideo.ts';
+import type { BridgeVideoState } from './bridgeVideo.ts';
 import { createForwardedScreens } from './forwardedScreens.ts';
 
 const source = (id: string, pointer = true) => ({ id, label: id.toUpperCase(), width: 1, height: 1, fps: 1, state: 'live' as const, pointer, keyboard: pointer });

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { settle } from '../../../agents/host/settle.testhelper.ts';
 import { ASSISTANT_ID, type AssistantFrame, type SetPermissionsFrame, type StateMessage } from '../../instances.ts';
 import type { Persona } from '../../messages.ts';
-import type { BridgeMessage, PageMessage, Prompt } from '../../../world/linkFrames.ts';
+import type { BridgeMessage, PageMessage, Prompt } from '../../../agents/linkFrames.ts';
 import type { MinimalBridgePrefs, MinimalStorage } from '../../../minimalBridge/contracts.ts';
 import { createPersonaHost, versionOf } from '../personas.ts';
 import { defaultPrefs } from '../../../minimalBridge/storage.ts';

@@ -9,7 +9,7 @@ the code unless it says otherwise.
   window's content area.
 - **A puppet is not an entity** and never goes through `worldStore.ts`, which returns early on its two messages.
   `main.ts` hands them to `Actors.handleMessage` before anything else sees them.
-- **A puppet knows nothing of agents.** Which one is whose body is kept by `AgentBodies` (`world/agentBodies.ts`):
+- **A puppet knows nothing of agents.** Which one is whose body is kept by `AgentBodies` (`agents/body/agentBodies.ts`):
   an agent's id (`a1`) or the key of an open conversation of the hosted agent (`c1`) to the puppet's id; `Actors` only
   carries the mark `agent`. Since 2026-12-28 the page makes a body for every agent that can be talked to, once a
   frame from the bridge's lists (`syncBodies` in `main.ts`); nobody asks for one. Whose body a tool call means is
@@ -17,7 +17,7 @@ the code unless it says otherwise.
   slot) to the ops (`callerArgs` in `web/src/agents/host/mcp/tools.ts`),
   and `bodyOfCaller` looks it up.
 - **Whom the talk button is for** is settled once, at the press, by `address` (in `main.ts`, asked by
-  `world/talkControl.ts`), with `talkAim.ts`: pointer on a body, else the faced body (VR only), else the last one. `unavailable` refuses a press
+  `agents/talk/talkControl.ts`), with `talkAim.ts`: pointer on a body, else the faced body (VR only), else the last one. `unavailable` refuses a press
   that faces the friend's agent, before anything is recorded. What the strip says comes from the `heard` it returns, kept by
   `talkControl.ts`; do not read `aiTarget` for it afterwards, as that may have changed by the time the text is sent.
 - **The wrist list is kept on purpose** (`vr-lobby.talkPick`, `nextTalkPick`), as the way back until the player has
@@ -46,7 +46,7 @@ the code unless it says otherwise.
   (`eyeContact.update` in the frame loop, before `actors.update`: the body settled at the press, `talk.spokenTo`); nothing is remembered, so it ends with the talk, the body or the agent.
   The friend's page is told nothing new: it sees the turn in `world_actor`, whatever its build. Scripts still have
   no event for the talk control. Seen in two headless pages with the IWER emulator, not in a headset.
-- **Three ways in, one place.** Agents' ops (`puppetOps` in `main.ts`), scripts' calls (`act` in `world/puppetOps.ts`,
+- **Three ways in, one place.** Agents' ops (`puppetOps` in `main.ts`), scripts' calls (`act` in `world/puppets/puppetOps.ts`,
   which also has what both are made of) and the player's button (`callBody`, which only moves a body) all end in
   `Actors`. A new ability has to be added to the first two, to `PUPPET_OPS` in `scriptSet.ts`, to `world.puppet` in
   `workerShim.js`, to the tools in `web/src/agents/host/mcp/toolsPuppets.ts` and to the guide.
@@ -113,7 +113,7 @@ the code unless it says otherwise.
 - **An agent's voice of its own is the page's** (`web/src/persona/host/agentVoices.ts`, tool
   `voice_set`): it is the agent's alone, changes no persona and lasts as long as the page. The legacy bridge's
   `puppet_voice` went with it (2026-12-30).
-- **The Voices window (2026-12-29)**: `web/src/world/voices/` (`voicePicker.ts` is the door in the main bundle,
+- **The Voices window (2026-12-29)**: `web/src/agents/voices/` (`voicePicker.ts` is the door in the main bundle,
   `pickerWindow.ts` and `pickerView.ts` are fetched on first opening; `describe.ts` reads accent and gender off a
   name, `knownVoices.json` holds what a name does not say, each with its source). The owner asked for it twice
   (2026-12-28 and 29) after a panel an agent had drawn in one conversation was gone: it has to stay a lobby
@@ -131,7 +131,7 @@ the code unless it says otherwise.
     allows none (`additionalProperties: false`), so a new peer protocol number.
   - **Gender is never guessed.** `amy` and `alan` are not marked: Piper's `voices.json` has no gender, and their
     model cards and datasets say none (looked up 2026-12-29). Add a line with a source to `knownVoices.json`.
-  - `main.ts` gave its voice block to `world/roomVoices.ts` to stay under its line limit; new voice code goes there.
+  - `main.ts` gave its voice block to `agents/voices/roomVoices.ts` to stay under its line limit; new voice code goes there.
   - Nobody has heard a real voice through it or tried it in a
     headset (the script that ran it against the legacy bridge, `check-voice-picker.mjs`, was removed on 2026-12-30); the wrist menu's Agent page got one more row, and its three rows of model choices are 62 px high now.
 - **What was heard** (2026-12-28, the legacy Rust bridge): real sound from wyoming-piper, Kokoro-FastAPI and macOS `say`
@@ -166,12 +166,12 @@ the code unless it says otherwise.
   beside the player are reasoned from the room's size, not felt.
 - In a picture that is not from a puppet's eyes, names and speech plates are turned to the camera by calling
   `actorView.update` from `faceLabels`; a new kind of plate has to be turned there too.
-- **A body's place outlives the page and the bridge** (`world/bodyPlaces.ts`, localStorage, per seat). It goes by
+- **A body's place outlives the page and the bridge** (`agents/body/bodyPlaces.ts`, localStorage, per seat). It goes by
   `Talkable.home` (`convo:<session id>`, or `agent:<name>`), never by `key`: keys (`c1`…) are numbered anew.
   The page keeps what it needs to open a conversation again (`web/src/agents/host/acp/records.ts`). Puppets
   that are nobody's body are still only in page memory. Seen in headless Chromium with the legacy bridge and
   its mock agent, 2026-12-29; not on the headset.
-- **A body owns its conversation window (2026-12-29)**: `world/agentWindows.ts` ties icon, touch (`bodyTouch.ts`), the
+- **A body owns its conversation window (2026-12-29)**: `agents/body/agentWindows.ts` ties icon, touch (`bodyTouch.ts`), the
   window (`chatWindow.ts`, `chatWindowImpl.ts`; keyed like `AgentBodies`: `c1`, `a1`, `acp`), traces and the panel to a body; `main.ts` only
   wires it. The friend's page accepts only `c1`-style or empty window keys (`CHAT_WINDOW_KEY`), so `sharedKey` maps the
   others to `''`. Icon, touch, open and close were seen in IWER (emulator), not on a headset. To place an emulated
@@ -204,7 +204,7 @@ the code unless it says otherwise.
 `state` follows the agent's turn only (`agentBodies.ts`: `working`, `asking`, else `idle`), and an answer is spoken
 after the turn ends, so a body reads `idle` while it speaks (read from the code, not watched in a headset). Scripts
 and agents get `speaking` and `voice` (`silent`, `queued`, `speaking`, `paused`) beside it, and the event
-`puppet_voice`: `web/src/world/puppetSpeech.ts`, fed by `agentVoices.aloud` (words taken), the page's sound
+`puppet_voice`: `web/src/world/puppets/puppetSpeech.ts`, fed by `agentVoices.aloud` (words taken), the page's sound
 (`AgentVoice.soundOf`), the muted `speak` op (length from the WAV header) and the friend's `world_voice_state`.
 Unit tests only so far: not heard with a real voice engine, and not tried between two pages.
 

@@ -4,7 +4,7 @@
  * owner's approvals of what runs on their computer and what they lend, stands instances of personas on the stage and
  * relays what one player's persona borrows from the other.
  *
- * It speaks the `persona.*` frames (world/linkFrames.ts) with `persona/controller.ts`, which the panel,
+ * It speaks the `persona.*` frames (agents/linkFrames.ts) with `persona/controller.ts`, which the panel,
  * the peer messages and the approval windows are built on. What it cannot do by itself (run an agent, make a voice,
  * call a tool) is handed in as `PersonaStage` and `PersonaLender`.
  */
@@ -16,7 +16,7 @@ import type { GuestFrame } from '../guestInstances.ts';
 import { createGuestInstances } from './guestInstances.ts';
 import { services, type ServiceStore } from '../../services/store.ts';
 import { normalizePersonaColor } from '../colors.ts';
-import type { BridgeMessage, Grant, PageMessage, Person, Prompt } from '../../world/linkFrames.ts';
+import type { BridgeMessage, Grant, PageMessage, Person, Prompt } from '../../agents/linkFrames.ts';
 import type { Photo } from '../../photos/channel.ts';
 import type { McpToolDefinition, McpToolResult, MinimalStorage, PersonaCallbacks, PersonaHost, StoredApproval } from '../../minimalBridge/contracts.ts';
 import { COMEBACK_WAIT_MS } from '../../agents/host/acp/comeback.ts';

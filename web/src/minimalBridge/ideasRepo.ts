@@ -3,7 +3,7 @@
  * runs what its configuration names (`ideas-read` and `ideas-pull`, both `git` in the clone's folder);
  * what comes back is read here. Of this bridge or of one it forwards to.
  */
-import type { IdeasFile, IdeasResult, IdeasSource } from '../world/agentLink.ts';
+import type { IdeasFile, IdeasResult, IdeasSource } from '../agents/agentLink.ts';
 import type { MinimalTransport } from './contracts.ts';
 import { fromBase64 } from './bytes.ts';
 

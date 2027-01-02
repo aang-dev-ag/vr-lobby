@@ -147,7 +147,7 @@ describe('the one way in', () => {
 
   it('is the page’s own request box and talk control, and nothing else marks words as the owner’s own', () => {
     // The mark is made in one place, which only those two send through (main.ts).
-    expect(uses('asOwnWords(')).toEqual({ 'world/requestPicture.ts': 1 });
+    expect(uses('asOwnWords(')).toEqual({ 'agents/requestPicture.ts': 1 });
     expect(uses('requestPicture.send(')).toEqual({ 'main.ts': 2 });
     expect(uses('ownWords()')).toEqual({ 'agents/host/adapter.ts': 1 });
     // It is not part of anything that is sent on: not to the friend's page, the bridge or an agent.

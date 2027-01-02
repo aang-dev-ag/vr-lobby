@@ -2,12 +2,12 @@
  * What the page holds of personas until it needs them: the windows and their code load when a lobby bridge
  * that knows personas connects, a friend arrives, or the player asks for the panel.
  */
-import type { BridgeConfig } from '../world/bridgeSettings.ts';
+import type { BridgeConfig } from '../agents/bridgeSettings.ts';
 import type * as THREE from 'three';
 import type { ScenePanel } from '../ui/scenePanel.ts';
-import type { TalkStream } from '../world/agentTalk.ts';
-import type { BridgeMessage, PageMessage } from '../world/linkFrames.ts';
-import type { FriendListener } from '../world/talkAim.ts';
+import type { TalkStream } from '../agents/talk/agentTalk.ts';
+import type { BridgeMessage, PageMessage } from '../agents/linkFrames.ts';
+import type { FriendListener } from '../agents/talk/talkAim.ts';
 import type { Personas } from './controller.ts';
 import type { PersonaOptions } from './options.ts';
 import type { RosterVerb } from './roster.ts';

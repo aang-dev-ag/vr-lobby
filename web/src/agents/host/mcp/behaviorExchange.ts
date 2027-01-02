@@ -1,9 +1,9 @@
 /**
  * Asks the friend's page for the behaviors saved on their computer, and answers when it asks for those saved
  * here or in the games folder (protocol/world.md §8, "Behaviors of the friend"). It reads the browser's storage itself, so that it
- * answers with no bridge connected. Loaded by world/friendBehaviors.ts.
+ * answers with no bridge connected. Loaded by agents/friendBehaviors.ts.
  */
-import type { FriendAnswer, FriendBehavior, FriendBehaviors, FriendBehaviorsOptions } from '../../../world/friendBehaviorTypes.ts';
+import type { FriendAnswer, FriendBehavior, FriendBehaviors, FriendBehaviorsOptions } from '../../friendBehaviorTypes.ts';
 import { receiveWorldMessage } from '../../../world/messages.ts';
 import { createPartJoiner, splitText } from '../../../world/parts.ts';
 import { WorldError, type WorldBehaviorsMessage } from '../../../world/types.ts';

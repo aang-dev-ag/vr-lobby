@@ -5,7 +5,7 @@
  * and then the friend's.
  */
 import { RULES_MAX_VAR_CHARS } from '../../../world/rules/types.ts';
-import type { FriendAnswer, FriendBehavior, FriendBehaviors } from '../../../world/friendBehaviorTypes.ts';
+import type { FriendAnswer, FriendBehavior, FriendBehaviors } from '../../friendBehaviorTypes.ts';
 import type { FolderBehavior, GamesFolder } from '../../../world/gamesFolderTypes.ts';
 import { WORLD_ID_PATTERN, WorldError } from '../../../world/types.ts';
 import type { MinimalStorage, StoredBehavior } from '../../../minimalBridge/contracts.ts';

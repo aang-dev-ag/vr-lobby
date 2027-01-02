@@ -147,7 +147,7 @@ knows no `voice-part` ignores the message, so the number stays.
 These were frames between the page and the removed bridge. They are now what the persona windows
 ([controller.ts](../web/src/persona/controller.ts)) and the persona host
 ([personas.ts](../web/src/persona/host/personas.ts)) pass each other inside the page, with the types in
-[linkFrames.ts](../web/src/world/linkFrames.ts). Nothing of it goes to the Minimal Bridge. The tables list the first
+[linkFrames.ts](../web/src/agents/linkFrames.ts). Nothing of it goes to the Minimal Bridge. The tables list the first
 ones; the code has more.
 
 | Windows → host | |
@@ -245,7 +245,7 @@ Personas window lists it too); it stands in the room and asks what to change.
   heard.
   - Only the owner's own words call it. The page marks a request as such in one place, where its request box and its
     talk control send (`asOwnWords` in [guest.ts](../web/src/ui/guest.ts), from
-    [requestPicture.ts](../web/src/world/requestPicture.ts)); the mark is not sent to anyone. The friend's words, a
+    [requestPicture.ts](../web/src/agents/requestPicture.ts)); the mark is not sent to anyone. The friend's words, a
     window's or a script's text, a press, a rule set's wake, a timer, a watched thread, another agent and whatever
     arrives over a connection do not carry it, and do not pass where it is looked at
     ([summon.ts](../web/src/persona/host/assistant/summon.ts), asked from `takeRequest` in

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { BridgeVideoState } from '../world/bridgeVideo.ts';
+import type { BridgeVideoState } from '../screen/bridgeVideo.ts';
 import type { MinimalStorage, VideoStreamPrefs } from './contracts.ts';
 import { createMinimalVideoHost, DEFAULT_STREAM_PREFS, type ScreenPrefs } from './videoAdapter.ts';
 import type { Manifest, PageFrame } from './wire.ts';

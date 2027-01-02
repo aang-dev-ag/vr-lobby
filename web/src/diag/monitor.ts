@@ -2,7 +2,7 @@
  * Connects the page to the wrist menu's status page: takes a measurement a second from the parts the app
  * hands it, and does what that page's buttons ask.
  */
-import type { TalkStream } from '../world/agentTalk.ts';
+import type { TalkStream } from '../agents/talk/agentTalk.ts';
 import { Diagnostics, type DiagInput, type DiagView } from './diagnostics.ts';
 import { FrameStats } from './frameStats.ts';
 import { NetSampler, type StatsReport } from './netStats.ts';

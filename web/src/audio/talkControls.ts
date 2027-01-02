@@ -1,5 +1,5 @@
 /** The page's own push-to-talk controls: the button (mouse, touch, keyboard) and the V key. */
-import type { TalkState } from '../world/agentTalk.ts';
+import type { TalkState } from '../agents/talk/agentTalk.ts';
 import { isDictationField } from './dictation.ts';
 
 /** What the player is told about a push-to-talk: for the agent, or (`typingInto`) for a text field. */

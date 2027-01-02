@@ -9,9 +9,9 @@
 import type { PermissionChoice } from '../agentUi/permissionModes.ts';
 import type { ListenStream } from '../audio/listenStream.ts';
 import type { PanelState } from '../agentUi/panelSchema.ts';
-import type { AgentRef, ChatMessage } from '../world/agentChat.ts';
-import type { AgentLink, AgentLinkOptions, AgentLinkState, PageOps } from '../world/agentLink.ts';
-import type { BridgeVideo, BridgeVideoState } from '../world/bridgeVideo.ts';
+import type { AgentRef, ChatMessage } from '../agents/agentChat.ts';
+import type { AgentLink, AgentLinkOptions, AgentLinkState, PageOps } from '../agents/agentLink.ts';
+import type { BridgeVideo, BridgeVideoState } from '../screen/bridgeVideo.ts';
 import type { AgentInput } from '../screen/desktopAgent.ts';
 import type { KeyboardInput } from '../screen/forwardedScreens.ts';
 import type { BridgeFrame, Manifest, PageFrame } from './wire.ts';
@@ -415,7 +415,7 @@ export interface LinkReaderHost extends Pick<AgentLink, 'canFetchLinks' | 'fetch
 
 export type PersonaCallbacks = Pick<AgentLinkOptions, 'onPersona' | 'onPersonaBridge'>;
 
-/** Speaks the `persona.*` frames (world/linkFrames.ts) with the page. */
+/** Speaks the `persona.*` frames (agents/linkFrames.ts) with the page. */
 export interface PersonaHost extends Pick<AgentLink, 'sendPersona'> {
   dispose(): void;
 }

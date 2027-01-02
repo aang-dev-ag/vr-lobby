@@ -2,7 +2,7 @@
  * The room tools: what is offered to an agent, and how a call is carried out, by one of the page's ops
  * (`RoomPage`) or by the stores of this folder.
  */
-import { MAX_AGENT_NAME_CHARS } from '../../../world/agentChat.ts';
+import { MAX_AGENT_NAME_CHARS } from '../../agentChat.ts';
 import { sniffMime } from '../../../world/assets/sniff.ts';
 import { CAPTURE_DEFAULT_WIDTH } from '../../../scene/captureTypes.ts';
 import { WORLD_MAX_ASSET_BYTES, WorldError } from '../../../world/types.ts';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ChatMessage } from './agentChat.ts';
+import type { ChatMessage } from '../agents/agentChat.ts';
 import { ADDRESSED_MS, roomPresence } from './roomPresence.ts';
 
 const chat: ChatMessage[] = [];

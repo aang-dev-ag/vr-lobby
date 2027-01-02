@@ -6,7 +6,7 @@ import { shares } from '../store/sharing.ts';
 import { friendPhotos, givePlayer, offerFriendPhotos, type Photo } from '../photos/channel.ts';
 import { services, sharedOffers, type Named } from '../services/store.ts';
 import { guestActing } from '../ui/guest.ts';
-import type { PageMessage } from '../world/linkFrames.ts';
+import type { PageMessage } from '../agents/linkFrames.ts';
 import { line, type Entry, type GuestInstance, type PeerMessage, type PeerMessageOf, type Persona } from './messages.ts';
 import { createFriendVoice } from './friendVoice.ts';
 import { createGuestControl } from './guestControl.ts';

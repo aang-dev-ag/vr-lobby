@@ -8,7 +8,7 @@ what a web browser cannot do itself; what the frames carry means something to th
 The types are [`minimal-bridge/crates/minimal-bridge-proto`](../minimal-bridge/crates/minimal-bridge-proto/src/lib.rs),
 from which [minimal-bridge-v1.schema.json](minimal-bridge-v1.schema.json) and
 [`web/src/minimalBridge/wire.ts`](../web/src/minimalBridge/wire.ts) are generated. **Status (2026-12-29): implemented in
-`minimal-bridge/` and `web/src/minimalBridge/` (loaded lazily by `web/src/world/bridgeLink.ts`).**
+`minimal-bridge/` and `web/src/minimalBridge/` (loaded lazily by `web/src/agents/bridgeLink.ts`).**
 
 ## 1. Addresses
 

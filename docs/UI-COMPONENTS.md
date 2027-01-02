@@ -97,7 +97,7 @@ except where the grip has its own use (a screen whose mouse it right-clicks). Th
   this one).
 - A bare hand and the mouse have one press for both: let go at once it opens the menu, dragged it moves.
 - A thing with something to say wears a sign in place of the knob (`sign()`), and its gizmo can stand with nothing
-  pointing at it. An agent's does both ([agentGizmo.ts](../web/src/world/agentGizmo.ts)): it shows that the agent can
+  pointing at it. An agent's does both ([agentGizmo.ts](../web/src/agents/body/agentGizmo.ts)): it shows that the agent can
   be talked to or asks something, and a fingertip put into it opens its menu.
 
 - **Whatever can make sound has a mute button and a volume slider in that menu** (`soundLevels.options(key)` of
@@ -171,8 +171,8 @@ For what draws its own content. All colours and fonts come from [theme.ts](../we
 
 #### A window of a feature's own
 
-The conversation windows are the example: [chatWindowImpl.ts](../web/src/world/chatWindowImpl.ts) puts a `Transcript`
-in a `UiWindow` with `chips`, `edge`, `subtitle` and `sharing`, and [chatWindow.ts](../web/src/world/chatWindow.ts)
+The conversation windows are the example: [chatWindowImpl.ts](../web/src/agents/chat/chatWindowImpl.ts) puts a `Transcript`
+in a `UiWindow` with `chips`, `edge`, `subtitle` and `sharing`, and [chatWindow.ts](../web/src/agents/chat/chatWindow.ts)
 holds which are open. **The window library is too large for the page's first download**: what is there from the start
 imports only types from it and fetches the rest with `import()`, as `chatWindow.ts` and
 [roomUi.ts](../web/src/world/roomUi.ts) do. `pnpm check:bundle` measures the entry file only and would not notice a
@@ -194,7 +194,7 @@ chunk that the entry pulls in with it.
 6. Delete the old drawing ([reuse.test.ts](../web/src/ui/reuse.test.ts) fails on new hand drawing), and compare it
    before and after in the [emulator](../agents/memory/testing-web-rendering.md).
 
-Moved this way, to read as examples: the conversation windows ([chatWindowImpl.ts](../web/src/world/chatWindowImpl.ts)),
+Moved this way, to read as examples: the conversation windows ([chatWindowImpl.ts](../web/src/agents/chat/chatWindowImpl.ts)),
 the agent's panel ([panelContent.ts](../web/src/agentUi/panelContent.ts)), the standing boards
 ([standingBoard.ts](../web/src/ui/standingBoard.ts)) and the wrist menu ([wristMenu.ts](../web/src/xr/wristMenu.ts)).
 

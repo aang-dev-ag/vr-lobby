@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { FriendBehaviors } from '../../../world/friendBehaviorTypes.ts';
+import type { FriendBehaviors } from '../../friendBehaviorTypes.ts';
 import { utf8Length } from '../../../world/messages.ts';
 import { splitText } from '../../../world/parts.ts';
 import { WORLD_MAX_MESSAGE_BYTES, type WorldBehaviorsMessage, type WorldMessage } from '../../../world/types.ts';

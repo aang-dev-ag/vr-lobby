@@ -9,7 +9,7 @@ import type { Movable } from '../ui/movable.ts';
 import type { ScenePanel } from '../ui/scenePanel.ts';
 import type { Shareable } from '../ui/share.ts';
 import { UiWindows } from '../ui/windows.ts';
-import type { IdeasFile, IdeasSource } from './agentLink.ts';
+import type { IdeasFile, IdeasSource } from '../agents/agentLink.ts';
 import { splitPages } from './ideasPages.ts';
 
 export interface IdeasViewerStage {
