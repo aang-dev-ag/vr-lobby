@@ -25,7 +25,7 @@ agent or its own rules; everything else arrives as a message.
 
 | `type` | Fields | Meaning |
 |---|---|---|
-| `world_hello` | `v` (`1`), `peer_id`, `engines` (≤ 32 names), `entities` (count) | First message on the channel, from both sides, once (§4) |
+| `world_hello` | `v` (`1`), `peer_id`, `engines` (≤ 32 names), `entities` (count), optionally `audio_zones` (`true`), `audio_zones_mic` (`true`) | First message on the channel, from both sides, once (§4). `audio_zones` says this side accepts `audio_zone` on entities and patches; `audio_zones_mic` says it also accepts `audio_zone.mute_mic` |
 | `world_join` | `rev`, `physics`, `entities` (count) | From the side whose world stays: its physics, and how many `world_spawn`s follow (§4) |
 | `world_spawn` | `rev`, `entity` | Add an entity |
 | `world_update` | `rev`, `id`, `nid`, `patch` | Change an entity. Each key replaces that component whole; `null` removes it; an absent key leaves it alone |
@@ -119,6 +119,7 @@ One of each, as sent:
 | `tags` | list | ≤ 8, same pattern as `id`. A tag `g-<name>` puts the entity into that set: the page gives the set one gizmo, which moves all of it, and its entities none. To a page that does not know this it is a tag like any other |
 | `model` | object | Drawn in place of the `shape`, see below |
 | `sound` | object | Heard from the entity's position, see below |
+| `audio_zone` | object | Per-listener audio effect applied while inside the entity's `shape`; requires `shape` and is sent only to peers that announce `audio_zones: true` in `world_hello` |
 
 The first six are required in `world_spawn`. Lengths of text are counted in Unicode characters, not in bytes
 or UTF-16 units. A `patch` may hold the others and `pos` and `rot` (not
@@ -157,6 +158,17 @@ one half.
 | `loop` | boolean | false |
 | `autoplay` | boolean: start when the entity is spawned, or when a patch gives it this sound | false |
 | `ref_distance` | `0.1..20` m, within which it is at full volume; beyond, it fades with `ref_distance / distance` | 1 |
+
+| `audio_zone` field | Range | Default |
+|---|---|---|
+| `profile` | `"normal" \| "muffled" \| "reverb" \| "cathedral" \| "underwater" \| "echo" \| "radio" \| "bright"` | `"normal"` |
+| `gain` | `0..2` (0 mutes, 1 normal) | 1 |
+| `priority` | integer `-1000..1000` (higher wins; ties go to smaller shape volume, then `id`) | 0 |
+| `targets` | ≤ 5 of `"all" \| "voice" \| "agents" \| "screens" \| "world"` | `["all"]` |
+| `fade_s` | `0.02..5` s transition smoothing | 0.15 |
+| `lowpass_hz` | `100..20000` Hz (overrides profile cutoff) | profile |
+| `wet` | `0..1` (overrides profile reverb/echo wet mix) | profile |
+| `mute_mic` | boolean (opt-in: mutes outgoing mic to others while inside; sent only to peers advertising `audio_zones_mic: true`) | false |
 
 The `shape` stays the collider of an entity with a `model`, and is what is shown until the model is there or if it
 never comes. A sound without `loop` that is part of a world being joined is not played: it belongs to a moment that
@@ -331,7 +343,7 @@ side whose clock does reach 4294967295 can change nothing until the next join.
 equal and its `peer` is lower.
 
 **What is stamped.** The physics; the last `world_reset`; and per entity its spawn and, separately, each
-of `pos`, `rot`, `scale`, `shape`, `material`, `body`, `grabbable`, `label`, `tags`, `model` and `sound`. A component that
+of `pos`, `rot`, `scale`, `shape`, `material`, `body`, `grabbable`, `label`, `tags`, `model`, `sound` and `audio_zone`. A component that
 was not changed since the spawn has the spawn's stamp, also if the entity does not have it. Poses from
 the simulation (§2) have no stamp and change none.
 
@@ -376,6 +388,7 @@ below have a fixed meaning; a rule set can use any other name (§8).
 | `enter`, `leave` | A body begins or ceases to overlap a `sensor` | The sensor | The body | |
 | `grab` | A player, or one of their puppets (§8), picked something up | The entity | | `peer_id`; for a puppet `data` `{ puppet }`, its id among that player's, and `caught: true` when it took the thing out of the air |
 | `release` | They let go of it | The entity | | `peer_id`; `data` `{ vx, vy, vz }`, the speed of the throw in m/s, and for a puppet `puppet` |
+| `audio_zone_enter`, `audio_zone_leave` | A player's listener enters or leaves an entity with `audio_zone` | The zone entity | | `peer_id` |
 | `play`, `stop` | Somebody starts the entity's `sound` from its beginning, or stops it | The entity | | `play` after a join: `data` `{ at_s }`, see below |
 | `rules` | A rule set started or stopped on the sender's side | | | `data` `{ name, on }`: its name (same pattern as `id`) and whether it runs now |
 | `rules-copy` | The sender's copy of the receiver's shared script runs, or stopped there by itself or by its player (§8) | | | `data` `{ name, load, on }`, and with `on: false` a `reason` of up to 200 characters |

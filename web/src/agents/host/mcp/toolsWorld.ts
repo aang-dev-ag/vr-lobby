@@ -12,21 +12,22 @@ import type { RoomTool } from './schema.ts';
 const SIZES = SHAPE_KINDS.map((kind) => `${kind} [${SHAPE_SIZES[kind].join(', ')}]`).join('; ');
 
 const ENTITY = {
-  pos: point('[x, y, z] of the centre'),
-  rot: point('Quaternion [x, y, z, w]'),
+  pos: point('[x,y,z] centre'),
+  rot: point('[x,y,z,w] quat'),
   scale: number(),
   shape: object({ kind: choice(SHAPE_KINDS), size: list({ type: 'number' }, SIZES) }, ['kind', 'size']),
-  material: object(undefined, undefined, '{color: "#rrggbb", emissive, opacity, metalness, roughness, texture}'),
-  body: object(undefined, undefined, `Physics: {type: ${BODY_TYPES.map((t) => `"${t}"`).join(' | ')}, mass, restitution, friction, sensor, …}`),
-  grabbable: flag('Players can pick it up and throw it'),
-  label: object(undefined, undefined, '{text, size, color}'),
-  tags: list({ type: 'string' }, 'Things that belong together all carry one "g-<name>"'),
-  model: object(undefined, undefined, '{asset, scale, offset}'),
-  sound: object(undefined, undefined, '{asset, volume, loop, autoplay, ref_distance}'),
+  material: object(undefined, undefined, '{color,emissive,opacity,metalness,roughness,texture}'),
+  body: object(undefined, undefined, `{type:${BODY_TYPES.map((t) => `"${t}"`).join('|')},mass,restitution,friction,sensor,…}`),
+  grabbable: flag('Can be picked up and thrown'),
+  label: object(undefined, undefined, '{text,size,color}'),
+  tags: list({ type: 'string' }, 'Group with "g-<name>"'),
+  model: object(undefined, undefined, '{asset,scale,offset}'),
+  sound: object(undefined, undefined, '{asset,volume,loop,autoplay,ref_distance}'),
+  audio_zone: object(undefined, undefined, '{profile,gain,priority,targets,…}'),
 };
 
 /** An agent has the fields of world_spawn before it already, so they are not repeated. */
-const PATCH = object(undefined, undefined, 'The fields of world_spawn, and linvel and angvel to launch or spin it. What you leave out stays; null removes; shape, material, body, label, tags, model and sound are replaced whole.');
+const PATCH = object(undefined, undefined, 'world_spawn fields plus linvel/angvel. Omitted stays; null removes; objects/tags replace whole.');
 
 export const WORLD_TOOLS: readonly RoomTool[] = [
   {
@@ -40,7 +41,7 @@ export const WORLD_TOOLS: readonly RoomTool[] = [
   {
     name: 'world_build',
     title: 'Build from prototypes',
-    description: 'The first choice for building: tables, balls, blocks, towers, dominoes, pins, lamps, signs, frames and portals, sized and weighted right. Read help_read "build" first. Returns { built, problems }; building a name again sets that thing up anew. Name the Scene when its things belong together.',
+    description: 'First choice for tables, balls, blocks, towers, dominoes, pins, lamps, signs, frames, portals, audio zones. Read help_read "build". Rebuilding a name replaces it. Name Scene to group.',
     annotations: TAKES_AWAY,
     inputSchema: object({ code: text('openui-lang: root = Scene([...], "name")') }, ['code']),
     run: { page: 'world_build' },
@@ -48,9 +49,9 @@ export const WORLD_TOOLS: readonly RoomTool[] = [
   {
     name: 'world_spawn',
     title: 'Add an entity',
-    description: 'Adds one object that world_build has no prototype for. Metres, +Y up, floor at y = 0. All fields: help_read "things". Returns the entity.',
+    description: 'Adds one entity world_build lacks. Metres, +Y up, floor y=0. Fields: help_read "things".',
     annotations: CHANGES,
-    inputSchema: object({ id: id('Your name for it: lower-case letters, digits, - and _'), ...ENTITY }),
+    inputSchema: object({ id: id('a-z, 0-9, - and _'), ...ENTITY }),
     run: { page: 'spawn', under: 'spec' },
   },
   {

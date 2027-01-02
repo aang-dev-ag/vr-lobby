@@ -108,6 +108,37 @@ describe('a thing that makes sound', () => {
     expect([top.x, top.z]).toEqual([1, -1]);
     expect(Number.isFinite(top.y)).toBe(true);
   });
+
+  it('exposes volume, profile and local bypass options for audio zones', async () => {
+    const { store, view, runtime, book, frame } = await makeRoom();
+    let bypassed = false;
+    const zoneBypass = { get: () => bypassed, set: (on: boolean) => (bypassed = on) };
+    store.spawn({
+      id: 'quiet',
+      pos: [0, 1, 0],
+      shape: { kind: 'cylinder', size: [1, 2] },
+      audio_zone: { profile: 'muffled', gain: 0.2 },
+    });
+    frame();
+    const movable = worldMovable('quiet', { store, runtime, view, book, zoneBypass });
+    const opts = movable.options!();
+    expect(opts.map((o) => o.id)).toEqual(['zone-note', 'zone-gain', 'zone-profile', 'zone-mute-mic', 'zone-bypass']);
+    const slider = opts.find((o) => o.id === 'zone-gain');
+    if (slider?.kind === 'slider') slider.set(0);
+    expect(store.get('quiet')?.audio_zone).toEqual({ profile: 'muffled', gain: 0 });
+    const menu = opts.find((o) => o.id === 'zone-profile');
+    if (menu?.kind === 'menu') {
+      const cat = menu.options.find((o) => o.id === 'zone-profile-cathedral');
+      if (cat?.kind === 'button') cat.press?.();
+    }
+    expect(store.get('quiet')?.audio_zone).toEqual({ profile: 'cathedral', gain: 0 });
+    const muteMic = opts.find((o) => o.id === 'zone-mute-mic');
+    if (muteMic?.kind === 'toggle') muteMic.set?.(true);
+    expect(store.get('quiet')?.audio_zone).toEqual({ profile: 'cathedral', gain: 0, mute_mic: true });
+    const toggle = opts.find((o) => o.id === 'zone-bypass');
+    if (toggle?.kind === 'toggle') toggle.set?.(true);
+    expect(bypassed).toBe(true);
+  });
 });
 
 describe('what was built as one set', () => {

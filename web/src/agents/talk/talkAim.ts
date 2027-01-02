@@ -13,8 +13,11 @@ import type { TalkStream } from './agentTalk.ts';
  * wins and this only has to say when nobody is meant.
  */
 export const TALK_CONE_DEG = 25;
-/** Beyond this nobody is faced: the room's two seats are 1.2 m apart, and bodies stand 1 to 2.5 m from their owner. */
-export const TALK_RANGE_M = 4;
+/**
+ * Beyond this nobody is faced. A new body stands to its owner's side away from the friend (agentBodies.ts), which is
+ * up to 6 m from the friend's seat, and the friend talks to it too.
+ */
+export const TALK_RANGE_M = 7;
 /** A puppet this near to the line of sight is faced whatever the angle: one that stands right before the player. */
 export const TALK_BESIDE_M = 0.35;
 /** Two puppets this close in angle are both "faced": the nearer one is meant. */
@@ -70,8 +73,8 @@ export function facedPuppet(head: Vec3Tuple, forward: Vec3Tuple, candidates: Ite
 }
 
 /**
- * How the player chooses: `puppet`, by facing one; `list`, from the list on the wrist as before puppets, kept for
- * when facing does not work in a headset.
+ * How the player chooses: `puppet`, by facing one; `list`, from the list on the wrist: of the
+ * player's own, that one hears whoever is faced.
  */
 export type TalkPick = 'puppet' | 'list';
 
@@ -88,14 +91,15 @@ export type TalkChoice =
 
 /**
  * `pointed`: the player's own body the pointer is on. `faced`: as `facedPuppet` says; null also outside VR, where
- * there is a list to choose from. `keyOf`: whose body one of the player's own puppets is.
+ * there is a list to choose from. That list has only the player's own, so the friend's are faced with it too.
+ * `keyOf`: whose body one of the player's own puppets is.
  */
 export function chooseTalk(pick: TalkPick, pointed: string | null, faced: Pick<Faced, 'id' | 'own'> | null, keyOf: (puppet: string) => string | undefined): TalkChoice {
   const byHand = pointed === null ? undefined : keyOf(pointed);
   if (byHand !== undefined) return { kind: 'pointed', key: byHand };
+  if (faced && !faced.own) return { kind: 'friends', puppet: faced.id };
   if (pick === 'list') return { kind: 'list' };
   if (!faced) return { kind: 'last' };
-  if (!faced.own) return { kind: 'friends', puppet: faced.id };
   const key = keyOf(faced.id);
   return key === undefined ? { kind: 'last' } : { kind: 'faced', key };
 }
@@ -124,7 +128,7 @@ interface Shown {
  */
 export function talkChoiceOf(pick: TalkPick, gaze: { head: Vec3Tuple; forward: Vec3Tuple } | null, shown: readonly Shown[], pointed: string | null, keyOf: (puppet: string) => string | undefined): TalkChoice {
   const bodies = shown.filter(({ actor }) => actor.agent === true).map(({ actor, own }) => ({ id: actor.id, own, pos: actor.pos }));
-  return chooseTalk(pick, pointed, gaze && pick === 'puppet' ? facedPuppet(gaze.head, gaze.forward, bodies) : null, keyOf);
+  return chooseTalk(pick, pointed, gaze ? facedPuppet(gaze.head, gaze.forward, bodies) : null, keyOf);
 }
 
 /**

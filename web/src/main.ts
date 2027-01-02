@@ -3,6 +3,8 @@ import {
   SpatialTemplate,
 } from './avatar/index.ts';
 import { createPlayerVoice } from './audio/playerVoice.ts';
+import { createAudioZones } from './audio/audioZones.ts';
+import { zoneOutput } from './audio/zoneBus.ts';
 import {
   BUILD_ID,
   isHotLoading,
@@ -185,6 +187,23 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   );
   let handedOver = false;
 
+  const audioZones = createAudioZones({
+    store: () => world.store,
+    poseOf: (id, outPos, outRot) => {
+      const obj = world.view.objectFor(id);
+      if (!obj) return false;
+      outPos[0] = obj.position.x;
+      outPos[1] = obj.position.y;
+      outPos[2] = obj.position.z;
+      outRot[0] = obj.quaternion.x;
+      outRot[1] = obj.quaternion.y;
+      outRot[2] = obj.quaternion.z;
+      outRot[3] = obj.quaternion.w;
+      return true;
+    },
+    onMicMuteChange: (muted) => voice.setZoneMuted(muted),
+  });
+  cleanups.push(() => audioZones.dispose());
   const voice = createPlayerVoice(
     {
       session,
@@ -193,6 +212,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       follow: (stream, context) => avatars.follow(stream, context),
       games: () => games,
       gamesChanged: () => helper.sync(),
+      onContext: (ctx) => audioZones.attach(ctx),
     },
     handoff ? { ...handoff.state, stream: handoff.localMicStream } : undefined,
   );
@@ -354,7 +374,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   let onDisplayChange: ((s: DisplaySettings) => void) | null = null;
   /** The fireworks show in the sky, which either player starts for both. */
-  const fireworks = createFireworks(lobbyScene.scene, () => (void voiceEngine.ensureContext(), voiceEngine.audioContext), (on, at_ms) => session.send({ type: 'fireworks', on, at_ms }), () => wrist.poke(), () => backdrop.nightSky(), (text) => captions.show(text));
+  const fireworks = createFireworks(lobbyScene.scene, () => (void voiceEngine.ensureContext(), voiceEngine.audioContext), (on, at_ms) => session.send({ type: 'fireworks', on, at_ms }), () => wrist.poke(), () => backdrop.nightSky(), (text) => captions.show(text), (ctx) => zoneOutput(ctx, 'world'));
   // Every setting of this player (docs/CONFIG.md): the wrist menu, the config menu and their agents read it.
   const { comfort, display, settings } = createPlayerSettings({
     stage: lobbyScene,
@@ -413,6 +433,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     world: () => world,
     onGrab: (id) => puppets.taken(id),
     send: (msg) => session.send(msg),
+    zoneBypass: audioZones.bypass,
   });
   lobbyScene.gizmos = room.arranger;
 
@@ -465,6 +486,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     friend: () => (avatars.friendHead !== null && link.peer?.linked === true ? { head: avatars.friendHead, hands: avatars.friendHands } : null),
     connection: () => link.watch.summary(),
     puppets: () => roomPuppets.describeShown({ local: session.localPeerId, remote: session.remotePeerId }),
+    entities: () => world.store.entities(),
   });
 
   // --- The players' agents, through the bridge on this player's computer. Not the Windows helper (`agent`). ---
@@ -519,7 +541,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   // Windows, ready-made objects and notices in the room; what an agent's window asks goes to that agent.
   const readers = createReaderWindows(lobbyScene, () => agents.link, status.say);
   lobbyScene.scene.add(readers.group);
-  const roomUi = createRoomUi(lobbyScene, () => world.store, (text, to) => agents.link.sendRequest(text, to ? { to } : {}), readers.openOwnLink, (name, data, player) => world.store.emit(checkEmit({ name, peer_id: peerOfSide(player, world.store.localPeerId), ...(data === undefined || data === null ? {} : { data }) }), true), roomPresence({ puppets: () => puppets, chat: () => agents.link.chat, bodyOf: (by) => roomPuppets.bodyOf({ by }), head: () => lobbyScene.getListenerPose().pos, isHeld: (id) => world.runtime.isHeld(id) }), browserKept(ROOM_WINDOWS_KEY));
+  const roomUi = createRoomUi(lobbyScene, () => world.store, (text, to) => agents.link.sendRequest(text, to ? { to } : {}), readers.openOwnLink, (name, data, player) => world.store.emit(checkEmit({ name, peer_id: peerOfSide(player, world.store.localPeerId), ...(data === undefined || data === null ? {} : { data }) }), true), roomPresence({ puppets: () => puppets, chat: () => agents.link.chat, bodyOf: (by) => roomPuppets.bodyOf({ by }), head: () => lobbyScene.getListenerPose().pos, isHeld: (id) => world.runtime.isHeld(id) }), browserKept(ROOM_WINDOWS_KEY), () => audioZones.gainFor('screens'));
   status.alsoInRoom(roomUi.note);
   // Personas (docs/PERSONAS.md): custom agents the two players set up together, and the approvals only the player answers.
   // Personas (docs/PERSONAS.md): custom agents the two players set up together. With them, the questions only the player answers.
@@ -839,6 +861,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     // Sync HRTF voice listener + remote mouth source position every frame.
     const listener = lobbyScene.getListenerPose();
     voice.update({ listener, friendMouth: avatars.friendMouth() });
+    audioZones.update(listener.pos);
     screenControls.hear();
     avatars.showFriend(listener.pos);
 
@@ -996,6 +1019,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     talk,
     updater,
     voice,
+    audioZones,
     voicePicker,
     world,
   };
@@ -1033,6 +1057,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     link.close();
     agent.disconnect();
     avatars.dispose();
+    audioZones.dispose();
     voice.dispose();
     ruleSets.host.dispose();
     agents.close();

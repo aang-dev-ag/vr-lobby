@@ -44,9 +44,20 @@ export function requireShapeForBody({ shape, body }: { shape?: unknown; body?: u
   }
 }
 
+/**
+ * An audio zone covers the entity's shape, so a local caller must not make one without. Not
+ * asked of what the peer sends: two changes that are each fine can add up to this.
+ */
+export function requireShapeForAudioZone({ shape, audio_zone: zone }: { shape?: unknown; audio_zone?: unknown }, path: string): void {
+  if (zone !== undefined && shape === undefined) {
+    throw new WorldError('invalid', `${path}: has an audio_zone but no shape; an audio zone needs a shape to define its region (add "shape", or leave out "audio_zone")`);
+  }
+}
+
 export function validateEntitySpec(value: unknown): EntitySpec {
   const spec = parsed(entitySpec, value, 'entity');
   requireShapeForBody(spec, 'entity');
+  requireShapeForAudioZone(spec, 'entity');
   return spec;
 }
 

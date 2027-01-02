@@ -24,6 +24,10 @@ const hello = z.object({
   reply: maybe(onlyTrue),
   /** Sent by a build that took over the page while the two were together, which is no new meeting. */
   again: maybe(onlyTrue),
+  /** Understands `audio_zone` inside saved room entities. */
+  audio_zones: maybe(onlyTrue),
+  /** Understands `audio_zone.mute_mic` inside saved room entities. */
+  audio_zones_mic: maybe(onlyTrue),
 });
 /** What the sender holds of `kind`, by its id. One that cannot be read is null, and left as it is here. */
 const state = z.object({ t: z.literal('state'), kind: text, entries: z.record(text, z.catch(z.nullable(entry), null)) });

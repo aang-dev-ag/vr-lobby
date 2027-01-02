@@ -66,9 +66,12 @@ export function createRoomUiImpl(
   presence?: RoomPresence,
   /** The windows that were open, to be open again where they stood after a reload of the page (live/keptWindows.ts). */
   keptIn?: KeptStore,
+  /** Per-listener audio-zone gain multiplier for direct `<video>` URLs in windows. */
+  videoGain?: () => number,
 ): RoomUiImpl {
   const kept = keptIn ? keptRoomWindows(keptIn) : undefined;
-  const windows = new UiWindows(undefined, stage.screens ? { sources: stage.screens } : undefined, undefined, onLink ?? stage.onLink, undefined, (id) => moved(id));
+  const videoOptions = stage.screens || videoGain ? { ...(stage.screens ? { sources: stage.screens } : {}), ...(videoGain ? { gain: videoGain } : {}) } : undefined;
+  const windows = new UiWindows(undefined, videoOptions, undefined, onLink ?? stage.onLink, undefined, (id) => moved(id));
   const notices = new Notices();
   stage.scene.add(windows.group);
   hidden.add(notices.group);

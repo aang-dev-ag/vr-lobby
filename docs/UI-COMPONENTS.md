@@ -202,8 +202,10 @@ the agent's panel ([panelContent.ts](../web/src/agentUi/panelContent.ts)), the s
 
 Ordinary world entities with sizes and weights that work: [builders.ts](../web/src/world/prototypes/builders.ts), and for
 agents `world_build` ([sceneLibrary.ts](../web/src/world/prototypes/sceneLibrary.ts)): `Table`, `Ball`, `Block`, `Tower`,
-`Dominoes`, `Pins`, `Lamp`, `Sign`, `Photo` (a picture in a frame), and `Portal`, a ring the players step through into another room
-([ROOMS.md](ROOMS.md)).
+`Dominoes`, `Pins`, `Lamp`, `Sign`, `Photo` (a picture in a frame), `Portal` (a ring the players step through into another room,
+[ROOMS.md](ROOMS.md)), and `AudioZone` (a translucent region with a floor marker that changes what a player standing inside
+hears — gain including full mute and an audio profile such as `muffled`, `reverb`, `cathedral`, `underwater`, `echo`,
+`radio`, `bright`, or shorthands `quiet`/`mute` — with optional `muteMic` for outgoing mic isolation and gizmo controls for volume, profile, mic muting and local bypass).
 
 ### Not components yet
 

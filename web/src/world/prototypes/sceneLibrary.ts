@@ -29,6 +29,19 @@ export const sceneLibrary = createLibrary({
     define('Sign', 'A post with words above it', z.object({ at, text: z.string(), color })),
     define('Portal', 'A ring the players step through into another room, which has things, physics and games of its own', z.object({ at, to: z.string().describe('the name of the room it leads to, or "Lobby"; a new name makes a new, empty room'), color })),
     define('Photo', 'A picture in a frame, hung in the air', z.object({ at, picture: z.string().describe('the hash of an image the room holds (asset_list)'), aspect: z.number().optional().describe('its width over its height'), width: z.number().optional().describe('metres, default 0.4'), caption: z.string().optional(), color, yaw: z.number().optional().describe('degrees it is turned; 0 faces the players') })),
+    define('AudioZone', 'A standing region that changes volume and sound profile for anyone inside it', z.object({
+      at,
+      profile: z.string().optional().describe('normal, muffled, reverb, cathedral, underwater, echo, radio, bright, or shorthands quiet / mute'),
+      gain: z.number().optional().describe('0 mutes, 1 normal, up to 2'),
+      radius: z.number().optional().describe('metres, default 1.2 (half-width for box)'),
+      height: z.number().optional().describe('metres, default 2.4'),
+      label: z.string().optional(),
+      color,
+      shape: z.string().optional().describe('cylinder (default), box, or sphere'),
+      priority: z.number().optional().describe('higher wins on overlap'),
+      targets: z.array(z.string()).optional().describe('all (default), voice, agents, screens, or world'),
+      muteMic: z.boolean().optional().describe('true mutes the player\'s outgoing mic to others while inside'),
+    })),
   ],
 });
 
@@ -41,6 +54,7 @@ const RULES = [
   'The players move what is built by a gizmo, never its parts or pieces. Things that belong together (a game, a lane, a set table) need a set name, `Scene([...], "bowling")`, for one gizmo over all of them. Without it each thing has its own: use that only for things to be moved apart, in calls of their own.',
   'To stand something on a table, give it the table\'s x and z and y = 0.75.',
   'A Portal leads to another room: the whole room changes around both players when one of them steps through, and the new room gets a portal back by itself. What you build is in the room the players are in now; room_list says which, room_go takes them to another.',
+  'An AudioZone changes what a player hears while standing inside it (volume/gain including 0 to mute, plus a profile like muffled, reverb, cathedral, underwater, echo, radio, bright, or shorthands quiet/mute). Players can also switch its effect off locally from its gizmo.',
 ];
 
 const EXAMPLES = [
@@ -52,6 +66,8 @@ tower = Tower([0.2, 0.75, 0.35], 5)`,
 pins = Pins([-3, 0, 2.1], 4)
 ball = Ball([-1.5, 0, 2.1], "#a855f7", 0.09)
 sign = Sign([-3, 0, 1.2], "Bowling")`,
+  `root = Scene([quiet], "quiet-zone")
+quiet = AudioZone([2.5, 0, 1.5], "quiet", 0.15, 1.2, 2.4, "Quiet Zone")`,
 ];
 
 export const SCENE_EXAMPLES: readonly string[] = EXAMPLES;
@@ -94,6 +110,10 @@ function specs(node: ElementNode): Thing['specs'] {
       const made = make.portal(where, str(p.to) ?? '', str(p.color));
       if (!made) throw new ProgramError('Portal: `to` is the name of a room, with a letter or a digit in it');
       return made;
+    }
+    case 'AudioZone': {
+      const targets = Array.isArray(p.targets) ? p.targets.filter((t): t is string => typeof t === 'string') : undefined;
+      return make.audioZone(where, str(p.profile), num(p.gain), num(p.radius), num(p.height), str(p.label), str(p.color), str(p.shape), num(p.priority), targets, typeof p.muteMic === 'boolean' ? p.muteMic : undefined);
     }
     default:
       throw new ProgramError(`${node.typeName} cannot be put into the room`);

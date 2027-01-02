@@ -12,6 +12,7 @@ import type { WorldChange, WorldEntity, WorldStore } from '../world/types.ts';
 import { groupTag, isArrangeable } from '../world/sets.ts';
 import { furniture, groupMovable, worldMovable, type WorldMovableDeps } from './movables.ts';
 import type { PlacementBook } from './placements.ts';
+import type { ZoneBypass } from './zoneOptions.ts';
 
 export { replace } from './movables.ts';
 
@@ -33,6 +34,7 @@ export interface RoomPlacementOptions {
   world: () => Pick<WorldMovableDeps, 'runtime' | 'view'> & { store: WorldMovableDeps['store'] & Partial<Pick<WorldStore, 'subscribe'>> };
   onGrab: (id: string) => void;
   send: (msg: ControlMessage) => void;
+  zoneBypass?: ZoneBypass;
 }
 
 function standing(bounds: Readonly<{ width: number; height: number; depth: number }>): THREE.Box3 {
@@ -42,12 +44,14 @@ function standing(bounds: Readonly<{ width: number; height: number; depth: numbe
 
 /** Whether a change can alter which world things there are to move; where they are is read from them. */
 function changesMembers(change: WorldChange): boolean {
-  if (change.kind === 'update') return 'tags' in change.patch || 'body' in change.patch || 'grabbable' in change.patch || 'sound' in change.patch;
+  if (change.kind === 'update') {
+    return 'tags' in change.patch || 'body' in change.patch || 'grabbable' in change.patch || 'sound' in change.patch || 'audio_zone' in change.patch;
+  }
   return change.kind === 'spawn' || change.kind === 'remove' || change.kind === 'reset';
 }
 
-/** Scenery, and whatever makes sound: its mute and volume are in its gizmo's menu. */
-const hasGizmo = (entity: WorldEntity): boolean => isArrangeable(entity) || entity.sound !== undefined;
+/** Scenery, and whatever makes sound or defines an audio zone: their controls are in the gizmo's menu. */
+const hasGizmo = (entity: WorldEntity): boolean => isArrangeable(entity) || entity.sound !== undefined || entity.audio_zone !== undefined;
 
 export function createRoomArranger(options: RoomPlacementOptions, book: PlacementBook, moved: (item: PlacementItem) => void): Arranger {
   const { scene, desk } = options;
@@ -90,7 +94,7 @@ export function createRoomArranger(options: RoomPlacementOptions, book: Placemen
     const { entities, groups, list, unwatch } = known;
     if (unwatch && !known.stale) return list;
     known.stale = false;
-    const deps = { ...world, book, onGrab: options.onGrab };
+    const deps: WorldMovableDeps = { ...world, book, onGrab: options.onGrab, ...(options.zoneBypass ? { zoneBypass: options.zoneBypass } : {}) };
     list.length = 0;
     for (const group of groups.values()) group.members.length = 0;
     for (const entity of world.store.entities()) {
