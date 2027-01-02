@@ -141,7 +141,7 @@ is not a design concern, in code, docs, comments or tool texts.
 - **Asked for or switched on by its owner, only what directly exposes something of theirs:** sharing their computer
   screen, microphone, clipboard, files or picture history; stored keys, tokens and pairing; control of their mouse and
   keyboard; an agent running commands or changing files on their computer; and a plugin, or an update of one, that the
-  friend added (its code reaches all of that; the owner's decision, 2027-01-01).
+  friend shares (its code reaches all of that; the owner's decision, 2027-01-01).
 - **Everything that reaches an agent says who it is from.** Each of the two is named to it, by the name they gave
   themselves, and it is told which one it belongs to: a request, a press, a rule set's wake and a timer a press
   started. How it treats what the other player asks is the agent's to decide. The page stamps it at the source
@@ -166,7 +166,7 @@ is not a design concern, in code, docs, comments or tool texts.
 - Puppets and embodied agents (heads in the room that agents and scripts move and see from; one can be an agent's body; steps towards agents
   that play games): design, status and research [docs/EMBODIED-AGENTS.md](docs/EMBODIED-AGENTS.md), wire format
   [protocol/world.md §8](protocol/world.md#puppets)
-- Plugins (places added from a web address, each one file that runs in the page): [docs/PLUGINS.md](docs/PLUGINS.md)
+- Plugins (places added from local files, which run in the page and can be shared with the friend): [docs/PLUGINS.md](docs/PLUGINS.md)
 - Personas (custom agents the players set up together in VR, with the owner's approval): [docs/PERSONAS.md](docs/PERSONAS.md)
 - Agents, personas, instances and puppets: the agreed layers they are being brought to, and in which order:
   [docs/AGENT-LAYERS.md](docs/AGENT-LAYERS.md)

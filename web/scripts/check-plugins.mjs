@@ -1,17 +1,17 @@
 #!/usr/bin/env node
 /**
  * Checks plugins (docs/PLUGINS.md) in two real Chromium pages joined over `?transport=local`, each with a database
- * of its own, with the example plugin (public/plugins/moon-deck.js) at an address that this script answers for: one
- * player adds it, the other is asked and lets it run, a portal to its room, its surroundings and screen on both pages, a press that
- * reaches the friend's copy, a file that changes at its address, Update, a reload in the plugin's room, one that is
- * not reachable any more, and its removal.
+ * of its own, with the example plugin (public/plugins/moon-deck.js) as a folder with a file beside the script: one
+ * player picks it, shares it and the other downloads and runs it, a portal to its room, its surroundings and screen on
+ * both pages, a press that reaches the friend's copy, a reload in the plugin's room, a newer version that is offered by
+ * itself, and its removal by one and then the other.
  *
  *   pnpm build
  *   node scripts/check-plugins.mjs [--dist dist] [--shots <folder for pictures>]
  *
  * Playwright as for check-room-cycles.mjs (PLAYWRIGHT, CHROME). Not covered: a headset, real signaling, two computers.
  */
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -79,16 +79,28 @@ await context.addInitScript(ownDatabase);
 
 
 const shots = args.includes('--shots') ? resolve(args[args.indexOf('--shots') + 1]) : null;
-const ADDRESS = 'https://plugins.example/moon-deck.js';
 const CHOOSE = 'const choose = (next) => {';
-/** The example, telling this script which colour its lamp has. */
-const MOON = (await readFile(join(root, 'plugins/moon-deck.js'), 'utf8')).replace(CHOOSE, `${CHOOSE} window.moonColor = next % COLORS.length;`);
-const newer = MOON.replace("name: 'Moon Deck',\n  description", "name: 'Moon Deck 2',\n  description");
-if (newer === MOON) throw new Error('the example plugin no longer has its name where this script changes it');
-let served = MOON;
-await context.route(ADDRESS, (route) =>
-  served === null ? route.abort() : route.fulfill({ body: served, contentType: 'text/plain', headers: { 'Access-Control-Allow-Origin': '*' } }),
+/** The example, telling this script which colour its lamp has, and what is in the file beside it. */
+const MOON = (await readFile(join(root, 'plugins/moon-deck.js'), 'utf8')).replace(
+  CHOOSE,
+  `fetch(new URL('./assets/note.txt', ctx.url)).then((r) => r.text()).then((text) => (window.moonNote = text)); ${CHOOSE} window.moonColor = next % COLORS.length;`,
 );
+const newer = MOON.replace("name: 'Moon Deck',\n  description", "name: 'Moon Deck 2',\n  description");
+if (newer === MOON || !MOON.includes('moonNote')) throw new Error('the example plugin no longer has the lines that this script changes');
+const folder = join(profile, 'moon-deck');
+async function writePlugin(script, note) {
+  await mkdir(join(folder, 'assets'), { recursive: true });
+  await writeFile(join(folder, 'moon-deck.js'), script);
+  await writeFile(join(folder, 'assets/note.txt'), note);
+}
+/** Through the browser's own window for picking files. */
+async function pick(role) {
+  const [chooser] = await Promise.all([
+    pages[role].waitForEvent('filechooser'),
+    pages[role].evaluate(() => window.__vrLobbyDiag().roomCheck.plugins.part.window.actions.addFolder()),
+  ]);
+  await chooser.setFiles(folder);
+}
 
 const lobby = `plugins${Date.now().toString(36)}`;
 const pages = {};
@@ -115,9 +127,11 @@ const state = (page) =>
     return {
       joined: d.peerState === 'connected',
       room: d.roomCheck.rooms.current(),
-      plugins: host.view().plugins.map((p) => `${p.name}:${p.state}${p.asks ? ` asks ${p.asks}` : ''}${p.problem ? ` (${p.problem})` : ''}`).join(),
+      plugins: host.view().plugins.map((p) => `${p.name}:${p.state}${p.problem ? ` (${p.problem})` : ''}`).join(),
       shown: host.interactable !== null,
       screens: host.screens().length,
+      friend: host.view().plugins.map((p) => p.friend).join(),
+      note: window.moonNote ?? null,
       color: window.moonColor ?? null,
       asking: d.roomCheck.keeping.conflicts().join(),
     };
@@ -143,6 +157,21 @@ async function expect(step, want) {
   if (shots) for (const role of ['host', 'guest']) await pages[role].screenshot({ path: join(shots, `${step.replace(/\W+/g, '-')}-${role}.png`) });
 }
 const host = (role, run, arg) => pages[role].evaluate(`(${run})(window.__vrLobbyDiag().roomCheck.plugins.part.host, ${JSON.stringify(arg ?? null)})`);
+/** The player's yes to what the friend offers, as the Share files window gives it. */
+async function accept(role) {
+  const waiting = () => {
+    const { files } = window.__vrLobbyDiag().roomCheck.fileShare.part;
+    return files.list().find((share) => share.direction === 'in' && share.kind === 'plugin' && share.state === 'offered');
+  };
+  await pages[role].waitForFunction(waiting, null, { timeout: 20_000 });
+  const question = await pages[role].evaluate(`(() => {
+    const { files } = window.__vrLobbyDiag().roomCheck.fileShare.part;
+    const share = (${waiting})();
+    void files.accept(share.id);
+    return files.question(share);
+  })()`);
+  console.log(`     ${role} is asked: ${question}`);
+}
 const LOBBY = { room: 'lobby', shown: false, screens: 0 };
 const DECK = { room: 'moon-deck', shown: true, screens: { host: 1, guest: 0 } };
 
@@ -150,40 +179,38 @@ try {
   await Promise.all([open('host'), open('guest')]);
   await expect('no plugins yet', { ...LOBBY, plugins: '' });
 
-  await pages.host.evaluate(() => document.getElementById('btn-plugins').click());
-  await pages.host.waitForFunction(() => window.__vrLobbyDiag().roomCheck.plugins.part.window?.open);
-  await host('host', '(h, url) => h.add(url)', ADDRESS);
-  await expect('one adds it and the other is asked', { ...LOBBY, plugins: { host: 'Moon Deck:on', guest: 'moon-deck.js:asking asks new' } });
-  await pages.guest.waitForFunction(() => window.__vrLobbyDiag().roomCheck.plugins.part.window?.open);
-  await host('guest', '(h, url) => h.setOn(url, true)', ADDRESS);
-  await expect('both have it', { ...LOBBY, plugins: 'Moon Deck:on' });
+  for (const role of ['host', 'guest']) {
+    await pages[role].evaluate(() => document.getElementById('btn-plugins').click());
+    await pages[role].waitForFunction(() => window.__vrLobbyDiag().roomCheck.plugins.part.window?.open);
+  }
+  await writePlugin(MOON, 'first');
+  await pick('host');
+  await expect('one adds it, for themselves', { ...LOBBY, plugins: { host: 'Moon Deck:on', guest: '' }, note: { host: 'first', guest: null } });
+  await host('host', "(h) => h.share('moon-deck')");
+  await accept('guest');
+  await expect('the other downloads it and both have it', { ...LOBBY, plugins: 'Moon Deck:on', note: 'first', friend: { host: 'Guest has it too', guest: 'Host has it too' } });
 
   await host('guest', "(h) => h.portal('moon-deck')");
-  await pages.host.evaluate(() => document.getElementById('btn-plugins').click());
+  for (const role of ['host', 'guest']) await pages[role].evaluate(() => document.getElementById('btn-plugins').click());
   await expect('a portal stands in the lobby', LOBBY);
   await host('guest', "(h) => h.go('moon-deck')");
   await expect('both are in its room', DECK);
-
   await host('guest', "(h) => { h.interactable.press('flat'); }");
   await expect('a press of one reaches both', { ...DECK, color: 1 });
-
-  served = newer;
   await reload('guest');
-  await expect('another file at the address changes nothing', { ...DECK, plugins: 'Moon Deck:on' });
-  await host('guest', '(h, url) => h.update(url)', ADDRESS);
-  await expect('an update is asked about too', { ...DECK, plugins: { host: 'Moon Deck:on asks update', guest: 'Moon Deck 2:on' } });
-  await host('host', '(h, url) => h.setOn(url, true)', ADDRESS);
-  await expect('both run the newer one', { ...DECK, plugins: 'Moon Deck 2:on' });
+  await expect('a reload in its room', { ...DECK, plugins: 'Moon Deck:on', note: 'first' });
 
-  served = null;
-  await reload('host');
-  await expect('a reload in its room without the address', { ...DECK, plugins: 'Moon Deck 2:on' });
-  await pages.guest.evaluate(() => caches.delete('vr-lobby-plugins'));
-  await reload('guest');
-  await expect('a page without a copy gets the friend\'s', { ...DECK, plugins: 'Moon Deck 2:on' });
+  await writePlugin(newer, 'second');
+  await pages.guest.evaluate(() => document.getElementById('btn-plugins').click());
+  await pages.guest.waitForFunction(() => window.__vrLobbyDiag().roomCheck.plugins.part.window?.open);
+  await pick('guest');
+  await expect('a newer version runs where it was added, and the other goes on', { ...DECK, plugins: { host: 'Moon Deck:on', guest: 'Moon Deck 2:on' } });
+  await accept('host');
+  await expect('it was offered by itself, and both run it', { ...DECK, plugins: 'Moon Deck 2:on', note: 'second' });
 
-  await host('host', '(h, url) => h.remove(url)', ADDRESS);
-  await expect('one removes it and both are without it', { shown: false, screens: 0, plugins: '' });
+  await host('host', "(h) => h.remove('moon-deck')");
+  await expect('one removes it and the other keeps it', { plugins: { host: '', guest: 'Moon Deck 2:on' }, shown: { host: false, guest: true } });
+  await host('guest', "(h) => h.remove('moon-deck')");
   await Promise.all([reload('host'), reload('guest')]);
   await expect('it stays removed', { shown: false, plugins: '' });
 } catch (err) {

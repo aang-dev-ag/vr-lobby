@@ -1,6 +1,7 @@
 /** What one plugin is handed as `ctx` (api.ts), and how all of it is taken back when the plugin goes. */
 import * as THREE from 'three';
 import type { Keys } from '../store/kept.ts';
+import type { OpenFiles } from './code.ts';
 import type { PluginContext, PluginRoomSpec, SpawnedPortal } from './api.ts';
 import type { Exchange } from './exchange.ts';
 import { parseRoom, type PluginRoom } from './model.ts';
@@ -23,8 +24,8 @@ export interface ContextPage {
   inside: () => boolean;
 }
 
-export function createContext(page: ContextPage, plugin: { id: string; name: string }, url: string) {
-  const line = page.exchange.open(plugin.id);
+export function createContext(page: ContextPage, plugin: { id: string; name: string; hash: string }, files: OpenFiles) {
+  const line = page.exchange.open(plugin.id, plugin.hash);
   let closed = false;
   const key = (name: string): string => `vr-lobby.plugin.${plugin.id}.${name}`;
   /** A plugin that was taken away may still have a timer running: nothing it does then counts. */
@@ -32,8 +33,9 @@ export function createContext(page: ContextPage, plugin: { id: string; name: str
     if (closed) throw new Error(`the plugin "${plugin.id}" is not loaded any more`);
   };
   const ctx: PluginContext = {
-    plugin: Object.freeze({ ...plugin }),
-    url,
+    plugin: Object.freeze({ id: plugin.id, name: plugin.name }),
+    url: files.url,
+    asset: files.asset,
     THREE,
     rooms: {
       register(spec: PluginRoomSpec) {

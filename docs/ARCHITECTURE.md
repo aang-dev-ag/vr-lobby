@@ -97,7 +97,7 @@ computer of the one it belongs to, and is loaded only once a bridge is connected
 | `persona/` | What the two players share of personas, and their windows (`view/`); `host/` runs them |
 | `agentUi/` | The panel an agent writes, drawn; `host/` keeps and runs it |
 | `fileShare/` | Files one player offers the other ([protocol/files.md](../protocol/files.md)); `files/` is where they are kept |
-| `plugins/` | Places from a web address, each with its own surroundings ([PLUGINS.md](PLUGINS.md)) |
+| `plugins/` | Places from the players' own files, each with its own surroundings ([PLUGINS.md](PLUGINS.md)) |
 | `world/puppets/` | Puppets: heads in the room, whoever moves them |
 
 Two features that need each other are given functions that ask (`() => world`), since one of them is made first. A

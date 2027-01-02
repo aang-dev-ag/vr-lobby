@@ -1,102 +1,79 @@
 /**
- * The files of plugins: fetched, known by their hash, kept in this browser, and made into a module. A page runs the
- * file with the hash that was written down when the plugin was added (kept.ts), from its own copy, from the address,
- * or from the friend's page when the address has another one by now. So both pages run the same, and an address whose
- * owner changes it, or that is gone, changes nothing until a player presses Update.
+ * A plugin's files as its code sees them, and its script run as a module. The files lie in this browser and not at an
+ * address, so a path beside the script is answered with an address of the browser's own for that file (`blob:`).
  */
-import { hashAsset } from '../world/assets/chunkCodec.ts';
+import type { PluginFiles } from './bundle.ts';
 
-/** As long as a message between the pages may be, less what goes around it. */
-export const MAX_CODE_CHARS = 6 * 1024 * 1024;
-const CACHE = 'vr-lobby-plugins';
-const FETCH_MS = 20_000;
+/** An address that leads nowhere (RFC 2606), for paths to be worked out from. */
+const BASE = 'https://plugin.invalid/';
 
-export interface PluginCode {
-  text: string;
-  hash: string;
+export interface OpenFiles {
+  /** Of the script: what lies beside it is found from there, with `asset` or with the plugin's own `new URL(path, url)`. */
+  readonly url: string;
+  /** The address of a file, by its path from the script. An address of the web is given back as it is. */
+  asset: (path: string) => string;
+  /** For what is loaded from a file that names others, as a .gltf does: the address of one beside `path`. */
+  beside(path: string): string;
+  /** Any address: of a file of this plugin where it means one. */
+  resolve: (address: string) => string;
+  run(): Promise<unknown>;
+  close(): void;
 }
 
-export const hashOf = (text: string): Promise<string> => hashAsset(new TextEncoder().encode(text));
+/**
+ * What the script's own `URL` is, by plugin: `new URL('./x', ctx.url).href` is how a script finds a file beside it
+ * everywhere else, so it finds it here.
+ */
+const scriptUrls = ((globalThis as Record<symbol, unknown>)[Symbol.for('vr-lobby.plugin-urls')] ??= new Map()) as Map<string, typeof URL>;
+let opened = 0;
 
-/** The copies this browser keeps, by hash. Without one (a private window) the address is asked each time. */
-export interface Copies {
-  get(hash: string): Promise<string | null>;
-  put(hash: string, text: string): Promise<void>;
-  /** Forgets all others. */
-  only(hashes: ReadonlySet<string>): Promise<void>;
-}
+export function openFiles(id: string, { main, files }: PluginFiles): OpenFiles {
+  const root = `${BASE}${id}/`;
+  const url = `${root}${encodeURI(main)}`;
+  const addresses = new Map<string, string>();
+  const token = `${id} ${++opened}`;
 
-export function browserCopies(): Copies {
-  const open = (): Promise<Cache> => caches.open(CACHE);
-  const key = (hash: string): string => new URL(`/plugin-copy/${hash}`, window.location.origin).href;
-  const quietly = async <T>(run: () => Promise<T>, otherwise: T): Promise<T> => {
-    try {
-      return await run();
-    } catch (err) {
-      console.warn('[plugins] the browser keeps no copy:', err);
-      return otherwise;
-    }
+  const resolve = (address: string): string => {
+    if (!address.startsWith(BASE)) return address;
+    const path = decodeURIComponent(address.slice(root.length).replace(/[?#].*$/, ''));
+    const known = addresses.get(path);
+    if (known) return known;
+    const file = address.startsWith(root) ? files.get(path) : undefined;
+    if (!file) throw new Error(`the plugin has no file "${path}"`);
+    const made = URL.createObjectURL(file);
+    addresses.set(path, made);
+    return made;
   };
+  const asset = (path: string): string => resolve(new URL(path, url).href);
+
+  scriptUrls.set(
+    token,
+    class extends URL {
+      constructor(path: string | URL, base?: string | URL) {
+        const mine = String(base).startsWith(root);
+        super(mine ? asset(String(path)) : path, mine ? undefined : base);
+      }
+    },
+  );
   return {
-    get: (hash) => quietly(async () => (await (await (await open()).match(key(hash)))?.text()) ?? null, null),
-    put: (hash, text) => quietly(async () => (await open()).put(key(hash), new Response(text)), undefined),
-    only: (hashes) =>
-      quietly(async () => {
-        const cache = await open();
-        for (const request of await cache.keys()) if (!hashes.has(request.url.slice(request.url.lastIndexOf('/') + 1))) await cache.delete(request);
-      }, undefined),
+    url,
+    asset,
+    beside: (path) => new URL('.', new URL(path, url)).href,
+    resolve,
+    async run() {
+      // On the script's first line, so that its lines keep their numbers.
+      const head = `const URL = globalThis[Symbol.for('vr-lobby.plugin-urls')].get(${JSON.stringify(token)}); `;
+      const address = URL.createObjectURL(new Blob([head, files.get(main)!, `\n//# sourceURL=${url}\n`], { type: 'text/javascript' }));
+      try {
+        return await import(/* @vite-ignore */ address);
+      } finally {
+        URL.revokeObjectURL(address);
+      }
+    },
+    close(): void {
+      for (const address of addresses.values()) URL.revokeObjectURL(address);
+      addresses.clear();
+      scriptUrls.delete(token);
+    },
   };
-}
-
-/** What is at the address now. Throws with words for the player. */
-export async function fetchCode(url: string, get: typeof fetch = fetch): Promise<PluginCode> {
-  let response: Response;
-  try {
-    response = await get(url, { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(FETCH_MS) });
-  } catch {
-    throw new Error('the address does not answer, or it does not let other pages read it (CORS)');
-  }
-  if (!response.ok) throw new Error(`the address answers with an error (${response.status})`);
-  const text = await response.text();
-  if (/^\s*<(?:!doctype|html)/i.test(text)) throw new Error('there is a web page at that address, not a plugin file');
-  if (text.length > MAX_CODE_CHARS) throw new Error('the file is too large');
-  return { text, hash: await hashOf(text) };
-}
-
-export interface CodeSources {
-  copies: Copies;
-  fetched?: (url: string) => Promise<PluginCode>;
-  /** The file with this hash from the friend's page; null when there is no friend, or they have it not. */
-  fromFriend: (hash: string) => Promise<string | null>;
-}
-
-/** The file of `hash`. Throws when nobody has it any more. */
-export async function findCode(url: string, hash: string, { copies, fetched = fetchCode, fromFriend }: CodeSources): Promise<string> {
-  const copy = await copies.get(hash);
-  if (copy !== null && (await hashOf(copy)) === hash) return copy;
-  let why = 'the file at its address has changed since it was added; Update takes the new one, for both of you';
-  let text: string | null = null;
-  try {
-    const now = await fetched(url);
-    if (now.hash === hash) text = now.text;
-  } catch (err) {
-    why = err instanceof Error ? err.message : String(err);
-  }
-  if (text === null) {
-    const theirs = await fromFriend(hash);
-    if (theirs === null || (await hashOf(theirs)) !== hash) throw new Error(why);
-    text = theirs;
-  }
-  await copies.put(hash, text);
-  return text;
-}
-
-/** Runs the file as a module. The comment gives it its address in the browser's tools. */
-export async function importCode(text: string, url: string): Promise<unknown> {
-  const address = URL.createObjectURL(new Blob([text, `\n//# sourceURL=${url}\n`], { type: 'text/javascript' }));
-  try {
-    return await import(/* @vite-ignore */ address);
-  } finally {
-    URL.revokeObjectURL(address);
-  }
 }

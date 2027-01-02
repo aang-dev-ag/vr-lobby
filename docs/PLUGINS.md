@@ -1,13 +1,15 @@
-# Plugins: places added from a web address
+# Plugins: places added from files
 
-**Status, 2027-01-01: built in `web/`** from a design of that day, reviewed first ([what changed and why](#decided-and-why)).
-Tried with unit tests and with two pages in headless Chromium ([`check-plugins.mjs`](../web/scripts/check-plugins.mjs)).
-**Not yet tried:** in a headset, between two computers, and with the TV Room, the plugin the design was written for,
-which is not in this repository.
+**Status, 2027-01-02: built in `web/`.** The first version, of the day before, ran a script from a web address; the owner
+wanted local files that are shared with the friend ([what was decided and why](#decided-and-why)).
+Tried with unit tests, with two pages in headless Chromium ([`check-plugins.mjs`](../web/scripts/check-plugins.mjs)), and with
+the TV Room, a plugin made outside this repository (15 files, 8.4 MB, a game emulator among them), which runs
+unchanged from its zip. **Not yet tried:** in a headset, and between two computers.
 
 ## What a plugin is
 
-One JavaScript file at a web address (an ES module), and whatever files lie beside it. It can
+A JavaScript file (an ES module) on the player's computer, and whatever files lie beside and below it: a zip, a folder, or
+the script alone. It can
 
 - add **rooms** with their own surroundings, lights and things to press, which are reached like every other room
   ([ROOMS.md](ROOMS.md)): through a portal, by `room_go`, or from the Plugins window;
@@ -21,18 +23,19 @@ only plugins you trust.**
 ## For players
 
 - **Plugins** in the page's dock, or in VR: All settings, Room, Plugins.
-- Put in the address (typed, pasted or dictated) and press **Add plugin**. GitHub's page about a file works too.
+- **Add a file…** takes a `.zip` or a single `.js`, **Add a folder…** a folder. The browser's window for it opens on the
+  computer's screen, not in the headset. The files are copied into the browser: the originals can be moved or deleted.
 - Each of its rooms has **Put a portal here** and **Go now**. In such a room the lobby's sky, lights, game desk and boards
   are away. Everybody's heads, voices, windows, screens and the room's own things stay, and a portal leads back.
-- **Your friend is asked** whether what you added runs on their computer, and you about what they added. Until the
-  answer is yes, nothing of it is fetched or run. An update is asked about too; until then the file that was allowed goes on.
-- Both run **the same file**. When the one at the address changes, nothing happens until either presses **Update**.
-- **On, for you** switches one off on this computer alone. **Remove** takes it from both.
+- **Share with your friend** offers it. They are asked whether to download and run it, now or when they are next there, and
+  get it from you directly. The card says what became of it.
+- **A newer version** is added like the first and takes its place. Once a plugin was shared, by either of you, each newer
+  version is offered to the other by itself. Until they say yes, the one they have goes on, and the card says that you
+  have different ones.
+- **On** switches one off, and **Remove** takes it away, on this computer alone.
 - A plugin that hangs the page while it starts is off on the next visit, and its card says so.
-- A file on your own computer (`http://localhost…`) is for trying things out: it is read anew on each visit and at **Load
-  again**, and your friend does not get it.
 
-To try it: `plugins/moon-deck.js` at the lobby's own address (`https://<owner>.github.io/vr-lobby/plugins/moon-deck.js`).
+To try it: save [`moon-deck.js`](../web/public/plugins/moon-deck.js) and add it.
 
 ## Writing one
 
@@ -58,13 +61,17 @@ export default {
 };
 ```
 
-- **Serve it** with `Access-Control-Allow-Origin: *`, as GitHub Pages and raw.githubusercontent.com do. Its content type does not matter.
-- **One file.** It is run from a copy, so it cannot `import` a file beside it by a relative path: bundle it. Pictures,
-  models and sounds are found with `env.asset('./x')` or `new URL('./x', ctx.url)`. Only the file itself is held to one version;
-  those beside it are fetched as they are now, so give them new names when they change.
+- **Name the script `plugin.js` or `something.plugin.js`**, or have it be the only script at the top. In a zip or folder of a
+  whole project that is how it is found; what lies beside and below it is the plugin, and the rest is left out. Files that
+  start with a dot and `node_modules` are left out too.
+- **One script.** It is run from a copy, so it cannot `import` a file beside it by a relative path: bundle it.
+- **Other files** are found by their path from the script: `ctx.asset('./x')` or `env.asset('./x')`, or
+  `new URL('./x', ctx.url).href` in the script itself. Each gives an address for `fetch`, `src` and the like. A `.gltf` finds its
+  buffers and pictures; a style sheet does not find what it names by a relative path.
+- **The `id` is what makes it the same plugin**: a file with the same id is a newer version of it.
 - **Use the page's three.js** (`ctx.THREE`), never a copy.
 - **Both pages run it.** What both must see alike goes through `ctx.net`. `ctx.net.onPeer` says when the friend's copy is
-  there, which is the time to tell it how things stand; on that page it may be off, or not allowed yet.
+  there, which is the time to tell it how things stand; that page may not have it, have it off, or have another version.
 - **A canvas screen** is shown by the host's page alone (`shareCanvas` gives null on the guest's) and only while the
   players are in the plugin's room; ask again in `update`, as the example does. Call `changed()` after painting.
 - **Be quick.** `update` is part of every frame of the headset, and the whole page is to take 1.5 ms of it. The Plugins
@@ -73,7 +80,7 @@ export default {
   `unmount` and `deactivate`.
 
 Limits, against slow frames and a full storage: 24 plugins, 64 rooms of plugins, 4 screens at a time, 16,000 characters a
-message, a file of 6 million characters.
+message, 500 files and 500 MB for a plugin.
 
 ## How it works
 
@@ -81,22 +88,27 @@ message, a file of 6 million characters.
 |---|---|
 | The contract | `api.ts` |
 | What `main.ts` holds; fetches the rest as the page starts | `door.ts`, `page.ts` |
-| Keeps what runs in step with the list, asks the player, puts up rooms and portals | `host.ts` |
+| Adds plugins, keeps what runs in step with the list, offers and takes them, puts up rooms and portals | `host.ts` |
 | What one plugin is given as `ctx` | `context.ts` |
 | A room's surroundings in place of the lobby's (`LobbyScene.surroundings`) | `surroundings.ts` |
 | Canvases as screens (`ui/canvasScreen.ts`), and as video to the friend | `screens.ts` |
-| The list, a shared kind of what is kept ([STORAGE.md](STORAGE.md)) | `kept.ts`, `pluginSource` in `sync/sources.ts` |
-| Addresses, and what a file and a room have to be | `model.ts` |
-| Fetching, hashes, copies, running a file | `code.ts` |
+| From a zip, a folder or a script to a plugin's files | `picker.ts`, `zip.ts`, `bundle.ts` |
+| The list ([STORAGE.md](STORAGE.md)); the files themselves, by hash | `kept.ts`; `files/store.ts` |
+| What a script and a room have to be | `model.ts` |
+| A plugin's files as its script sees them, and running it | `code.ts` |
+| What is used of the sharing of files ([protocol](../protocol/files.md)), which asks the friend and sends the files | `sharing.ts` |
 | What hung the page | `guard.ts` |
 | Between the two pages: the control message `plugin` ([protocol](../protocol/README.md)) | `messages.ts`, `exchange.ts` |
 | The Plugins window | `view.ts`, `window.ts` |
 
-**Which file runs.** The list has the address and the SHA-256 of the file as it was added or updated. A page takes the
-file with that hash from its own copy (Cache API), else from the address, else from the friend's page. What a player allowed
-is kept by address and hash in their own browser (`vr-lobby.plugins.allowed`) and is never shared.
+**Where the files are.** In the browser's Cache API, each under its SHA-256, and the list says which belong to a plugin. They
+are there without a network, and a file that two versions have is kept and sent once. A script sees `blob:` addresses; its own
+`URL` is replaced by one that knows the plugin's files, since `new URL('./x', ctx.url)` is how scripts find what lies beside them.
 
-**What goes wrong stays with the plugin.** One that cannot be fetched, is no plugin or throws in `activate` has the reason
+**Whether both have the same** is told by the hash of all files, which each page says when a plugin starts. A page of
+2027-01-01 does not say it, and its plugins from web addresses stay its own: the two no longer compare lists.
+
+**What goes wrong stays with the plugin.** One whose files are gone, is no plugin or throws in `activate` has the reason
 on its card. A throw in `mount` leaves the lobby's surroundings up; one in `update` or in what can be pressed stops that part. A page that
 is being updated in place waits until the players have left a plugin's room, since its state would be lost.
 
@@ -105,17 +117,17 @@ is being updated in place waits until the players have left a plugin's room, sin
 
 ## Decided, and why
 
-What is different from the design, which shared a list of addresses between the pages:
-
-- **The same file for both, until somebody presses Update.** By address alone the two could run different versions, and
-  whoever can change the file would change what runs in the lobby.
-- **The friend's plugins ask first.** The owner's decision of 2027-01-01, and an exception to "open by default": a plugin reaches what
-  the page reaches on the computer it runs on.
-- **Removing removes it for both.** In the design the friend's page brought it back.
+- **Local files, and no web addresses.** The owner's decision of 2027-01-02: a plugin is a file, shared by pressing Share, and the
+  friend is asked whether they want to download it. Nothing has to be put on a server.
+- **Both are asked before anything of the other's runs.** Also the owner's decision, and an exception to "open by default": a plugin reaches
+  what the page reaches on the computer it runs on. The yes to the download is the yes to running that version.
+- **Newer versions of a shared plugin are offered by themselves**, so that the two stay in step without thinking of it.
+- **Removing is each player's own.** What was downloaded is a copy of one's own, as with any file.
 - **A way out of a plugin that hangs the page**, which would otherwise hang it on every visit.
 
 ## Not done
 
+- Adding one from inside the headset, for which the bridge would have to read a folder of plugins.
 - Plugins' own windows, settings and tools for agents.
 - Existing features as plugins (`IDEA-08` in [IDEAS.md](IDEAS.md)).
 - A sandbox.
