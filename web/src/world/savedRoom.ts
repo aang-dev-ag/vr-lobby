@@ -8,7 +8,7 @@ import { defineKind } from '../store/store.ts';
 import { validateEntitySpec, validatePhysicsConfig } from './messages.ts';
 import { LOBBY, keptKey, readKeptKey } from './rooms/roomIds.ts';
 import { isShell, noteShell } from './shell.ts';
-import { ROOM_ID_PATTERN, DEFAULT_PHYSICS, WORLD_MAX_ENTITIES, type EntitySpec, type PhysicsConfig, type WorldChange, type WorldEntity, type WorldStore } from './types.ts';
+import { ROOM_ID_PATTERN, DEFAULT_PHYSICS, OLD_DEFAULT_PHYSICS, WORLD_MAX_ENTITIES, type EntitySpec, type PhysicsConfig, type WorldChange, type WorldEntity, type WorldStore } from './types.ts';
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -27,6 +27,8 @@ export const savedRoomKind = defineKind<SavedThing>({ name: 'room' });
 export const PHYSICS_ID = '~physics';
 /** Where this browser keeps which room it is in, so that a reload comes back to it. */
 export const CURRENT_ROOM_KEY = 'vr-lobby.room';
+/** Set once the rooms saved with the physics of before have those of now (`renewPhysics`). */
+const PHYSICS_RENEWED_KEY = 'vr-lobby.physics-renewed';
 
 /** The room the page was last in; the lobby where nothing says so. */
 export function readCurrentRoom(keys: Pick<Storage, 'getItem'> | undefined): string {
@@ -106,6 +108,23 @@ export class RoomKeeper {
       else this.goneKeys.delete(key);
     });
     this.room = readCurrentRoom(keys);
+    this.renewPhysics();
+  }
+
+  /**
+   * Once in each browser: rooms saved with exactly what every room had before get what every room has now.
+   * Whoever chooses the old engine after that keeps it, and so does a room with settings of its own.
+   */
+  private renewPhysics(): void {
+    try {
+      if (!this.keys || this.keys.getItem(PHYSICS_RENEWED_KEY)) return;
+      for (const [key, thing] of [...this.saved.all()]) {
+        if (thing.physics && same(thing.physics, OLD_DEFAULT_PHYSICS)) this.saved.put(key, { ...thing, physics: structuredClone(DEFAULT_PHYSICS) });
+      }
+      this.keys.setItem(PHYSICS_RENEWED_KEY, '1');
+    } catch (err) {
+      console.warn('[world] The saved physics could not be renewed:', err);
+    }
   }
 
   private key(id: string): string {
@@ -347,7 +366,9 @@ export class RoomKeeper {
         if (this.skip.has(this.key(PHYSICS_ID))) return;
         // A world is made with these, and given them again when it is carried over to another: nothing a
         // player chose. Written down by a page that kept none, they stood against the friend's as a change.
-        if (!this.saved.get(this.key(PHYSICS_ID)) && same(change.physics, DEFAULT_PHYSICS)) return;
+        // The same goes for those a build before starts with, where they come from one.
+        const usual = same(change.physics, DEFAULT_PHYSICS) || ((change.remote || change.carried) && same(change.physics, OLD_DEFAULT_PHYSICS));
+        if (usual && !this.saved.get(this.key(PHYSICS_ID))) return;
         const physics = structuredClone(change.physics);
         this.put(PHYSICS_ID, { born: '', physics });
         break;

@@ -445,7 +445,7 @@ describe('scripts, with their real program and no sandbox', () => {
     await load(host, `
       world.on('look', () => world.log(world.entities('ball').map((e) => e.id + '@' + e.pos.join()).join(' '), world.entities().length, world.physics.engine));`);
     const look = async () => { store.emit({ name: 'look' }); await live(host, 0.03); return info(host).log.at(-1)!.replace(/^\[.*?\] /, ''); };
-    expect(await look()).toBe('ball@0,1,0 1 simple');
+    expect(await look()).toBe('ball@0,1,0 1 box3d');
     store.setPose('ball', [0, 0.5, 0], [0, 0, 0, 1]);
     store.spawn({ ...BALL, id: 'two', pos: [1, 1, 1] });
     store.setPhysics({ engine: 'none', gravity: [0, 0, 0] });

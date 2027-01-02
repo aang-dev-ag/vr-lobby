@@ -843,7 +843,7 @@ describe('a revision from nowhere', () => {
       guest.store.handleMessage({ type: 'world_physics', rev, physics: { engine: 'none', gravity: [0, 0, 0] } });
       guest.store.handleMessage({ type: 'world_spawn', rev, entity: { id: 'stray', nid: 7, creator: 0, owner: 0, pos: [0, 1, 0], rot: [0, 0, 0, 1] } });
     }
-    expect(guest.store.physics.engine).toBe('simple');
+    expect(guest.store.physics.engine).toBe('box3d');
     expect(guest.store.size).toBe(0);
     expect(snapshotWorld(guest.store).clock).toBeLessThan(10);
 
@@ -880,7 +880,7 @@ describe('a revision from nowhere', () => {
     late.store.peerOpened();
     late.store.handleMessage({ type: 'world_hello', v: 1, peer_id: 0, engines: ['simple'], entities: 0 });
     late.store.handleMessage({ type: 'world_join', rev: WORLD_MAX_REV, physics: { engine: 'none', gravity: [0, 0, 0] }, entities: 0 });
-    expect(late.store.physics.engine).toBe('simple');
+    expect(late.store.physics.engine).toBe('box3d');
 
     // That host is gone; a fresh, empty one takes the guest's world, renumbered from the bottom.
     guest.store.peerClosed();

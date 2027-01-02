@@ -53,7 +53,7 @@ async function browser(): Promise<Browser> {
 
 /** A page as it is after a reload. `old`: one from before there were rooms, which says nothing of them. */
 function load({ store, keys }: Browser, peerId: number, send: (msg: unknown) => void, old = false): Page {
-  const world = createWorldStore({ localPeerId: peerId, engines: () => ['simple'], send });
+  const world = createWorldStore({ localPeerId: peerId, engines: () => ['simple', 'box3d'], send });
   const storage = { getItem: (key: string) => keys.get(key) ?? null, setItem: (key: string, value: string) => void keys.set(key, value) };
   const keeper = new RoomKeeper(store, storage);
   keeper.attach(world);

@@ -430,8 +430,10 @@ for (const guest of builds) {
     }, FULL);
     const from = Date.now();
     const joined = await open(guest, 'guest');
-    const expected = guest === 'new' ? FULL : FEW;
-    let problem = (await has(joined, 'guest', expected)) ?? (await together([host, joined]));
+    let problem = await has(joined, 'guest', FULL);
+    // A build before 2027-01-02 takes the first few, any later one all.
+    if (guest !== 'new' && (await size(joined)) === FEW) problem = null;
+    problem ??= await together([host, joined]);
     if (problem !== null) return problem;
     console.log(`     there after ${((Date.now() - from) / 1000).toFixed(1)} s`);
     await host.evaluate(() => window.__vrLobbyDiag().worldStore.update('full-3', { material: { color: '#00ff00' } }));
@@ -446,6 +448,39 @@ for (const guest of builds) {
     await host.evaluate(() => window.__vrLobbyDiag().worldStore.clear());
     await host.waitForTimeout(4000);
     return (await has(joined, 'guest', 0, 10)) ?? has(host, 'host', 0, 1);
+  });
+}
+
+/** Things dropped in the room: both pages load the usual engine, and see each thing come to rest on the floor, in one place. */
+const DROPPED = 24;
+const heights = (page) =>
+  page.evaluate((count) => {
+    const store = window.__vrLobbyDiag().worldStore;
+    return { engine: store.physics.engine, at: Array.from({ length: count }, (_, i) => [...(store.get(`drop-${i}`)?.pos ?? [0, 99, 0])]) };
+  }, DROPPED);
+for (const [host, guest] of builds.flatMap((h) => builds.map((g) => [h, g])).filter((pair) => pair.includes('new'))) {
+  await scenario(`things fall, host ${host}, guest ${guest}`, async (open, context) => {
+    await context.addInitScript(ownDatabase);
+    const pages = [await open(host, 'host'), await open(guest, 'guest')];
+    const problem = await together(pages);
+    if (problem !== null) return problem;
+    await pages[0].evaluate((count) => {
+      const store = window.__vrLobbyDiag().worldStore;
+      for (let i = 0; i < count; i++) {
+        store.spawn({ id: `drop-${i}`, pos: [(i % 6) * 0.5 - 1.25, 1 + (i % 3) * 0.3, Math.floor(i / 6) * 0.5 - 3], shape: { kind: 'box', size: [0.2, 0.2, 0.2] }, body: { type: 'dynamic' } });
+      }
+    }, DROPPED);
+    await pages[0].waitForTimeout(8000);
+    const [a, b] = await Promise.all(pages.map(heights));
+    if (a.engine !== b.engine) return `the host runs ${a.engine}, the guest ${b.engine}`;
+    if (host === 'new' && a.engine !== 'box3d') return `the engine is ${a.engine}`;
+    for (const [who, { at }] of [['host', a], ['guest', b]]) {
+      const off = at.filter(([, y]) => Math.abs(y - 0.1) > 0.02);
+      if (off.length > 0) return `${off.length} things do not lie on the floor of the ${who}: ${JSON.stringify(off[0])}`;
+    }
+    const apart = Math.max(...a.at.map((pos, i) => Math.hypot(...pos.map((v, k) => v - b.at[i][k]))));
+    console.log(`     ${a.engine}, the two pages at most ${(apart * 1000).toFixed(1)} mm apart`);
+    return apart < 0.02 ? null : `a thing lies ${apart.toFixed(3)} m from where the friend sees it`;
   });
 }
 

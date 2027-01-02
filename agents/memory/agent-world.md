@@ -183,7 +183,7 @@ it says otherwise, a point was read from the code.
   script shows again. Both players see and press them. The calls of the friend's copy of a
   shared script succeed and open nothing, so that there is one of each in the room.
   Checked with unit tests and the brick-arch game's script run in Node; not on a headset.
-- **`box3d` is a trial engine, page only, since 2026-12-31** (`box3dBackend.ts`, section in `docs/WORLD-PHYSICS.md`). Known
+- **`box3d` is the usual engine since 2027-01-02 (page only, a trial since 2026-12-31)** (`box3dBackend.ts`, section in `docs/WORLD-PHYSICS.md`). Known
   from vitest under Node and one load of the built chunk in headless Chromium, not from a room or a headset. Things the
   binding `box3d.js` 0.1.1 does that its types do not say: `b3CreateHull` takes a flat `Float32Array` (an array of triples
   gives `null`); `b3CreateCylinder` and `b3CreateCone` stand on `y = 0`, not around it; events are off on a shape unless `enableSensorEvents` and

@@ -6,14 +6,17 @@ fields of a `body` are specified in [protocol/world.md](../protocol/world.md#phy
 
 *Status 2026-12-27: tested under vitest and Node. Nothing here has run on a headset.*
 
-## The three engines
+The usual engine, which a room has until somebody chooses another, is [`box3d`](#box3d-the-usual-engine) since
+2027-01-02. Before, it was `simple`.
 
-| | `none` | `simple` (default) | `rapier` |
+## The engines `none`, `simple` and `rapier`
+
+| | `none` | `simple` | `rapier` |
 |---|---|---|---|
 | What it is | No simulation | A small solver of our own | [Rapier 3D](https://rapier.rs), Rust compiled to WebAssembly |
 | Use it for | Board games, scenery | A ball, a few blocks | Stacks, many contacts, exact shapes |
 | Code | `noneBackend.ts` | `simpleBackend.ts` | `rapierBackend.ts` |
-| Loaded | With the page | With the page | When a room first asks for it: about 4.3 MB, about 1.7 MB gzipped |
+| Loaded | With the page | When a room first asks for it | When a room first asks for it: about 4.3 MB, about 1.7 MB gzipped |
 | Contacts and sensors | Never reported | Yes | Yes |
 | Steps | – | Fixed, 1/120 s, poses blended between the last two | The frame's time in equal parts of at most 1/90 s |
 | Simulated time per frame, at most | – | 133 ms | 89 ms |
@@ -96,13 +99,13 @@ Time per frame of 1/72 s, for a number of bodies:
 **These are for comparing the two engines only.** They come from a single run under Node on a build machine. They are
 not headset numbers, and none exist; at 72 Hz, a headset's whole frame is 13.9 ms.
 
-## `box3d` (experimental)
+## `box3d`, the usual engine
 
-A fourth engine, added as a trial on 2026-12-31: [Box3D](https://github.com/erincatto/box3d) 0.1.0, C compiled to
+Added as a trial on 2026-12-31, and the usual engine since 2027-01-02, by the owner's decision: [Box3D](https://github.com/erincatto/box3d) 0.1.0, C compiled to
 WebAssembly by the community binding [`box3d.js`](https://github.com/isaac-mason/box3d.js) 0.1.1. The code is
 `box3dBackend.ts`. Only the page has it: with a peer that does not list it, the page that
-does simulates the room alone. The description of `world_set_physics` names it to agents as a trial, to be
-used only when `world_get` lists it under `engines`.
+does simulates the room alone. A room saved with exactly the usual physics of before is given `box3d` once in each
+browser (`renewPhysics` in `savedRoom.ts`); one with settings of its own keeps its engine.
 
 *Tested under vitest and Node, and the built chunk was loaded and stepped once in headless Chromium. Not run in a room,
 between two machines, or on a headset.*
@@ -113,9 +116,9 @@ between two machines, or on a headset.*
 | Steps | As `rapier`: the frame's time in equal parts of at most 1/90 s |
 | Shapes | `sphere`, `box`, `capsule` exact. `cylinder` and `cone` are convex hulls with 16 sides. `torus` is a ring of 12 capsules |
 | Bounce | The higher of the two, as in the other engines. Impacts slower than 0.2 m/s do not bounce |
-| Friction | **The geometric mean of the two, not the lower.** The binding does not expose Box3D's way to change that. The floor has friction 1, so a body on it gets the root of its own: 0.77 for the default 0.6 |
+| Friction | **The geometric mean of the two, not the lower.** The binding does not expose Box3D's way to change that. The floor has friction 0.6, so a body with the default 0.6 slides as in the other engines; a slippery one slides less far (0.1 acts as 0.24), a rough one further |
 | Fast bodies | Continuous against `fixed` bodies and the floor only, not between two dynamic bodies |
-| `params` | `substeps` (1–16, default 4): solver sub-steps per step. `rolling_resistance` (0–1, default 0) |
+| `params` | `substeps` (1–16, default 4): solver sub-steps per step. `rolling_resistance` (0–1, default 0.0015, with which a ball rolls about as far as in `simple`) |
 | Numbers | Single precision |
 
 It passes every test in `physics.test.ts` that `simple` and `rapier` have to pass.
@@ -128,6 +131,9 @@ a pile of mixed shapes while it falls and settles (the first 2 s), stepping and 
 | 30 | 0.36 ms | 0.91 ms | 0.45 ms |
 | 100 | 0.99 ms | 1.82 ms | 1.29 ms |
 | 250 | 2.82 ms | 4.29 ms | 2.98 ms |
+
+In a dense pile of boxes of 0.2 m, measured in the same way on 2027-01-02, `box3d` against `simple`: 250 bodies 1.9 ms
+against 11.6, 500 bodies 3.8 against 42, 2000 bodies 18 against 338. 15 000 bodies at rest cost `box3d` 1.3 ms.
 
 These are not the numbers of the table under [Cost](#cost), which were measured in another way, and they are not
 headset numbers. A tower of 20 cubes stands in `rapier` and in `box3d` alike: both let it sink by 5 mm per cube, and

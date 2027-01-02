@@ -341,6 +341,61 @@ describe('box3d backend', () => {
     expect(read(b, 'a').pos[1]).toBeLessThan(0.2);
     b.dispose();
   });
+
+  it('costs little for a room full of bodies at rest, and for taking them out', async () => {
+    const b = await make();
+    const ids = Array.from({ length: 15_000 }, (_, i) => `b${i}`);
+    const box = { kind: 'box' as const, size: [0.2, 0.2, 0.2] };
+    ids.forEach((id, i) => b.addBody(id, DYNAMIC, box, 1, { ...at([(i % 120) * 0.2, 0.1, Math.floor(i / 120) * 0.2]), sleeping: true }));
+    const out = at([0, 0, 0]);
+    let best = Infinity;
+    for (let n = 0; n < 15; n++) {
+      const from = performance.now();
+      b.step(DT);
+      for (const id of ids) b.readBody(id, out);
+      best = Math.min(best, performance.now() - from);
+    }
+    // Measured: about 1 ms. Asked of the engine each time, it was 14.
+    expect(best).toBeLessThan(6);
+    const from = performance.now();
+    for (const id of ids) b.removeBody(id);
+    expect(performance.now() - from).toBeLessThan(3000);
+    b.dispose();
+  });
+
+  it('tells where a sleeping body is once something moved it', async () => {
+    const b = await make();
+    const box = { kind: 'box' as const, size: [0.2, 0.2, 0.2] };
+    b.addBody('low', DYNAMIC, box, 1, at([0, 0.1, 0]));
+    b.addBody('top', DYNAMIC, box, 1, at([0, 0.3, 0]));
+    b.addBody('hit', DYNAMIC, box, 1, at([2, 0.1, 0]));
+    run(b, 3, () => ['low', 'top', 'hit'].forEach((id) => read(b, id)));
+    expect(['low', 'top', 'hit'].map((id) => read(b, id).sleeping)).toEqual([true, true, true]);
+    // What it stood on is taken away.
+    b.removeBody('low');
+    run(b, 1, () => read(b, 'top'));
+    expect(read(b, 'top').pos[1]).toBeCloseTo(0.1, 2);
+    // Another body runs into it.
+    b.addBody('ball', { type: 'dynamic', mass: 5 }, { kind: 'sphere', size: [0.1] }, 1, at([1, 0.1, 0], [5, 0, 0]));
+    run(b, 1, () => read(b, 'hit'));
+    expect(read(b, 'hit').pos[0]).toBeGreaterThan(2.1);
+    b.dispose();
+  });
+
+  it('slides on the floor, and rolls to rest, about as the simple engine has it', async () => {
+    const ends = async (engine: string): Promise<number[]> => {
+      const b = await createPhysicsBackend({ ...EARTH, engine });
+      b.addBody('box', DYNAMIC, { kind: 'box', size: [0.2, 0.2, 0.2] }, 1, at([0, 0.1, 0], [3, 0, 0]));
+      b.addBody('ball', DYNAMIC, { kind: 'sphere', size: [0.1] }, 1, at([0, 0.1, 2], [1, 0, 0]));
+      run(b, 12);
+      const out = [read(b, 'box').pos[0], read(b, 'ball').pos[0]];
+      expect(read(b, 'ball').sleeping).toBe(true);
+      b.dispose();
+      return out;
+    };
+    const [simple, box3d] = [await ends('simple'), await ends('box3d')];
+    for (const i of [0, 1]) expect(Math.abs(box3d[i]! / simple[i]! - 1)).toBeLessThan(0.1);
+  });
 });
 
 describe('simple backend', () => {

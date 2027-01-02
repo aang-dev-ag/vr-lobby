@@ -724,7 +724,7 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
       const copy = structuredClone(snapshot);
       dropAll();
       physics = validatePhysicsConfig(copy.physics);
-      changes.push({ kind: 'reset', remote: false }, { kind: 'physics', physics, remote: false });
+      changes.push({ kind: 'reset', remote: false }, { kind: 'physics', physics, remote: false, carried: true });
       for (const value of copy.entities) {
         const entity = validateEntity(value);
         put(entity, copy.stamps[entity.id]);

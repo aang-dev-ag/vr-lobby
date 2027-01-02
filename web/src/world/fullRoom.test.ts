@@ -28,7 +28,7 @@ function quickest(run: () => void, times = 15): number {
 
 const disk = createStore(memoryBackend());
 await disk.collection(savedRoomKind);
-const store = createWorldStore({ localPeerId: 0, engines: () => ['simple'], send: () => {} });
+const store = createWorldStore({ localPeerId: 0, engines: () => ['simple', 'box3d'], send: () => {} });
 const view = new WorldView({ store });
 const runtime = createWorldRuntime({ store, localPeerId: 0, view, encodeStates: () => [], sendState: () => {} });
 const interact = new WorldInteract({ store, runtime, view });
@@ -55,7 +55,7 @@ describe('a full room', () => {
     const frame = (): void => runtime.step(1 / 72, (now += 1000 / 72));
     await vi.waitFor(() => {
       frame();
-      expect(runtime.engine).toBe('simple');
+      expect(runtime.engine).toBe('box3d');
     });
     expect(quickest(frame)).toBeLessThan(FRAME_MS);
     const [from, way] = [new THREE.Vector3(0, 1.5, 0), new THREE.Vector3(0.3, -0.5, -1).normalize()];

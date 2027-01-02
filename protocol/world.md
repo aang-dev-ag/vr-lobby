@@ -193,7 +193,8 @@ renewed and the two meet again.
 | `params` | ≤ 16 engine settings | none |
 
 Before the first `world_physics` or `world_join`, the physics are
-`{ "engine": "simple", "gravity": [0, -9.81, 0] }`. A `world_physics` replaces all fields; one that is left
+`{ "engine": "box3d", "gravity": [0, -9.81, 0] }` (`simple` in builds before 2027-01-02; the `world_join` tells a
+guest which it is). A `world_physics` replaces all fields; one that is left
 out goes back to its default. What the built-in engines do: [docs/WORLD-PHYSICS.md](../docs/WORLD-PHYSICS.md).
 
 An `engine` the receiver does not have is still accepted: that side then simulates nothing except what its

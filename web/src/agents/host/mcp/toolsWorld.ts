@@ -75,7 +75,7 @@ export const WORLD_TOOLS: readonly RoomTool[] = [
   {
     name: 'world_set_physics',
     title: 'Choose the physics',
-    description: 'Replaces the physics of the whole room, so repeat what you want to keep. "none" for board games and scenery, "simple" for a ball and a few blocks, "rapier" for stacks and many contacts.',
+    description: 'Replaces the physics of the whole room, so repeat what you want to keep. "none" for board games and scenery, else "box3d", the usual one.',
     annotations: CHANGES,
     inputSchema: object(
       {

@@ -17,7 +17,10 @@ export type {
   WorldVoiceMessage,
 } from './wire/messages.ts';
 
-export const DEFAULT_PHYSICS: PhysicsConfig = { engine: 'simple', gravity: [0, -9.81, 0] };
+/** What a room has until somebody chooses otherwise. */
+export const DEFAULT_PHYSICS: PhysicsConfig = { engine: 'box3d', gravity: [0, -9.81, 0] };
+/** What builds before 2027-01-02 had instead: nobody's choice either, where it comes from one of them. */
+export const OLD_DEFAULT_PHYSICS: PhysicsConfig = { engine: 'simple', gravity: [0, -9.81, 0] };
 
 /** One body in a `world-state` packet. */
 export interface BodyState {
@@ -52,7 +55,8 @@ export type WorldChange =
   | { kind: 'remove'; entity: WorldEntity; remote: boolean }
   /** `join`: the friend's world took this one's place; nothing was removed by anybody. */
   | { kind: 'reset'; remote: boolean; join?: true }
-  | { kind: 'physics'; physics: PhysicsConfig; remote: boolean }
+  /** `carried`: brought along from the page before a live update, not set now. */
+  | { kind: 'physics'; physics: PhysicsConfig; remote: boolean; carried?: true }
   | { kind: 'owner'; entity: WorldEntity; previous: number }
   | { kind: 'event'; event: WorldEvent; remote: boolean };
 
