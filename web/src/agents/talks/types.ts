@@ -4,7 +4,7 @@ import type * as THREE from 'three';
 /** One conversation, as the op `talk_show` tells it. */
 export interface TalkView {
   id: string;
-  between: readonly [string, string];
+  between: readonly string[];
   /** The conversations of the page's own personas that take part. */
   convos: readonly string[];
   started_ms: number;

@@ -12,13 +12,16 @@ const ROWS = 12;
 /** So many are in an agent's menu. */
 const MAX_CHOICES = 5;
 
+/** Of who came first, second and so on. */
+const TONES = ['agent', 'user', 'friend', 'good'] as const;
+const titleOf = ({ between }: TalkView): string => (between.length < 3 ? between.join(' and ') : `${between.slice(0, -1).join(', ')} and ${between.at(-1)}`);
+
 export function talkContent(talk: TalkView): UiContent {
-  const [one] = talk.between;
   const lines = talk.lines.flatMap(({ from, text }, id) => [
-    { kind: 'who' as const, text: from, tone: from === one ? ('agent' as const) : ('user' as const), id },
+    { kind: 'who' as const, text: from, tone: TONES[Math.max(0, talk.between.indexOf(from)) % TONES.length]!, id },
     { kind: 'text' as const, text, id },
   ]);
-  return { ...Window(talk.between.join(' and '), [Transcript(lines, 'Nothing said yet.')]), subtitle: talk.turn === null ? 'The conversation is over' : `${talk.turn} speaks next` };
+  return { ...Window(titleOf(talk), [Transcript(lines, 'Nothing said yet.')]), subtitle: talk.turn === null ? 'The conversation is over' : `${talk.turn} speaks next` };
 }
 
 export function createPanels(stage: TalkStage) {
@@ -57,7 +60,7 @@ export function createPanels(stage: TalkStage) {
         .slice(0, MAX_CHOICES)
         .map((t) => ({
           id: t.id,
-          label: `${t.between.join(' and ')}, ${new Date(t.started_ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+          label: `${titleOf(t)}, ${new Date(t.started_ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
           open: windows.has(t.id),
           toggle: () => {
             const here = windows.has(t.id);

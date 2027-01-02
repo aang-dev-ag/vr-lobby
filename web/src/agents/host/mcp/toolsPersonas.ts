@@ -12,13 +12,13 @@ const spoken = (description?: string) => ({ ...text(description), maxLength: MAX
 export const PERSONA_TOOLS: McpToolDefinition[] = [
   {
     name: 'conversation_start',
-    description: 'Begins a talk with another persona; gives its id. No arguments: who is there. walk: go to it first. text: first line.',
+    description: 'Begins a talk with a persona. No arguments: who is there. walk: go to it first.',
     inputSchema: object({ with: text(), walk: flag(), text: spoken() }),
   },
   {
     name: 'conversation_say',
-    description: 'Says text aloud on your turn and waits for the answer. {waiting: true}: call again, no text. end: you are done; over once both are.',
-    inputSchema: object({ conversation: text(), text: spoken(), end: flag() }, ['conversation']),
+    description: 'Says text aloud and waits for the answer. {waiting: true}: call again, no text. end: you are done. invite: bring one in.',
+    inputSchema: object({ conversation: text(), text: spoken(), end: flag(), invite: text(), to: text() }, ['conversation']),
   },
 ];
 
@@ -36,7 +36,9 @@ export function createPersonaTools(talk: Pick<PersonaTalk, 'start' | 'say' | 'na
     if (name === 'conversation_start' && Object.keys(args).length === 0) return { personas: talk.names(convo) };
     if (name === 'conversation_start') return talk.start(convo, str(args['with']) ?? '', { ...(line === undefined ? {} : { text: line }), walk: args['walk'] === true, signal });
     if (line === undefined && args['end'] === true) throw new WorldError('invalid', 'end: true goes with text, your last line');
-    return talk.say(convo, str(args['conversation']) ?? '', line, args['end'] === true, signal);
+    const [invite, to] = [str(args['invite']), str(args['to'])];
+    if (line === undefined && invite !== undefined) throw new WorldError('invalid', 'invite goes with text, in which you bring them in');
+    return talk.say(convo, str(args['conversation']) ?? '', line, { end: args['end'] === true, ...(invite === undefined ? {} : { invite }), ...(to === undefined ? {} : { to }) }, signal);
   };
 
   return {

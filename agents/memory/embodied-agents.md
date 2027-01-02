@@ -253,4 +253,6 @@ conversation to go on (2027-01-02). The player took that for a limit. So one `en
 second ends it; to the friend's page it goes as `closing`, which a page from before takes as an ordinary line.
 A third persona that speaks to one in a conversation waits in a queue (`hold` in personaTalk.ts). The "hang on" is said by
 the page, not the agent: a call that waits cannot take another line. To the friend's page it is a `tell` with `hold`; a
-page from before takes it as the answer and may answer to it, which is added to the line that waits.
+page from before takes it as the answer and may answer to it, which is added to the line that waits. Conversations of
+more than two (`invite`, personaTalkState.ts): one has the word at a time, so nobody is woken for each line of the others.
+The page of whoever has the word passes it on when that one is silent, leaves or is stopped.

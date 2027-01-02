@@ -448,6 +448,13 @@ describe('a photo for the other player, and words for a persona of theirs', () =
     expect(talk.tell({ id: 'abcd1234', instance: 'c1' }, told)).toBe(true);
     await settle();
     expect(host.sent.filter((f) => f.type === 'persona.told')).toEqual([{ type: 'persona.told', to: { id: 'abcd1234', instance: 'c1' }, told }]);
+
+    // In a conversation of three, with who is in it.
+    expect(talk.groups()).toBe(true);
+    const group = { ...told, conversation: 'talk-1', members: [{ id: 'scout', instance: 'c2', name: 'Scout' }, { id: 'cook', name: 'Cook' }, { id: 'abcd1234', instance: 'c1', name: 'Billy', yours: true as const }], next: 2, joins: 2 };
+    talk.tell({ id: 'abcd1234', instance: 'c1' }, group);
+    await settle();
+    expect(host.sent.filter((f) => f.type === 'persona.told').at(-1)).toMatchObject({ told: group });
   });
 });
 
