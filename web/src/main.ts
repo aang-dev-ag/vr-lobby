@@ -22,24 +22,12 @@ import {
   claimReloadFor,
   QUIET_MS,
   QUIET_TYPING_MS,
-  shouldTriggerAutoJoin,
   swapBody,
   swapStylesheets,
   takeHandoff,
   watchForUpdates,
 } from './live/hotUpdate.ts';
-import { LocalSignaling } from './net/localSignaling.ts';
-import type { SignalingEvents, SignalingRole, SignalingTransport } from './net/signaling.ts';
-import {
-  TailcatSignaling,
-  clearStoredLobby,
-  parseInvite,
-  readInviteFromHash,
-  readStoredLobby,
-  roleForInvite,
-  useLobbyStorage,
-} from './net/tailcatSignaling.ts';
-import { DEFAULT_ICE_SERVERS, WebRTCPeer, type PeerHandoff } from './net/webrtcPeer.ts';
+import { useLobbyStorage } from './net/tailcatSignaling.ts';
 import {
   AVATAR_FLAG_HAS_EYE_GAZE,
   AVATAR_FLAG_HAS_FACE,
@@ -50,7 +38,8 @@ import {
   type WireHands,
 } from './protocol/packets.ts';
 import { type ControlMessage } from './protocol/controlMessages.ts';
-import type { Session } from './app/feature.ts';
+import { createConnection, type ConnectionHandoff, type ConnectionState } from './app/connection.ts';
+import { createLobbyDoor } from './app/lobbyDoor.ts';
 import { createGames, type GamesHandoff } from './games/games.ts';
 import { createPcHelper } from './screen/pcHelper.ts';
 import { element } from './ui/dom.ts';
@@ -65,10 +54,6 @@ import { ShareGovernor } from './screen/shareQuality.ts';
 import { BACKDROPS, DEFAULT_BACKDROP_ID } from './scene/backdrops.ts';
 import { createFireworks } from './scene/fireworks/door.ts';
 import { handPoseToWire, type HandPose, type Handedness } from './xr/hands.ts';
-import { FriendLog } from './diag/friendLog.ts';
-import { ConnectionLog } from './diag/connectionLog.ts';
-import { createJoinWatch } from './diag/joinWatch.ts';
-import { createSignalingSink } from './net/signalingSink.ts';
 import { readStored, writeStored } from './storedSettings.ts';
 import { keepNetLimits } from './net/limits.ts';
 import { createSettings } from './settings/lazy.ts';
@@ -167,13 +152,8 @@ export { HANDOFF_CONTRACT } from './live/hotUpdate.ts';
  * Everything a newer build needs to carry on where this one left off (see live/hotUpdate.ts).
  * Platform objects and plain data only; every field of `state` is optional to the reader.
  */
-export interface AppHandoff {
-  state: VoiceHandoff & {
-    role: SignalingRole;
-    localPeerId: number;
-    remotePeerId: number;
-    localDisplayName: string;
-    remoteDisplayName: string;
+export interface AppHandoff extends ConnectionHandoff {
+  state: ConnectionState & VoiceHandoff & {
     remoteSharing?: boolean;
     /** Absent when handed over by a build that predates backdrops. */
     backdrop?: string;
@@ -221,9 +201,6 @@ export interface AppHandoff {
     /** Rule sets that this player's agent loaded. Same absence. */
     rules?: RulesSnapshot;
   };
-  peer: PeerHandoff | null;
-  signaling: SignalingTransport | null;
-  signalingSink: { current: SignalingEvents };
   localMicStream: MediaStream | null;
   /** From a build that shared one window. */
   screen?: ScreenShareHandle | null;
@@ -234,7 +211,6 @@ export interface AppHandoff {
   releaseOld: () => void;
 }
 
-const DROP_GRACE_MS = 6000;
 /** '1': the player hears puppets' voices. Anything else, and at first: muted. */
 const AGENT_VOICES_KEY = 'vr-lobby.agentVoices';
 const FORWARDED_MOUSE_KEY = 'vr-lobby.forwardedMouse';
@@ -243,13 +219,9 @@ const SCREENS_KEY = 'vr-lobby.screens';
 const PINNED_KEY = 'vr-lobby.pinnedPanels';
 /** `list`: the talk control is for the agent chosen on the wrist, not for the puppet that is faced (world/talkAim.ts). */
 const TALK_PICK_KEY = 'vr-lobby.talkPick';
-const DISPLAY_NAME_KEY = 'vr-lobby.displayName';
 const BACKDROP_KEY = 'vr-lobby.backdrop';
 /** The player turned their AI agent on. The pairing itself is kept by world/agentLink.ts. */
 const AI_AGENT_ON_KEY = 'vr-lobby.ai.on';
-/** When the friend joined and left, for the status page. */
-const FRIEND_LOG_KEY = 'vr-lobby.friendLog';
-const CONNECTION_LOG_KEY = 'vr-lobby.connectionLog';
 /** What the wrist menu's Settings page changes (xr/comfort.ts). */
 const COMFORT_KEY = 'vr-lobby.comfort';
 /** A request is about what the mouse rested on at most this long before the player went to type it. */
@@ -316,23 +288,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     secureBanner.classList.remove('hidden');
   }
 
-  const nameInput = element<HTMLInputElement>('display-name');
-  const btnCreate = element<HTMLButtonElement>('btn-create');
-  const btnCopyInvite = element<HTMLButtonElement>('btn-copy-invite');
-  const btnResetLobby = element<HTMLButtonElement>('btn-reset-lobby');
-  const btnJoin = element<HTMLButtonElement>('btn-join');
-  const btnLocalTest = element<HTMLButtonElement>('btn-local-test');
   const btnShare = element<HTMLButtonElement>('btn-share');
   const screenList = element<HTMLElement>('screen-list');
   const backdropSelect = element<HTMLSelectElement>('backdrop-select');
   const btnRecenter = element<HTMLButtonElement>('btn-recenter');
   const btnEnterVR = element<HTMLButtonElement>('btn-enter-vr');
-  const btnTurnToggle = element<HTMLButtonElement>('btn-turn-toggle');
-  // The connection log (diag/connectionLog.ts) in a window of the page; in VR it is on the status page's History.
-  element<HTMLButtonElement>('btn-conn-log').onclick = () => {
-    element('conn-log-text').textContent = joinWatch.text();
-    element<HTMLDialogElement>('conn-log').showModal();
-  };
   const btnAgentVoices = element<HTMLButtonElement>('btn-agent-voices');
   const btnAiAgent = element<HTMLButtonElement>('btn-ai-agent');
   const aiDrawer = element<HTMLDivElement>('ai-drawer');
@@ -357,15 +317,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const aiCaption = element<HTMLDivElement>('ai-caption');
   const aiTalkStatus = element<HTMLSpanElement>('ai-talk-status');
   const aiShots = element<HTMLSpanElement>('ai-shots');
-  const turnDrawer = element<HTMLDivElement>('turn-drawer');
-  const turnUrlsInput = element<HTMLInputElement>('turn-urls');
-  const turnUserInput = element<HTMLInputElement>('turn-user');
-  const turnPassInput = element<HTMLInputElement>('turn-pass');
   const hud = createFlatHudGate();
   const menuSync = createMenuSyncGate();
-  const inviteRow = element<HTMLDivElement>('invite-row');
-  const inviteInput = element<HTMLInputElement>('invite-input');
-  const btnConnectInvite = element<HTMLButtonElement>('btn-connect-invite');
   const rmsMeter = element<HTMLDivElement>('rms-meter');
   const driverLabel = element<HTMLSpanElement>('driver-label');
   let lastRmsPct = -1;
@@ -376,23 +329,78 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   buildLabel.textContent = `build ${BUILD_ID}`;
 
-  const params = new URLSearchParams(window.location.search);
-
-  let role: SignalingRole = handoff?.state.role ?? 'host';
-  let localPeerId = handoff?.state.localPeerId ?? 0;
-  let remotePeerId = handoff?.state.remotePeerId ?? 1;
-  let localDisplayName = handoff?.state.localDisplayName ?? 'Player';
-  let remoteDisplayName = handoff?.state.remoteDisplayName ?? 'Friend';
-  knowPlayers(() => ({ mine: localDisplayName, friend: remoteDisplayName }));
+  const door = createLobbyDoor({
+    fresh: handoff === null,
+    link: () => link,
+    say: setStatus,
+    renamed: () => gameDesk.setNames(session.localName, session.friendName),
+  });
+  cleanups.push(() => door.dispose());
+  const link = createConnection(
+    {
+      say: setStatus,
+      typedName: door.typedName,
+      firstName: door.storedName || 'Player',
+      peerOptions: () => ({ iceServers: door.iceServers(), shareBitrate: display.settings.sendBitrate }),
+      ensureMic: () => voice.ensureMic(),
+      on: {
+        starting: door.stopWaiting,
+        seated: takeSeat,
+        peerMade: (peer) => {
+          if (voice.track) peer.attachLocalVoiceTrack(voice.track);
+          screenControls.share();
+          screenControls.refreshControl();
+        },
+        linked: () => pinned.repaint(),
+        arrived: friendArrived,
+        bye: () => {
+          personas.peerLeft();
+          keeping.peerLeft();
+        },
+        closing: friendLeaving,
+        closed: friendLeft,
+        inviteChanged: door.inviteChanged,
+        opened: (transport) => door.opened(transport),
+        control: handleControlMessage,
+      },
+      arriving: {
+        onRemoteVoiceTrack: (track) => voice.friendTrack(track),
+        onRemoteScreens: (list) => {
+          remoteSharing = list.length > 0;
+          screenLink.show(list);
+        },
+        onAvatarPacket: (packet, recvMs) => {
+          lastAvatarRxMs = recvMs;
+          remoteJitter.pushPacket(packet, recvMs);
+        },
+        onWorldOpen: () => {
+          keeping.worldOpened();
+          world.store.peerOpened();
+        },
+        onWorldClose: () => {
+          world.store.peerClosed();
+          rooms.peerClosed();
+          actors.peerClosed();
+          voiceShare.peerClosed();
+        },
+        onWorldMessage: handleWorldMessage,
+        onAssetsOpen: () => world.media.assets.channelOpened(),
+        onAssetsClose: () => world.media.assets.channelClosed(),
+        onAssetsDrained: () => world.media.assets.channelDrained(),
+        onAssetChunk: (bytes) => world.media.assets.handleChunk(bytes),
+        onWorldState: (packet) => world.runtime.applyRemoteStates(packet, performance.now()),
+      },
+      gone: () => handedOver,
+    },
+    handoff,
+  );
+  const { session } = link;
+  knowPlayers(() => ({ mine: session.localName, friend: session.friendName }));
   let remoteSharing = handoff?.state.remoteSharing ?? false;
   // What a reload would otherwise lose of what a live update hands over (live/reloadKept.ts).
   const reloadKept = createReloadKept(browserKeys, () => window.sessionStorage);
 
-  let signaling: SignalingTransport | null = handoff?.signaling ?? null;
-  /** Indirection so a long-lived signaling transport can be re-pointed at a newer build's handlers. */
-  const signalingSink: { current: SignalingEvents } = handoff?.signalingSink ?? { current: {} };
   const screenSink: { onEnded: (id?: string) => void } = handoff?.screenSink ?? { onEnded: () => {} };
-  let peer: WebRTCPeer | null = null;
   // A forwarded screen belongs to the old build's link to the bridge: it is asked for again.
   const handed = handedScreens(handoff?.screens, handoff?.screen);
   const localScreens = createLocalScreens(
@@ -404,56 +412,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   let lastAvatarTxMs = 0;
   let lastAvatarRxMs = 0;
   let handedOver = false;
-  /** True once the current `peer` has started a handshake; a returning friend then needs a fresh one. */
-  let peerGreeted = handoff?.peer != null;
-  /** What the page's features are told of the two players and the connection (app/feature.ts). */
-  const session: Session = {
-    get isHost() {
-      return role === 'host';
-    },
-    get localPeerId() {
-      return localPeerId;
-    },
-    get remotePeerId() {
-      return remotePeerId;
-    },
-    get localName() {
-      return localDisplayName;
-    },
-    get friendName() {
-      return remoteDisplayName;
-    },
-    get connected() {
-      return peer?.connectionState === 'connected';
-    },
-    send: (msg) => peer?.sendControl(msg),
-    say: (text) => setStatus(text),
-  };
-  const friendLogStore = { read: () => readStored(FRIEND_LOG_KEY), write: (v: string) => writeStored(FRIEND_LOG_KEY, v) };
-  const friendLog = new FriendLog(friendLogStore, handoff?.peer != null);
-  /** What happens to the connection with the friend, written down, and where a join stands (diag/joinWatch.ts). */
-  const connectionLog = new ConnectionLog({ read: () => readStored(CONNECTION_LOG_KEY), write: (v) => writeStored(CONNECTION_LOG_KEY, v) });
-  const joinWatch = createJoinWatch({ log: connectionLog, status: (text, state) => setStatus(text, state), peer: () => peer, together: handoff?.peer != null });
-  cleanups.push(() => joinWatch.dispose());
-  let dropTimer = 0;
-  let cancelAutoJoin: (() => void) | null = null;
-  let nameSyncTimer: number | null = null;
-  /** A lobby is being opened or joined (including the microphone prompt). */
-  let sessionStarting = false;
-  /** The browser's window picker is open. */
-
-  cleanups.push(() => {
-    window.clearTimeout(dropTimer);
-    if (nameSyncTimer !== null) window.clearTimeout(nameSyncTimer);
-    cancelAutoJoin?.();
-    cancelAutoJoin = null;
-  });
 
   const voice = createPlayerVoice(
     {
       session,
       kept: reloadKept,
-      attach: (track) => peer?.attachLocalVoiceTrack(track),
+      attach: (track) => link.peer?.attachLocalVoiceTrack(track),
       follow: (stream, context) => faceDriver.attachAudioStream(stream, context),
       games: () => games,
       gamesChanged: () => helper.sync(),
@@ -465,7 +429,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const remoteJitter = new PoseJitterBuffer({ playoutDelayMs: 60, maxExtrapolateMs: 120 });
   const faceDriver: FaceDriver = avatarRegistry.createFaceDriver();
   const remoteAvatar: AvatarRenderer = avatarRegistry.createRenderer(undefined, {
-    displayName: remoteDisplayName,
+    displayName: session.friendName,
     accentColor: 0xa78bfa,
     isLocal: false,
   });
@@ -476,48 +440,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const remoteHandsArg: { left: HandPose | null; right: HandPose | null } = { left: null, right: null };
   const tmpMouthPos = new Vector3();
   let latestRemoteFace = createNeutralFaceFrame(0);
-
-  function refreshResetLobbyButton(): void {
-    btnResetLobby.classList.toggle('hidden', readStoredLobby() === null);
-  }
-
-  // --- Experimental desktop control (pointer on a shared screen -> OS input via the local agent) ---
-
-  if (!handoff) {
-    // Rejoining (or reloading) keeps the nickname typed last time instead of the default.
-    const storedName = readStored(DISPLAY_NAME_KEY).trim();
-    if (storedName) {
-      nameInput.value = storedName.slice(0, 32);
-      localDisplayName = nameInput.value;
-    }
-  }
-  refreshResetLobbyButton();
-
-  const syncDisplayName = (): void => {
-    if (nameSyncTimer !== null) {
-      window.clearTimeout(nameSyncTimer);
-      nameSyncTimer = null;
-    }
-    const trimmed = nameInput.value.trim();
-    writeStored(DISPLAY_NAME_KEY, trimmed);
-    const nextName = trimmed || (role === 'host' ? 'Host' : 'Guest');
-    if (nextName === localDisplayName) return;
-    localDisplayName = nextName;
-    gameDesk.setNames(localDisplayName, remoteDisplayName);
-    peer?.sendControl({
-      type: 'peer_info',
-      peer_id: localPeerId,
-      display_name: localDisplayName,
-      platform: 'web',
-      seat_index: localPeerId,
-    });
-  };
-  nameInput.addEventListener('input', () => {
-    writeStored(DISPLAY_NAME_KEY, nameInput.value.trim());
-    if (nameSyncTimer !== null) window.clearTimeout(nameSyncTimer);
-    nameSyncTimer = window.setTimeout(syncDisplayName, 300);
-  });
-  nameInput.addEventListener('change', syncDisplayName);
 
   // --- This PC's desktop helper, and what the page needs it for ---
   const helper = createPcHelper({
@@ -546,11 +468,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   // `roomUi` is made below; nothing is asked of it before the first frame.
   const screenLink = createScreenLink({
-    peerId: () => localPeerId,
-    remotePeerId: () => remotePeerId,
-    remoteName: () => remoteDisplayName,
-    connected: () => peer?.connectionState === 'connected',
-    send: (m) => peer?.sendControl(m),
+    peerId: () => session.localPeerId,
+    remotePeerId: () => session.remotePeerId,
+    remoteName: () => session.friendName,
+    connected: () => session.connected,
+    send: (m) => session.send(m),
     say: (text) => showCaption(text),
     elements: () => [...roomUi.elements(), ...aiPanel.elements(), ...readers.elements(), ...personas.elements()],
     // All made below; nothing here is reached before they are.
@@ -569,7 +491,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       return lobbyScene;
     },
     agent,
-    peer: () => peer,
+    peer: () => link.peer,
     audio: () => voiceEngine.ensureContext(),
     bridge: {
       video: () => aiLink.video,
@@ -688,7 +610,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       view === 'hosted'
         ? hostedPanelSource(aiPanel)
         : (settings.panelSource(view) ?? menuPanel(view, { state: () => menuState, press: pressWristMenu })),
-    needsKeepalive: (id) => peer?.connectionState === 'connected' && localScreens.prefs(id).shared,
+    needsKeepalive: (id) => session.connected && localScreens.prefs(id).shared,
     read: () => migratePinnedViews(readStored(PINNED_KEY)),
     store: (value) => writeStored(PINNED_KEY, value),
   });
@@ -719,7 +641,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   // Every setting of this player (docs/CONFIG.md): the wrist menu, the config menu and their agents read it.
   /** The fireworks show in the sky, which either player starts for both. */
-  const fireworks = createFireworks(lobbyScene.scene, () => (void voiceEngine.ensureContext(), voiceEngine.audioContext), (on, at_ms) => peer?.sendControl({ type: 'fireworks', on, at_ms }), () => menuSync.poke(), () => showBackdrop(DEFAULT_BACKDROP_ID), (text) => showCaption(text));
+  const fireworks = createFireworks(lobbyScene.scene, () => (void voiceEngine.ensureContext(), voiceEngine.audioContext), (on, at_ms) => session.send({ type: 'fireworks', on, at_ms }), () => menuSync.poke(), () => showBackdrop(DEFAULT_BACKDROP_ID), (text) => showCaption(text));
   const settings = createSettings({
     stage: lobbyScene,
     ask: (question) => questions.askSetting(question),
@@ -779,7 +701,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   /** This player picked a background: it changes for the friend too. */
   function changeBackdrop(id: string): void {
-    if (showBackdrop(id)) peer?.sendControl({ type: 'backdrop_change', backdrop: id });
+    if (showBackdrop(id)) session.send({ type: 'backdrop_change', backdrop: id });
   }
 
   backdropSelect.onchange = () => {
@@ -825,10 +747,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     own: () => ownMovables(),
     board: () => changes.board,
     summaryBoard: () => changes.summaryBoard,
-    localPeerId: () => localPeerId,
+    localPeerId: () => session.localPeerId,
     world: () => world,
     onGrab: (id) => actors.taken(id),
-    send: (msg) => peer?.sendControl(msg),
+    send: (msg) => session.send(msg),
   });
   lobbyScene.gizmos = room.arranger;
 
@@ -859,23 +781,23 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   // Its callbacks already run while it is being made, so it cannot be declared by its first value.
-  const keeping = createKeeping({ stage: lobbyScene, send: (chunk) => peer?.sendControl(chunk), isHost: () => role === 'host', world: () => world.store, joined: peerGreeted, room, personas: () => personas });
+  const keeping = createKeeping({ stage: lobbyScene, send: (chunk) => session.send(chunk), isHost: () => session.isHost, world: () => world.store, joined: link.greeted, room, personas: () => personas });
   let world!: World;
   world = resumeWorld();
 
   function createWorld(): World {
-    const peerId = localPeerId;
+    const peerId = session.localPeerId;
     const store = createWorldStore({
       localPeerId: peerId,
       engines: availableEngines,
-      send: (msg) => peer?.sendWorld(msg),
+      send: (msg) => link.peer?.sendWorld(msg),
       joinEvents: () => media.sounds.joinEvents(),
     });
     const media: WorldMedia = createWorldMedia({
       store,
       positionOf: (id) => view.objectFor(id)?.position ?? null,
       cache: assetCache,
-      peer: () => peer,
+      peer: () => link.peer,
       graphics: lobbyScene.graphics,
       audio: () => voiceEngine.audioContext,
       changed: renderAiAssets,
@@ -887,7 +809,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       localPeerId: peerId,
       view,
       encodeStates: (packet) => encodeBodyStatePackets(packet.peer_id, packet.seq, packet.bodies),
-      sendState: (bytes) => peer?.sendWorldState(bytes),
+      sendState: (bytes) => link.peer?.sendWorldState(bytes),
       // A friend without a world is sent nothing.
       canSend: () => peerEngines(store) !== null,
       peerEngines: () => peerEngines(store),
@@ -983,9 +905,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (change.kind === 'owner' || change.kind === 'update' || change.kind === 'event') return;
     renderAiWorld();
     // What the friend's side sends on joining may include things this player made earlier.
-    if (change.kind === 'spawn' && change.remote && change.entity.creator !== localPeerId && !friendAdded) {
+    if (change.kind === 'spawn' && change.remote && change.entity.creator !== session.localPeerId && !friendAdded) {
       friendAdded = true;
-      const text = `${remoteDisplayName} added objects to the room`;
+      const text = `${session.friendName} added objects to the room`;
       roomUi.near(text, { things: [change.entity.id] }, () => (statusText.textContent = text));
     }
   }
@@ -1020,7 +942,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   roomNote = roomUi.note;
   // Personas (docs/PERSONAS.md): custom agents the two players set up together, and the approvals only the player answers.
   // Personas (docs/PERSONAS.md): custom agents the two players set up together. With them, the questions only the player answers.
-  const { personas, questions } = createOwnerQuestions({ stage: lobbyScene, peer: () => peer, link: () => aiLink, storage: browserKeys, friendName: () => remoteDisplayName, say: (text) => showCaption(text), recordVoice: () => voicePicker.openRecorder(), bodyOf: (convo) => agentBodies.bodyOf(convo), friendAgentSays: (body, text, named) => { if (body === undefined || !actorView.say(body, text, performance.now(), true)) captionOnPage(named); }, threads: { list: () => talkableNow().flatMap((t) => { const body = t.to ? agentBodies.bodyOf(t.key) : undefined; return body === undefined ? [] : [{ agent: t.key, name: t.name, body, thread: t.thread === true }]; }), say: (agent, text) => void aiLink.sendRequest(text, { to: agent }) } });
+  const { personas, questions } = createOwnerQuestions({ stage: lobbyScene, peer: () => link.peer, link: () => aiLink, storage: browserKeys, friendName: () => session.friendName, say: (text) => showCaption(text), recordVoice: () => voicePicker.openRecorder(), bodyOf: (convo) => agentBodies.bodyOf(convo), friendAgentSays: (body, text, named) => { if (body === undefined || !actorView.say(body, text, performance.now(), true)) captionOnPage(named); }, threads: { list: () => talkableNow().flatMap((t) => { const body = t.to ? agentBodies.bodyOf(t.key) : undefined; return body === undefined ? [] : [{ agent: t.key, name: t.name, body, thread: t.thread === true }]; }), say: (agent, text) => void aiLink.sendRequest(text, { to: agent }) } });
   /** The one agent the player talks to; null for whichever agent asks first. The name is for when it has left. */
   let aiTarget: AgentRef | null = handoff?.state.aiAgent?.target ?? null;
   // Not in the entry chunk, which is at its size budget: the list is empty until this has come.
@@ -1051,7 +973,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     get personas() { return personas; },
     status: (text) => setStatus(text),
     onLink: readers.openOwnLink,
-    kept: { seat: () => localPeerId, store: browserKept(CHAT_WINDOWS_KEY) },
+    kept: { seat: () => session.localPeerId, store: browserKept(CHAT_WINDOWS_KEY) },
   });
   const chatPanel = agentWindows.windows;
   lobbyScene.scene.add(chatPanel.group);
@@ -1060,7 +982,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   // Like everything of the world: only to a friend who has said hello.
   const sendActor = (message: WorldActorMessage): void => {
-    if (peerEngines(world.store) !== null) peer?.sendWorld(message);
+    if (peerEngines(world.store) !== null) link.peer?.sendWorld(message);
   };
   const actors = new Actors({
     send: sendActor,
@@ -1084,7 +1006,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       release: (id, linvel, angvel) => world.runtime.release(id, linvel, angvel),
       isHeld: (id) => world.runtime.isHeld(id),
       emit: (name, id, puppet, v, caught) =>
-        world.store.emit({ name, id, peer_id: localPeerId, data: { puppet, ...(v ? { vx: v[0], vy: v[1], vz: v[2] } : {}), ...(caught ? { caught: true } : {}) } }, true),
+        world.store.emit({ name, id, peer_id: session.localPeerId, data: { puppet, ...(v ? { vx: v[0], vy: v[1], vz: v[2] } : {}), ...(caught ? { caught: true } : {}) } }, true),
       gravity: () => Math.max(0, -world.store.physics.gravity[1]),
     },
   });
@@ -1107,14 +1029,14 @@ export function mountApp(handoff: AppHandoff | null = null): void {
    * A puppet knows nothing of this.
    */
   // After a live update the puppets are put back as they were (the friend's too), at the first frame.
-  const agentBodies = new AgentBodies({ actors, around: bodySurroundings, seat: () => localPeerId, update: handoff ? { handed: handoff.state.aiAgent, send: sendActor, receive: (m: unknown) => actors.handleMessage(m) } : undefined });
+  const agentBodies = new AgentBodies({ actors, around: bodySurroundings, seat: () => session.localPeerId, update: handoff ? { handed: handoff.state.aiAgent, send: sendActor, receive: (m: unknown) => actors.handleMessage(m) } : undefined });
   const talkableNow = (): Talkable[] => talkables(aiLink.agentList, aiLink.sessions, aiLink.hostedAgent?.status);
 
   /** The room as a new body finds it: its place is in the agents' area, to its player's side away from the friend. */
   function bodySurroundings(): Surroundings {
     const players = describePlayers() as { local: { head: AgentPose }; remote: { head: AgentPose } | null };
     const inRoom = (seat: number, pos: [number, number, number]): number[] => spatialTemplate.toWorldPose(seat, pos, [0, 0, 0, 1]).position;
-    return surroundingsOf(localPeerId, inRoom, [players.local.head.pos, ...(players.remote ? [players.remote.head.pos] : [])], actors.shown().map(({ actor }) => actor.pos));
+    return surroundingsOf(session.localPeerId, inRoom, [players.local.head.pos, ...(players.remote ? [players.remote.head.pos] : [])], actors.shown().map(({ actor }) => actor.pos));
   }
 
   /** How the talk button finds whom it is for: by the puppet that is faced, or from the wrist's list (world/talkAim.ts). */
@@ -1166,12 +1088,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       const actor = kind === 'their' ? actors.shown().find(({ actor: a, own }) => !own && a.id === id)?.actor : actors.get(kind === 'puppet' ? id : (bodyOf({ convo: id, by: id }) ?? ''));
       // A voice is never heard inside the listener's head. One without a body (it has just joined, or the room is
       // full of puppets) comes from where its body would stand, beside its player; the friend's from the friend.
-      return actor?.pos ?? (kind === 'their' ? (remoteHeadPose?.position ?? spatialTemplate.toWorldPose(remotePeerId === 0 ? 0 : 1, [0, 0, 0], [0, 0, 0, 1]).position) : freeSpot(bodySurroundings()));
+      return actor?.pos ?? (kind === 'their' ? (remoteHeadPose?.position ?? spatialTemplate.toWorldPose(session.remotePeerId === 0 ? 0 : 1, [0, 0, 0], [0, 0, 0, 1]).position) : freeSpot(bodySurroundings()));
     },
     gaze: () => lobbyScene.getListenerPose(),
     hrtf: lobbyScene.graphics.id !== 'steam-frame',
     send: (message) => {
-      if (peerEngines(world.store) !== null) peer?.sendWorld(message);
+      if (peerEngines(world.store) !== null) link.peer?.sendWorld(message);
     },
     callerOf,
     bodyOf,
@@ -1179,7 +1101,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     keyOf: (puppet) => agentBodies.keyOf(puppet), theirPuppets: () => actors.shown().flatMap(({ actor, own }) => (!own && actor.agent ? [actor] : [])),
     stored: { read: () => readStored(AGENT_VOICES_KEY), write: (value) => writeStored(AGENT_VOICES_KEY, value) },
     button: btnAgentVoices, handed: handoff?.state.aiAgent?.voices,
-    voiceChanged: (puppet, own, voice) => world.store.emit(puppetVoiceEvent(puppet, own ? localPeerId : remotePeerId, voice)),
+    voiceChanged: (puppet, own, voice) => world.store.emit(puppetVoiceEvent(puppet, own ? session.localPeerId : session.remotePeerId, voice)),
     slapped: (puppet, own) => {
       actorView.hush(puppet, !own);
       const key = own ? agentBodies.keyOf(puppet) : undefined;
@@ -1195,7 +1117,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (!left && !right) return;
     const palms = [left, right].map((hand) => {
       const at = hand && palmOf(hand);
-      return at && (seatToRoom(localPeerId, at.pos, at.rot).pos as [number, number, number]);
+      return at && (seatToRoom(session.localPeerId, at.pos, at.rot).pos as [number, number, number]);
     });
     const heads = actors.shown().map(({ actor, own }) => ({ id: actor.id, own, pos: actor.pos }));
     for (const { id, own } of slaps.update(palms, heads, nowMs)) roomVoices.slap(id, own);
@@ -1340,7 +1262,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       ...frameSandboxes,
       requireAssets: (change) => media.assets.requireKnown(change),
       peerReady: () => peerEngines(store) !== null,
-      send: (msg) => peer?.sendWorld(msg),
+      send: (msg) => link.peer?.sendWorld(msg),
       onChange: () => { renderAiRules(host); keepRules(browserKeys, host, undefined, keeping.room()); },
     });
     if (saved) host.restore(saved, { reloaded });
@@ -1371,13 +1293,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     say: showCaption,
   });
 
-  const friendBehaviors = createFriendBehaviors({ connected: () => peerEngines(world.store) !== null, send: (msg) => peer?.sendWorld(msg), games: gamesFolder });
+  const friendBehaviors = createFriendBehaviors({ connected: () => peerEngines(world.store) !== null, send: (msg) => link.peer?.sendWorld(msg), games: gamesFolder });
 
   // --- End of rule sets ---
 
   // Rooms and the portals between them (world/rooms/rooms.ts): each has its own things, physics and games.
   const roomRules = { games: (): [typeof browserKeys, typeof rulesHost] => [browserKeys, rulesHost], arrive: (to: string) => void (rulesHost = createRules(readKeptRules(browserKeys, undefined, to), true)) };
-  const rooms = createRooms({ keeping, store: () => world.store, send: (msg) => peer?.sendWorld(msg), connected: () => peerEngines(world.store) !== null, head: () => lobbyScene.getListenerPose().pos, hands: () => [room.arranger, world.interact], rules: roomRules, quietly: (fill) => room.quietly(fill), say: showCaption });
+  const rooms = createRooms({ keeping, store: () => world.store, send: (msg) => link.peer?.sendWorld(msg), connected: () => peerEngines(world.store) !== null, head: () => lobbyScene.getListenerPose().pos, hands: () => [room.arranger, world.interact], rules: roomRules, quietly: (fill) => room.quietly(fill), say: showCaption });
   let aiLink = createAiLink();
 
   function createAiLink(): AgentLink {
@@ -1599,7 +1521,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   function localHeadInRoom(): AgentPose {
     const head = lobbyScene.getSeatLocalHead();
-    return seatToRoom(localPeerId, head.position, head.quaternion);
+    return seatToRoom(session.localPeerId, head.position, head.quaternion);
   }
 
   /**
@@ -1608,33 +1530,33 @@ export function mountApp(handoff: AppHandoff | null = null): void {
    * `{ peer_id, name, head: Pose, hands: { left: Pose | null, right: Pose | null } }` and `Pose` is
    * `{ pos: [x, y, z], rot: [x, y, z, w] }` in the room frame. A hand (the wrist) is null while it is
    * not tracked, as always outside VR; `remote` is null until the friend's pose has arrived. `connection` says where
-   * the friend's way into the room stands (diag/joinWatch.ts: `summary`).
+   * the friend's way into the room stands (diag/link.watch.ts: `summary`).
    */
   function describePlayers(): unknown {
     const hands = lobbyScene.getSeatLocalHands();
     const localHand = (hand: HandPose | null): AgentPose | null =>
-      hand && seatToRoom(localPeerId, hand.wristPos, hand.wristQuat);
+      hand && seatToRoom(session.localPeerId, hand.wristPos, hand.wristQuat);
     const remoteHand = (hand: HandPose | null): AgentPose | null => hand && agentPose(hand.wristPos, hand.wristQuat);
-    const remoteHere = remoteHeadPose !== null && peer?.linked === true;
+    const remoteHere = remoteHeadPose !== null && link.peer?.linked === true;
     return {
       local: {
-        peer_id: localPeerId,
-        name: localDisplayName,
+        peer_id: session.localPeerId,
+        name: session.localName,
         head: localHeadInRoom(),
         hands: { left: localHand(hands.left), right: localHand(hands.right) },
       },
       remote: remoteHere
         ? {
-            peer_id: remotePeerId,
-            name: remoteDisplayName,
+            peer_id: session.remotePeerId,
+            name: session.friendName,
             head: agentPose(remoteHeadPose!.position, remoteHeadPose!.quaternion),
             hands: { left: remoteHand(remoteHandsArg.left), right: remoteHand(remoteHandsArg.right) },
           }
         : null,
       // Whether the friend is in the room, on their way in or not there, and the last few things that happened to the connection.
-      connection: joinWatch.summary(),
+      connection: link.watch.summary(),
       // The puppets of both players: where their eyes are and where they look. `agent`: it is an agent's body.
-      puppets: puppets.describeShown({ local: localPeerId, remote: remotePeerId }),
+      puppets: puppets.describeShown({ local: session.localPeerId, remote: session.remotePeerId }),
     };
   }
 
@@ -1728,7 +1650,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const talk = createTalkControl({
     on: () => aiOn,
     link: () => aiLink,
-    friends: () => friendsListenerOf(talkChoice(), actors.shown(), remoteDisplayName, personas.friendsListener),
+    friends: () => friendsListenerOf(talkChoice(), actors.shown(), session.friendName, personas.friendsListener),
     address: () => {
       // The puppet that is pointed at or faced, or else the agent that was talked to before.
       const choice = talkChoice();
@@ -1765,7 +1687,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     blurRoomField: () => (personas.blur(), voicePicker.blur(), settings.blur()),
     remoteField: screenLink.remoteField,
     say: showCaption,
-    tellFriend: (talking) => peer?.sendWorld({ type: 'world_talk', on: talking }),
+    tellFriend: (talking) => link.peer?.sendWorld({ type: 'world_talk', on: talking }),
     gone: () => handedOver,
     listen,
     cleanup: (undo) => cleanups.push(undo),
@@ -1887,27 +1809,27 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const tmpHandPos = new Vector3();
   const tmpHandQuat = new Quaternion();
 
-  lobbyScene.setLocalSeat(localPeerId);
+  lobbyScene.setLocalSeat(session.localPeerId);
 
   const shareGovernor = new ShareGovernor(shareTierFor(display.settings.receiveQuality), display.settings.autoReduce);
   onDisplayChange = (s) => {
     world.media.visuals.setProfile(lobbyScene.graphics);
     world.view.setProfile(lobbyScene.graphics);
     captionPanel.setProfile(lobbyScene.graphics);
-    peer?.setShareBitrateProfile(s.sendBitrate);
+    link.peer?.setShareBitrateProfile(s.sendBitrate);
     if (shareGovernor.setPolicy(shareTierFor(s.receiveQuality), s.autoReduce)) sendScreenLimits();
   };
   const monitor: DiagnosticsMonitor = new DiagnosticsMonitor({
     scene: () => lobbyScene,
-    peer: () => peer,
+    peer: () => link.peer,
     audio: () => voiceEngine.audioContext,
     ensureAudio: () => voiceEngine.ensureContext(),
     read: () => ({
       build: BUILD_ID,
       mic: voice.state,
       bridge: aiOn ? aiLink.state : null,
-      friendEvents: friendLog.events,
-      connectionEvents: connectionLog.events,
+      friendEvents: link.friendLog.events,
+      connectionEvents: link.log.events,
     }),
   });
 
@@ -1915,7 +1837,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   function syncWristMenuState(): void {
     menuState = {
       mic: { muted: voice.muted, paused: voice.paused },
-      friend: { connected: peer?.connectionState === 'connected', name: remoteDisplayName },
+      friend: { connected: session.connected, name: session.friendName },
       ...settings.menu(),
       ...talkMenuText(),
       clipboard: talk.dictation.clipboard(),
@@ -1928,7 +1850,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   /** Tells the friend how much video this machine can take. */
   function sendScreenLimits(): void {
     const { maxPixels, maxFps } = shareGovernor.limits;
-    peer?.sendControl({ type: 'screen_limits', peer_id: localPeerId, max_pixels: maxPixels, max_fps: maxFps });
+    session.send({ type: 'screen_limits', peer_id: session.localPeerId, max_pixels: maxPixels, max_fps: maxFps });
   }
 
   /** Where the friend's head is drawn (room frame); null while they are not in the room. */
@@ -1953,12 +1875,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       }
     }
 
-    const remoteSeatIdx = role === 'host' ? 1 : 0;
+    const remoteSeatIdx = session.isHost ? 1 : 0;
 
     screenLink.flushPointer(nowMs);
 
     // Send compact binary avatar packet @ 30 Hz (33.3 ms interval). The head and hands are sent
     // relative to our seat, in exactly the frame the local view is rendered from.
+    const { peer } = link;
     if (peer && nowMs - lastAvatarTxMs >= 33) {
       lastAvatarTxMs = nowMs;
       const head = lobbyScene.getSeatLocalHead();
@@ -1973,7 +1896,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         (localFace.speaking && voice.on ? AVATAR_FLAG_SPEAKING : 0) |
         (hasHands ? AVATAR_FLAG_HAS_HANDS : 0);
       peer.sendAvatarPacket({
-        peerId: localPeerId,
+        peerId: session.localPeerId,
         flags,
         seq: avatarSeq++ & 0xffff,
         mediaTsMs: Math.floor(nowMs) >>> 0,
@@ -1991,7 +1914,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     }
 
     // A friend who is not in the room is not shown in it: neither their bust nor their puppets.
-    const friendLinked = peer?.linked === true;
+    const friendLinked = link.peer?.linked === true;
     actors.setPeerAway(!friendLinked);
     // Sample remote avatar pose + face + hands from jitter buffer.
     const sampled = friendLinked ? remoteJitter.sample(performance.now()) : null;
@@ -2029,7 +1952,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       {
         pose: remotePose,
         face: latestRemoteFace,
-        displayName: remoteDisplayName,
+        displayName: session.friendName,
         muted: voice.friendMuted,
         isLocal: false,
         accentColor: 0xa78bfa,
@@ -2081,10 +2004,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     friendChats.update();
     actorView.update(actors.shown(), listener.pos, worldMs);
     // Only the windows whose button says "shared", and only while they show here.
-    if (peer && remotePeerId !== localPeerId) {
-      chatShare.tick(performance.now(), chatPanel.sharedNow(), localPeerId, localDisplayName, (m) => peer?.sendControl(m));
+    if (peer && session.remotePeerId !== session.localPeerId) {
+      chatShare.tick(performance.now(), chatPanel.sharedNow(), session.localPeerId, session.localName, (m) => session.send(m));
       // Scrolling the other player's window scrolls it for them as well.
-      for (const { key, up } of friendChats.takeScrolls(performance.now())) peer.sendControl({ type: 'chat_scroll', peer_id: localPeerId, owner: remotePeerId, key, up });
+      for (const { key, up } of friendChats.takeScrolls(performance.now())) peer.sendControl({ type: 'chat_scroll', peer_id: session.localPeerId, owner: session.remotePeerId, key, up });
     }
     captionPanel.update(worldMs, aiPanel.obstacle);
     roomUi.update(dtSec);
@@ -2094,26 +2017,31 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     talk.update(dtSec);
   }
 
-  function buildIceServers(): RTCIceServer[] {
-    const servers: RTCIceServer[] = [...DEFAULT_ICE_SERVERS];
-    const rawUrls = turnUrlsInput.value.trim();
-    if (rawUrls) {
-      const urls = rawUrls
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const entry: RTCIceServer = { urls };
-      if (turnUserInput.value.trim()) entry.username = turnUserInput.value.trim();
-      if (turnPassInput.value) entry.credential = turnPassInput.value;
-      servers.push(entry);
-    }
-    return servers;
+  /** Who is who is settled, and with it the player's side of the room. */
+  function takeSeat(): void {
+    if (world.store.localPeerId !== session.localPeerId) rebuildWorld();
+    lobbyScene.setLocalSeat(session.localPeerId);
+    games.refresh();
+    // Joining is a click or key press, which is what the browser needs to start the helper.
+    if (games.wanted) void helper.upkeep.startIfMissing();
   }
 
-  function teardownSession(): void {
-    window.clearTimeout(dropTimer);
-    dropTimer = 0;
-    peerGreeted = false;
+  /** The friend's page can hear this one: bring it up to date with how things stand here. */
+  function friendArrived(): void {
+    personas.peerArrived();
+    chatShare.reset();
+    keeping.peerArrived();
+    sendScreenLimits();
+    // Each side remembers its own last background; the host's wins when they meet.
+    if (session.isHost) session.send({ type: 'backdrop_change', backdrop: lobbyScene.backdropId });
+    // A friend who comes in during the show sees the rest of it, from the same moment.
+    fireworks.greet();
+    voice.peerArrived();
+    games.peerArrived();
+  }
+
+  /** The connection is about to be closed. */
+  function friendLeaving(): void {
     friendChats.clear();
     actors.peerClosed();
     voiceShare.peerClosed();
@@ -2121,21 +2049,17 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     personas.peerLeft();
     screenLink.peerLeft();
     keeping.peerLeft();
-    friendLog.closed();
-    if (signaling) joinWatch.reset('session closed');
-    peer?.close();
-    peer = null;
-    signaling?.close();
-    signaling = null;
-    signalingSink.current = {};
+  }
+
+  /** `ended`: the lobby is closed too, and not only the connection with this friend. */
+  function friendLeft(ended: boolean): void {
     remoteJitter.reset();
     voice.peerLeft();
     remoteSharing = false;
     lobbyScene.screens.set('remote', []);
-    friendAdded = false;
+    if (ended) friendAdded = false;
     games.peerLeft();
     screenControls.refreshControl();
-    btnCopyInvite.disabled = true;
   }
 
   function handleControlMessage(msg: ControlMessage): void {
@@ -2147,24 +2071,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       case 'sync':
         keeping.receive(msg);
         break;
-      case 'peer_info':
-        remotePeerId = msg.peer_id;
-        remoteDisplayName = msg.display_name;
-        personas.peerArrived();
-        // The peer's control channel just opened: bring it up to date with our current state.
-        chatShare.reset();
-        keeping.peerArrived();
-        sendScreenLimits();
-        // Each side remembers its own last background; the host's wins when they meet.
-        if (role === 'host') peer?.sendControl({ type: 'backdrop_change', backdrop: lobbyScene.backdropId });
-        // A friend who comes in during the show sees the rest of it, from the same moment.
-        fireworks.greet();
-        voice.peerArrived();
-        games.peerArrived();
-        break;
       case 'layout_change':
         // Seats can no longer be changed. A build from before still can: it is put back.
-        if (msg.layout !== 'co-watch') peer?.sendControl({ type: 'layout_change', layout: 'co-watch' });
+        if (msg.layout !== 'co-watch') session.send({ type: 'layout_change', layout: 'co-watch' });
         break;
       case 'placement':
         room.receive(msg.items);
@@ -2176,305 +2085,35 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         fireworks.receive(msg.on, msg.at_ms);
         break;
       case 'chat_window':
-        if (msg.peer_id !== localPeerId) friendChats.apply(msg, remoteDisplayName);
+        if (msg.peer_id !== session.localPeerId) friendChats.apply(msg, session.friendName);
         break;
       case 'chat_scroll':
-        if (msg.owner === localPeerId && msg.peer_id !== localPeerId) chatPanel.applyScroll(msg.key, msg.up);
+        if (msg.owner === session.localPeerId && msg.peer_id !== session.localPeerId) chatPanel.applyScroll(msg.key, msg.up);
         break;
     }
   }
 
-  function createPeer(transport: SignalingTransport, adopt?: PeerHandoff): WebRTCPeer {
-    return new WebRTCPeer({
-      role,
-      peerId: localPeerId,
-      displayName: localDisplayName,
-      signaling: transport,
-      iceServers: buildIceServers(),
-      shareBitrate: display.settings.sendBitrate,
-      ...(adopt !== undefined ? { adopt } : {}),
-      callbacks: {
-        onStatus: (s) => setStatus(s),
-        onConnectionState: (st) => {
-          window.clearTimeout(dropTimer);
-          dropTimer = 0;
-          // "Connected" is said once something arrives from the friend's page: the watch does that.
-          joinWatch.linkState(st);
-          if (st === 'connected') { friendLog.connected(remoteDisplayName); pinned.repaint(); }
-          else if (st === 'failed') { friendLog.left(); setStatus('WebRTC failed', 'idle'); recoverSession(); }
-          else if (st === 'disconnected') {
-            friendLog.dropped();
-            setStatus('WebRTC disconnected', 'idle');
-            // A brief blip heals itself; a friend who reloaded or left does not.
-            dropTimer = window.setTimeout(recoverSession, DROP_GRACE_MS);
-          }
-        },
-        onRemoteHello: (h) => {
-          remotePeerId = h.peer_id;
-          remoteDisplayName = h.display_name;
-          joinWatch.hello(h.version);
-        },
-        onRemoteBye: () => { friendLog.left(); personas.peerLeft(); keeping.peerLeft(); },
-        onRemoteVoiceTrack: voice.friendTrack,
-        onRemoteScreens: (list) => {
-          remoteSharing = list.length > 0;
-          screenLink.show(list);
-        },
-        onControlMessage: (msg) => { joinWatch.heard('message'); handleControlMessage(msg); },
-        onAvatarPacket: (pkt, recvMs) => {
-          joinWatch.heard('pose');
-          lastAvatarRxMs = recvMs;
-          remoteJitter.pushPacket(pkt, recvMs);
-        },
-        onWorldOpen: () => {
-          keeping.worldOpened();
-          world.store.peerOpened();
-        },
-        onWorldClose: () => {
-          world.store.peerClosed();
-          rooms.peerClosed();
-          actors.peerClosed();
-          voiceShare.peerClosed();
-        },
-        onWorldMessage: (msg) => {
-          const talk = msg as { type?: unknown; on?: unknown } | null;
-          joinWatch.heard('message');
-          if (rooms.handleMessage(msg) || actors.handleMessage(msg) || voiceShare.handleMessage(msg)) return;
-          if (talk?.type === 'world_talk') {
-            // The friend began or stopped speaking to their agent: their chime, from where their voice
-            // comes from. Before their voice is here it has no place, and plays a little softer.
-            const out = voiceEngine.peerOutput(voice.friendId);
-            if (typeof talk.on === 'boolean') playEarcon(voiceEngine.audioContext, talk.on ? 'start' : 'stop', out, out ? 1 : 0.6);
-          } else if (!world.media.assets.handleMessage(msg) && !rulesHost.handleMessage(msg) && !friendBehaviors.handleMessage(msg)) {
-            world.store.handleMessage(msg);
-            // A friend who is new, or back, hears of every body again.
-            if (talk?.type === 'world_hello') {
-              actors.peerJoined();
-              voiceShare.peerJoined();
-            }
-          }
-        },
-        onAssetsOpen: () => world.media.assets.channelOpened(),
-        onAssetsClose: () => world.media.assets.channelClosed(),
-        onAssetsDrained: () => world.media.assets.channelDrained(),
-        onAssetChunk: (bytes) => world.media.assets.handleChunk(bytes),
-        onWorldState: (packet) => world.runtime.applyRemoteStates(packet, performance.now()),
-      },
-    });
-  }
-
-  /** Replaces the WebRTC peer with a fresh one on the same signaling transport. */
-  function resetPeer(): void {
-    if (!signaling) return;
-    friendChats.clear();
-    actors.peerClosed();
-    voiceShare.peerClosed();
-    chatShare.reset();
-    personas.peerLeft();
-    keeping.peerLeft();
-    window.clearTimeout(dropTimer);
-    dropTimer = 0;
-    // Only a friend who came back or gave no sign of life gets the peer replaced.
-    friendLog.left();
-    joinWatch.reset('peer replaced');
-    peer?.close();
-    remoteJitter.reset();
-    voice.peerLeft();
-    remoteSharing = false;
-    lobbyScene.screens.set('remote', []);
-    screenLink.peerLeft();
-    games.peerLeft();
-    peer = createPeer(signaling);
-    peerGreeted = false;
-    if (voice.track) peer.attachLocalVoiceTrack(voice.track);
-    screenControls.share();
-    screenControls.refreshControl();
-  }
-
-  /**
-   * Gets back to "waiting in the lobby" after the friend drops, so both players can return with
-   * the same link: the host keeps the lobby open, the guest dials it again until it answers.
-   */
-  function recoverSession(): void {
-    window.clearTimeout(dropTimer);
-    dropTimer = 0;
-    const transport = signaling;
-    if (handedOver || peer?.connectionState === 'connected') return;
-    friendLog.left();
-    if (!transport || (role === 'host' && transport.kind !== 'tailcat')) return;
-    if (role === 'host') {
-      resetPeer();
-      setStatus('Friend left — lobby still open, waiting for them to come back', 'connecting');
+  /** What the friend's page says of the built things, in the order of who knows it. */
+  function handleWorldMessage(msg: unknown): void {
+    if (rooms.handleMessage(msg) || actors.handleMessage(msg) || voiceShare.handleMessage(msg)) return;
+    const { type, on } = (msg ?? {}) as { type?: unknown; on?: unknown };
+    if (type === 'world_talk') {
+      // The friend began or stopped speaking to their agent: their chime, from where their voice
+      // comes from. Before their voice is here it has no place, and plays a little softer.
+      const out = voiceEngine.peerOutput(voice.friendId);
+      if (typeof on === 'boolean') playEarcon(voiceEngine.audioContext, on ? 'start' : 'stop', out, out ? 1 : 0.6);
       return;
     }
-    const again = transport.redial();
-    if (again) void startSession(again);
-  }
-
-  /** Opens the lobby if this browser owns the link, otherwise joins it. */
-  function joinLobby(invite: string): void {
-    const lobbyRole = roleForInvite(invite, readStoredLobby());
-    void startSession(
-      new TailcatSignaling(lobbyRole === 'host' ? { role: 'host' } : { role: 'guest', inviteAddr: invite }),
-    );
-  }
-
-  /** Puts the lobby link in the address bar so this page itself can be bookmarked. */
-  function showInviteInAddressBar(inviteUrl: string): void {
-    const hashAt = inviteUrl.indexOf('#');
-    if (hashAt < 0) return;
-    const url = new URL(window.location.href);
-    url.hash = inviteUrl.slice(hashAt);
-    window.history.replaceState(null, '', url.toString());
-  }
-
-  function bindSignalingSink(): void {
-    signalingSink.current = createSignalingSink({
-      peer: () => peer,
-      role: () => role,
-      watch: joinWatch,
-      status: (text, state) => setStatus(text, state),
-      onProgress: () => (btnCopyInvite.disabled = !signaling?.inviteUrl),
-      greeted: { get: () => peerGreeted, set: (value) => (peerGreeted = value) },
-      resetPeer,
-      // A link that is still being made gets a moment before the session is given up.
-      recover: (grace) => {
-        if (!grace) recoverSession();
-        else if (!dropTimer) dropTimer = window.setTimeout(recoverSession, DROP_GRACE_MS);
-      },
-    });
-  }
-
-  async function startSession(transport: SignalingTransport): Promise<void> {
-    sessionStarting = true;
-    try {
-      await runStartSession(transport);
-    } finally {
-      // A newer attempt that replaced this one is still going.
-      if (signaling === transport || signaling === null) sessionStarting = false;
-    }
-  }
-
-  async function runStartSession(transport: SignalingTransport): Promise<void> {
-    cancelAutoJoin?.();
-    cancelAutoJoin = null;
-    teardownSession();
-    localDisplayName = nameInput.value.trim() || (transport.role === 'host' ? 'Host' : 'Guest');
-    role = transport.role;
-    localPeerId = role === 'host' ? 0 : 1;
-    remotePeerId = role === 'host' ? 1 : 0;
-    if (world.store.localPeerId !== localPeerId) rebuildWorld();
-    lobbyScene.setLocalSeat(localPeerId);
-    signaling = transport;
-    games.refresh();
-    // Joining is a click or key press, which is what the browser needs to start the helper.
-    if (games.wanted) void helper.upkeep.startIfMissing();
-
-    await voice.ensureMic();
-
-    peer = createPeer(transport);
-    if (voice.track) peer.attachLocalVoiceTrack(voice.track);
-    screenControls.share();
-
-    setStatus('Starting signaling…', 'connecting');
-    joinWatch.started(role);
-    bindSignalingSink();
-    // A guest dials until the friend shows up, which can take hours; that carries on across an update.
-    if (transport.role === 'guest') sessionStarting = false;
-    try {
-      // The transport outlives this build across live updates, so it only ever calls the sink.
-      await transport.start({
-        onStatus: (s) => signalingSink.current.onStatus?.(s),
-        onPeerConnected: () => signalingSink.current.onPeerConnected?.(),
-        onMessage: (msg) => signalingSink.current.onMessage?.(msg),
-        onPeerDisconnected: (reason) => signalingSink.current.onPeerDisconnected?.(reason),
-        onError: (err) => signalingSink.current.onError?.(err),
-        linkAlive: () => signalingSink.current.linkAlive?.() ?? false,
-        onCaller: (event, caller) => signalingSink.current.onCaller?.(event, caller),
-      });
-      if (signaling !== transport) return;
-      refreshResetLobbyButton();
-      if (transport.inviteUrl) {
-        btnCopyInvite.disabled = false;
-        if (transport.kind === 'tailcat') showInviteInAddressBar(transport.inviteUrl);
-      }
-    } catch (err) {
-      if (signaling !== transport) return;
-      setStatus(`Failed to start signaling: ${err instanceof Error ? err.message : String(err)}`, 'idle');
+    if (world.media.assets.handleMessage(msg) || rulesHost.handleMessage(msg) || friendBehaviors.handleMessage(msg)) return;
+    world.store.handleMessage(msg);
+    // A friend who is new, or back, hears of every body again.
+    if (type === 'world_hello') {
+      actors.peerJoined();
+      voiceShare.peerJoined();
     }
   }
 
   // --- UI bindings ---
-
-  btnCreate.onclick = () => {
-    void startSession(new TailcatSignaling({ role: 'host' }));
-  };
-
-  btnCopyInvite.onclick = async () => {
-    if (!signaling?.inviteUrl) return;
-    try {
-      await navigator.clipboard.writeText(signaling.inviteUrl);
-      setStatus('Invite URL copied to clipboard!');
-    } catch {
-      inviteInput.value = signaling.inviteUrl;
-      inviteRow.classList.remove('hidden');
-    }
-  };
-
-  btnResetLobby.onclick = () => {
-    if (
-      !window.confirm(
-        'Forget this browser’s saved lobby key? Your current permanent lobby link will stop working for this browser.',
-      )
-    ) {
-      return;
-    }
-    const stored = readStoredLobby();
-    clearStoredLobby();
-    if (stored && readInviteFromHash() === stored.addr) {
-      const url = new URL(window.location.href);
-      url.hash = '';
-      window.history.replaceState(null, '', url.toString());
-    }
-    if (role === 'host' && signaling?.kind === 'tailcat') {
-      teardownSession();
-    }
-    refreshResetLobbyButton();
-    setStatus('Saved lobby link cleared — press Create Lobby to make a new one', 'idle');
-  };
-
-  btnJoin.onclick = () => {
-    const hashInvite = readInviteFromHash();
-    if (hashInvite) {
-      joinLobby(hashInvite);
-      return;
-    }
-    inviteRow.classList.toggle('hidden');
-  };
-
-  btnConnectInvite.onclick = () => {
-    const addr = parseInvite(inviteInput.value);
-    if (!addr) {
-      setStatus('Invite must be a tc... address or URL containing #invite=tc...');
-      return;
-    }
-    inviteRow.classList.add('hidden');
-    joinLobby(addr);
-  };
-
-  btnLocalTest.onclick = () => {
-    const room = params.get('room') || Math.random().toString(36).slice(2, 8);
-    const hostUrl = new URL(window.location.href);
-    hostUrl.hash = '';
-    hostUrl.searchParams.set('transport', 'local');
-    hostUrl.searchParams.set('room', room);
-    hostUrl.searchParams.set('role', 'host');
-    window.history.replaceState(null, '', hostUrl.toString());
-
-    const localHost = new LocalSignaling('host', room);
-    void startSession(localHost);
-    window.open(localHost.inviteUrl, '_blank', 'noopener');
-  };
 
   btnShare.onclick = () =>
     // Looked for without waiting, so that getDisplayMedia() runs inside the click (preserving user activation, 0 ms
@@ -2520,10 +2159,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     }
   };
 
-  btnTurnToggle.onclick = () => {
-    turnDrawer.classList.toggle('hidden');
-  };
-
   // Detect WebXR availability without failing flatscreen mode (and refresh when background tabs focus).
   async function refreshVRSupport(): Promise<void> {
     const supported = await lobbyScene.isVRSupported();
@@ -2555,7 +2190,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     handedOver = true;
     // Gives the friend the player's voice back before the microphone and the connection move on.
     talk.stop();
-    const autoJoinPending = cancelAutoJoin !== null;
+    const autoJoinPending = door.waiting;
     cleanups.forEach((fn) => fn());
     cleanups.length = 0;
     // Before the connection goes: letting go is something the friend's side has to hear.
@@ -2574,9 +2209,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       serving: world.media.assets.serving(),
       sounds: world.media.sounds.snapshot(),
     };
-    const peerHandoff = peer?.detach() ?? null;
-    peer = null;
-    signalingSink.current = {};
+    const connection = link.handOver();
     screenSink.onEnded = () => {};
     const agentWanted = agent.enabled;
     helper.dispose();
@@ -2603,11 +2236,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     voice.dispose();
     return {
       state: {
-        role,
-        localPeerId,
-        remotePeerId,
-        localDisplayName,
-        remoteDisplayName,
+        ...link.state(),
         remoteSharing,
         ...voice.handOver(),
         backdrop: lobbyScene.backdropId,
@@ -2621,9 +2250,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         worldAssets,
         rules,
       },
-      peer: peerHandoff,
-      signaling,
-      signalingSink,
+      ...connection,
       localMicStream: voice.stream,
       screens: [...localScreens.all],
       screenSink,
@@ -2640,13 +2267,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       isHoldingWorldObject() ||
       !talk.idle ||
       personas.hearing ||
-      sessionStarting ||
+      link.busy ||
       screenControls.picking ||
       helper.busy ||
       btnEnterVR.disabled ||
-      // The connection is being made or repaired, and the repair timer belongs to this build.
-      dropTimer !== 0 ||
-      peer?.connectionState === 'connecting' ||
       // Ticks in the game list are not saved until they are applied.
       (!lobbyScene.inVR && games.reviewing)
     );
@@ -2689,7 +2313,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       if (!quiet) return false;
       if (typeof nextMod.mountApp !== 'function' || nextMod.HANDOFF_CONTRACT !== HANDOFF_CONTRACT) {
         // Only a reload can get to this build, so it waits until there is no session to lose.
-        const inUse = signaling !== null || localScreens.all.some((s) => !s.panel) || lobbyScene.inVR;
+        const inUse = link.signaling !== null || localScreens.all.some((s) => !s.panel) || lobbyScene.inVR;
         if (!inUse && claimReloadFor(assets.moduleUrl)) window.location.reload();
         return false;
       }
@@ -2714,44 +2338,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   if (shouldAutoUpdate(window.location.search)) cleanups.push(watchForUpdates(applyUpdate, showCaption));
 
-  /**
-   * Opened from the bookmarked lobby link: wait for a click on the scene (never HUD controls)
-   * or a non-modifier keypress while focus is outside the HUD, or clicking Join Lobby.
-   */
-  function armAutoJoin(joinNow: boolean): void {
-    let autoJoined = false;
-    const stopAutoJoin = (): void => {
-      window.removeEventListener('click', onAutoJoinClick);
-      window.removeEventListener('keydown', onAutoJoinKey);
-      if (cancelAutoJoin === stopAutoJoin) cancelAutoJoin = null;
-    };
-    const triggerAutoJoin = (): void => {
-      const invite = readInviteFromHash();
-      if (autoJoined || signaling || !invite) return;
-      autoJoined = true;
-      stopAutoJoin();
-      joinLobby(invite);
-    };
-    const onAutoJoinClick = (ev: MouseEvent): void => {
-      if (!shouldTriggerAutoJoin(ev.target as HTMLElement | null)) return;
-      triggerAutoJoin();
-    };
-    const onAutoJoinKey = (ev: KeyboardEvent): void => {
-      if (ev.key === 'Shift' || ev.key === 'Control' || ev.key === 'Alt' || ev.key === 'Meta') return;
-      if (!shouldTriggerAutoJoin(document.activeElement as HTMLElement | null)) return;
-      if (!shouldTriggerAutoJoin(ev.target as HTMLElement | null)) return;
-      triggerAutoJoin();
-    };
-    if (joinNow) {
-      triggerAutoJoin();
-      return;
-    }
-    setStatus('Lobby link detected — click the scene or "Join Lobby" to connect');
-    window.addEventListener('click', onAutoJoinClick);
-    window.addEventListener('keydown', onAutoJoinKey);
-    cancelAutoJoin = stopAutoJoin;
-  }
-
   /** Resumes the session handed over by the previous build. */
   async function adoptHandoff(h: AppHandoff): Promise<void> {
     games.render();
@@ -2759,14 +2345,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     lobbyScene.restoreViewState(h.scene?.view);
     screenControls.bindSink();
 
-    if (signaling) {
-      bindSignalingSink();
-      peer = createPeer(signaling, h.peer ?? undefined);
-      if (worldLost) {
-        peer.close();
-        recoverSession();
-      } else {
-        peer.announceAdopted();
+    if (link.signaling) {
+      link.adopt(h.peer, worldLost);
+      if (!worldLost) {
         if (h.peer) {
           personas.peerArrived();
           keeping.peerArrived();
@@ -2775,7 +2356,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         if (peerEngines(world.store) !== null) voiceShare.peerJoined();
         world.media.assets.resume(h.state.worldAssets?.serving ?? []);
       }
-      btnCopyInvite.disabled = !signaling.inviteUrl;
     }
     screenControls.render();
 
@@ -2807,8 +2387,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
     helper.sync();
     screenControls.refreshControl();
-    if (!worldLost && (!peer || peer.connectionState !== 'connected')) setStatus(h.state.statusText || `Updated to build ${BUILD_ID}`);
-    if (h.state.autoJoinPending && !signaling && readInviteFromHash()) armAutoJoin(false);
+    if (!worldLost && !session.connected) setStatus(h.state.statusText || `Updated to build ${BUILD_ID}`);
+    if (h.state.autoJoinPending) door.waitAgain();
     console.info(`[vr-lobby] Live update applied: now running build ${BUILD_ID}`);
   }
 
@@ -2832,9 +2412,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     remoteHands: remoteAvatar.getHandModes?.() ?? { left: 'hidden', right: 'hidden' },
     remoteVoicePeak: voice.friendPeak(),
     voice: voice.diagnostics(),
-    peerState: peer?.connectionState ?? 'none',
-    /** Where the connection with the friend stands and what happened to it (diag/joinWatch.ts, diag/connectionLog.ts). */
-    connection: { ...joinWatch.summary(), events: connectionLog.events, text: joinWatch.text() },
+    peerState: link.peer?.connectionState ?? 'none',
+    /** Where the connection with the friend stands and what happened to it (diag/link.watch.ts, diag/connectionLog.ts). */
+    connection: { ...link.watch.summary(), events: link.log.events, text: link.watch.text() },
     agentState: agent.state,
     controllable: [...lobbyScene.screens.controllable],
     screenPositions: lobbyScene.screens.positions(),
@@ -2842,7 +2422,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     backdrop: lobbyScene.backdropId, backdropBaked: lobbyScene.backdropBaked,
     wristMenu: lobbyScene.wristMenuSide,
     elements: [...roomUi.elements()].map((e) => ({ title: e.title, shared: e.shared, placement: e.placement(), canvas: [e.picture()?.canvas.width ?? 0, e.picture()?.canvas.height ?? 0] })),
-    role,
+    role: link.role,
     gameShelf: games.diagnostics(),
     tools: { gameTable: games.table.on, deskVisible: gameDesk.group.visible, ...games.menuText(), ...helper.upkeep.menuText() },
     wristMenuTarget: (target: MenuTarget) => lobbyScene.wristMenuTarget(target),
@@ -2894,7 +2474,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     },
     screenLimits: shareGovernor.limits,
     describeScreens: () => lobbyScene.screens.describe(lobbyScene.camera, canvas.getBoundingClientRect()),
-    getTelemetry: () => peer?.getTelemetry() ?? null,
+    getTelemetry: () => link.peer?.getTelemetry() ?? null,
     diagnostics: () => monitor.view,
     applyUpdate,
   });
@@ -2917,19 +2497,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (games.wanted) helper.sync();
     takeAiPairingFromAddress();
 
-    // Auto-join when opened via ?transport=local&room=<id>&role=guest or #invite=tc...
-    const queryTransport = params.get('transport');
-    if (queryTransport === 'local' && params.get('room')) {
-      const queryRole: SignalingRole = params.get('role') === 'guest' ? 'guest' : 'host';
-      const room = params.get('room')!;
-      if (!readStored(DISPLAY_NAME_KEY).trim()) {
-        nameInput.value = queryRole === 'host' ? 'Host' : 'Guest';
-        localDisplayName = nameInput.value;
-      }
-      void startSession(new LocalSignaling(queryRole, room));
-    } else if (readInviteFromHash()) {
-      armAutoJoin(navigator.userActivation?.hasBeenActive === true);
-    }
+    door.openFromAddress();
     // Joining as the guest has made a new link and connected it already.
     if (aiLink.state === 'off') syncAiLink();
   }
@@ -2937,7 +2505,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   // Live telemetry HUD (1 Hz).
   let limitsAge = 0;
   const telemetryTimer = window.setInterval(async () => {
-    joinWatch.poll();
+    link.watch.poll();
+    const { peer } = link;
     if (!peer) {
       void monitor.sample(null);
       if (!lobbyScene.inVR) {
@@ -2954,7 +2523,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     peer.refreshScreenTuning();
     if (remoteSharing && ++limitsAge % 5 === 0) sendScreenLimits();
     const t = await peer.getTelemetry();
-    joinWatch.voicePackets(t.audioRxPackets);
+    link.watch.voicePackets(t.audioRxPackets);
     void monitor.sample(t);
     if (lobbyScene.inVR) return;
     const rtt = t.rttMs !== null ? `${t.rttMs} ms` : '—';
@@ -2988,7 +2557,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   listen('beforeunload', () => {
     keepForReload();
     talk.stop();
-    teardownSession();
+    link.close();
     agent.disconnect();
     faceDriver.dispose();
     remoteAvatar.dispose();
