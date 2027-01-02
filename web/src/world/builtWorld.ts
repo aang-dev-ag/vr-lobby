@@ -21,6 +21,9 @@ import { createWorldRuntime, type WorldRuntime, type WorldRuntimeSnapshot, type 
 import { announceEngines, createWorldStore, peerEngines, restoreWorld, snapshotWorld, type WorldSnapshot } from './worldStore.ts';
 import { WorldView } from './worldView.ts';
 
+/** A request is about what the mouse rested on at most this long before the player went to type it. */
+const POINTED_WITHIN_MS = 10_000;
+
 /** One world: everything that depends on which peer this side is. */
 export interface World {
   store: WorldStore;
@@ -238,6 +241,16 @@ export function createBuiltWorld(deps: BuiltWorldDeps, handed: { world: WorldHan
     /** The player has one of the things in a hand, or on the mouse. */
     get holding(): boolean {
       return (['left', 'right', 'flat'] as const).some((source) => world.interact.isHolding(source));
+    },
+    /** What the player means by "this": held or pointed at now, or rested on shortly before they turned aside at `asideSinceMs`. */
+    pointedAt(asideSinceMs: number): string | null {
+      const { interact } = world;
+      return (
+        interact.focus('right') ??
+        interact.focus('left') ??
+        interact.focus('flat') ??
+        interact.recentlyPointedAt(asideSinceMs - POINTED_WITHIN_MS)
+      );
     },
     render,
     /** The lobby is closed: the next friend's first thing is news again. */
