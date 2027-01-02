@@ -93,8 +93,8 @@ export function createSharing(deps: SharingDeps) {
       on: soundOn,
       pick: sound.pick,
       pickLine: sound.pickLine,
-      /** Nothing here sends this PC's sound yet, so turning it on means picking what is heard. */
-      needsPick: (): boolean => !sound.waits() && sound.bridge() === null,
+      captured: sound.captured,
+      bridged,
       line: (): string => {
         if (sound.waits()) return 'Their PC is heard now';
         if (!soundOn()) return 'Only you hear it';

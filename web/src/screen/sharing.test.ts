@@ -144,22 +144,24 @@ describe('the sound in the gizmo of a screen', () => {
     if (toggle.kind === 'toggle') toggle.set?.(to);
   };
 
-  it('opens the list of windows and tabs when nothing else sends the sound, also in VR', () => {
-    const { sharing, log } = pc({ bridge: null });
-    press(sharing, true);
-    expect(log).toEqual(['pick']);
+  it.each([true, false])('always opens the browser’s list, whatever the bridge sends (in VR: %s)', (vr) => {
+    for (const bridge of [null, 'off', 'on']) {
+      const { sharing, log, now } = pc({ bridge, vr });
+      expect(soundSwitch(sharing.sound)[0]).toMatchObject({ value: false });
+      press(sharing, true);
+      expect(log).toEqual(['pick']);
+      expect(now.bridge).toBe(bridge);
+    }
   });
 
-  it('turns the sound of the bridge on and off in VR, with the list one press away', () => {
+  it('has the list one press away while something is shared, and is silent once off', () => {
     const { sharing, log, now } = pc({ bridge: 'on' });
-    press(sharing, false);
-    expect(now.bridge).toBe('off');
-    press(sharing, true);
-    expect(now.bridge).toBe('on');
-    expect(log).toEqual(['take']);
+    now.captured = true;
     const button = soundSwitch(sharing.sound).at(-1)!;
     if (button.kind === 'button') button.press?.();
-    expect(log).toEqual(['take', 'pick']);
+    expect(log).toEqual(['pick']);
+    press(sharing, false);
+    expect(now).toMatchObject({ captured: false, bridge: 'off' });
   });
 
   it('stops what was picked, and says how picking goes', () => {
