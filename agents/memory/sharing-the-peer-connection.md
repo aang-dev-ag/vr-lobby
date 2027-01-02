@@ -21,3 +21,8 @@ limits the rate and drops what overflows its queue), not on a headset or a real 
   `web/scripts/check-file-share.mjs`: 8 Mbit/s: 407 KiB/s, poses at most 0.35 s apart; 768 kbit/s: 64 KiB/s, 0.56 s.
   Poses wait up to 0.25 s there with no file going at all, so the script measures that first. The quickest time has to be learned anew when a single part
   still takes long: until 2027-01-02 a page that became slow in the middle of a file was sent 50 KB/s for up to a minute.
+- When poses freeze for 1 to 3 s while both pages and the relay run smoothly, the line has lost packets: everything on the SCTP connection waits
+  until they are sent again. Found 2027-01-02 with what `check-file-share.mjs` now prints (longest frames, relay lateness, lost packets): the
+  sending let out 256 KB at once on 400 KB/s. It is now also held to the speed seen so far. The price: between pages that draw frames of
+  130 ms (headless, here) a line of 8 Mbit/s is used far less, 126 to 173 KiB/s instead of 300 to 475. At 12 to 20 ms a frame, in the simulation
+  in `flow.test.ts`, it is still used to 90% or more.

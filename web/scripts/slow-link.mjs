@@ -57,6 +57,9 @@ export async function slowLink(context, { bytesPerSec, delayMs = 40, queueBytes 
   /** One relay port for each real endpoint: what is sent to it goes on to that endpoint. */
   const fronts = new Map();
   let closed = false;
+  /** When a packet found the queue full, and how late this relay itself was with what it sent: [at, ms]. */
+  const drops = [];
+  const late = [];
 
   const front = (address, port) => {
     const key = `${address}:${port}`;
@@ -67,7 +70,7 @@ export async function slowLink(context, { bytesPerSec, delayMs = 40, queueBytes 
     let free = 0;
     let queued = 0;
     socket.on('message', (data, from) => {
-      if (queued + data.length > queueBytes) return;
+      if (queued + data.length > queueBytes) return void drops.push(Date.now());
       queued += data.length;
       const now = performance.now();
       free = Math.max(free, now) + (data.length / bytesPerSec) * 1000;
@@ -75,6 +78,7 @@ export async function slowLink(context, { bytesPerSec, delayMs = 40, queueBytes 
       setTimeout(() => (queued -= data.length), sent - now);
       void front(from.address, from.port).then((source) => {
         setTimeout(() => {
+          late.push([Date.now(), performance.now() - sent - delayMs]);
           if (!closed && source) source.socket.send(data, port, address);
         }, Math.max(0, sent + delayMs - performance.now()));
       });
@@ -93,6 +97,8 @@ export async function slowLink(context, { bytesPerSec, delayMs = 40, queueBytes 
   await context.addInitScript(inPage);
 
   return {
+    drops,
+    late,
     async close() {
       closed = true;
       for (const made of fronts.values()) (await made)?.socket.close();
