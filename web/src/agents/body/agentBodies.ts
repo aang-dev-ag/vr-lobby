@@ -1,7 +1,8 @@
 import { debugEvent, provideDebugView } from '../../diag/debugLog.ts';
 import type { QuatTuple, Vec3Tuple } from '../../protocol/packets.ts';
 import { HOSTED_AGENT_ID, type AgentInfo, type AgentRef, type AgentSessions } from '../agentChat.ts';
-import { bodyPlaces, onForgottenHomes, type BodyPlaces } from './bodyPlaces.ts';
+import { bodyPlaces, onForgottenHomes, type BodyPlace, type BodyPlaces } from './bodyPlaces.ts';
+import { BodyRooms } from './bodyRooms.ts';
 import { WORLD_MAX_ACTORS, WorldError, type WorldActorState } from '../../world/types.ts';
 
 /**
@@ -251,12 +252,19 @@ export function targetOp(puppetOf: (args: Record<string, unknown>) => string, de
  * The page's `agent_body` op: an agent does nothing in the room without a puppet, so the room tools ask here
  * before each call. `sync` gives whoever has just joined its body first.
  */
-export function bodyOp(sync: () => void, bodyOf: (args: Record<string, unknown>) => string | undefined, bodies: () => Pick<AgentBodies, 'isDismissed'>) {
+export function bodyOp(sync: () => void, bodyOf: (args: Record<string, unknown>) => string | undefined, bodies: () => Pick<AgentBodies, 'isDismissed' | 'isElsewhere'>) {
   return {
     agent_body: async (args: Record<string, unknown>): Promise<{ puppet: string }> => {
       sync();
       const { convo, by } = callerOf(args);
-      const dismissed = bodies().isDismissed(convo ?? by ?? '');
+      const key = convo ?? by ?? '';
+      if (bodies().isElsewhere(key)) {
+        throw new WorldError(
+          'unavailable',
+          'your players went to another room and you stayed behind, so you can do nothing in the room they are in. They call you over by talking to you, or with your switch on the Personas page of the wrist menu',
+        );
+      }
+      const dismissed = bodies().isDismissed(key);
       const puppet = dismissed ? undefined : bodyOf(args);
       if (puppet !== undefined) return { puppet };
       throw new WorldError(
@@ -340,6 +348,9 @@ export class AgentBodies {
   /** The seat the bodies were last looked at from. */
   private seat: number | null = null;
   private readonly places: BodyPlaces;
+  private readonly rooms: BodyRooms;
+  /** Who was there at the last look. */
+  private list: readonly Talkable[] = [];
 
   /** `around`: the room now, asked once for each body that is made. `update`: this page took over in a live update. */
   constructor(
@@ -356,6 +367,7 @@ export class AgentBodies {
   ) {
     this.updated = opts.update !== undefined;
     this.places = opts.places ?? bodyPlaces();
+    this.rooms = new BodyRooms(this.places);
     // One that was deleted does not wait, as one that may come back does.
     onForgottenHomes((homes) => this.removeDeleted(homes));
     provideDebugView('bodies', () => ({
@@ -409,7 +421,48 @@ export class AgentBodies {
   /** The player asks for a body that was taken away: it is made at the next look. */
   recall(key: string): boolean {
     this.back(key);
-    return this.dismissed.delete(key);
+    if (!this.dismissed.delete(key)) return false;
+    this.rooms.bring(key);
+    return true;
+  }
+
+  /** The agent of this key was sent away and is asked back: into the players' room, wherever it was before. */
+  comesBack(key: string): void {
+    this.rooms.expect(key);
+  }
+
+  /** It stayed in another room when the players left that. */
+  isElsewhere(key: string): boolean {
+    return this.rooms.isElsewhere(key);
+  }
+
+  /**
+   * Calls an agent from another room into the one the players are in, where its body stands at once: at `at`, or at a
+   * free place. False: it is in no other room, or its body was taken away.
+   */
+  bring(key: string, at?: BodyPlace): boolean {
+    if (this.dismissed.has(key) || !this.rooms.isElsewhere(key)) return false;
+    this.rooms.bring(key);
+    const t = this.list.find((one) => one.key === key);
+    if (!t) return true;
+    // A place kept from the other room means nothing here.
+    if (!this.bodies.has(key)) this.make(t, at ?? null);
+    return true;
+  }
+
+  /** Those in another room than the players have no body in this one. Where they stood is kept for the way back. */
+  private stayBehind(): void {
+    for (const [key, body] of this.bodies) {
+      if (!this.rooms.isElsewhere(key)) continue;
+      const actor = this.opts.puppets.gazing(body.puppet) ? null : this.opts.puppets.get(body.puppet);
+      if (actor) {
+        this.rooms.left(key, { pos: actor.pos, rot: actor.rot });
+        if (body.home !== undefined) this.places.set(this.seat ?? 0, body.home, { pos: actor.pos, rot: actor.rot });
+      }
+      this.bodies.delete(key);
+      this.opts.puppets.remove(body.puppet);
+      this.record('stayed', key, body, 'the players went to another room');
+    }
   }
 
   /** The body of `key` is not kept away any longer, on the next page either. */
@@ -418,9 +471,9 @@ export class AgentBodies {
     if (home !== undefined) this.places.setAway?.(home, false);
   }
 
-  /** Whether there is a body to ask back. */
-  get anyDismissed(): boolean {
-    return this.dismissed.size > 0;
+  /** Whether there is a body to ask back, or to call from another room. */
+  get anyToCall(): boolean {
+    return this.dismissed.size > 0 || this.rooms.anyElsewhere;
   }
 
   get size(): number {
@@ -472,12 +525,15 @@ export class AgentBodies {
     // A key is another agent's once its session ended.
     this.keepAway(list, here);
     this.follow(list);
+    this.list = list;
+    this.rooms.look(list);
+    this.stayBehind();
     const bodiless = this.bodiless;
     this.bodiless = [];
     this.reseat(list);
     for (const t of list) {
       let body = this.bodies.get(t.key);
-      if (!body && this.dismissed.has(t.key)) continue;
+      if (!body && (this.dismissed.has(t.key) || this.rooms.isElsewhere(t.key))) continue;
       if (!body) {
         // A session that ended and came back under a new id, by its name: it takes the body that waits.
         const waiting = [...this.bodies].filter(([key, b]) => !here.has(key) && b.name === t.name);
@@ -635,10 +691,11 @@ export class AgentBodies {
     this.bodiless = [];
   }
 
-  private make(t: Talkable): Body | undefined {
+  /** `at`: where, in place of where it was left; null for a free place. */
+  private make(t: Talkable, at?: BodyPlace | null): Body | undefined {
     const { puppets } = this.opts;
     if (this.bodies.size >= (this.opts.max ?? MAX_BODIES) || puppets.list().length >= WORLD_MAX_ACTORS) return undefined;
-    const left = t.home ? this.places.get(this.seat ?? 0, t.home) : undefined;
+    const left = at !== undefined ? at : ((t.home ? this.places.get(this.seat ?? 0, t.home) : undefined) ?? this.rooms.placeOf(t.key));
     // Where it was left, unless another puppet is there by now.
     const free = left && puppets.list().every((a) => Math.hypot(a.pos[0] - left.pos[0], a.pos[1] - left.pos[1], a.pos[2] - left.pos[2]) > 0.1);
     let spec: Parameters<BodyPuppets['spawn']>[0];

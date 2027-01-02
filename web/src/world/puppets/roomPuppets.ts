@@ -39,11 +39,14 @@ import { palmOf, SlapDetector } from './slap.ts';
 import { litBody, talkChoiceOf, type TalkChoice } from '../../agents/talk/talkAim.ts';
 import { WorldError, type WorldActor, type WorldActorMessage } from '../types.ts';
 import { peerEngines } from '../worldStore.ts';
+import { onRoom } from '../../shared/roomNow.ts';
 
 /** '1': the player hears puppets' voices. Anything else, and at first: muted. */
 const AGENT_VOICES_KEY = 'vr-lobby.agentVoices';
 /** A rule set can wake an agent this often, so that a loop in it does not keep the agent busy. */
 const WAKES_A_MINUTE = 6;
+/** So long after a change of room the friend's puppets that go are taken to have stayed behind. */
+const STAYS_BEHIND_MS = 3000;
 
 export interface PuppetsHandoff {
   /** The agents' bodies, to stand where they stood. Absent from a build that had none to hand over. */
@@ -162,9 +165,14 @@ export function createRoomPuppets(deps: RoomPuppetsDeps, handed: PuppetsHandoff 
     return surroundingsOf(session.localPeerId, inRoom, heads, puppets.shown().map(({ actor }) => actor.pos));
   }
 
+  /** The agent an op comes from stayed in another room than the players'. */
+  const isElsewhere = (args: Record<string, unknown>): boolean => {
+    const { convo, by } = callerOf(args);
+    return bodies.isElsewhere(convo ?? by ?? '');
+  };
   /** The body of the agent an op comes from, if it has one: `convo` and `by` say who that is. */
   const bodyOf = (args: Record<string, unknown>): string | undefined =>
-    bodyOfCaller(callerOf(args), bodies, agents.frontKey(), agents.talkable(), agents.target?.id);
+    isElsewhere(args) ? undefined : bodyOfCaller(callerOf(args), bodies, agents.frontKey(), agents.talkable(), agents.target?.id);
 
   const view = new PuppetView(
     deps.pressed,
@@ -194,6 +202,7 @@ export function createRoomPuppets(deps: RoomPuppetsDeps, handed: PuppetsHandoff 
     queued: () => deps.peer()?.worldQueued ?? 0,
     callerOf,
     bodyOf,
+    isElsewhere,
     hasPuppet: (puppet) => puppets.has(puppet),
     keyOf: (puppet) => bodies.keyOf(puppet),
     theirPuppets: () => puppets.shown().flatMap(({ actor, own }) => (!own && actor.agent ? [actor] : [])),
@@ -208,6 +217,19 @@ export function createRoomPuppets(deps: RoomPuppetsDeps, handed: PuppetsHandoff 
       if (key !== undefined) agents.link.interrupt(key);
       playEarcon(audio.audioContext, 'stop');
     },
+  });
+
+  /** Puppets that are nobody's body stay in the room they were made in too, for as long as the page is open. */
+  /** The last change of room; `settled`: who came along is known since. */
+  let moved = { ms: -Infinity, settled: true };
+  const loose = new Map<string, WorldActor[]>();
+  const stopListening = onRoom((entered, left) => {
+    const staying = puppets.list().filter(({ id }) => bodies.keyOf(id) === undefined);
+    for (const { id } of staying) puppets.remove(id);
+    loose.set(left, staying);
+    for (const { id, name, pos, rot, color } of loose.get(entered) ?? []) puppets.spawn({ id, name, pos, rot, ...(color ? { color } : {}) });
+    loose.delete(entered);
+    moved = { ms: performance.now(), settled: false };
   });
 
   const slaps = new SlapDetector();
@@ -239,6 +261,10 @@ export function createRoomPuppets(deps: RoomPuppetsDeps, handed: PuppetsHandoff 
     if (!on || link.state === 'off' || link.state === 'unauthorized') return bodies.clear();
     // While the bridge is away for a moment nothing is known of the sessions: the bodies wait.
     bodies.sync(link.state === 'connected' ? agents.talkable() : null, performance.now());
+    if (!moved.settled) {
+      moved.settled = true;
+      voices.roomChanged();
+    }
     // The one that would be addressed if the talk control were pressed now is lit, so that the player knows before.
     const talk = deps.talk();
     const choice = stage.inVR && talk.idle ? talkChoice() : null;
@@ -285,6 +311,22 @@ export function createRoomPuppets(deps: RoomPuppetsDeps, handed: PuppetsHandoff 
     /** What a script asks of one, which may not be another player's or another agent's body. */
     act: gatedPuppets(actions.act, { ...gate, mayMove: (caller, target) => agents.link.mayMove?.(caller, target) ?? true }),
 
+    /**
+     * Rooms as agents ask for them: one that takes the players to another comes along, as it is asked to do something
+     * there. No other does.
+     */
+    roomOps<Ops extends { room_go(args: { room?: unknown }): Promise<unknown> }>(ops: Ops): Ops {
+      return {
+        ...ops,
+        room_go: async (args: { room?: unknown }) => {
+          const went = await ops.room_go(args);
+          const { convo, by } = callerOf(args as Record<string, unknown>);
+          bodies.bring(convo ?? by ?? '');
+          return went;
+        },
+      };
+    },
+
     /** A rule set asks the agent whose body `puppet` is to take a turn (`world.wake`). */
     wake: ((rules, puppet, text, player) => {
       const key = bodies.keyOf(puppet);
@@ -320,7 +362,13 @@ export function createRoomPuppets(deps: RoomPuppetsDeps, handed: PuppetsHandoff 
       voices.share.peerClosed();
     },
     /** False when the message is not about puppets. */
-    handleMessage: (msg: unknown): boolean => puppets.handleMessage(msg) || voices.share.handleMessage(msg),
+    handleMessage(msg: unknown): boolean {
+      if (!puppets.handleMessage(msg)) return voices.share.handleMessage(msg);
+      const { type, id } = msg as { type?: unknown; id?: unknown };
+      // The friend's agents that stay in the room both left are heard no longer.
+      if (type === 'world_actor_gone' && typeof id === 'string' && performance.now() - moved.ms < STAYS_BEHIND_MS) voices.theirGone(id);
+      return true;
+    },
 
     /** Takes the puppets away, and returns what the build that takes over needs. The player's puppets that are nobody's body are lost. */
     stop(): PuppetsHandoff {
@@ -331,6 +379,7 @@ export function createRoomPuppets(deps: RoomPuppetsDeps, handed: PuppetsHandoff 
       };
       // The friend is told that the other puppets are gone. The bodies stay as they are for them: the next build has them again.
       for (const { id } of puppets.list()) if (bodies.keyOf(id) === undefined) puppets.remove(id);
+      stopListening();
       puppets.dispose();
       view.dispose();
       return kept;

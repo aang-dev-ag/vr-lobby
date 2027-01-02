@@ -9,7 +9,7 @@
  *   node scripts/check-rooms.mjs [--dist dist] [--shots folder]
  *
  * In the lobby the host also has a window open and a screen shared: neither may be in the other room for anybody,
- * nor the lobby's table and boards, and all of it is back with the lobby, also after reloads in the other room.
+ * nor the lobby's table and boards, nor its agent until it is called; all of it is back with the lobby, also after reloads in the other room.
  *
  * Playwright as for check-room-cycles.mjs (PLAYWRIGHT, CHROME). Not covered: a headset, real signaling, a
  * friend's page from before there were rooms (rooms.test.ts has that), a bridge and its agents.
@@ -94,6 +94,7 @@ const inPage = {
       things,
       gravity: d.worldStore.physics.gravity[1],
       panels: [...d.elements.map((e) => `window ${e.title}`), ...(d.screenPositions.local ? ['own screen'] : []), ...(d.screenPositions.remote ? ['their screen'] : []), ...(d.furnished ? ['furniture'] : [])].sort(),
+      puppets: d.world.actors.shown.map(({ actor }) => actor.name).sort(),
       rules: d.roomCheck.rules().list().map((s) => `${s.name}:${s.state}`).sort(),
       asking: d.roomCheck.keeping.conflicts(),
       rooms: (await d.roomCheck.rooms.ops.room_list()).rooms.map((r) => `${r.id}:${r.things}`).sort(),
@@ -104,6 +105,15 @@ const inPage = {
   },
   async window(title) {
     await window.__vrLobbyDiag().roomCheck.windows.window_show({ id: 'board', place: 'left', code: `root = Window("${title}", [a])\na = Text("Only here")` });
+  },
+  /** There is no bridge here: what it would list is given to the keeper of the bodies, at each of its looks. */
+  agent() {
+    const { actors } = window.__vrLobbyDiag().world;
+    actors.keeper.clear = () => actors.keeper.sync([{ key: 'a1', name: 'Scout', state: 'idle', to: { id: 'a1', name: 'Scout' }, home: 'agent:Scout' }], performance.now());
+    actors.spawn({ id: 'goalie', name: 'Goalie', pos: [-1, 1.4, -1] });
+  },
+  call() {
+    return window.__vrLobbyDiag().world.actors.keeper.bring('a1');
   },
   async script(script) {
     await window.__vrLobbyDiag().roomCheck.games.agentRules.load({ name: 'swing', script });
@@ -177,6 +187,7 @@ async function expect(step, want) {
   }
   for (const [role, shot] of [['host', host], ['guest', guest]]) {
     if (want.panels && JSON.stringify(shot.panels) !== JSON.stringify(want.panels[role])) problems.push(`${role} sees ${JSON.stringify(shot.panels)}, not ${JSON.stringify(want.panels[role])}`);
+    if (want.puppets && JSON.stringify(shot.puppets) !== JSON.stringify(want.puppets)) problems.push(`${role} sees the puppets ${JSON.stringify(shot.puppets)}, not ${JSON.stringify(want.puppets)}`);
     if (shots) await pages[role].screenshot({ path: join(shots, `${step.replace(/\W+/g, '-')}-${role}.png`) });
   }
   if (want.rules && JSON.stringify(host.rules) !== JSON.stringify(want.rules)) problems.push(`the host runs ${JSON.stringify(host.rules)}, not ${JSON.stringify(want.rules)}`);
@@ -194,18 +205,20 @@ try {
   await call(pages.host, 'spawn', ball('desk', '#8b5a2b', -1));
   await call(pages.host, 'spawn', { id: 'lift', pos: [1, 1, 0], shape: { kind: 'box', size: [0.3, 0.05, 0.3] }, material: { color: '#334155' }, body: { type: 'kinematic' } });
   await call(pages.host, 'script', SWING);
+  await call(pages.host, 'agent');
   await call(pages.host, 'window', 'Lobby board');
   await pages.host.evaluate(() => document.getElementById('btn-share').click());
   const LOBBY = ['desk#8b5a2b', 'lift#334155'];
   const LOBBY_PANELS = { host: ['furniture', 'own screen', 'window Lobby board'], guest: ['furniture', 'their screen'] };
   const NO_PANELS = { host: [], guest: [] };
-  await expect('the lobby, with a script running', { room: 'lobby', things: LOBBY, rules: ['swing:running'], panels: LOBBY_PANELS });
+  await expect('the lobby, with a script running', { room: 'lobby', things: LOBBY, rules: ['swing:running'], panels: LOBBY_PANELS, puppets: ['Goalie', 'Scout'] });
 
   await call(pages.host, 'go', 'Arcade');
-  await expect('the host takes both to a new room', { room: 'arcade', things: PORTAL_LOBBY, rules: [], gravity: -9.81, panels: NO_PANELS });
+  await expect('the host takes both to a new room', { room: 'arcade', things: PORTAL_LOBBY, rules: [], gravity: -9.81, panels: NO_PANELS, puppets: [] });
   await call(pages.guest, 'go', 'Lobby');
-  await expect('back in the lobby, its panels are there', { room: 'lobby', things: [...LOBBY, ...PORTAL_ARCADE].sort(), rules: ['swing:running'], panels: LOBBY_PANELS });
+  await expect('back in the lobby, its panels are there', { room: 'lobby', things: [...LOBBY, ...PORTAL_ARCADE].sort(), rules: ['swing:running'], panels: LOBBY_PANELS, puppets: ['Goalie', 'Scout'] });
   await call(pages.host, 'go', 'Arcade');
+  await call(pages.host, 'call');
   await call(pages.host, 'window', 'Arcade board');
   const ARCADE_PANELS = { host: ['window Arcade board'], guest: ['their screen'] };
 
@@ -213,7 +226,7 @@ try {
   await call(pages.guest, 'spawn', ball('joystick', '#22c55e', 0.5));
   await call(pages.host, 'physics', { engine: 'simple', gravity: [0, -1.6, 0] });
   const ARCADE = ['joystick#22c55e', 'pinball#ef4444', ...PORTAL_LOBBY].sort();
-  await expect('both build in the new room', { room: 'arcade', things: ARCADE, gravity: -1.6, panels: ARCADE_PANELS });
+  await expect('both build in the new room', { room: 'arcade', things: ARCADE, gravity: -1.6, panels: ARCADE_PANELS, puppets: ['Scout'] });
 
   await reload('guest');
   await expect('the guest reloads in the new room', { room: 'arcade', things: ARCADE, gravity: -1.6 });

@@ -54,7 +54,7 @@ function makeHarness(opts: {
     on: () => true,
     puppets: { get: () => null, has: () => false, moveTo: async () => ({ arrived: true, pos: [0, 0, 0] }), lookAt: () => {}, setPose: () => {}, remove: () => {} } as never,
     view: () => ({ signPoint: () => null }),
-    bodies: () => ({ bodyOf: () => undefined, keyOf: () => undefined, entries: () => [], recall: () => false, dismiss: () => {} }),
+    bodies: () => ({ bodyOf: () => undefined, keyOf: () => undefined, entries: () => [], recall: () => false, bring: () => false, dismiss: () => {} }),
     toggleMenu: () => {},
     talkable: () => talkable,
     talkKey: () => talkable[0]?.key ?? null,

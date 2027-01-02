@@ -35,6 +35,8 @@ type FromPage = Pick<
 export interface AskAgentsDeps extends FromPage {
   agents: OwnAgents;
   roomPuppets: RoomPuppets;
+  /** Calls the agent of this key over from another room, where it is in one. */
+  bring(key: string): unknown;
   world: BuiltWorld;
   players: PlayersInRoom;
   stage: TalkControlOptions['scene'];
@@ -62,6 +64,7 @@ export function createAskAgents(page: AskAgentsDeps) {
   /** Sends what was written on the page, about what the player rested on before they went to type it. */
   function write(text: string, sinceMs: number): { about: string | null } | false {
     const id = world.pointedAt(sinceMs);
+    page.bring(agents.talkKey() ?? '');
     const sent = requestPicture.send((pictures) => agents.link.sendRequest(text, { pictures, ...(agents.target ? { to: agents.target.id } : {}), ...aboutNow(id) }));
     return sent && { about: id };
   }
@@ -86,6 +89,8 @@ export function createAskAgents(page: AskAgentsDeps) {
       const chosen = choice.kind === 'pointed' || choice.kind === 'faced' ? agents.talkTo(choice.key) : null;
       const key = chosen?.key ?? agents.talkKey();
       const heard = chosen ?? agents.talkable().find((t) => t.key === key);
+      // Talking to one that stayed in another room calls it here.
+      if (key !== null) page.bring(key);
       return {
         heard: heardOf(choice, chosen, heard?.name ?? page.targetName()),
         body: key === null ? null : (roomPuppets.bodies.bodyOf(key) ?? null),
