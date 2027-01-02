@@ -1,7 +1,7 @@
 /** What the Assistant runs on: chosen on its page, kept by its own host, and taken by the one in the room. */
 import { permissionChoice } from '../../../agentUi/permissionModes.ts';
 import { describe, expect, it } from 'vitest';
-import { settle } from '../../../minimalBridge/settle.testhelper.ts';
+import { settle } from '../../../agents/host/settle.testhelper.ts';
 import { ASSISTANT_ID, type AssistantFrame, type SetPermissionsFrame, type StateMessage } from '../../instances.ts';
 import type { Persona } from '../../messages.ts';
 import type { BridgeMessage, PageMessage, Prompt } from '../../../world/linkFrames.ts';

@@ -288,7 +288,7 @@ puppet after the task.
 Tested in the bridge (`hub/tasks.rs`, `tests/node.rs`) and in the page's unit tests. **Not seen in a headset.**
 
 **Whose body a tool call means.** The page's MCP server says who calls: `by`, the agent's id, beside `convo` for the hosted
-agent (`callerArgs` in `web/src/minimalBridge/mcp/tools.ts`). The puppet tools without an `id`, the picture from a puppet's eyes
+agent (`callerArgs` in `web/src/agents/host/mcp/tools.ts`). The puppet tools without an `id`, the picture from a puppet's eyes
 without a `puppet`, the words over the head and the place the voice comes from all go by it
 ([`bodyOfCaller`](../web/src/world/agentBodies.ts)). With a bridge from before `by`, agents that connected by
 themselves cannot be told apart: the only one is meant, or else the one the player last talked to.
@@ -431,8 +431,8 @@ last question, so that a world with no curious puppet pays nothing ([`senses.ts`
 **Behaviors are scripts kept by name.** What an agent wrote for the fast side and found good, it saves (`behavior_save`);
 after that it, or any other agent of the player, starts it with `rules_load {"behavior": "follow"}` and a few variables.
 They are kept in the browser's storage, so they outlast the agent that wrote them
-([`behaviors.ts`](../web/src/minimalBridge/mcp/behaviors.ts)). `follow` and `keeper` come with the lobby, written only with `world.puppet.sense` and the calls of §4
-([`builtInBehaviors.ts`](../web/src/minimalBridge/mcp/builtInBehaviors.ts)). They are not kept in the hosted agent's
+([`behaviors.ts`](../web/src/agents/host/mcp/behaviors.ts)). `follow` and `keeper` come with the lobby, written only with `world.puppet.sense` and the calls of §4
+([`builtInBehaviors.ts`](../web/src/agents/host/mcp/builtInBehaviors.ts)). They are not kept in the hosted agent's
 workspace, because agents that connect by themselves have none.
 
 **A voice comes from the body.** With a voice engine among the bridge's endpoints ([minimal-bridge/README.md](../minimal-bridge/README.md#voices-that-run-only-while-they-are-used)),
@@ -538,7 +538,7 @@ as its place is) and tells the bridge again after a reload or a restart of the b
 not outlast clearing the browser's site data, and it is per browser. What an agent chooses with `puppet_voice` is
 taken over as the choice. Samples are not played, nor sent to the friend, while the player has voices muted, and the
 window does not unmute them by itself. With
-the Minimal Bridge, whose client gives the window no voices (`NO_VOICE_LINK` in `web/src/minimalBridge/adapter.ts`), it says that a voice is a persona's.
+the Minimal Bridge, whose client gives the window no voices (`NO_VOICE_LINK` in `web/src/agents/host/adapter.ts`), it says that a voice is a persona's.
 
 What the fast side still lacks: touch. A puppet's hand passes through things (§7), so nothing is felt.
 
@@ -627,12 +627,12 @@ API when a second game wants one.
 | Push-to-talk and dictation: the press, the page's and wrist's texts, the strip in view | [`web/src/world/talkControl.ts`](../web/src/world/talkControl.ts), tests beside it |
 | The view `puppet` | [`web/src/scene/sceneCapture.ts`](../web/src/scene/sceneCapture.ts) |
 | Messages | `WorldMsgActor` in [`web/src/world/wire/messages.ts`](../web/src/world/wire/messages.ts) and [`protocol/world-messages.schema.json`](../protocol/world-messages.schema.json) |
-| Wake-ups | `wakeAgent` in `web/src/main.ts`, `sendWake` in [`agentLink.ts`](../web/src/world/agentLink.ts) and [`adapter.ts`](../web/src/minimalBridge/adapter.ts), [`wakeHub.ts`](../web/src/minimalBridge/wakeHub.ts) |
+| Wake-ups | `wakeAgent` in `web/src/main.ts`, `sendWake` in [`agentLink.ts`](../web/src/world/agentLink.ts) and [`adapter.ts`](../web/src/agents/host/adapter.ts), [`wakeHub.ts`](../web/src/agents/host/wakeHub.ts) |
 | Voice | [`speech/`](../web/src/speech/ttsClient.ts) in the page's bridge client; [`agentVoice.ts`](../web/src/world/agentVoice.ts), [`voiceShare.ts`](../web/src/world/voiceShare.ts) for the friend, and `speakOp` and `setVoices` in `web/src/main.ts`; the `Voices` button in [`wristMenu.ts`](../web/src/xr/wristMenu.ts) |
 | Senses | [`senses.ts`](../web/src/world/senses.ts), `sensePuppet` in `web/src/main.ts` |
-| Behaviors | [`behaviors.ts`](../web/src/minimalBridge/mcp/behaviors.ts) and the `behavior_*` tools in [`tools.ts`](../web/src/minimalBridge/mcp/tools.ts); built-in ones in [`builtInBehaviors.ts`](../web/src/minimalBridge/mcp/builtInBehaviors.ts), run by `web/src/world/examples.test.ts` |
+| Behaviors | [`behaviors.ts`](../web/src/agents/host/mcp/behaviors.ts) and the `behavior_*` tools in [`tools.ts`](../web/src/agents/host/mcp/tools.ts); built-in ones in [`builtInBehaviors.ts`](../web/src/agents/host/mcp/builtInBehaviors.ts), run by `web/src/world/examples.test.ts` |
 | Script calls | `PUPPET_OPS` in [`scriptSet.ts`](../web/src/world/rules/scriptSet.ts), `world.puppet` in [`workerShim.js`](../web/src/world/rules/workerShim.js) |
-| Tools | [`toolsPuppets.ts`](../web/src/minimalBridge/mcp/toolsPuppets.ts) |
+| Tools | [`toolsPuppets.ts`](../web/src/agents/host/mcp/toolsPuppets.ts) |
 
 In the code and on the wire a puppet is an *actor* (`world_actor`, `Actors`): the name from before step 1.5, kept so
 that the wire format did not change twice in a day.

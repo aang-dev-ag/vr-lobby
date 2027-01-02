@@ -11,7 +11,7 @@ export interface FriendBehaviorsDoor extends FriendBehaviors {
 }
 
 export function createFriendBehaviors(options: FriendBehaviorsOptions): FriendBehaviorsDoor {
-  const load = async () => (await import('../minimalBridge/mcp/behaviorExchange.ts')).createBehaviorExchange(options);
+  const load = async () => (await import('../agents/host/mcp/behaviorExchange.ts')).createBehaviorExchange(options);
   let loading: ReturnType<typeof load> | undefined;
   const exchange = () =>
     (loading ??= load().catch((error: unknown) => {

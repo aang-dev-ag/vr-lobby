@@ -78,9 +78,9 @@ module.exports = {
       name: 'core-free-of-agent-code',
       severity: 'error',
       comment:
-        'src/minimalBridge/, src/speech/, src/agentUi/host/ and src/persona/host/ are loaded on demand (docs/MINIMAL-BRIDGE-PLAN.md): scene/, xr/, ui/, net/ and protocol/ never import them.',
+        'src/minimalBridge/, src/speech/, src/games/folder/ and the host/ folders of agents/, agentUi/ and persona/ are loaded on demand (docs/MINIMAL-BRIDGE-PLAN.md): scene/, xr/, ui/, net/ and protocol/ never import them.',
       from: { path: '^src/(?:scene|xr|ui|net|protocol)/' },
-      to: { path: '^src/(?:minimalBridge|speech|agentUi/host|persona/host)/' },
+      to: { path: '^src/(?:minimalBridge|speech|games/folder|(?:agents|agentUi|persona)/host)/' },
     },
     {
       name: 'speech-knows-no-agents',
@@ -89,7 +89,7 @@ module.exports = {
         "src/speech/ turns sound into text and text into sound, for whoever asks. Of the bridge it knows the link's types and bytes, and nothing of agents, personas, tools or panels.",
       from: { path: '^src/speech/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
       to: {
-        path: '^src/(?:minimalBridge|persona|agentUi|scene|xr|net|live|games)/|^src/main\\.ts$',
+        path: '^src/(?:minimalBridge|agents|persona|agentUi|scene|xr|net|live|games)/|^src/main\\.ts$',
         pathNot: '^src/minimalBridge/(?:contracts|wire|bytes)\\.ts$',
       },
     },
@@ -99,7 +99,15 @@ module.exports = {
       comment:
         "src/agentUi/host/ runs an agent's panel for whoever owns it: of the bridge it knows the shared types, and nothing of how agents, personas or speech work.",
       from: { path: '^src/agentUi/host/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
-      to: { path: '^src/(?:minimalBridge|persona|speech|net|live|games)/|^src/main\\.ts$', pathNot: '^src/minimalBridge/contracts\\.ts$' },
+      to: { path: '^src/(?:minimalBridge|agents|persona|speech|net|live|games)/|^src/main\\.ts$', pathNot: '^src/minimalBridge/contracts\\.ts$' },
+    },
+    {
+      name: 'bridge-folder-is-the-link',
+      severity: 'error',
+      comment:
+        'src/minimalBridge/ is the link to the PC and what is read through it. Who uses it is above it: agents (src/agents/), personas, panels and games.',
+      from: { path: '^src/minimalBridge/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
+      to: { path: '^src/(?:agents|games|scene|xr|net|live)/|^src/(?:agentUi|persona)/host/|^src/main\\.ts$' },
     },
   ],
   options: {

@@ -2,7 +2,7 @@ import { permissionChoice } from '../../agentUi/permissionModes.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BridgeMessage, PageMessage } from '../../world/linkFrames.ts';
 import type { LendCall, Persona } from '../messages.ts';
-import { settle } from '../../minimalBridge/settle.testhelper.ts';
+import { settle } from '../../agents/host/settle.testhelper.ts';
 import type { StartFrame, StartWish, StopFrame } from '../instances.ts';
 import type { MinimalBridgePrefs, MinimalStorage } from '../../minimalBridge/contracts.ts';
 import { createServiceStore } from '../../services/store.ts';

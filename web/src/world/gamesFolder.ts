@@ -8,7 +8,7 @@ import type { GamesFolder } from './gamesFolderTypes.ts';
 export function createGamesFolder(changed: () => void): GamesFolder {
   let folder: GamesFolder | null = null;
   const load = async (): Promise<GamesFolder> =>
-    (folder = (await import('../minimalBridge/games/folderReader.ts')).createFolderReader({ changed }));
+    (folder = (await import('../games/folder/folderReader.ts')).createFolderReader({ changed }));
   let loading: ReturnType<typeof load> | undefined;
   const reader = () =>
     (loading ??= load().catch((error: unknown) => {

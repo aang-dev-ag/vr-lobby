@@ -142,7 +142,7 @@ There are no bridge frames for the panel any more. Until 2026-12-30 a bridge hos
 inbound `/mcp` calls.
 
 - **Host:** `web/src/agentUi/host/` checks and composes the documents, keeps state and timers and runs
-  actions. `web/src/minimalBridge/acp/` runs the agent over ACP: its turns, permission questions, conversations and
+  actions. `web/src/agents/host/acp/` runs the agent over ACP: its turns, permission questions, conversations and
   permission modes.
 - **View:** `web/src/agentUi/` draws the panel and the host chrome.
 - **Between them:** the `AgentLink` interface in `web/src/world/agentLink.ts`. The shapes below are its types

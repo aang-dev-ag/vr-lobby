@@ -2,7 +2,7 @@
  * Bridge-side client for saving, testing, and deleting custom voice-cloning templates on writable
  * OpenAI-compatible HTTP voice servers (e.g. `luxtts-coreml-server`) behind the player's bridge.
  *
- * Lives in `web/src/minimalBridge/` so it stays out of the entry bundle (`index-*.js`).
+ * Loaded on demand with the rest of this folder, so it stays out of the entry bundle (`index-*.js`).
  */
 import { isValidVoiceName } from '../audio/wavEncode.ts';
 import type { ListenStream } from '../audio/listenStream.ts';

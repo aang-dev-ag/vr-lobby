@@ -1,5 +1,5 @@
 /**
- * The page's link to the player's bridge. The client is src/minimalBridge/, which is loaded at the
+ * The page's link to the player's bridge. The client is src/agents/host/, which is loaded at the
  * first `connect` and only then: it is not in the main bundle. Until it is there, this stands in for it.
  */
 import { NO_VOICE_LINK } from './voices/voiceLink.ts';
@@ -9,7 +9,7 @@ import { actingPlayer } from '../ui/guest.ts';
 
 export type LoadMinimalBridge = () => Promise<{ createMinimalAgentLink: (opts: AgentLinkOptions) => AgentLink }>;
 
-const loadAdapter: LoadMinimalBridge = () => import('../minimalBridge/adapter.ts');
+const loadAdapter: LoadMinimalBridge = () => import('../agents/host/adapter.ts');
 
 const MAX_WAITING_REQUESTS = 10;
 const NO_VIDEO: BridgeVideoState = { sources: [], wanted: [], pictures: [] };

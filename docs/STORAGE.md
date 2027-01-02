@@ -64,7 +64,7 @@ await activity.clear(filter);
 exports and imports, `persist.ts` asks the browser to keep the data.
 
 What the persona redesign needs, and its kind. `persona`, `instruction`, `launch`, `launch.secret` and the log
-`activity` exist ([setup.ts](../web/src/minimalBridge/acp/setup.ts)); instances, memories, conversations and approvals
+`activity` exist ([setup.ts](../web/src/agents/host/acp/setup.ts)); instances, memories, conversations and approvals
 are kept as the `mb.*` kinds. The last three of them are never shared:
 
 | Need | Kind | Shared |

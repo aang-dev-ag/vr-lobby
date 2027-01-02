@@ -1,6 +1,6 @@
 /**
  * The page's part of what agents do with photos: hang one in the room, and hand one to the players. Who of the
- * agents on this page gets one is the lobby's to say (minimalBridge/photoShare.ts).
+ * agents on this page gets one is the lobby's to say (agents/host/photoShare.ts).
  */
 import { buildThings } from '../world/prototypes/build.ts';
 import { PHOTO_TAG, photo as frame } from '../world/prototypes/builders.ts';

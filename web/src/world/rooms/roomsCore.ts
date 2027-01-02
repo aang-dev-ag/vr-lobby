@@ -163,7 +163,7 @@ export function createRoomsCore(page: RoomsPage) {
       if (page.connected() && nowMs - saidAt >= SAY_AGAIN_MS) announce();
       going.portals?.step();
     },
-    /** What an agent can do about rooms (minimalBridge/mcp/toolsWorld.ts). */
+    /** What an agent can do about rooms (agents/host/mcp/toolsWorld.ts). */
     ops: {
       room_list: async (): Promise<{ current: string; rooms: RoomInfo[] }> => ({ current: current(), rooms: (await code()).listRooms(going) }),
       room_go: async (args: { room?: unknown }): Promise<{ room: RoomInfo }> => {

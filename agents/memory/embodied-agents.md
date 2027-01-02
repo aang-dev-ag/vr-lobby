@@ -14,7 +14,7 @@ the code unless it says otherwise.
   carries the mark `agent`. Since 2026-12-28 the page makes a body for every agent that can be talked to, once a
   frame from the bridge's lists (`syncBodies` in `main.ts`); nobody asks for one. Whose body a tool call means is
   decided in two places that must agree: the page's MCP server adds `by` (the caller's id) and `convo` (the hosted agent's
-  slot) to the ops (`callerArgs` in `web/src/minimalBridge/mcp/tools.ts`),
+  slot) to the ops (`callerArgs` in `web/src/agents/host/mcp/tools.ts`),
   and `bodyOfCaller` looks it up.
 - **Whom the talk button is for** is settled once, at the press, by `address` (in `main.ts`, asked by
   `world/talkControl.ts`), with `talkAim.ts`: pointer on a body, else the faced body (VR only), else the last one. `unavailable` refuses a press
@@ -49,12 +49,12 @@ the code unless it says otherwise.
 - **Three ways in, one place.** Agents' ops (`puppetOps` in `main.ts`), scripts' calls (`act` in `world/puppetOps.ts`,
   which also has what both are made of) and the player's button (`callBody`, which only moves a body) all end in
   `Actors`. A new ability has to be added to the first two, to `PUPPET_OPS` in `scriptSet.ts`, to `world.puppet` in
-  `workerShim.js`, to the tools in `web/src/minimalBridge/mcp/toolsPuppets.ts` and to the guide.
+  `workerShim.js`, to the tools in `web/src/agents/host/mcp/toolsPuppets.ts` and to the guide.
 - **Limits and names exist twice**: `WORLD_MAX_ACTORS`, the name length and the states in `web/src/world/types.ts` and
-  `protocol/world-messages.schema.json` (generated); speed and the 32 in `actors.ts` vs. `web/src/minimalBridge/mcp/toolsPuppets.ts`
-  (while `minimalBridge/mcp/schema.test.ts` checks `captureTypes.ts` views against the tool schema).
+  `protocol/world-messages.schema.json` (generated); speed and the 32 in `actors.ts` vs. `web/src/agents/host/mcp/toolsPuppets.ts`
+  (while `agents/host/mcp/schema.test.ts` checks `captureTypes.ts` views against the tool schema).
 - **`puppet_move`, `puppet_grab` and `puppet_release` may take 12 s**; the page's MCP server gives those ops 15 s where the
-  default is 5. A longer wait in `actors.ts` needs a longer `MOVE_TIMEOUT_MS` in `web/src/minimalBridge/mcp/limits.ts`.
+  default is 5. A longer wait in `actors.ts` needs a longer `MOVE_TIMEOUT_MS` in `web/src/agents/host/mcp/limits.ts`.
 - **Hands hold things as a player does**: `Actors` is given `world` (in `main.ts`), which ends in `WorldRuntime.grab`,
   `moveHeld` and `release`. So `actors.update` runs **before** `world.runtime.step` in the frame, beside
   `world.interact.update`. The runtime knows one holder a side: who of player and puppets has a thing is kept apart by
@@ -78,7 +78,7 @@ the code unless it says otherwise.
   be fine on a real machine. Step the clock (`page.clock`) for anything that has to be exact.
 - **They are called behaviors, not skills**: the player asked on 2026-12-28, so that a puppet's scripts kept by name
   are not mixed up with an agent's own skills. Keep the word out of tool names, files and docs for this.
-- **A built-in behavior is tested from `web/`** (`examples.test.ts` runs those of `web/src/minimalBridge/mcp/builtInBehaviors.ts`
+- **A built-in behavior is tested from `web/`** (`examples.test.ts` runs those of `web/src/agents/host/mcp/builtInBehaviors.ts`
   in the script sandbox with a made-up puppet). Run `pnpm test` in `web/` after touching one.
 - **Voices are muted by default, with one switch for all** (`vr-lobby.agentVoices` in local storage, `setVoices` in
   `main.ts`): the player asked for that on 2026-12-28 when asking for a voice both players hear. It mutes the
@@ -119,7 +119,7 @@ the code unless it says otherwise.
   (2026-12-28 and 29) after a panel an agent had drawn in one conversation was gone: it has to stay a lobby
   feature, not something an agent draws. Traps:
   - **It has no voices to choose from at present.** It asks a `VoiceLink` of the bridge link, and the Minimal
-    Bridge client gives `NO_VOICE_LINK` (`web/src/minimalBridge/adapter.ts`; docs/AGENT-LAYERS.md §4 says what is
+    Bridge client gives `NO_VOICE_LINK` (`web/src/agents/host/adapter.ts`; docs/AGENT-LAYERS.md §4 says what is
     meant to come). Only the legacy bridge had one. `syncVoices` and `SETTLE_MS` (`choices.ts`) were written
     for that bridge, which kept voices by puppet id and forgot them: what lasts is the page's
     `vr-lobby.puppetVoices` (by `Talkable.home`).
@@ -168,7 +168,7 @@ the code unless it says otherwise.
   `actorView.update` from `faceLabels`; a new kind of plate has to be turned there too.
 - **A body's place outlives the page and the bridge** (`world/bodyPlaces.ts`, localStorage, per seat). It goes by
   `Talkable.home` (`convo:<session id>`, or `agent:<name>`), never by `key`: keys (`c1`…) are numbered anew.
-  The page keeps what it needs to open a conversation again (`web/src/minimalBridge/acp/records.ts`). Puppets
+  The page keeps what it needs to open a conversation again (`web/src/agents/host/acp/records.ts`). Puppets
   that are nobody's body are still only in page memory. Seen in headless Chromium with the legacy bridge and
   its mock agent, 2026-12-29; not on the headset.
 - **A body owns its conversation window (2026-12-29)**: `world/agentWindows.ts` ties icon, touch (`bodyTouch.ts`), the
@@ -177,7 +177,7 @@ the code unless it says otherwise.
   others to `''`. Icon, touch, open and close were seen in IWER (emulator), not on a headset. To place an emulated
   controller at a room point, solve the tracking-to-room transform
   from `windows.tips` in the diag.
-- **A session is an agent of the room from its first tool call, not from connecting (2026-12-29, now `web/src/minimalBridge/mcp/sessions.ts`,
+- **A session is an agent of the room from its first tool call, not from connecting (2026-12-29, now `web/src/agents/host/mcp/sessions.ts`,
   docs/EMBODIED-AGENTS.md §3c).** Read from the code: a client such as Claude Code keeps a `GET` stream to `/mcp`
   open for as long as it runs, so a session that only connected counted as heard from, was never `silent`, and stood
   in the room as "Agent N", "working". Do not list a session at `initialize` again. A test that expects an agent in
@@ -193,7 +193,7 @@ the code unless it says otherwise.
   it to the leads after a while with `for_task`.
 - **Leads are a set (2026-12-29), and the hosted agent is one of them whenever a session leads.** It has no
   `agent_set_lead`, so `led()` is never true for it. What is handed over goes to it through `handOver` of the hosted
-  control (`web/src/minimalBridge/hosts.ts`; a prompt with a note naming whose puppet was addressed),
+  control (`web/src/agents/host/hosts.ts`; a prompt with a note naming whose puppet was addressed),
   and only without a hosted agent into the queue, addressed to nobody with `for_task`, where leads alone take it.
   A lead's own untaken speech is handed over only if it never called `chat_next`
   (`asked`) and another lead takes requests. Tested in `mcp/leads.test.ts`; not seen in a headset.

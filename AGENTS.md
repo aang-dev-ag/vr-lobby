@@ -9,8 +9,8 @@ the code and git history do not show.
 - **Stabilize the web client (`web/`).**
 - **The only bridge is the Minimal Bridge (`minimal-bridge/`, protocol `minimal/v1`, [docs/MINIMAL-BRIDGE-PLAN.md](docs/MINIMAL-BRIDGE-PLAN.md)).** The earlier bridges (the JavaScript/Node one in `tools/lobby-bridge/` and the Rust `bridge/`, `vr-lobby-bridge`, protocol v2, with its shared pack and extensions) and the page's client for them **are removed (2026-12-30)**. Do **not** reference, rely on, or recreate them.
   - **Bridge sole responsibility:** Forward only operations impossible inside a web browser (authenticated loopback/TLS link & OS secret injection, allowlisted executable spawning, transparent inbound `/mcp` JSON-RPC forwarding, allowlisted `http`/`ws`/`tcp` forwarding, Moonlight sidecar + `str0m` WebRTC/input forwarding, and opt-in raw `web_fetch` / `open_url` / scoped `file_read`).
-  - **Bridge config sole scope:** Declare only enabled features and the URLs, protocols, or executables backing them (plus minimal host security boundaries). How an agent is set up (variables, private folders, permission rules) is the page's (`web/src/minimalBridge/acp/launch.ts`, `page_env`). Never add UI labels, runtime model/voice/language/resolution preferences, or remote config mutation.
-  - **Product logic lives in the page:** speech and audio DSP in `web/src/speech/`; agents' panels in `web/src/agentUi/` (what runs them in `host/`); personas in `web/src/persona/` (likewise); UI state, prompts, tool schemas, persistence and settings in `web/src/minimalBridge/`, which is being divided into one folder per subject.
+  - **Bridge config sole scope:** Declare only enabled features and the URLs, protocols, or executables backing them (plus minimal host security boundaries). How an agent is set up (variables, private folders, permission rules) is the page's (`web/src/agents/host/acp/launch.ts`, `page_env`). Never add UI labels, runtime model/voice/language/resolution preferences, or remote config mutation.
+  - **Product logic lives in the page** (`web/src/`), one folder per subject: agents in `agents/`, personas in `persona/`, agents' panels in `agentUi/`, speech and audio DSP in `speech/`, the games folder in `games/folder/`. What runs them is in their `host/` folders and is loaded on demand. `minimalBridge/` holds only the link to the bridge: its protocol, storage, and what is read through it. The dependency rules keep it so.
   - **Claude Desktop handoff is permanently eliminated:** Do not extend, wire new features into, or rely on Claude Desktop handoff.
 - **The native Steam Frame VR client (`frame/`) is removed (2026-12-30).** What is kept for the Steam Frame is the Frame Communicator (`communicator/`), a voice client and panel. The Rust crates it shares with the Minimal Bridge and its tray are in `crates/` (`proto`, `net`, `voice`, `updater`).
 
@@ -98,7 +98,7 @@ feature.
 - Some older elements still draw themselves; do not copy them. `web/src/ui/reuse.test.ts` fails on new hand drawing.
 - This holds for agents working on this code, for subagents they start (say it in their task), and for the agents
   that run in the room, which are told the same by the page (the hosted agent's instructions live in
-  `web/src/minimalBridge/acp/prompts.ts`).
+  `web/src/agents/host/acp/prompts.ts`).
 
 ## Guardrail: file length limits
 

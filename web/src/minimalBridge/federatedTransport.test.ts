@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { FakeBridge, MANIFEST } from './acp/fake.testhelper.ts';
-import { ExecChannel, ExecRouter } from './acp/client.ts';
+import { FakeBridge, MANIFEST } from '../agents/host/acp/fake.testhelper.ts';
+import { ExecChannel, ExecRouter } from '../agents/host/acp/client.ts';
 import type { MinimalStream, MinimalTransport, RemoteBridge, RequestBody, RequestType } from './contracts.ts';
 import { createFederatedTransport } from './federatedTransport.ts';
 import { createFederationManager } from './federation.ts';

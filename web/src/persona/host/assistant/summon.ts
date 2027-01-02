@@ -7,7 +7,7 @@
  * wake, a timer or anything that came over a connection. None of those pass through here either: hosts.ts asks
  * `takes` only for what the page itself sent as a request.
  */
-import type { PlayerMessage } from '../../../minimalBridge/mcp/sessions.ts';
+import type { PlayerMessage } from '../../../agents/host/mcp/sessions.ts';
 import type { Summoned } from '../personas.ts';
 
 /** So long the words wait for those that are on their way into the room, whose agents may take a while to start. */

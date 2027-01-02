@@ -1,6 +1,6 @@
 # Minimal Bridge (2026-12-29)
 
-`minimal-bridge/` is the lobby's only bridge, and it only forwards; its product logic is `web/src/minimalBridge/`.
+`minimal-bridge/` is the lobby's only bridge, and it only forwards; the page's link to it is `web/src/minimalBridge/`, and the product logic is in `web/src/agents/`, `persona/`, `agentUi/` and `speech/`.
 The legacy `bridge/` it replaced was removed on 2026-12-30. Plan
 and reasons: [docs/MINIMAL-BRIDGE-PLAN.md](../../docs/MINIMAL-BRIDGE-PLAN.md), wire:
 [protocol/minimal-bridge-v1.md](../../protocol/minimal-bridge-v1.md). Unless a point says otherwise, it is taken from
@@ -56,7 +56,7 @@ the plan's audit of the legacy bridge and its research, not measured on this cod
 
 - An HTTPS page may use `ws://127.0.0.1` but not `ws://` or `http://` to another LAN or tailnet host. Reach such a host
   over `wss://` with a trusted certificate, or through a `ws`/`http` endpoint of the local bridge.
-- `index-*.js` has a 200 KiB gzip ceiling (`web/perf-budgets.json`): everything in `src/minimalBridge/` is behind a
+- `index-*.js` has a 200 KiB gzip ceiling (`web/perf-budgets.json`): everything in `src/minimalBridge/`, `src/speech/` and the `host/` folders is behind a
   dynamic `import()`.
 - Audio resampling, WAV encoding, pause detection and HTML-to-Markdown go in Workers or AudioWorklets (1.5 ms of page
   work a frame).
@@ -178,7 +178,7 @@ the plan's audit of the legacy bridge and its research, not measured on this cod
 - `federation.dispose()` removes the remotes only: whoever made the primary transport disposes it.
 - After another tab upgrades the database (`versionchange`), the storage stays closed and every call rejects.
 - The hosted agent's MCP sessions are known by `?tag=`; one without a tag is an outside agent and gets no `panel_*`.
-- **The in-page hub keeps the legacy hub's rules for agents (2026-12-29, `web/src/minimalBridge/mcp/sessions.ts`).** A
+- **The in-page hub keeps the legacy hub's rules for agents (2026-12-29, `web/src/agents/host/mcp/sessions.ts`).** A
   session is listed, and so gets a puppet, only from its first tool call (`hub.caller`); `agent_set_task` and
   `agent_set_lead` are there with the same answers, several sessions can lead, and the hosted agent leads with them
   (`HostedControl.handOver` in `hosts.ts`, its note in `acp/prompts.ts`). Not ported: a session whose stream closed
@@ -232,7 +232,7 @@ the plan's audit of the legacy bridge and its research, not measured on this cod
   bridge yet", not an older bridge.
 
 - The page answers no permission question for the player any more (it used to answer `allow_once` while Auto-approve
-  was on). The owner picks one of the agent's own modes (`web/src/minimalBridge/acp/modeChoice.ts`, kept per agent in
+  was on). The owner picks one of the agent's own modes (`web/src/agents/host/acp/modeChoice.ts`, kept per agent in
   `prefs.permission_modes`, per persona on the owner's approval as `mode`), and `session.ts` keeps the session in it:
   default asking; a mode the agent does not offer, refuses or leaves is put back to asking, with a note on the panel.
 - Read in `@agentclientprotocol/claude-agent-acp` 0.120.1 (SDK 0.3.355, Claude Code 2.1.355), not tried with a real

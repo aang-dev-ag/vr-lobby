@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseGame } from '../minimalBridge/games/gameFile.ts';
+import { parseGame } from '../games/folder/gameFile.ts';
 import { hashAsset } from './assets/chunkCodec.ts';
 import { inspectAsset } from './assets/inspect.ts';
 import { assetRefs } from './assets/worldAssets.ts';

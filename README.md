@@ -88,7 +88,7 @@ The [Minimal Bridge](.github/workflows/release-minimal-bridge.yml) and the [Fram
 | [REQUIREMENTS.md](REQUIREMENTS.md) | What to build and the guardrails |
 | [NOTES.md](NOTES.md) | Rationale, platform traps and dated history |
 | [`agents/memory/`](agents/memory/README.md) | Shared notes for coding agents |
-| `web/` | The lobby page (TypeScript, Vite, Three.js, Vitest). Product logic for the bridge is in `web/src/minimalBridge/` |
+| `web/` | The lobby page (TypeScript, Vite, Three.js, Vitest). The link to the bridge is in `web/src/minimalBridge/`, the agents it reaches in `web/src/agents/` |
 | [`minimal-bridge/`](minimal-bridge/README.md), `minimal-bridge-tray/` | `vr-lobby-minimal-bridge` (loopback only, paired by token and origin) and its tray icon, which restarts and updates it |
 | [`sidecars/moonlight/`](sidecars/moonlight/README.md) | `vr-lobby-moonlight` (GPL-3.0-or-later): receives a computer's screen and sound from Sunshine or Apollo for the bridge |
 | [`communicator/`](communicator/README.md) | Frame Communicator |
