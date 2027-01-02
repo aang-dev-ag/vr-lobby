@@ -101,7 +101,7 @@ id = "my-voice-tts"
 kind = "stdio-bytes"
 command = 'D:/VRLobby/voice-clone/venv/Scripts/python.exe -u D:/VRLobby/voice-clone/luxtts_server.py --cache D:/VRLobby/voice-clone/model'
 cwd = "D:/VRLobby/voice-clone"
-provides = []
+provides = ["tts"]   # the page goes by this one where both have it
 ```
 
 Then, in the lobby: All settings, **Record a voice template**. Read the line shown, save it under a name, and choose that
