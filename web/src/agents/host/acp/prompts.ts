@@ -84,9 +84,9 @@ export function wakeContextNote(wake: WakeContext): string {
 }
 
 /** What the lobby says of what another persona said (personaTalk.ts). `left`: so much more can be said, where that is little. */
-export function personaNote(from: string, { conversation, over, closing, left }: { conversation: string; over: boolean; closing: boolean; left: number | undefined }): string {
+export function personaNote(from: string, { conversation, over, closing, kept, left }: { conversation: string; over: boolean; closing: boolean; kept: boolean; left: number | undefined }): string {
   const name = from.replace(/["\s]+/g, ' ').trim();
-  const said = `This is not from a player. "${name}", another persona, said it to you aloud`;
+  const said = `This is not from a player. "${name}", another persona, said it to you aloud${kept ? ' while you were in another conversation; you told it to hang on, and now you are back with it' : ''}`;
   if (over) return `${said}, as the last line of your conversation: do not answer it. End your turn and write nothing.`;
   const done = closing ? ' It has nothing more to say: if something is open between you, go on with that, and otherwise say goodbye with end: true.' : '';
   const ending = left === undefined ? '' : left === 0 ? ' No more can be said between you before a player speaks: do not answer it.' : ` Bring the conversation to an end: ${left} more can be said before a player has to speak.`;

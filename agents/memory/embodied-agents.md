@@ -251,3 +251,6 @@ it is stopped before the first model call. The owner wants causes fixed, and no 
 Real personas (Haiku, low effort) set `end: true` after 3 to 5 lines, often on a question, and then began another
 conversation to go on (2027-01-02). The player took that for a limit. So one `end` is an offer, `Talk.leaving`, and the
 second ends it; to the friend's page it goes as `closing`, which a page from before takes as an ordinary line.
+A third persona that speaks to one in a conversation waits in a queue (`hold` in personaTalk.ts). The "hang on" is said by
+the page, not the agent: a call that waits cannot take another line. To the friend's page it is a `tell` with `hold`; a
+page from before takes it as the answer and may answer to it, which is added to the line that waits.

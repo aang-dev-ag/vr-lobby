@@ -7,6 +7,9 @@
  * An agent whose program does not wait that long, or that ended its turn, gets the answer as its next request. One of
  * the friend's is reached through their page (persona/friendTalk.ts), which keeps the conversation too; a page from
  * before conversations sends and takes the lines alone.
+ *
+ * A persona is in one conversation at a time. Who speaks to one that is in another is told to hang on, by the page and
+ * in its voice, and waits in its queue: when it is free it goes back to the first of them, and is given what they said.
  */
 import { WorldError } from '../../world/types.ts';
 import { friendTalk, type Speaker, type Told } from '../../persona/friendTalk.ts';
@@ -31,6 +34,9 @@ const ENDING = 4;
 export const CALL_MS = 50_000;
 /** Who has not answered so long after the last line is not waited for any more. */
 export const NO_ANSWER_MS = 150_000;
+
+/** What a persona says to one that speaks to it while it talks with another. */
+export const HANG_ON = "Hang on, I'm in a conversation and I'll come back to you.";
 
 export interface PersonaTalkOptions {
   acp: () => Pick<MinimalAcpHost, 'sessions' | 'instanceOf' | 'agentOf' | 'prompt' | 'busy'>;
@@ -59,11 +65,16 @@ interface Line {
   end: boolean;
   /** Who says it has nothing more to say, and the other may have. */
   closing: boolean;
+  /** Whose doing it is, as far as it is known here. */
+  player?: PlayerSide;
+  /** It waited until the one it was said to was free. */
+  kept?: true;
 }
 
 /** What a call of `conversation_say` comes back with. */
 export type Answer = { conversation: string } & (
   | { from: string; text: string; ended?: true; next: string }
+  | { from: string; text: string; queued: true; next: string }
   | { waiting: true; next: string }
   | { ended: true; next: string }
   | { answer: null; next: string }
@@ -74,7 +85,7 @@ interface Side extends Listener {
   /** What was said to it and it has not been given yet. */
   unread: Line | null;
   /** Its call that waits for the answer. */
-  waiting: ((answer: 'line' | 'over' | 'player' | 'silent') => void) | null;
+  waiting: ((answer: 'line' | 'over' | 'player' | 'silent' | 'held') => void) | null;
   /** It was given a line as a request of its own, and has not answered yet. */
   asked: boolean;
 }
@@ -86,6 +97,10 @@ interface Talk {
   last: Side | null;
   /** Who has nothing more to say, by its last line. It is over when the other says so too: what is asked last is answered. */
   leaving: Side | null;
+  /** Who is in another conversation and comes back to this one: what was said to it waits. */
+  held: Side | null;
+  /** A line reached the other, who was free for it: the two are not kept apart any more. */
+  going: boolean;
   saidAtMs: number;
   over: boolean;
   /** It began on this page, whose player has the panel of it; the friend is shown that one. */
@@ -108,6 +123,10 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
   const talked = new Set<string>();
   /** Those that were called away from a conversation by a player, until their next turn. */
   const calledAway = new Set<string>();
+  /** The conversations that wait for one of ours to be free, the first one first. */
+  const queue: Talk[] = [];
+  /** For those of ours with a queue: when the conversation they are in counts as given up. */
+  const freeing = new Map<string, ReturnType<typeof setTimeout>>();
   let unattended = 0;
   let lastMs = -Infinity;
 
@@ -161,7 +180,7 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
     void page.run('talk_show', { ...record, turn, ...(talk.ours ? {} : { past: true }) }).catch((error: unknown) => console.warn('[vr-lobby] a conversation is not shown', error));
   };
 
-  const write = (talk: Talk, line?: Line): void => {
+  const write = (talk: Talk, line?: Pick<Line, 'from' | 'text'>): void => {
     const before = stored.get(talk.id);
     const record: StoredTalk = {
       id: talk.id,
@@ -177,7 +196,7 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
 
   const begin = (id: string, one: Listener, other: Listener, ours: boolean): Talk => {
     const side = (l: Listener): Side => ({ ...l, unread: null, waiting: null, asked: false });
-    const talk: Talk = { id, sides: [side(one), side(other)], last: null, leaving: null, saidAtMs: now(), over: false, ours, saying: Promise.resolve() };
+    const talk: Talk = { id, sides: [side(one), side(other)], last: null, leaving: null, held: null, going: false, saidAtMs: now(), over: false, ours, saying: Promise.resolve() };
     talks.set(id, talk);
     return talk;
   };
@@ -185,10 +204,12 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
   const finish = (talk: Talk): void => {
     if (talk.over) return;
     talk.over = true;
+    unhold(talk);
     write(talk);
     for (const side of talk.sides) side.waiting?.(side.unread ? 'line' : 'over');
     // What was not taken yet is still given: it stays until then.
     if (talk.sides.every((s) => !s.unread)) talks.delete(talk.id);
+    for (const { convo } of talk.sides) if (convo !== undefined) queueMicrotask(() => void comeBack(convo));
   };
 
   // --- Giving a line to one that runs here.
@@ -199,10 +220,76 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
     if (!line || side.convo === undefined) return false;
     side.unread = null;
     side.asked = true;
-    const player = otherOf(talk, side).friend ? 'friend' : turnBy.get(otherOf(talk, side).convo ?? '');
-    const note = personaNote(line.from, { conversation: talk.id, over: talk.over, closing: line.closing, left: left() <= ENDING ? left() : undefined });
+    const player = otherOf(talk, side).friend ? 'friend' : line.player;
+    const note = personaNote(line.from, { conversation: talk.id, over: talk.over, closing: line.closing, kept: line.kept === true, left: left() <= ENDING ? left() : undefined });
     if (talk.over) talks.delete(talk.id);
     return acp().prompt(line.text, { convo: side.convo, notes: [note], woke: true, ...(player ? { player } : {}) });
+  };
+
+  // --- One that is in another conversation.
+
+  const unhold = (talk: Talk): void => {
+    talk.held = null;
+    if (queue.includes(talk)) queue.splice(queue.indexOf(talk), 1);
+  };
+
+  /** How long `convo` is still taken up by a conversation other than `but`, unless that one goes on or is over; 0: it is free. */
+  const engagedMs = (convo: string, but?: Talk): number =>
+    Math.max(0, ...[...talks.values()].filter((t) => t !== but && !t.over && !t.held && t.last && sideOf(t, convo)).map((t) => t.saidAtMs + NO_ANSWER_MS - now()));
+
+  /** It says that it comes back, without being asked: its agent is busy with the other conversation. */
+  const hangOn = async (talk: Talk, side: Side): Promise<void> => {
+    const convo = side.convo!;
+    const other = otherOf(talk, side);
+    await page.run('persona_listen', { convo, to: who(other) }).catch((error: unknown) => console.warn('[vr-lobby] a persona does not know whether the other is speaking', error));
+    const agent = acp().agentOf(convo);
+    const instance = acp().instanceOf(convo);
+    // It was free before it got to say so.
+    if (talk.held !== side || !agent || !instance) return;
+    await page.run('room_caption', { text: HANG_ON, agent, convo }).catch((error: unknown) => console.warn('[vr-lobby] a line is not shown', error));
+    chat.add({ from: 'agent', text: HANG_ON, agent, convo });
+    options.aloud(HANG_ON, agent, convo);
+    write(talk, { from: agent.name, text: HANG_ON });
+    if (other.friend) friendTalk()?.tell(other.friend, { from: { id: instance.id, instance: convo, name: agent.name }, text: HANG_ON, conversation: talk.id, hold: true });
+    else other.waiting?.('held');
+  };
+
+  const hold = (talk: Talk, side: Side, line: Line): void => {
+    // A page from before this answers to the "hang on".
+    side.unread = side.unread ? { ...line, text: `${side.unread.text}\n${line.text}` } : line;
+    if (talk.held === side) return;
+    talk.held = side;
+    queue.push(talk);
+    talk.saying = talk.saying.then(() => hangOn(talk, side));
+    void comeBack(side.convo!);
+  };
+
+  /** Where `convo` is free, it goes to the first one that waits for it. */
+  const comeBack = async (convo: string): Promise<void> => {
+    clearTimeout(freeing.get(convo));
+    freeing.delete(convo);
+    const talk = queue.find((t) => t.held?.convo === convo);
+    // The end of its turn brings it here again.
+    if (!talk || acp().busy(convo)) return;
+    const taken = engagedMs(convo);
+    if (taken > 0) {
+      freeing.set(convo, setTimeout(() => void comeBack(convo), taken));
+      return;
+    }
+    const side = sideOf(talk, convo)!;
+    const other = otherOf(talk, side);
+    unhold(talk);
+    if (unavailable(side) !== null || unavailable(other) !== null) {
+      side.unread = null;
+      finish(talk);
+      return;
+    }
+    // From here on it is in this one.
+    talk.saidAtMs = now();
+    if (side.unread) side.unread.kept = true;
+    await page.run('persona_visit', { convo, to: who(other) }).catch((error: unknown) => console.warn('[vr-lobby] a persona did not get back to the one that waits for it', error));
+    // In a turn that began meanwhile, it is asked at the end of that.
+    if (!acp().busy(convo)) ask(talk, side);
   };
 
   /** False where that one is gone or paused, or has too much waiting. */
@@ -211,6 +298,11 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
     if (convo === undefined || unavailable(side) !== null) return false;
     const agent = acp().agentOf(convo);
     const at = chat.add({ from: 'player', event: line.from, text: line.text, convo, ...(agent ? { agent, taken_by: agent } : {}) });
+    if (!talk.over && !side.waiting && (talk.held === side || (!talk.going && engagedMs(convo, talk) > 0))) {
+      hold(talk, side, line);
+      return true;
+    }
+    talk.going = true;
     side.unread = line;
     if (side.waiting) {
       side.waiting('line');
@@ -245,6 +337,8 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
     if (line.end) talk.over = true;
     const told: Told = { from: { id: instance.id, instance: convo, name: agent.name }, text: line.text, conversation: talk.id, ...(line.end ? { end: true as const } : {}), ...(line.closing ? { closing: true as const } : {}) };
     const delivered = other.friend ? friendTalk()?.tell(other.friend, told) === true : give(talk, other, line);
+    // Whether it is free, their page knows.
+    if (delivered && other.friend) talk.going = true;
     if (!delivered || line.end) {
       talk.over = false;
       finish(talk);
@@ -253,13 +347,15 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
 
   // --- Waiting for the answer.
 
-  const answerOf = (talk: Talk, side: Side, why: 'line' | 'over' | 'player' | 'silent' | 'late'): Answer => {
+  const answerOf = (talk: Talk, side: Side, why: 'line' | 'over' | 'player' | 'silent' | 'late' | 'held'): Answer => {
     const conversation = talk.id;
     const other = otherOf(talk, side).name;
     const line = side.unread;
     if (line) {
       side.unread = null;
       side.asked = false;
+      // It went to it by itself.
+      unhold(talk);
       if (otherOf(talk, side).friend && side.convo !== undefined) {
         turnBy.set(side.convo, 'friend');
         options.heardFriend?.(side.convo);
@@ -275,14 +371,15 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
     if (silent && why !== 'player' && talk.leaving === side) finish(talk);
     if (why === 'over' || talk.over) return { conversation, ended: true, next: `The conversation is over: ${SILENT_END}` };
     if (why === 'player') return { conversation, player_spoke: true, next: 'A player has something for you: end your turn now and write nothing, it is your next request. This conversation stays open.' };
+    if (talk.held) return { conversation, from: other, text: HANG_ON, queued: true, next: `${other} is in another conversation and comes back to you after it. What it then says is your next request: ${SILENT_END}` };
     if (silent) return { conversation, answer: null, next: `${other} has not answered. If it still does, you get a turn with it: ${SILENT_END}` };
     return { conversation, waiting: true, next: `${other} has not answered yet: call conversation_say again with only the conversation, to go on waiting.` };
   };
 
   const waitFor = (talk: Talk, side: Side, untilMs: number, signal?: AbortSignal): Promise<Answer> => {
-    if (side.unread || talk.over) return Promise.resolve(answerOf(talk, side, 'line'));
+    if (side.unread || talk.over || talk.held) return Promise.resolve(answerOf(talk, side, 'line'));
     return new Promise((resolve) => {
-      const settle = (why: 'line' | 'over' | 'player' | 'silent' | 'late' | 'gone'): void => {
+      const settle = (why: 'line' | 'over' | 'player' | 'silent' | 'late' | 'held' | 'gone'): void => {
         clearTimeout(timer);
         signal?.removeEventListener('abort', gone);
         side.waiting = null;
@@ -309,6 +406,7 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
     // What the other said meanwhile comes first: an answer to it may be another than this.
     if (text === undefined || side.unread || talk.over) return waitFor(talk, side, untilMs, signal);
     const other = otherOf(talk, side);
+    if (talk.held) throw new WorldError('invalid', `${other.name} is in another conversation and comes back to you after it: ${SILENT_END}`);
     if (talk.last === side && now() - talk.saidAtMs < NO_ANSWER_MS) {
       throw new WorldError('invalid', `it is ${other.name}'s turn: call conversation_say with only the conversation, to wait for the answer`);
     }
@@ -326,11 +424,13 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
     const over = end && (talk.leaving === other || left() === 0);
     talk.last = side;
     talk.leaving = end ? side : null;
+    // Given up meanwhile: the other may be in another one by now.
+    if (now() - talk.saidAtMs >= NO_ANSWER_MS) talk.going = false;
     talk.saidAtMs = now();
     side.asked = false;
     other.asked = false;
     const agent = acp().agentOf(convo);
-    const line: Line = { from: agent?.name ?? 'A persona', text, end: over, closing: end && !over };
+    const line: Line = { from: agent?.name ?? 'A persona', text, end: over, closing: end && !over, ...(turnBy.has(convo) ? { player: turnBy.get(convo)! } : {}) };
     talk.saying = talk.saying.then(() => sayAloud(talk, side, line, signal, before));
     const said = talk.saying;
     if (!over) return waitFor(talk, side, untilMs, signal);
@@ -354,7 +454,7 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
       if (calledAway.delete(convo)) return;
       for (const talk of [...talks.values()]) {
         const side = sideOf(talk, convo);
-        if (!side) continue;
+        if (!side || talk.held) continue;
         if (side.unread) queueMicrotask(() => ask(talk, side));
         // The other had nothing more to say, and it does not either.
         else if (!talk.over && talk.leaving !== null && talk.leaving !== side && talk.last === talk.leaving) finish(talk);
@@ -366,6 +466,7 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
           otherOf(talk, side).waiting?.('silent');
         }
       }
+      queueMicrotask(() => void comeBack(convo));
     },
 
     /**
@@ -392,7 +493,7 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
     stillOpen: (convo: string): string[] =>
       [...talks.values()].flatMap((talk) => {
         const side = sideOf(talk, convo);
-        if (!side || talk.over) return [];
+        if (!side || talk.over || talk.held) return [];
         const turn = talk.last === side && !side.unread ? 'with only the conversation, as your last line was said' : 'when you have dealt with this';
         return [`Your conversation "${talk.id}" with ${otherOf(talk, side).name} is still open, and it waits for you: do not begin another, go on with conversation_say, ${turn}.`];
       }),
@@ -435,7 +536,7 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
 
     /** One of the friend's personas said it to one that runs here. */
     arrived(to: { id: string; instance?: string }, told: Told): void {
-      const { from, text, conversation, end, closing } = told;
+      const { from, text, conversation, end, closing, hold: holds } = told;
       const mine = here().filter((i) => i.id === to.id);
       const listener = mine.find((i) => i.convo === to.instance) ?? mine[0];
       if (!listener || exhausted()) return;
@@ -451,11 +552,21 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
         (known && withIt(known) ? known : undefined) ??
         (conversation === undefined ? [...talks.values()].find((t) => !t.over && withIt(t)) : undefined) ??
         begin(known || conversation === undefined ? stored.newId() : conversation, { name, friend: from }, { name: listener.name, convo: listener.convo }, conversation === undefined);
-      counted();
       const side = sideOf(talk, listener.convo)!;
       const other = otherOf(talk, side);
       // The answer goes to the very one that spoke.
       other.friend = from;
+      if (holds) {
+        talk.held = other;
+        talk.going = false;
+        write(talk, { from: name, text });
+        side.waiting?.('held');
+        return;
+      }
+      counted();
+      // It came back.
+      if (talk.held === other) talk.held = null;
+      if (now() - talk.saidAtMs >= NO_ANSWER_MS) talk.going = false;
       talk.last = other;
       talk.leaving = closing === true ? other : null;
       talk.saidAtMs = now();
