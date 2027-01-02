@@ -39,7 +39,7 @@ const MAX_TOOLS = 64;
 /** Between the name of an offer and the name of its tool. */
 const SEPARATOR = '__';
 
-/** The groups the room's own tools are picked in. `help_read`, `chat_say`, `voice_set`, `persona_say` and the `room_*` tools are part of every persona. */
+/** The groups the room's own tools are picked in. `help_read`, `chat_say`, `voice_set`, `conversation_*` and the `room_*` tools are part of every persona. */
 const GROUPS: ReadonlyArray<ToolGroup & { prefixes: readonly string[] }> = [
   { id: 'world', label: 'Change the room', prefixes: ['world_', 'asset_'] },
   { id: 'rules', label: 'Rules and games', prefixes: ['rules_', 'behavior_'] },
@@ -146,6 +146,8 @@ export interface PersonaStage {
    * Rejects when it cannot, or when there is no room for one more.
    */
   start(running: RunningRecipe, front: boolean, wish: StartWish): Promise<string>;
+  /** Called once a started instance is registered and state has been published. */
+  ready?(convo: string): void;
   /** Puts it away. */
   stop(convo: string): void;
   /** Words from the friend's page, never a voice command of this lobby. `from` is the friend's name; without it they are this player's own. */
@@ -459,6 +461,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
 
   /** `replaced`: the one in the room that `entry` is the successor of. */
   const place = async (entry: Running, front: boolean, wish: StartWish, stage: PersonaStage, replaced?: Running): Promise<void> => {
+    let started: string | undefined;
     try {
       // Asked for no instance in particular, it stands in for those of its persona that could not come back.
       const anyOne = wish.instance === undefined && !wish.fresh && wish.refresh === undefined;
@@ -468,7 +471,10 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       if (!running.includes(entry)) stage.stop(convo);
       // Brought back twice over: it stands once.
       else if (running.some((r) => r.convo === convo)) running.splice(running.indexOf(entry), 1);
-      else entry.convo = convo;
+      else {
+        entry.convo = convo;
+        started = convo;
+      }
       if (wish.for !== undefined) shares.serve(convo, wish.for);
     } catch (err) {
       if (!running.includes(entry)) return;
@@ -478,6 +484,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       refused(wish, `Not started: ${reason(err)}.`);
     }
     tellState();
+    if (started !== undefined) stage.ready?.(started);
   };
 
   /** Why the Assistant that was called by speaking did not come: whoever called says it, with the words that were lost. */

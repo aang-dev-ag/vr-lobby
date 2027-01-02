@@ -1,17 +1,23 @@
 /**
- * Personas that talk to each other (`persona_say`, mcp/toolsPersonas.ts). What one says is a turn for the other: it
- * arrives as a prompt that says who it is from. Unless it is quiet, the one that speaks first walks up to the other
- * (world/puppets/visit.ts) and is then heard in the room, so that the players can follow the conversation. One of
- * the friend's is reached through their page (persona/friendTalk.ts).
+ * Conversations between personas (`conversation_start`, `conversation_say`; mcp/toolsPersonas.ts). Each has an id, its
+ * lines in the order they were said, and two sides that take turns. A line is said aloud when the one before it is
+ * over, and then given to the other side. Whoever said one waits in the same tool call for the answer, so that an
+ * agent does not end its turn, and tell the players about it, after each line.
+ *
+ * An agent whose program does not wait that long, or that ended its turn, gets the answer as its next request. One of
+ * the friend's is reached through their page (persona/friendTalk.ts), which keeps the conversation too; a page from
+ * before conversations sends and takes the lines alone.
  */
 import { WorldError } from '../../world/types.ts';
-import { friendTalk, type Told } from '../../persona/friendTalk.ts';
+import { friendTalk, type Speaker, type Told } from '../../persona/friendTalk.ts';
 import { playerName, type PlayerSide } from '../../ui/guest.ts';
 import type { AgentRef, ChatMessage } from '../agentChat.ts';
+import type { StoredTalk } from '../../minimalBridge/contracts.ts';
 import { personaNote } from './acp/prompts.ts';
 import type { MinimalAcpHost } from './acp/slots.ts';
 import type { ChatStore } from './mcp/chat.ts';
 import type { PageOpsRunner } from './pageOps.ts';
+import type { TalkStore } from './talkStore.ts';
 
 /**
  * So much personas say to each other with no word from a player, so that two of them do not go on for ever at their
@@ -21,14 +27,21 @@ export const MAX_UNATTENDED = 30;
 export const UNATTENDED_QUIET_MS = 10 * 60_000;
 /** From so many left on, they are told to come to an end. */
 const ENDING = 4;
+/** One call takes at most this long: many programs give up on a tool after a minute. */
+export const CALL_MS = 50_000;
+/** Who has not answered so long after the last line is not waited for any more. */
+export const NO_ANSWER_MS = 150_000;
 
 export interface PersonaTalkOptions {
-  acp: () => Pick<MinimalAcpHost, 'sessions' | 'instanceOf' | 'agentOf' | 'prompt'>;
+  acp: () => Pick<MinimalAcpHost, 'sessions' | 'instanceOf' | 'agentOf' | 'prompt' | 'busy'>;
   chat: Pick<ChatStore, 'add' | 'amend'>;
   page: Pick<PageOpsRunner, 'run'>;
+  talks: TalkStore;
   aloud: (text: string, agent: AgentRef, convo: string) => void;
   /** It said this for itself, so that its written answer does not say it again. */
   spoke: (convo: string, text: string) => void;
+  /** What the conversation does from here on follows what one of the friend's said: it counts as theirs. */
+  heardFriend?: (convo: string) => void;
   now?: () => number;
 }
 
@@ -36,35 +49,70 @@ export interface PersonaTalkOptions {
 interface Listener {
   name: string;
   convo?: string;
-  friend?: { id: string; instance?: string; name: string };
+  friend?: Speaker;
 }
 
-export interface Said {
-  said_to: string;
-  next: string;
+interface Line {
+  from: string;
+  text: string;
+  end: boolean;
+}
+
+/** What a call of `conversation_say` comes back with. */
+export type Answer = { conversation: string } & (
+  | { from: string; text: string; ended?: true; next: string }
+  | { waiting: true; next: string }
+  | { ended: true; next: string }
+  | { answer: null; next: string }
+  | { player_spoke: true; next: string }
+);
+
+interface Side extends Listener {
+  /** What was said to it and it has not been given yet. */
+  unread: Line | null;
+  /** Its call that waits for the answer. */
+  waiting: ((answer: 'line' | 'over' | 'player' | 'silent') => void) | null;
+  /** It was given a line as a request of its own, and has not answered yet. */
+  asked: boolean;
+}
+
+interface Talk {
+  id: string;
+  sides: [Side, Side];
+  /** Whose line was the last. */
+  last: Side | null;
+  saidAtMs: number;
+  over: boolean;
+  /** It began on this page, whose player has the panel of it; the friend is shown that one. */
+  ours: boolean;
+  /** The lines that are to be said, one after the other. */
+  saying: Promise<void>;
 }
 
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 /** A persona of the other player's, told from one's own of the same name. */
 const ofFriend = (name: string): string => `${name} (${playerName('friend') || 'the other player'}'s)`;
+const SILENT_END = 'end your turn and write nothing: what you write is not read aloud. Only if a player asked you to find something out, tell them that with chat_say.';
 
 export function createPersonaTalk(options: PersonaTalkOptions) {
-  const { acp, chat, page, now = Date.now } = options;
+  const { acp, chat, page, talks: stored, now = Date.now } = options;
   /** Whose turn each conversation is in: what it says to another is that player's doing (ui/guest.ts). */
   const turnBy = new Map<string, PlayerSide>();
-  /** The friend's instances that spoke to one here, by name: an answer goes to that one. */
-  const met = new Map<string, { id: string; instance?: string; name: string }>();
+  const talks = new Map<string, Talk>();
+  /** The instances that talked with another persona in the turn they are in. */
+  const talked = new Set<string>();
   let unattended = 0;
   let lastMs = -Infinity;
 
-  const counted = (): number => {
+  const counted = (): void => {
     const at = now();
     if (at - lastMs > UNATTENDED_QUIET_MS) unattended = 0;
     lastMs = at;
-    return ++unattended;
+    unattended++;
   };
-  const left = (): number => MAX_UNATTENDED - unattended;
-  const exhausted = (): boolean => now() - lastMs <= UNATTENDED_QUIET_MS && left() <= 0;
+  const left = (): number => Math.max(0, MAX_UNATTENDED - unattended);
+  const exhausted = (): boolean => now() - lastMs <= UNATTENDED_QUIET_MS && left() === 0;
+  const ending = (): string => (left() > ENDING ? '' : ` Bring it to an end: ${left()} more can be said before a player has to speak.`);
 
   const here = (): Array<{ convo: string; id: string; name: string; paused: boolean }> =>
     (acp().sessions?.open ?? []).flatMap(({ key, paused }) => {
@@ -80,91 +128,306 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
 
   const listenerOf = (convo: string, to: string): Listener => {
     const all = others(convo);
-    const known = [...met.values()].find((m) => same(ofFriend(m.name), to) || same(m.name, to));
-    const found =
-      all.find((l) => same(l.name, to)) ??
-      (known && friendTalk()?.personas().some((p) => p.id === known.id) ? { name: ofFriend(known.name), friend: known } : undefined) ??
-      all.find((l) => l.friend && same(l.friend.name, to));
+    const found = all.find((l) => same(l.name, to)) ?? all.find((l) => l.friend && same(l.friend.name, to));
     if (found) return found;
     throw new WorldError('not_found', `there is no other persona "${to}" in the room${all.length ? `; there are ${all.map((l) => l.name).join(', ')}` : '; you are the only one'}`);
   };
 
-  /** Gives it to one that runs here. False where that one is gone or paused. */
-  const hear = (convo: string, from: string, label: string, { text, quiet }: Told, player: PlayerSide | undefined): boolean => {
-    if (!here().some((i) => i.convo === convo && !i.paused)) return false;
-    const agent = acp().agentOf(convo);
-    const line = chat.add({ from: 'player', event: from, text, convo, ...(agent ? { agent } : {}) });
-    const note = personaNote(label, { quiet: quiet === true, left: left() <= ENDING ? Math.max(0, left()) : undefined });
-    const delivered = acp().prompt(text, { convo, notes: [note], woke: true, ...(player ? { player } : {}) });
-    if (!delivered) chat.amend(line, (m: ChatMessage) => ({ ...m, undelivered: true }));
-    return delivered;
-  };
-
   /** Why `listener` cannot be spoken to now, or null. Asked before anybody walks or speaks. */
   const unavailable = ({ convo, friend }: Listener): string | null => {
-    if (friend) return friendTalk()?.unavailable() ?? null;
-    return here().some((i) => i.convo === convo && i.paused) ? 'its owner paused it' : null;
+    if (friend) return friendTalk()?.unavailable() ?? (friendTalk()?.personas().some((p) => p.id === friend.id) ? null : 'it left the room');
+    const mine = here().find((i) => i.convo === convo);
+    return !mine ? 'it left the room' : mine.paused ? 'its owner paused it' : null;
+  };
+
+  const sideOf = (talk: Talk, convo: string): Side | undefined => talk.sides.find((s) => s.convo === convo);
+  const otherOf = (talk: Talk, side: Side): Side => talk.sides[side === talk.sides[0] ? 1 : 0];
+  /** How the page's ops name a side (world/puppets/visit.ts). */
+  const who = (side: Side): Record<string, string | undefined> => (side.friend ? { friend: side.friend.name } : { convo: side.convo });
+
+  // --- What is kept and shown of it.
+
+  const show = (talk: Talk): void => {
+    const record = stored.get(talk.id);
+    if (!record) return;
+    const turn = talk.over ? null : talk.last ? otherOf(talk, talk.last).name : talk.sides[0].name;
+    void page.run('talk_show', { ...record, turn, ...(talk.ours ? {} : { past: true }) }).catch((error: unknown) => console.warn('[vr-lobby] a conversation is not shown', error));
+  };
+
+  const write = (talk: Talk, line?: Line): void => {
+    const before = stored.get(talk.id);
+    const record: StoredTalk = {
+      id: talk.id,
+      between: [talk.sides[0].name, talk.sides[1].name],
+      convos: talk.sides.flatMap((s) => (s.convo === undefined ? [] : [s.convo])),
+      started_ms: before?.started_ms ?? now(),
+      lines: [...(before?.lines ?? []), ...(line ? [{ from: line.from, text: line.text, at_ms: now() }] : [])],
+      ...(talk.over ? { ended: true as const } : {}),
+    };
+    stored.put(record);
+    show(talk);
+  };
+
+  const begin = (id: string, one: Listener, other: Listener, ours: boolean): Talk => {
+    const side = (l: Listener): Side => ({ ...l, unread: null, waiting: null, asked: false });
+    const talk: Talk = { id, sides: [side(one), side(other)], last: null, saidAtMs: now(), over: false, ours, saying: Promise.resolve() };
+    talks.set(id, talk);
+    return talk;
+  };
+
+  const finish = (talk: Talk): void => {
+    if (talk.over) return;
+    talk.over = true;
+    write(talk);
+    for (const side of talk.sides) side.waiting?.(side.unread ? 'line' : 'over');
+    // What was not taken yet is still given: it stays until then.
+    if (talk.sides.every((s) => !s.unread)) talks.delete(talk.id);
+  };
+
+  // --- Giving a line to one that runs here.
+
+  /** As a request of its own, which says who it is from. */
+  const ask = (talk: Talk, side: Side): boolean => {
+    const line = side.unread;
+    if (!line || side.convo === undefined) return false;
+    side.unread = null;
+    side.asked = true;
+    const player = otherOf(talk, side).friend ? 'friend' : turnBy.get(otherOf(talk, side).convo ?? '');
+    const note = personaNote(line.from, { conversation: talk.id, over: talk.over, left: left() <= ENDING ? left() : undefined });
+    if (talk.over) talks.delete(talk.id);
+    return acp().prompt(line.text, { convo: side.convo, notes: [note], woke: true, ...(player ? { player } : {}) });
+  };
+
+  /** False where that one is gone or paused, or has too much waiting. */
+  const give = (talk: Talk, side: Side, line: Line): boolean => {
+    const { convo } = side;
+    if (convo === undefined || unavailable(side) !== null) return false;
+    const agent = acp().agentOf(convo);
+    const at = chat.add({ from: 'player', event: line.from, text: line.text, convo, ...(agent ? { agent, taken_by: agent } : {}) });
+    side.unread = line;
+    if (side.waiting) {
+      side.waiting('line');
+      return true;
+    }
+    // In a turn it may be about to wait for this; what it has not taken by the end of that turn is asked then.
+    if (acp().busy(convo)) return true;
+    if (ask(talk, side)) return true;
+    chat.amend(at, (m: ChatMessage) => ({ ...m, undelivered: true }));
+    return false;
+  };
+
+  /** Says it once the other is silent, and passes it on. */
+  const sayAloud = async (talk: Talk, side: Side, line: Line): Promise<void> => {
+    const convo = side.convo!;
+    const other = otherOf(talk, side);
+    await page.run('persona_listen', { convo, to: who(other) }).catch((error: unknown) => console.warn('[vr-lobby] a persona does not know whether the other is speaking', error));
+    const agent = acp().agentOf(convo);
+    const instance = acp().instanceOf(convo);
+    if (talk.over || !agent || !instance) return;
+    await page.run('room_caption', { text: line.text, agent, convo }).catch((error: unknown) => console.warn('[vr-lobby] a line is not shown', error));
+    chat.add({ from: 'agent', text: line.text, agent, convo });
+    options.spoke(convo, line.text);
+    options.aloud(line.text, agent, convo);
+    talk.saidAtMs = now();
+    write(talk, line);
+    if (line.end) talk.over = true;
+    const told: Told = { from: { id: instance.id, instance: convo, name: agent.name }, text: line.text, conversation: talk.id, ...(line.end ? { end: true as const } : {}) };
+    const delivered = other.friend ? friendTalk()?.tell(other.friend, told) === true : give(talk, other, line);
+    if (!delivered || line.end) {
+      talk.over = false;
+      finish(talk);
+    }
+  };
+
+  // --- Waiting for the answer.
+
+  const answerOf = (talk: Talk, side: Side, why: 'line' | 'over' | 'player' | 'silent' | 'late'): Answer => {
+    const conversation = talk.id;
+    const other = otherOf(talk, side).name;
+    const line = side.unread;
+    if (line) {
+      side.unread = null;
+      side.asked = false;
+      if (otherOf(talk, side).friend && side.convo !== undefined) {
+        turnBy.set(side.convo, 'friend');
+        options.heardFriend?.(side.convo);
+      }
+      if (talk.over) talks.delete(talk.id);
+      const said = { conversation, from: line.from, text: line.text };
+      return talk.over
+        ? { ...said, ended: true, next: `That was the last line of this conversation: ${SILENT_END}` }
+        : { ...said, next: `Your turn: answer with conversation_say; with end: true it is the last line.${ending()}` };
+    }
+    if (why === 'over' || talk.over) return { conversation, ended: true, next: `The conversation is over: ${SILENT_END}` };
+    if (why === 'player') return { conversation, player_spoke: true, next: 'A player has something for you: end your turn now and write nothing, it is your next request. The answer comes after that.' };
+    if (why === 'silent' || now() - talk.saidAtMs >= NO_ANSWER_MS) return { conversation, answer: null, next: `${other} has not answered. If it still does, you get a turn with it: ${SILENT_END}` };
+    return { conversation, waiting: true, next: `${other} has not answered yet: call conversation_say again with only the conversation, to go on waiting.` };
+  };
+
+  const waitFor = (talk: Talk, side: Side, untilMs: number, signal?: AbortSignal): Promise<Answer> => {
+    if (side.unread || talk.over) return Promise.resolve(answerOf(talk, side, 'line'));
+    return new Promise((resolve) => {
+      const settle = (why: 'line' | 'over' | 'player' | 'silent' | 'late' | 'gone'): void => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', gone);
+        side.waiting = null;
+        // Nobody reads the answer of a call that was given up: what comes is kept for the next one.
+        resolve(why === 'gone' ? { conversation: talk.id, waiting: true, next: '' } : answerOf(talk, side, why));
+      };
+      const gone = (): void => settle('gone');
+      const timer = setTimeout(() => settle('late'), Math.max(0, untilMs - Date.now()));
+      side.waiting?.('silent');
+      side.waiting = settle;
+      if (signal?.aborted) gone();
+      else signal?.addEventListener('abort', gone, { once: true });
+    });
+  };
+
+  const say = async (convo: string, id: string, text: string | undefined, end: boolean, signal?: AbortSignal, untilMs = Date.now() + CALL_MS): Promise<Answer> => {
+    const talk = talks.get(id);
+    const side = talk && sideOf(talk, convo);
+    if (!talk || !side) {
+      const over = stored.get(id)?.convos.includes(convo) === true;
+      throw new WorldError('not_found', over ? 'that conversation is over; conversation_start begins another' : `you are in no conversation "${id}"; conversation_start begins one`);
+    }
+    talked.add(convo);
+    // What the other said meanwhile comes first: an answer to it may be another than this.
+    if (text === undefined || side.unread || talk.over) return waitFor(talk, side, untilMs, signal);
+    const other = otherOf(talk, side);
+    if (talk.last === side && now() - talk.saidAtMs < NO_ANSWER_MS) {
+      throw new WorldError('invalid', `it is ${other.name}'s turn: call conversation_say with only the conversation, to wait for the answer`);
+    }
+    const why = unavailable(other);
+    if (why !== null) {
+      finish(talk);
+      throw new WorldError('unavailable', `${other.name} does not hear you: ${why}. The conversation is over`);
+    }
+    if (exhausted()) {
+      finish(talk);
+      throw new WorldError('limit', `you personas have said ${MAX_UNATTENDED} things to each other without a word from a player, which is the most. Stop here; you can go on once a player speaks to one of you`);
+    }
+    counted();
+    talk.last = side;
+    talk.saidAtMs = now();
+    side.asked = false;
+    other.asked = false;
+    const agent = acp().agentOf(convo);
+    const line: Line = { from: agent?.name ?? 'A persona', text, end };
+    talk.saying = talk.saying.then(() => sayAloud(talk, side, line));
+    const said = talk.saying;
+    if (!end) return waitFor(talk, side, untilMs, signal);
+    await Promise.race([said, new Promise((done) => setTimeout(done, Math.max(0, untilMs - Date.now())))]);
+    return { conversation: id, ended: true, next: `You said the last line: ${SILENT_END}` };
   };
 
   return {
-    turn(convo: string, player?: PlayerSide): void {
+    begin(convo: string, player?: PlayerSide): void {
+      talked.delete(convo);
       if (player) turnBy.set(convo, player);
       else turnBy.delete(convo);
     },
+
+    /** Its turn is over: what was said to it and it did not wait for is its next request. */
+    end(convo: string): void {
+      talked.delete(convo);
+      turnBy.delete(convo);
+      for (const talk of [...talks.values()]) {
+        const side = sideOf(talk, convo);
+        if (!side) continue;
+        if (side.unread) queueMicrotask(() => ask(talk, side));
+        // It was asked, and its turn ended without an answer.
+        else if (side.asked && !talk.over) {
+          side.asked = false;
+          // The other may say something more.
+          talk.last = null;
+          otherOf(talk, side).waiting?.('silent');
+        }
+      }
+    },
+
+    /**
+     * Whether it talked with another persona in its turn. What it then still writes is most often about that ("I told
+     * Carl and wait for his answer"), whatever it is told: it stays in its panel and is not read aloud.
+     */
+    talkedIn: (convo: string): boolean => talked.has(convo),
 
     /** A player spoke to an agent: the personas may go on. */
     attended(): void {
       unattended = 0;
     },
 
+    /** Something else is there for it: it does not wait for an answer any longer. */
+    interrupt(convo: string): void {
+      for (const talk of talks.values()) sideOf(talk, convo)?.waiting?.('player');
+    },
+
+    /** A player stopped it: it is in no conversation any more. */
+    stopped(convo: string): void {
+      for (const talk of [...talks.values()]) if (sideOf(talk, convo)) finish(talk);
+    },
+
     /** Whom the persona of `convo` can talk to. */
     names: (convo: string): string[] => others(convo).map((l) => l.name),
 
-    async say(convo: string, to: string, text: string, quiet: boolean): Promise<Said> {
+    /** With `text`, it is said at once and the answer waited for. */
+    async start(convo: string, to: string, { text, walk, signal }: { text?: string; walk?: boolean; signal?: AbortSignal } = {}): Promise<Answer | { conversation: string; with: string; next: string }> {
+      const untilMs = Date.now() + CALL_MS;
       const listener = listenerOf(convo, to);
       const why = unavailable(listener);
       if (why !== null) throw new WorldError('unavailable', `${listener.name} does not hear you now: ${why}`);
-      if (exhausted()) {
-        throw new WorldError('limit', `you personas have said ${MAX_UNATTENDED} things to each other without a word from a player, which is the most. Stop here; you can go on once a player speaks to one of you`);
-      }
-      const agent = acp().agentOf(convo);
-      const instance = acp().instanceOf(convo);
-      if (!agent || !instance) throw new WorldError('unavailable', 'you are not in the room');
-      counted();
-      const player = turnBy.get(convo);
-      const told: Told = { from: { id: instance.id, instance: convo, name: agent.name }, text, ...(quiet ? { quiet } : {}) };
-      if (!quiet) {
+      const me = acp().agentOf(convo);
+      if (!me || !acp().instanceOf(convo)) throw new WorldError('unavailable', 'you are not in the room');
+      talked.add(convo);
+      // The two are in one already: that goes on.
+      const open = [...talks.values()].find((t) => {
+        const side = sideOf(t, convo);
+        return side && !t.over && (listener.friend ? otherOf(t, side).friend?.id === listener.friend.id : otherOf(t, side).convo === listener.convo);
+      });
+      const talk = open ?? begin(stored.newId(), { name: me.name, convo }, listener, true);
+      if (!open) write(talk);
+      if (walk) {
         // They are heard from where they stand if the way there fails.
-        await page
-          .run('persona_visit', { convo, to: listener.friend ? { friend: listener.friend.name } : { convo: listener.convo } })
-          .catch((error: unknown) => console.warn('[vr-lobby] a persona did not get to the one it talks to', error));
-        await page.run('room_caption', { text, agent, convo });
+        await page.run('persona_visit', { convo, to: who(otherOf(talk, sideOf(talk, convo)!)) }).catch((error: unknown) => console.warn('[vr-lobby] a persona did not get to the one it talks to', error));
       }
-      chat.add({ from: 'agent', text: quiet ? `(only to ${listener.name}) ${text}` : text, agent, convo });
-      if (!quiet) {
-        options.spoke(convo, text);
-        options.aloud(text, agent, convo);
-      }
-      const delivered = listener.friend ? friendTalk()?.tell(listener.friend, told) : hear(listener.convo!, agent.name, agent.name, told, player);
-      if (!delivered) throw new WorldError('unavailable', `${listener.name} did not get it: it left the room, was paused, or has too much waiting`);
-      return {
-        said_to: listener.name,
-        next: `If ${listener.name} answers, you are given a turn with it: end yours now, and write nothing, as your written answer goes to the players.${left() <= ENDING ? ` Bring this to an end: ${Math.max(0, left())} more can be said before a player has to speak.` : ''}`,
-      };
+      if (text !== undefined) return say(convo, talk.id, text, false, signal, untilMs);
+      return { conversation: talk.id, with: listener.name, next: 'Say the first line with conversation_say.' };
     },
+
+    say,
 
     /** One of the friend's personas said it to one that runs here. */
     arrived(to: { id: string; instance?: string }, told: Told): void {
+      const { from, text, conversation, end } = told;
       const mine = here().filter((i) => i.id === to.id);
       const listener = mine.find((i) => i.convo === to.instance) ?? mine[0];
       if (!listener || exhausted()) return;
+      const name = ofFriend(from.name);
+      const withIt = (t: Talk): boolean => {
+        const side = sideOf(t, listener.convo);
+        return side !== undefined && otherOf(t, side).friend?.id === from.id;
+      };
+      const known = conversation === undefined ? undefined : talks.get(conversation);
+      // One that was stopped here is over, whatever their page still sends of it.
+      if (!known && conversation !== undefined && stored.get(conversation)?.ended) return;
+      const talk =
+        (known && withIt(known) ? known : undefined) ??
+        (conversation === undefined ? [...talks.values()].find((t) => !t.over && withIt(t)) : undefined) ??
+        begin(known || conversation === undefined ? stored.newId() : conversation, { name, friend: from }, { name: listener.name, convo: listener.convo }, conversation === undefined);
       counted();
-      const { from } = told;
-      const label = ofFriend(from.name);
-      met.delete(label);
-      met.set(label, from);
-      if (!told.quiet) void page.run('persona_face', { convo: listener.convo, to: { friend: from.name } }).catch(() => undefined);
-      hear(listener.convo, from.name, label, told, 'friend');
+      const side = sideOf(talk, listener.convo)!;
+      const other = otherOf(talk, side);
+      // The answer goes to the very one that spoke.
+      other.friend = from;
+      talk.last = other;
+      talk.saidAtMs = now();
+      const line: Line = { from: name, text, end: end === true };
+      void page.run('persona_face', { convo: listener.convo, to: { friend: from.name } }).catch(() => undefined);
+      write(talk, line);
+      if (end) talk.over = true;
+      if (!give(talk, side, line) || end) {
+        talk.over = false;
+        finish(talk);
+      }
     },
   };
 }

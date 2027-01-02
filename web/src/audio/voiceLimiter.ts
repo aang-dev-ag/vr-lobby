@@ -7,6 +7,8 @@
  * It has no memory: under the knee a voice passes as it is, above it the peaks are bent over and end below full
  * scale (a voice at full scale loses about a decibel at its peaks). Nothing pumps and nothing is delayed. Players' voices and screen sound do not pass through it.
  */
+import { zoneOutput } from './zoneBus.ts';
+
 export const VOICE_LIMIT = {
   /** Up to this much of full scale a voice is left as it is. */
   knee: 0.7,
@@ -47,7 +49,7 @@ export function voiceBus(ctx: BaseAudioContext): AudioNode {
   // The shaper knows only what lies within full scale: the sound goes in smaller, and the curve gives it back.
   bus = ctx.createGain();
   bus.gain.value = 1 / VOICE_LIMIT.headroom;
-  bus.connect(shaper).connect(ctx.destination);
+  bus.connect(shaper).connect(zoneOutput(ctx, 'agents'));
   buses.set(ctx, bus);
   return bus;
 }

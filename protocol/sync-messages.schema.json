@@ -37,6 +37,14 @@
         "again": {
           "type": "boolean",
           "const": true
+        },
+        "audio_zones": {
+          "type": "boolean",
+          "const": true
+        },
+        "audio_zones_mic": {
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [

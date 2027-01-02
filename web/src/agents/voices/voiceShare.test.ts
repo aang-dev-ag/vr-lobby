@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WORLD_MAX_MESSAGE_BYTES, WORLD_VOICE_MAX_BYTES, WORLD_VOICE_PART_BYTES, type WorldVoiceMessage } from '../../world/types.ts';
-import { VOICE_HEARS_REPEAT_MS, VOICE_PART_TIMEOUT_MS, VoiceShare } from './voiceShare.ts';
+import { VOICE_HEARS_REPEAT_MS, VOICE_PART_TIMEOUT_MS, VOICE_QUEUE_BYTES, VOICE_SEND_WAITING, VoiceShare } from './voiceShare.ts';
 
 /** Two pages, each with a player who may or may not listen. What one sends, the other gets, as JSON. */
 function pair(hears: [boolean, boolean] = [true, true]) {
@@ -96,6 +96,24 @@ describe("a puppet's voice, for both players", () => {
     expect(heard[1]).toHaveLength(1);
   });
 
+  it('hands over no more while much waits to leave, so that other words are not held up', () => {
+    let queued = 0;
+    const sent: WorldVoiceMessage[] = [];
+    const mine = new VoiceShare({ send: (m) => sent.push(m), hears: () => true, play: () => undefined, hushed: () => undefined, queued: () => queued });
+    mine.peerJoined();
+    mine.handleMessage({ type: 'world_voice_hears', on: true });
+    mine.share('p1', sound(5 * WORLD_VOICE_PART_BYTES));
+    const parts = () => sent.filter((m) => m.type === 'world_voice').length;
+    mine.update();
+    expect(parts()).toBe(2);
+    queued = VOICE_QUEUE_BYTES + 1;
+    mine.update();
+    expect(parts()).toBe(2);
+    queued = 0;
+    mine.update();
+    expect(parts()).toBe(4);
+  });
+
   it('plays nothing of a voice with a piece missing, out of order, or that stopped coming', () => {
     const { a, b, heard, frames, losing } = pair();
     a.peerJoined();
@@ -181,10 +199,10 @@ describe("a puppet's voice, for both players", () => {
     const { a, b, heard, sent, frames } = pair();
     a.peerJoined();
     b.peerJoined();
-    for (let i = 0; i < 7; i++) a.share(`p${i}`, sound(100 + i));
-    frames(10);
-    // The first, and the last three: those in between gave way.
-    expect(heard[1].map((h) => h.actor)).toEqual(['p0', 'p4', 'p5', 'p6']);
+    for (let i = 0; i < VOICE_SEND_WAITING + 4; i++) a.share(`p${i}`, sound(100 + i));
+    frames(40);
+    // The first, and the last that may wait: those in between gave way.
+    expect(heard[1].map((h) => h.actor)).toEqual(['p0', ...Array.from({ length: VOICE_SEND_WAITING }, (_, i) => `p${i + 4}`)]);
     a.share('p1', sound(4 * WORLD_VOICE_PART_BYTES));
     frames(1);
     a.peerClosed();

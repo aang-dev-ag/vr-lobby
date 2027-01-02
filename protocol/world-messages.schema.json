@@ -86,6 +86,15 @@
         },
         {
           "$ref": "#/$defs/WorldMsgVoice"
+        },
+        {
+          "$ref": "#/$defs/WorldMsgVoiceReady"
+        },
+        {
+          "$ref": "#/$defs/WorldMsgVoiceEcho"
+        },
+        {
+          "$ref": "#/$defs/WorldMsgVoiceStart"
         }
       ]
     },
@@ -114,6 +123,14 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 512
+        },
+        "audio_zones": {
+          "type": "boolean",
+          "const": true
+        },
+        "audio_zones_mic": {
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [
@@ -320,6 +337,9 @@
         },
         "sound": {
           "$ref": "#/$defs/WorldSound"
+        },
+        "audio_zone": {
+          "$ref": "#/$defs/WorldAudioZone"
         }
       },
       "required": [
@@ -596,6 +616,67 @@
       ],
       "additionalProperties": false
     },
+    "WorldAudioZone": {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "type": "string",
+          "enum": [
+            "normal",
+            "muffled",
+            "reverb",
+            "cathedral",
+            "underwater",
+            "echo",
+            "radio",
+            "bright"
+          ]
+        },
+        "gain": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "priority": {
+          "type": "integer",
+          "minimum": -1000,
+          "maximum": 1000
+        },
+        "targets": {
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "all",
+              "voice",
+              "agents",
+              "screens",
+              "world"
+            ]
+          }
+        },
+        "fade_s": {
+          "type": "number",
+          "minimum": 0.02,
+          "maximum": 5
+        },
+        "lowpass_hz": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 20000
+        },
+        "wet": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "mute_mic": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
     "WorldMsgUpdate": {
       "type": "object",
       "properties": {
@@ -715,6 +796,16 @@
           "anyOf": [
             {
               "$ref": "#/$defs/WorldSound"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "audio_zone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorldAudioZone"
             },
             {
               "type": "null"
@@ -1196,6 +1287,10 @@
         },
         "on": {
           "type": "boolean"
+        },
+        "cues": {
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [
@@ -1323,6 +1418,10 @@
           "type": "number",
           "minimum": 0,
           "maximum": 2
+        },
+        "cued": {
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [
@@ -1332,6 +1431,87 @@
         "part",
         "parts",
         "data"
+      ]
+    },
+    "WorldMsgVoiceReady": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "world_voice_ready"
+        },
+        "actor": {
+          "$ref": "#/$defs/WorldId"
+        },
+        "say": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      },
+      "required": [
+        "type",
+        "actor",
+        "say"
+      ]
+    },
+    "WorldMsgVoiceEcho": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "world_voice_echo"
+        },
+        "at": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000000
+        },
+        "back": {
+          "type": "boolean",
+          "const": true
+        },
+        "here": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000000
+        }
+      },
+      "required": [
+        "type",
+        "at"
+      ]
+    },
+    "WorldMsgVoiceStart": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "world_voice_start"
+        },
+        "actor": {
+          "$ref": "#/$defs/WorldId"
+        },
+        "say": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "from": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 600
+        },
+        "at": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000000
+        }
+      },
+      "required": [
+        "type",
+        "actor",
+        "say"
       ]
     }
   }

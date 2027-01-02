@@ -25,7 +25,7 @@ const entities = wholeWithin(0, WORLD_MAX_ENTITIES_HELD);
 // --- The world itself.
 
 export const WORLD_SCHEMAS = {
-  WorldMsgHello: z.object({ type: z.literal('world_hello'), v: z.literal(WORLD_VERSION, `must be ${WORLD_VERSION}`), peer_id: side, engines, entities }),
+  WorldMsgHello: z.object({ type: z.literal('world_hello'), v: z.literal(WORLD_VERSION, `must be ${WORLD_VERSION}`), peer_id: side, engines, entities, audio_zones: maybe(onlyTrue), audio_zones_mic: maybe(onlyTrue) }),
   /** After the hellos, from the side whose world stays: replace yours with the `entities` spawns that follow. */
   WorldMsgJoin: z.object({ type: z.literal('world_join'), rev, physics: physicsConfig, entities }),
   /** A player cleared the world: remove every entity spawned before this. Physics stay. */
@@ -131,7 +131,12 @@ const actorMessages = {
 /** What is said about puppets' voices. `actor` is a puppet of the sender's, or with `yours` the receiver's. */
 const voiceMessages = {
   /** Whether the sender's player listens to puppets' voices; until it says `on`, send it none. */
-  WorldMsgVoiceHears: z.object({ type: z.literal('world_voice_hears'), on: flag }),
+  WorldMsgVoiceHears: z.object({
+    type: z.literal('world_voice_hears'),
+    on: flag,
+    /** It keeps a voice marked `cued` until the sender's `world_voice_start`, so that both players hear it together. */
+    cues: maybe(onlyTrue),
+  }),
   /**
    * The sender's player is speaking, or no longer: both pages hold their agents' voices meanwhile. Said again while
    * it lasts (voiceShare.ts).
@@ -160,8 +165,16 @@ const voiceMessages = {
       data: matching(/^[A-Za-z0-9+/]+={0,2}$/, 'base64').check(z.maxLength(WORLD_VOICE_PART_CHARS, `must be at most ${WORLD_VOICE_PART_CHARS} characters`)),
       /** How loud that agent set its own voice. */
       volume: maybe(within(0, MAX_VOLUME)),
+      /** Play it at its `world_voice_start`, not when it is here. Only to a side that said `cues`. */
+      cued: maybe(onlyTrue),
     })
     .check(oneOfParts),
+  /** The receiver's voice `say`, which is `cued`, is here and can begin (or never will): the one who sent it need not wait. */
+  WorldMsgVoiceReady: z.object({ type: z.literal('world_voice_ready'), actor: worldId, say: wholeWithin(0, 0xffffffff) }),
+  /** How long a word takes to get there: it comes back at once as it is, with `back`. `at` means something to who asked alone; `here` is the other side's clock, in ms. */
+  WorldMsgVoiceEcho: z.object({ type: z.literal('world_voice_echo'), at: within(0, 1e12), back: maybe(onlyTrue), here: maybe(within(0, 1e12)) }),
+  /** The sender's voice `say` begins now, or goes on after it was held, `from` so many seconds into it. `at`: when, by the receiver's clock (`here` of its echo). */
+  WorldMsgVoiceStart: z.object({ type: z.literal('world_voice_start'), actor: worldId, say: wholeWithin(0, 0xffffffff), from: maybe(within(0, 600)), at: maybe(within(0, 1e12)) }),
 };
 
 export const BESIDE_SCHEMAS = {

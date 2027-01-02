@@ -3,18 +3,21 @@
  * limit as `world.wake` (6 wakes per minute per conversation), checks whether the target conversation
  * is open and unpaused before calling `deliver`, and records delivery/drop counters.
  */
+import type { WakeEvent } from '../../minimalBridge/contracts.ts';
 import type { PlayerSide } from '../../ui/guest.ts';
 
 export const MAX_PROACTIVE_WAKES_PER_MIN = 6;
 export const WAKE_WINDOW_MS = 60_000;
 export const MAX_DROPPED_LOG = 50;
 
-export type WakeSource = 'schedule' | 'timer' | 'external' | 'photo';
+export type WakeSource = 'schedule' | 'timer' | 'external' | 'photo' | 'hook';
 
 export interface ProactiveWake {
   source: WakeSource;
   name: string;
   text: string;
+  event?: WakeEvent;
+  detail?: string;
   overdueMs?: number;
   /** Who started the timer that fired; none for what neither player did (ui/guest.ts). */
   player?: PlayerSide;
@@ -95,6 +98,8 @@ export function createProactiveWakeHub(options: ProactiveWakeHubOptions): Proact
         source: wake.source,
         name: wake.name,
         text,
+        ...(wake.event !== undefined ? { event: wake.event } : {}),
+        ...(wake.detail !== undefined ? { detail: wake.detail } : {}),
         ...(wake.overdueMs !== undefined ? { overdueMs: wake.overdueMs } : {}),
         ...(wake.player !== undefined ? { player: wake.player } : {}),
       };

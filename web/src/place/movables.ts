@@ -13,6 +13,7 @@ import type { WorldEntity, WorldStore } from '../world/types.ts';
 import type { WorldRuntime } from '../world/worldRuntime.ts';
 import type { WorldView } from '../world/worldView.ts';
 import type { PlacementBook } from './placements.ts';
+import { audioZoneOptions, type ZoneBypass } from './zoneOptions.ts';
 
 const UP = new THREE.Vector3(0, 1, 0);
 /**
@@ -73,6 +74,8 @@ export interface WorldMovableDeps {
   book: PlacementBook;
   /** A player took it: whatever else held it on this side (a puppet) no longer does. */
   onGrab?: (id: string) => void;
+  /** Local toggle to bypass audio zone effects on this page. */
+  zoneBypass?: ZoneBypass;
 }
 
 /** A sound or a bare label has no shape to be hit. */
@@ -177,7 +180,11 @@ export function worldMovable(id: string, deps: WorldMovableDeps): Movable {
       held = null;
       if (runtime.isHeld(id)) runtime.release(id, [0, 0, 0], [0, 0, 0]);
     },
-    options: () => (store.get(id)?.sound ? soundLevels.options(key) : []),
+    options: () => {
+      const entity = store.get(id);
+      if (!entity) return [];
+      return [...(entity.sound ? soundLevels.options(key) : []), ...audioZoneOptions(store, entity, deps.zoneBypass)];
+    },
   };
 }
 
@@ -355,7 +362,13 @@ export function groupMovable(tag: string, members: readonly WorldEntity[], deps:
       for (const { id } of held?.parts ?? []) if (store.get(id) && runtime.isHeld(id)) runtime.release(id, [0, 0, 0], [0, 0, 0]);
       held = null;
     },
-    options: () => (members.some(({ id }) => store.get(id)?.sound) ? soundLevels.options(key) : []),
+    options: () => {
+      const out: ThingOption[] = [];
+      if (members.some(({ id }) => store.get(id)?.sound)) out.push(...soundLevels.options(key));
+      const zoneEntity = members.map(({ id }) => store.get(id)).find((e): e is WorldEntity => e?.audio_zone !== undefined);
+      if (zoneEntity) out.push(...audioZoneOptions(store, zoneEntity, deps.zoneBypass));
+      return out;
+    },
   };
 }
 

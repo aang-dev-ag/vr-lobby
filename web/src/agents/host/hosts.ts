@@ -5,7 +5,7 @@
  */
 import type { AgentInfo, AgentRef, ChatMessage } from '../agentChat.ts';
 import { HOSTED_AGENT_ID } from '../agentChat.ts';
-import type { AgentLinkOptions, PageOps, PlayerRequest, IdeasSource } from '../agentLink.ts';
+import type { AgentLinkOptions, PageBoot, PageOps, PlayerRequest, IdeasSource } from '../agentLink.ts';
 import type { OpCaller } from '../body/agentBodies.ts';
 import { createSettingsTools, isSettingsTool } from '../../persona/host/assistant/settingsTools.ts';
 import type { AgentSettings } from '../../settings/agentAccess.ts';
@@ -32,6 +32,7 @@ import type { FiredWake } from './mcp/wakes.ts';
 import type { PlayerMessage, Wake } from './mcp/sessions.ts';
 import { pictureOwner } from './mcp/tools.ts';
 import { createPersonaTalk } from './personaTalk.ts';
+import { openTalkStore } from './talkStore.ts';
 import { createPersonaTools } from './mcp/toolsPersonas.ts';
 import { createPhotoShare } from './photoShare.ts';
 import { moverOf, type Mover, type MoveTarget } from './moveGate.ts';
@@ -118,12 +119,33 @@ const CONVO_KEY = /^c\d{1,9}$/;
 /** The words alone: "Ready!" says what "ready." said. */
 const wordsOf = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
+/** So much of an answer's words said already, and it is the same again. */
+const REPEATS = 0.6;
+
+/** Whether an answer says only what its agent said for itself in the turn, in the same words or nearly. */
+function repeats(answer: string, lines: readonly string[]): boolean {
+  const words = new Set(wordsOf(answer).split(' '));
+  const before = new Set(lines.flatMap((line) => line.split(' ')));
+  // A number that was not said is news, however alike the rest is.
+  if ([...words].some((word) => /\p{N}/u.test(word) && !before.has(word))) return false;
+  return [...words].filter((word) => before.has(word)).length >= words.size * REPEATS;
+}
+
 const warn = (what: string) => (error: unknown): void => console.warn(`[vr-lobby] ${what}`, error);
 
 const VOICES_MUTED = 'Not heard: persona voices are muted. Turn on Hear personas speak on the wrist menu.';
 
+const randomBootId = (): string => `boot-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
+function refreshDetail(boot: PageBoot, prevBuild?: string): string {
+  const action = boot.kind === 'live_update' ? 'The page applied a live update' : 'The page reloaded';
+  if (prevBuild && boot.build && prevBuild !== boot.build) return `${action} (build ${prevBuild} -> ${boot.build}).`;
+  return boot.build ? `${action} (build ${boot.build}).` : `${action}.`;
+}
+
 export async function createHosts(options: HostsOptions): Promise<Hosts> {
   const { page, ops, primary, storage, prefs } = options;
+  const pageBoot: PageBoot = page.pageBoot ?? { id: randomBootId(), kind: 'reload' };
   const dsp = options.onLinkDsp ?? createSpeechDsp();
   const federated = createFederatedTransport(options.federation);
   /** What the agent of a conversation said for itself in its turn, as `wordsOf` has it. */
@@ -133,6 +155,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
   let personas: MinimalPersonaHost | null = null;
   let acp: MinimalAcpHost | null = null;
   let wakeHub: ProactiveWakeHub | null = null;
+  let stoodOnBoot: Set<string> | null = null;
   let front: string | null = null;
   let command: RunCommand = () => null;
   const recorder = createDebugRecorder();
@@ -144,6 +167,16 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       text: wake.text,
       ...(overdueMs !== undefined ? { overdueMs } : {}),
     });
+  };
+
+  const deliverPageRefreshHooks = (convo: string): void => {
+    if (!acp?.sessions?.open.some((o) => o.key === convo)) return;
+    const fired = mcp.wakes.fireEvent('page_refresh', convo);
+    if (fired.length === 0) return;
+    const prevBuild = fired.map((w) => w.build).find((b) => b !== undefined && b !== pageBoot.build) ?? fired.find((w) => w.build !== undefined)?.build;
+    const name = fired.length > 1 ? `${fired.length}-page_refresh-hooks` : fired[0]!.name;
+    const text = fired.length > 1 ? fired.map((w) => `${w.name}: ${w.text}`).join('\n') : fired[0]!.text;
+    wakeHub?.fire(convo, { source: 'hook', event: 'page_refresh', name, text, detail: refreshDetail(pageBoot, prevBuild) });
   };
 
   const t3 = createHttpMcpClient(federated);
@@ -215,6 +248,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
 
   const mcp = await createRoomMcp({
     storage,
+    wakeBoot: { id: pageBoot.id, ...(pageBoot.build !== undefined ? { build: pageBoot.build } : {}) },
     friendBehaviors: page.friendBehaviors,
     gamesFolder: page.gamesFolder,
     page: ops,
@@ -261,10 +295,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     },
     sharePhoto: (from, to, photo) => photos.send(from, to, photo),
     spoke: (convo, text) => {
-      const lines = [...(said.get(convo) ?? []), wordsOf(text)];
-      said.set(convo, lines);
-      // The first is the quick reaction it is asked for; after a second, its answer is not said again.
-      if (lines.length > 1) speech.stopSpeaking();
+      said.set(convo, [...(said.get(convo) ?? []), wordsOf(text)]);
     },
     onAgents: (agents) => {
       recorder.agents(agents);
@@ -278,13 +309,22 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
   // All of it is read late: the agent host and the wakes are made below.
   const photos = createPhotoShare({ acp: () => hosted, pictures: () => mcp.pictures, wakes: () => activeWakeHub, page: ops });
 
+  const talks = await openTalkStore(storage, warn('a conversation between personas could not be kept'));
   const talk = createPersonaTalk({
     acp: () => hosted,
     chat,
     page: ops,
+    talks,
     aloud,
+    heardFriend: (convo) => {
+      personas?.setTurnBy(convo, 'friend');
+      photos.turn(convo, 'friend');
+    },
     spoke: (convo, text) => void said.set(convo, [...(said.get(convo) ?? []), wordsOf(text)]),
   });
+
+  // Those of before are found in the personas' menus again.
+  for (const past of talks.list()) void ops.run('talk_show', { ...past, turn: null, past: true }).catch(() => undefined);
 
   const hostedRef = (convo: string): AgentRef => acp?.agentOf(convo) ?? { id: HOSTED_AGENT_ID, name: 'Persona' };
 
@@ -311,6 +351,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       if (stored) notes.push(`The player sent a picture of what they saw: it is "${stored.id}"; call picture_get to see it.`);
     }
     if (handed) notes.push(handedOverNote(handed.from));
+    if (key !== undefined) talk.interrupt(key);
     const delivered = acp?.prompt(request.text, { notes, ...(request.player ? { player: request.player } : {}), ...(key !== undefined ? { convo: key } : {}), ...(wake ? { rules: wake.rules } : {}) });
     if (!delivered) {
       chat.amend(line, (m: ChatMessage) => ({ ...m, undelivered: true }));
@@ -344,10 +385,12 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     callbacks: {
       onSay: (text, agent, about) => {
         if (!about?.reply) return page.onSay(text, agent, about);
-        // It spoke for itself: its answer needs no notice of its own.
+        // The players hear what personas say to each other, and not what one tells about it.
+        if (talk.talkedIn(about.convo)) return;
         const lines = said.get(about.convo) ?? [];
-        // Nor where it only repeats itself, or has already greeted.
-        if (lines.length > (greeting.has(about.convo) ? 0 : 1) || lines.includes(wordsOf(text))) return;
+        // It has greeted already, or only repeats itself. What is new is said, however much it said before: it stands
+        // in the conversation, and a line there that nobody hears looks like a voice that failed.
+        if (lines.length > 0 && (greeting.has(about.convo) || repeats(text, lines))) return;
         page.onSay(text, agent, about);
         if (agent) aloud(text, agent, about.convo);
       },
@@ -357,6 +400,9 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
         options.onHostedChange();
       },
       onProviders: (providers) => {
+        if (stoodOnBoot === null && providers.providers.length > 0 && acp) {
+          stoodOnBoot = new Set(acp.putAway().filter((p) => p.live === true).map((p) => p.instance));
+        }
         if (providers.active !== null) chat.switchBucket(providers.active);
         page.onProviders?.(providers);
         personas?.refresh();
@@ -369,6 +415,9 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
         if (sessions && sessions.open.length > 0) {
           mcp.wakes.start(deliverScheduledWake);
           threads.start();
+          if (options.plainConversation) {
+            for (const o of sessions.open) if (o.state !== 'starting' && o.state !== 'error') deliverPageRefreshHooks(o.key);
+          }
         } else {
           mcp.wakes.stop();
           threads.stop();
@@ -390,14 +439,14 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       if (phase === 'begin') {
         personas?.setTurnBy(convo, player);
         photos.turn(convo, player);
-        talk.turn(convo, player);
+        talk.begin(convo, player);
         said.delete(convo);
         agentUi.beginTurn(convo);
       } else {
         greeting.delete(convo);
         personas?.setTurnBy(convo);
         photos.turn(convo);
-        talk.turn(convo);
+        talk.end(convo);
         agentUi.endTurn(convo);
       }
     },
@@ -424,6 +473,8 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       const wakeNote = wakeContextNote({
         kind: wake.source,
         name: wake.name,
+        ...(wake.event !== undefined ? { event: wake.event } : {}),
+        ...(wake.detail !== undefined ? { detail: wake.detail } : {}),
         ...(wake.overdueMs !== undefined ? { overdueMs: wake.overdueMs } : {}),
       });
       const { player } = wake;
@@ -433,6 +484,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
         ...(wake.source === 'timer' ? { panel: true as const } : {}),
         ...(wake.source === 'external' ? { event: 'T3 Code' } : {}),
         ...(wake.source === 'photo' ? { event: 'Photo' } : {}),
+        ...(wake.source === 'hook' ? { event: wake.event === 'page_refresh' ? 'Page refresh' : 'Hook' } : {}),
         agent: hostedRef(convo),
         convo,
       });
@@ -564,6 +616,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
         greeting: (convo) => greeting.add(convo),
         heard: (convo, text, from) => {
           talk.attended();
+          talk.interrupt(convo);
           return chat.add({ from: 'player', text: from === undefined ? text : `${from}: ${text}`, agent: hostedRef(convo), convo });
         },
         lost: (line) => chat.amend(line, (m) => ({ ...m, undelivered: true })),
@@ -574,6 +627,9 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
             { acp: hosted, mcp, threads, watching: () => (prefs().thread_watches ?? []).map((w) => w.convo), agentUi, wakeHub },
             convo,
           ),
+        onReady: (convo) => {
+          if (stoodOnBoot?.delete(convo)) deliverPageRefreshHooks(convo);
+        },
       }),
       modesOf: (offer) => {
         const source = hosted.providers.providers.find((p) => offerId(p.id) === offer)?.id;
@@ -649,6 +705,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     request: takeRequest,
     interrupt(key) {
       voices.hush(key, hosted.busy(key));
+      talk.stopped(key);
       if (hosted.instanceOf(key)) hosted.cancelConvo(key);
     },
     mayMove(caller, target) {

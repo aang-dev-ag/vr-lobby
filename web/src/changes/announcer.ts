@@ -8,6 +8,7 @@
 import clipUrl from './announcement.mp3';
 import type { Change } from './log.ts';
 import { roomPlays } from '../ui/roomPlaying.ts';
+import { zoneOutput } from '../audio/zoneBus.ts';
 
 export const ANNOUNCED_KEY = 'vr-lobby.changeAnnounced';
 
@@ -119,7 +120,7 @@ export class Announcer {
     if (ctx?.state !== 'running') return null;
     if (this.out?.context !== ctx) {
       this.out = ctx.createGain();
-      this.out.connect(ctx.destination);
+      this.out.connect(zoneOutput(ctx, 'world'));
     }
     this.out.gain.value = level;
     return { ctx, out: this.out };

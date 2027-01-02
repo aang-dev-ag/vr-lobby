@@ -4,6 +4,9 @@ import { createRoomVoices, type RoomVoicesOptions } from './roomVoices.ts';
 import { roomPlaying } from '../../ui/roomPlaying.ts';
 import type { PuppetVoice, WorldVoiceMessage } from '../../world/types.ts';
 import { TALK_HOLD_MAX_MS, TURN_LINGER_MS, TALK_RELEASE_MS, VOICE_FADE } from './voiceFloor.ts';
+import { toBase64 } from '../../shared/bytes.ts';
+import { wrapWav } from '../../speech/sounds.ts';
+import { CUE_WAIT_MS } from './voiceCue.ts';
 import { PAUSE_GONE_MS, PAUSE_REPEAT_MS, PAUSE_TIMEOUT_MS } from './voicePause.ts';
 import { SPEAKING_REPEAT_MS, SPEAKING_TIMEOUT_MS } from './voiceShare.ts';
 
@@ -117,8 +120,143 @@ describe('the voices of the room', () => {
       }
       deliver();
     };
-    return { mine, theirs, deliver, frame };
+    /** The sound gets there, and both begin it. */
+    const bothHear = () =>
+      vi.waitFor(() => {
+        frame();
+        expect([mine.voices.agentVoice.speaking, theirs.voices.agentVoice.speaking]).toEqual([['a1'], ['their:p1']]);
+      });
+    return { mine, theirs, deliver, frame, bothHear };
   };
+
+  describe('a voice that both players hear', () => {
+    it('begins on neither page before the friend has it, and then on both', async () => {
+      const { mine, theirs, frame, bothHear } = twoRooms();
+      frame();
+      await mine.voices.speakOp({ audio_b64: 'UklGRg==' });
+      mine.voices.update();
+      expect(mine.voices.agentVoice.speaking).toEqual([]);
+      await bothHear();
+      expect([mine.sources.length, theirs.sources.length]).toEqual([1, 1]);
+      mine.voices.dispose();
+      theirs.voices.dispose();
+    });
+
+    it('begins for the friend whatever their page’s own turns are', async () => {
+      const { mine, theirs, frame } = twoRooms();
+      frame();
+      await theirs.voices.speakOp({ audio_b64: 'UklGRg==' });
+      expect(theirs.voices.agentVoice.speaking).toEqual(['a1']);
+      await mine.voices.speakOp({ audio_b64: 'UklGRg==' });
+      await vi.waitFor(() => {
+        frame();
+        expect(theirs.voices.agentVoice.speaking).toEqual(['a1', 'their:p1']);
+      });
+      mine.voices.dispose();
+      theirs.voices.dispose();
+    });
+
+    it('is put off here by as long as the word to begin takes to get there', async () => {
+      const starts: number[] = [];
+      const { voices, context, sent, state } = room();
+      const make = context.createBufferSource;
+      context.createBufferSource = () => {
+        const source = make();
+        source.start = (when = 0) => starts.push(when) > 0;
+        return source;
+      };
+      context.currentTime = 10;
+      voices.share.peerJoined();
+      expect(sent).toContainEqual({ type: 'world_voice_echo', at: 0 });
+      state.time = 80;
+      voices.share.handleMessage({ type: 'world_voice_echo', at: 0, back: true });
+      voices.share.handleMessage({ type: 'world_voice_hears', on: true, cues: true });
+      await voices.speakOp({ audio_b64: 'UklGRg==' });
+      voices.update();
+      const voice = sent.find((m) => m.type === 'world_voice');
+      voices.share.handleMessage({ type: 'world_voice_ready', actor: 'p1', say: voice?.type === 'world_voice' ? voice.say : -1 });
+      expect(starts).toEqual([10.04]);
+      voices.dispose();
+    });
+
+    it('is begun by the friend’s page at the moment it is given, and at once when that is over', async () => {
+      const { voices, context, state } = room();
+      const starts: number[] = [];
+      const make = context.createBufferSource;
+      context.createBufferSource = () => {
+        const source = make();
+        source.start = (when = 0) => starts.push(when) > 0;
+        return source;
+      };
+      context.currentTime = 10;
+      voices.share.peerJoined();
+      for (const [say, at] of [[1, 1100], [2, 900]]) {
+        state.time = 1000;
+        voices.share.handleMessage({ type: 'world_voice', actor: `q${say}`, say, part: 0, parts: 1, data: 'UklGRg==', cued: true });
+        await vi.waitFor(() => expect(voices.agentVoice.answering).toContain(`their:q${say}`));
+        voices.share.handleMessage({ type: 'world_voice_start', actor: `q${say}`, say, at });
+      }
+      expect(starts).toEqual([10.1, 0]);
+      voices.dispose();
+    });
+
+    it('is not waited for where the friend’s page is from before, has voices muted, or never has it', async () => {
+      for (const hears of [{ on: true }, { on: false, cues: true }]) {
+        const { voices } = room();
+        voices.share.peerJoined();
+        voices.share.handleMessage({ type: 'world_voice_hears', ...hears });
+        await voices.speakOp({ audio_b64: 'UklGRg==' });
+        expect(voices.agentVoice.speaking).toEqual(['a1']);
+        voices.dispose();
+      }
+      const { voices, state, sent } = room();
+      voices.share.peerJoined();
+      voices.share.handleMessage({ type: 'world_voice_hears', on: true, cues: true });
+      await voices.speakOp({ audio_b64: 'UklGRg==' });
+      voices.update();
+      expect(voices.agentVoice.speaking).toEqual([]);
+      state.time += CUE_WAIT_MS;
+      voices.update();
+      expect(voices.agentVoice.speaking).toEqual(['a1']);
+      // Should it come to them after all, they are told that it has begun.
+      expect(sent.filter((m) => m.type === 'world_voice_start')).toHaveLength(1);
+      voices.dispose();
+    });
+
+    it('is heard by the friend too when its own player mutes voices before it began', async () => {
+      const { mine, theirs, frame } = twoRooms();
+      frame();
+      await mine.voices.speakOp({ audio_b64: 'UklGRg==' });
+      mine.voices.set(false);
+      await vi.waitFor(() => {
+        frame();
+        expect(theirs.voices.agentVoice.speaking).toEqual(['their:p1']);
+      });
+      expect(mine.sources).toHaveLength(0);
+      mine.voices.dispose();
+      theirs.voices.dispose();
+    });
+
+    it('reaches the friend also when it is longer than one voice may be', async () => {
+      const { mine, theirs, frame } = twoRooms();
+      frame();
+      // Thirty seconds at 48 kHz.
+      const long = wrapWav(48_000, 2, 1, new Uint8Array(30 * 96_000));
+      const said = await mine.voices.speakOp({ audio_b64: toBase64(long) });
+      expect(said).toMatchObject({ shared: true, seconds: 4 });
+      for (let i = 0; i < 400 && theirs.sources.length === 0; i++) {
+        frame(16);
+        await Promise.resolve();
+      }
+      await vi.waitFor(() => {
+        frame(16);
+        expect(theirs.voices.agentVoice.speaking).toEqual(['their:p1']);
+      });
+      expect(mine.voices.agentVoice.speaking).toEqual(['a1']);
+      mine.voices.dispose();
+      theirs.voices.dispose();
+    });
+  });
 
   it('lowers the agent’s voice while its player holds the talk control or is heard, and never stops it', async () => {
     const { voices, sources, state, fadeOf } = room();
@@ -192,11 +330,9 @@ describe('the voices of the room', () => {
   });
 
   it('lowers it on the friend’s page for the same talk, from the voice that arrives there', async () => {
-    const { mine, theirs, deliver } = twoRooms();
+    const { mine, theirs, deliver, bothHear } = twoRooms();
     await mine.voices.speakOp({ audio_b64: 'UklGRg==' });
-    mine.voices.update();
-    deliver();
-    await vi.waitFor(() => expect(theirs.voices.agentVoice.speaking).toEqual(['their:p1']));
+    await bothHear();
     /** This side's player talks: their page hears the microphone, the friend's the voice that arrives. */
     const talk = (on: boolean, ms: number) => {
       mine.state.time += ms;
@@ -261,11 +397,10 @@ describe('the voices of the room', () => {
 
   describe('the pause button', () => {
     it('is over a puppet while its agent gives an answer, on both pages, and not otherwise', async () => {
-      const { mine, theirs, frame } = twoRooms();
+      const { mine, theirs, frame, bothHear } = twoRooms();
       expect(mine.voices.pauseButton('p1', true)).toBeNull();
       await mine.voices.speakOp({ audio_b64: 'UklGRg==' });
-      frame();
-      await vi.waitFor(() => expect(theirs.voices.agentVoice.speaking).toEqual(['their:p1']));
+      await bothHear();
       frame();
       expect(mine.voices.pauseButton('p1', true)).toBe('pause');
       expect(theirs.voices.pauseButton('p1', false)).toBe('pause');
@@ -279,10 +414,9 @@ describe('the voices of the room', () => {
     });
 
     it.each(['its own player', 'the friend'])('holds the voice on both pages when %s presses it, and lets it go on from where it was', async (who) => {
-      const { mine, theirs, frame } = twoRooms();
+      const { mine, theirs, frame, bothHear } = twoRooms();
       await mine.voices.speakOp({ audio_b64: 'UklGRg==' });
-      frame();
-      await vi.waitFor(() => expect(theirs.voices.agentVoice.speaking).toEqual(['their:p1']));
+      await bothHear();
       mine.context.currentTime = 0.7;
       theirs.context.currentTime = 0.5;
       const press = () => (who === 'the friend' ? theirs.voices.pressPause('p1', false) : mine.voices.pressPause('p1', true));
@@ -300,11 +434,10 @@ describe('the voices of the room', () => {
       expect([mine.voices.pauseButton('p1', true), theirs.voices.pauseButton('p1', false)]).toEqual(['resume', 'resume']);
 
       press();
-      frame();
-      expect([mine.voices.agentVoice.speaking, theirs.voices.agentVoice.speaking]).toEqual([['a1'], ['their:p1']]);
-      // Each from where its own sound had got to.
-      expect(mine.sources[1].offset).toBeCloseTo(0.7);
-      expect(theirs.sources[1].offset).toBeCloseTo(0.5);
+      await bothHear();
+      // Both from where the page it belongs to had got to; it began 20 ms after it was told to.
+      expect(mine.sources[1].offset).toBeCloseTo(0.68);
+      expect(theirs.sources[1].offset).toBeCloseTo(0.68);
       expect([mine.voices.pauseButton('p1', true), theirs.voices.pauseButton('p1', false)]).toEqual(['pause', 'pause']);
       mine.voices.dispose();
       theirs.voices.dispose();
@@ -605,9 +738,9 @@ describe('whether a puppet is speaking, for scripts and agents', () => {
       expect(frame()).toBe('queued');
       await mine.voices.speakOp({ audio_b64: 'UklGRg==' });
       done(true);
-      expect(frame(16)).toBe('speaking');
+      await vi.waitFor(() => expect(frame(16)).toBe('speaking'));
       // The sound itself has arrived, where they listen.
-      if (hears === '1') await vi.waitFor(() => expect(theirs.sources).toHaveLength(1));
+      expect(theirs.sources).toHaveLength(hears === '1' ? 1 : 0);
       mine.voices.pressPause('p1', true);
       expect(frame(16)).toBe('paused');
       mine.voices.pressPause('p1', true);

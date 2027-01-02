@@ -11,7 +11,7 @@ import type { EntityPatch, EntitySpec, PhysicsConfig, WorldBody, WorldEntity, Wo
 
 export * from './wire/limits.ts';
 // What is in the world and what is said about it: each has one schema in wire/, which its type comes from.
-export type { BodyType, EntityPatch, EntitySpec, PhysicsConfig, ShapeKind, WorldBody, WorldEntity, WorldEvent, WorldLabel, WorldMaterial, WorldModel, WorldShape, WorldSound } from './wire/entity.ts';
+export type { BodyType, EntityPatch, EntitySpec, PhysicsConfig, ShapeKind, WorldAudioZone, WorldBody, WorldEntity, WorldEvent, WorldLabel, WorldMaterial, WorldModel, WorldShape, WorldSound } from './wire/entity.ts';
 export type {
   WorldActor, WorldActorMessage, WorldAssetMessage, WorldBehaviorsMessage, WorldMessage, WorldRoomMessage, WorldScriptMessage, WorldTalkMessage,
   WorldVoiceMessage,

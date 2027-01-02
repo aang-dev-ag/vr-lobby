@@ -3,17 +3,7 @@
  * "Download helper" buttons, and the wrist menu's "Update helper". The connection itself is
  * `desktopAgent.ts`; whether one is wanted at all is the page's to say.
  */
-import {
-  HELPER_INSTALLER_FILE,
-  installerDownloadName,
-  installerVersion,
-  launchHelper,
-  personaliseInstaller,
-  probeHelper,
-  waitForHelper,
-  type DesktopAgentClient,
-} from './desktopAgent.ts';
-import { HELPER_VERSION } from './helperMessages.ts';
+import { launchHelper, probeHelper, waitForHelper, type DesktopAgentClient } from './desktopAgent.ts';
 
 /** How long a helper may take to answer, and to come back after it replaced itself. */
 const FIND_TIMEOUT_MS = 15_000;
@@ -95,27 +85,11 @@ export function createHelperUpkeep(deps: HelperUpkeepDeps): HelperUpkeep {
     timer = setTimeout(onTimeout, ms);
   };
 
-  /**
-   * Downloads the newest helper setup. Running it installs the helper, or replaces an older one.
-   * A copy older than this page expects (a cache just after a release) is refused, not offered.
-   */
+  /** Downloads the newest helper setup (helperInstaller.ts, loaded when it is asked for). */
   const download = async (): Promise<boolean> => {
     try {
-      const res = await fetch(`./${HELPER_INSTALLER_FILE}?t=${Date.now()}`, { cache: 'no-store' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const template = await res.text();
-      const version = installerVersion(template);
-      if (version < HELPER_VERSION) {
-        throw new Error(`version ${HELPER_VERSION} is still being published, try again in a few minutes`);
-      }
-      const fileName = installerDownloadName(version);
-      const file = personaliseInstaller(template, window.location.origin, window.location.href);
-      const url = URL.createObjectURL(new Blob([file], { type: 'application/octet-stream' }));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fileName;
-      a.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      const { downloadInstaller } = await import('./helperInstaller.ts');
+      const fileName = await downloadInstaller();
       deps.optIn();
       deps.line(
         agent.shelfOutdated

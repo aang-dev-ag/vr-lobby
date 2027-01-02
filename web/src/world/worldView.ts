@@ -226,7 +226,7 @@ export class WorldView {
     direction.toArray(this.direction);
     let best = Infinity;
     for (const { entity, object, aimRadius } of this.items.values()) {
-      if (!entity.shape || (entity.body?.sensor && !entity.grabbable)) continue;
+      if (!entity.shape || ((entity.body?.sensor || entity.audio_zone) && !entity.grabbable)) continue;
       // Most are nowhere near the ray: leave those out by the sphere round them.
       const x = object.position.x - origin.x;
       const y = object.position.y - origin.y;

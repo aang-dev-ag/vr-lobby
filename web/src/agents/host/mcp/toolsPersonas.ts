@@ -1,4 +1,4 @@
-/** The tool a persona talks to another with (personaTalk.ts). Every persona has it; an agent that connected by itself has not. */
+/** The tools personas talk to each other with (personaTalk.ts). Every persona has them; an agent that connected by itself has not. */
 import { WorldError } from '../../../world/types.ts';
 import type { McpSession, McpToolDefinition, McpToolProvider, McpToolResult } from '../../../minimalBridge/contracts.ts';
 import type { PersonaTalk } from '../personaTalk.ts';
@@ -7,41 +7,45 @@ import { flag, object, text } from './schema.ts';
 import { containsLink } from './text.ts';
 import { validate } from './validate.ts';
 
-/** What is only written may be longer: it is not listened to. */
-export const MAX_QUIET_CHARS = 2000;
+const spoken = (description?: string) => ({ ...text(description), maxLength: MAX_SAY_CHARS });
 
 export const PERSONA_TOOLS: McpToolDefinition[] = [
   {
-    name: 'persona_say',
-    description: 'Talks to another persona: you walk up to it and say text aloud; it gets a turn to answer. Without arguments: who is there. quiet: true only writes it: for long details.',
-    inputSchema: object({ to: text('Its name'), text: { ...text(), maxLength: MAX_QUIET_CHARS }, quiet: flag() }),
+    name: 'conversation_start',
+    description: 'Begins a talk with another persona; gives its id. No arguments: who is there. walk: go to it first. text: first line.',
+    inputSchema: object({ with: text(), walk: flag(), text: spoken() }),
+  },
+  {
+    name: 'conversation_say',
+    description: 'Says text aloud on your turn and waits for the answer. {waiting: true}: call again, no text. end: last line.',
+    inputSchema: object({ conversation: text(), text: spoken(), end: flag() }, ['conversation']),
   },
 ];
 
 export const personaToolNames = (): string[] => PERSONA_TOOLS.map((t) => t.name);
 
-export function createPersonaTools(talk: Pick<PersonaTalk, 'say' | 'names'>, instanceOf: (session: McpSession) => { convo: string } | null): McpToolProvider {
+export function createPersonaTools(talk: Pick<PersonaTalk, 'start' | 'say' | 'names'>, instanceOf: (session: McpSession) => { convo: string } | null): McpToolProvider {
   const json = (value: unknown): McpToolResult => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
+  const str = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
 
-  const carryOut = async (convo: string, args: Record<string, unknown>): Promise<McpToolResult> => {
-    const wrong = validate(PERSONA_TOOLS[0]!.inputSchema, args);
+  const carryOut = async (convo: string, name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<unknown> => {
+    const wrong = validate(PERSONA_TOOLS.find((t) => t.name === name)!.inputSchema, args);
     if (wrong.length > 0) throw new WorldError('invalid', wrong.join('; '));
-    if (args['to'] === undefined && args['text'] === undefined) return json({ personas: talk.names(convo) });
-    const [to, said] = [args['to'], args['text']].map((v) => (typeof v === 'string' ? v.trim() : ''));
-    if (!to || !said) throw new WorldError('invalid', 'give both to and text');
-    const quiet = args['quiet'] === true;
-    if (!quiet && said.length > MAX_SAY_CHARS) throw new WorldError('invalid', `say at most ${MAX_SAY_CHARS} characters aloud; quiet: true takes ${MAX_QUIET_CHARS}`);
-    if (!quiet && containsLink(said)) throw new WorldError('invalid', 'no links or URLs aloud; send them with quiet: true');
-    return json(await talk.say(convo, to, said, quiet));
+    const line = str(args['text']);
+    if (line !== undefined && containsLink(line)) throw new WorldError('invalid', 'no links or URLs: this is said aloud');
+    if (name === 'conversation_start' && Object.keys(args).length === 0) return { personas: talk.names(convo) };
+    if (name === 'conversation_start') return talk.start(convo, str(args['with']) ?? '', { ...(line === undefined ? {} : { text: line }), walk: args['walk'] === true, signal });
+    if (line === undefined && args['end'] === true) throw new WorldError('invalid', 'end: true goes with text, your last line');
+    return talk.say(convo, str(args['conversation']) ?? '', line, args['end'] === true, signal);
   };
 
   return {
     tools: (session) => (instanceOf(session) ? PERSONA_TOOLS : []),
-    async call(session, _name, args) {
+    async call(session, name, args, signal) {
       const instance = instanceOf(session);
       if (!instance) return { content: [{ type: 'text', text: 'only a persona in the room can talk to another' }], isError: true };
       try {
-        return await carryOut(instance.convo, args);
+        return json(await carryOut(instance.convo, name, args, signal));
       } catch (error) {
         const code = (error as { code?: unknown }).code;
         const message = error instanceof Error ? error.message : String(error);

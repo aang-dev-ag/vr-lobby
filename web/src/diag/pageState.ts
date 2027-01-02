@@ -6,6 +6,7 @@ import { Vector3 } from 'three';
 import type { HostedAgentPanel } from '../agentUi/hostedAgentPanel.ts';
 import type { Connection } from '../app/connection.ts';
 import type { PlayerVoice } from '../audio/playerVoice.ts';
+import type { AudioZones } from '../audio/audioZones.ts';
 import type { PlayerAvatars } from '../app/playerAvatars.ts';
 import type { DeferredChangeBoard } from '../changes/deferredBoard.ts';
 import type { Games } from '../games/games.ts';
@@ -62,6 +63,7 @@ export interface PageParts {
   talk: ReturnType<typeof createTalkControl>;
   updater: { apply(): Promise<boolean> };
   voice: PlayerVoice;
+  audioZones?: AudioZones;
   voicePicker: ReturnType<typeof createVoiceTools>;
   world: BuiltWorld;
 }
@@ -95,6 +97,7 @@ export function exposePageState(parts: PageParts): void {
     talk,
     updater,
     voice,
+    audioZones,
     voicePicker,
     world,
   } = parts;
@@ -146,8 +149,8 @@ export function exposePageState(parts: PageParts): void {
       link: { state: agents.link.state, agents: agents.link.agents, list: agents.link.agentList, target: agents.target, pick: agents.pick, nextPick: personasPage.cycle },
       chat: { messages: agents.link.chat, panel: agentWindows.windows.visible },
       /** Agents with a body, and the means to give the conversation that is talked to one, for automated tests. */
-      actors: { shown: roomPuppets.puppets.shown(), spawn: (spec: PuppetSpec) => roomPuppets.puppets.spawn(spec).id, bodies: Object.fromEntries(roomPuppets.bodies.entries()), without: roomPuppets.bodies.without, eyeContact: roomPuppets.eyeContact.with, windows: agentWindows.diag(), menu: room.arranger.menuFor, call: () => agentWindows.callBody(agents.frontKey()) },
-      voice: { speaking: roomPuppets.voices.agentVoice.speaking, context: voice.engine.audioContext?.state ?? null, on: roomPuppets.voices.on, friendListens: roomPuppets.voices.share.friendListens, picker: { open: voicePicker.picker.open, choices: voicePicker.picker.choices, model: voicePicker.picker.model(), actions: voicePicker.picker.actions, bridge: agents.link.voices.state } },
+      actors: { shown: roomPuppets.puppets.shown(), spawn: (spec: PuppetSpec) => roomPuppets.puppets.spawn(spec).id, bodies: Object.fromEntries(roomPuppets.bodies.entries()), without: roomPuppets.bodies.without, keeper: roomPuppets.bodies, eyeContact: roomPuppets.eyeContact.with, windows: agentWindows.diag(), menu: room.arranger.menuFor, call: () => agentWindows.callBody(agents.frontKey()) },
+      voice: { speaking: roomPuppets.voices.agentVoice.speaking, context: voice.engine.audioContext?.state ?? null, on: roomPuppets.voices.on, friendListens: roomPuppets.voices.share.friendListens, speak: roomPuppets.voices.speakOp, pause: (puppet: string, own: boolean) => roomPuppets.voices.pressPause(puppet, own), picker: { open: voicePicker.picker.open, choices: voicePicker.picker.choices, model: voicePicker.picker.model(), actions: voicePicker.picker.actions, bridge: agents.link.voices.state } },
       hosted: { agent: agents.link.hostedAgent, change: agents.link.agentChange, panel: hosted.panel.visible, unread: hosted.news.unread },
       video: { sources: agents.link.video.sources.map((s) => s.id), wanted: agents.link.video.wanted, shown: localScreens.all.some((s) => s.forwarded) },
       ids: Array.from(world.store.entities(), (e) => e.id),
@@ -165,6 +168,7 @@ export function exposePageState(parts: PageParts): void {
       talk: { ...talk.snapshot(), choice: roomPuppets.talkChoice() },
       screenshots: { ...pictures.shots },
       rules: { sets: ruleSets.host.list(), friend: ruleSets.host.friendSets(), copies: ruleSets.host.copies() },
+      audioZones: audioZones?.state() ?? null,
     },
     /** The world itself, for reading and driving it from automated tests. */
     worldStore: world.store,

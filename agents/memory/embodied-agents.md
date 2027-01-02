@@ -162,7 +162,8 @@ the code unless it says otherwise.
   button of a window in VR, pointing at a body while talking, a hosted agent with several conversations. Two players
   and a live update were run on 2026-12-28 by a script removed since (`check-agent-puppets.mjs`: two headless pages, IWER, stand-in
   bridges): a body per agent on both pages, facing, the friend's agent, the list, leaving and returning, and the same
-  against the build before. Facing has **not** been tried in a headset: the cone (25°), the range (4 m) and the places
+  against the build before. Facing has **not** been tried in a headset: the cone (25°), the range (7 m; until 2027-01-02 it was 4 m,
+  which left the friend's seat out of reach of every new body) and the places
   beside the player are reasoned from the room's size, not felt.
 - In a picture that is not from a puppet's eyes, names and speech plates are turned to the camera by calling
   `puppetView.update` from `faceLabels`; a new kind of plate has to be turned there too.
@@ -218,14 +219,27 @@ Unit tests only so far: not heard with a real voice engine, and not tried betwee
   (`puppet_remove`, Put away on its window) was remembered only by that page; it is kept by `home` now
   (`bodyPlaces.ts`, `setAway`). Taking a persona's body away does not put the persona away: its conversation stays
   open, and Put away in Personas is what ends it.
+- **Both players hear a line, together** (the owner, 2027-01-01: never out of step, never for one alone unless one has
+  voices muted). The page whose agent speaks waits for the friend's page to have the sound, then begins both
+  (`voiceCue.ts`, `world_voice_ready`/`world_voice_start`/`world_voice_echo`, optional messages without a new protocol
+  number). Sound over 2 MiB, about 22 s at 48 kHz, was once silently kept from the friend: it is cut in pauses now
+  (`speech/cutWav.ts`). An answer after several `chat_say` lines is spoken unless it repeats them (`repeats` in
+  `hosts.ts`). The word to begin names a moment by the friend's clock (`WordTime`), and no voice piece is handed over
+  while 64 KB wait on the `world` channel: on a slow line that word otherwise waited behind the next voice, and the
+  friend heard the line over a second late (seen 2027-01-02, two pages over 1 MB/s). Measured in two headless pages on one machine (`scripts/check-voices-together.mjs`): within 60 ms, with
+  frames of 140 ms. Not on two computers, in a headset, or with a real voice server.
 
 ## Personas that talk to each other (2027-01-02)
 
-`persona_say` (docs/PERSONAS.md §7). Traps: a persona's message bypasses the wake hub (its 6 a minute would cut a
-conversation off) and has a limit of its own, `MAX_UNATTENDED`. The listener gets the words when the speaker begins to
-speak, so its thinking overlaps the speech; the next speaker waits for silence in `persona_visit`, which is what keeps
-them from getting ahead of their voices. It therefore relies on `roomVoices.voiceOf`. A page that draws nothing moves
-nobody, so the walk is waited for 13 s at most. `visit.ts` is loaded on demand: the entry chunk is near its 200 KiB.
+`conversation_start` and `conversation_say` (docs/PERSONAS.md §7). Why the call waits for the answer: with one turn per
+line (the first version, `persona_say`), agents wrote "I told Carl and wait for him" after every line, whatever their
+instructions and own notes said, and the page read it aloud. Traps: many agent programs give up on a tool after 60 s, so
+a call ends after `CALL_MS` and is made again. A line bypasses the wake hub (its 6 a minute would cut a conversation
+off) and has a limit of its own, `MAX_UNATTENDED`. The listener gets the words when the speaker begins to speak, so its
+thinking overlaps the speech; the next speaker waits for silence in `persona_listen`, which relies on
+`roomVoices.voiceOf`. The page on which a conversation began shows its panel to both; the other page only has it in its
+menus. A page that draws nothing moves nobody, so the walk is waited for 13 s at most. `visit.ts` and the panels are
+loaded on demand: the entry chunk is near its 200 KiB.
 
 ## Which way a new one faces (2027-01-02)
 

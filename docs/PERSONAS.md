@@ -174,16 +174,31 @@ ones; the code has more.
 
 ## 7. In the room
 
-**Personas talk to each other** with `persona_say`, which every persona has, without a pick and unasked. The one that
-speaks walks up to the other, the two turn to face each other, it waits until the other has finished speaking, and then
-says it aloud like any answer; the other gets it as its next turn, with a note that says which persona it is from, and
-answers the same way. `quiet: true` only writes it. Without arguments the tool names who is there; the other player's
-are called "Scout (Sam's)" and are reached through their page. What one asks of another counts as the doing of the player
-whose turn it began in, so the friend's words keep the friend's permissions. After 30 such messages without a word of
-a player's the personas have to stop, so that two of them do not go on for ever at their owner's cost; a player
-speaking to any agent, or ten quiet minutes, starts the count anew. A program that connected by itself does not have
-the tool. The parts are in [personaTalk.ts](../web/src/agents/host/personaTalk.ts), the walk in
-[visit.ts](../web/src/world/puppets/visit.ts), and the words that tell personas how to talk in `TALKING`
+**Personas talk to each other** in conversations, with two tools that every persona has, without a pick and unasked.
+`conversation_start` begins one with another persona and gives its id; `walk: true` takes the persona up to the other
+first, and without arguments it names who is there. `conversation_say` says a line aloud and **waits in the same call
+for the answer**. So a whole conversation is one turn of each, and there is no moment after each line in which an agent
+would tell the players what it just did.
+
+- The two take turns. A line is read aloud when the one before it has been heard, and then given to the other; who
+  speaks out of turn is told to wait. `end: true` marks the last line.
+- A call takes 50 s at most, since many programs give up on a tool after a minute, and is then made again without
+  `text`. An answer that nobody waits for is that persona's next request. A player who speaks to one that waits gets it
+  at once. One that a player stops is out of the conversation, which is over then.
+- What a persona writes at the end of a turn in which it talked with another stays in its own panel and is not read
+  aloud. To tell a player what it found out it uses `chat_say`.
+- Each conversation is kept in the browser under its id (the latest 30) and has **a panel of its own**, which scrolls
+  and which both players see. Closed, it stays hidden; **Talks with personas** in the menu of either persona's gizmo
+  shows it again.
+- The other player's personas are called "Scout (Sam's)" and are reached through their page, which keeps the
+  conversation under the same id. Their page from before conversations sends and takes the lines alone.
+- What one says counts as the doing of the player whose turn it began in, so the friend's words keep the friend's
+  permissions. After 30 lines without a word of a player's the personas have to stop, so that two of them do not go on
+  for ever at their owner's cost; a player speaking to any agent, or ten quiet minutes, starts the count anew.
+
+A program that connected by itself does not have the tools. The parts:
+[personaTalk.ts](../web/src/agents/host/personaTalk.ts), the walk in [visit.ts](../web/src/world/puppets/visit.ts), the
+panels in [agents/talks/](../web/src/agents/talks/door.ts), and the words that tell personas how to talk in `TALKING`
 ([instructions.ts](../web/src/agents/host/mcp/instructions.ts)). Tried in two joined headless pages with scripted
 agents (2027-01-02); not with real agents, a real voice or a headset.
 

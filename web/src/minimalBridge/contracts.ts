@@ -119,15 +119,36 @@ export interface StoredMemory {
   history?: Array<{ from: 'player' | 'agent'; text: string }>;
 }
 
-/** A scheduled wake-up for one hosted conversation, keyed by `${convo}:${name}` in the `wakes` store. */
+/** A conversation between two personas (agents/host/personaTalk.ts), keyed by its id in the `talks` store. */
+export interface StoredTalk {
+  id: string;
+  /** The names of the two, as they are called on this page. */
+  between: [string, string];
+  /** The keys of those of the two that ran on this page. */
+  convos: string[];
+  started_ms: number;
+  lines: Array<{ from: string; text: string; at_ms: number }>;
+  ended?: true;
+}
+
+/** An event that can trigger a persistent wake hook. */
+export type WakeEvent = 'page_refresh';
+
+/** A scheduled wake-up or event hook for one hosted conversation, keyed by `${convo}:${name}` in the `wakes` store. */
 export interface StoredWake {
   id: string;
   convo: string;
   name: string;
   reason: string;
   text: string;
-  due_ms: number;
+  due_ms?: number;
   every_s?: number;
+  on?: WakeEvent;
+  repeat?: boolean;
+  /** Page boot id where this event hook was registered or last fired. */
+  boot?: string;
+  /** Build id where this event hook was registered or last fired. */
+  build?: string;
   created_ms: number;
 }
 
@@ -174,6 +195,7 @@ export interface MinimalStores {
   games: StoredGameFolder;
   memories: StoredMemory;
   wakes: StoredWake;
+  talks: StoredTalk;
   pictures: StoredPicture;
   approvals: StoredApproval;
   sessions: StoredSession;

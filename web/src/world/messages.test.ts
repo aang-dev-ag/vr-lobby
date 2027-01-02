@@ -47,6 +47,8 @@ describe('validateEntitySpec', () => {
     { model: { asset: HASH } },
     { model: { asset: HASH, scale: 0.0001, offset: [30, -30, 0] }, shape: sphere },
     { sound: { asset: HASH, volume: 0, loop: true, autoplay: false, ref_distance: 20 }, material: { texture: HASH } },
+    { shape: sphere, audio_zone: { profile: 'muffled', gain: 0, priority: 10, targets: ['voice', 'agents'], fade_s: 0.2, lowpass_hz: 500, wet: 0.3, mute_mic: true } },
+    { shape: sphere, audio_zone: { profile: 'normal', mute_mic: false } },
     { label: { text: '🎯'.repeat(200), size: 2, color: '#ffffff' }, grabbable: false, tags: ['goal', 'team-1'] },
   ])('accepts %j', (spec) => {
     expect(() => validateEntitySpec(spec)).not.toThrow();
@@ -89,6 +91,16 @@ describe('validateEntitySpec', () => {
     ['a long label', { label: { text: 'x'.repeat(201) } }, 'entity.label.text'],
     ['too many tags', { tags: new Array(9).fill('t') }, 'entity.tags'],
     ['a bad tag', { tags: ['ok', 'Not OK'] }, 'entity.tags[1]'],
+    ['an audio zone without a shape', { audio_zone: { profile: 'muffled' } }, 'shape'],
+    ['an invalid audio zone profile', { shape: sphere, audio_zone: { profile: 'space' } }, 'audio_zone.profile'],
+    ['an audio zone gain above 2', { shape: sphere, audio_zone: { gain: 2.5 } }, 'audio_zone.gain'],
+    ['an audio zone priority out of range', { shape: sphere, audio_zone: { priority: 1001 } }, 'audio_zone.priority'],
+    ['an audio zone target out of range', { shape: sphere, audio_zone: { targets: ['music'] } }, 'audio_zone.targets'],
+    ['an audio zone fade_s too small', { shape: sphere, audio_zone: { fade_s: 0.01 } }, 'audio_zone.fade_s'],
+    ['an audio zone lowpass_hz too low', { shape: sphere, audio_zone: { lowpass_hz: 50 } }, 'audio_zone.lowpass_hz'],
+    ['an audio zone wet above 1', { shape: sphere, audio_zone: { wet: 1.2 } }, 'audio_zone.wet'],
+    ['a non-boolean audio zone mute_mic', { shape: sphere, audio_zone: { mute_mic: 'yes' } }, 'audio_zone.mute_mic'],
+    ['an unknown audio zone field', { shape: sphere, audio_zone: { pitch: 2 } }, 'pitch'],
     ['null for a component', { label: null }, 'entity.label'],
   ])('rejects %s', (_what, spec, mention) => {
     expect(rejection(validateEntitySpec, spec)).toContain(mention);

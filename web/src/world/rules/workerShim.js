@@ -198,6 +198,11 @@
       for (const e of entities.values()) if (tag === undefined || e.tags?.includes(tag)) all.push(copy(e));
       return all;
     },
+    audioZones() {
+      const all = [];
+      for (const e of entities.values()) if (e.audio_zone) all.push(copy(e));
+      return all;
+    },
     players() {
       if (!players?.live) {
         players = { live: true, value: players?.value ?? null };

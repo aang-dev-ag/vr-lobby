@@ -25,7 +25,7 @@ agent or its own rules; everything else arrives as a message.
 
 | `type` | Fields | Meaning |
 |---|---|---|
-| `world_hello` | `v` (`1`), `peer_id`, `engines` (≤ 32 names), `entities` (count) | First message on the channel, from both sides, once (§4) |
+| `world_hello` | `v` (`1`), `peer_id`, `engines` (≤ 32 names), `entities` (count), optionally `audio_zones` (`true`), `audio_zones_mic` (`true`) | First message on the channel, from both sides, once (§4). `audio_zones` says this side accepts `audio_zone` on entities and patches; `audio_zones_mic` says it also accepts `audio_zone.mute_mic` |
 | `world_join` | `rev`, `physics`, `entities` (count) | From the side whose world stays: its physics, and how many `world_spawn`s follow (§4) |
 | `world_spawn` | `rev`, `entity` | Add an entity |
 | `world_update` | `rev`, `id`, `nid`, `patch` | Change an entity. Each key replaces that component whole; `null` removes it; an absent key leaves it alone |
@@ -46,10 +46,13 @@ agent or its own rules; everything else arrives as a message.
 | `world_room` | `room` (a room's id: `lobby`, or 1–40 of `a-z`, `0-9`, `_`, `-`), optionally `name` (at most 80 characters) and `go` (`leave` or `arrive`) | Which room the world shows (§8, Rooms). Optional; a side that never sends it knows of no rooms |
 | `world_actor` | `id`, `name` (1–80 characters), `pos`, `rot`, `state` (`idle`, `working`, `asking` or `looking`), optionally `agent` (`true`), `busy` (`true`), `color` (`#rrggbb`) and `hands` (two positions) | The sender has this puppet in the room, or it changed: whole each time (§8). Optional; changes nothing in the world |
 | `world_actor_gone` | `id` | The sender no longer has it. Optional |
-| `world_voice_hears` | `on` (`true` or `false`) | Whether the sender's player listens to puppets' voices (§8). Optional |
-| `world_voice` | `actor`, `say` (`0..4294967295`), `part` (`0..parts-1`), `parts` (`1..234`), `data` (base64, at most 12000 characters), optionally `volume` (`0..2`) | One part of the sound of what the sender's puppet `actor` just said (§8). Optional |
+| `world_voice_hears` | `on` (`true` or `false`), optionally `cues` (only `true`) | Whether the sender's player listens to puppets' voices (§8). Optional |
+| `world_voice` | `actor`, `say` (`0..4294967295`), `part` (`0..parts-1`), `parts` (`1..234`), `data` (base64, at most 12000 characters), optionally `volume` (`0..2`), `cued` (only `true`) | One part of the sound of what the sender's puppet `actor` just said (§8). Optional |
 | `world_hush` | `actor`, `yours` (only `true`, or absent) | A puppet was slapped: the sender's `actor`, or with `yours` the receiver's (§8). Optional |
 | `world_speaking` | `on` (`true` or `false`) | The sender's player is speaking, or no longer: no agent begins an answer meanwhile (§8). Optional |
+| `world_voice_ready` | `actor`, `say` (`0..4294967295`) | The receiver's voice `say` is here and can begin, or cannot be played (§8). Optional |
+| `world_voice_echo` | `at` (`0..1e12`), optionally `back` (only `true`), `here` (`0..1e12`) | How long a word takes: without `back`, the receiver sends it back at once with it, and its own clock in ms as `here` (§8). Optional |
+| `world_voice_start` | `actor`, `say` (`0..4294967295`), optionally `from` (seconds, `0..600`), `at` (`0..1e12`) | The sender's voice `say` begins, `from` so far into it, at `at` by the receiver's clock or else now (§8). Optional |
 | `world_voice_pause` | `actor`, `on` (`true` or `false`), `yours` (only `true`, or absent) | A player holds what a puppet says, or lets it go on: the sender's `actor`, or with `yours` the receiver's (§8). Optional |
 | `world_voice_state` | `actor`, `voice` (`silent`, `queued`, `speaking` or `paused`) | What the voice of the sender's puppet is doing, for the receiver's scripts and agents (§8). Optional |
 
@@ -116,6 +119,7 @@ One of each, as sent:
 | `tags` | list | ≤ 8, same pattern as `id`. A tag `g-<name>` puts the entity into that set: the page gives the set one gizmo, which moves all of it, and its entities none. To a page that does not know this it is a tag like any other |
 | `model` | object | Drawn in place of the `shape`, see below |
 | `sound` | object | Heard from the entity's position, see below |
+| `audio_zone` | object | Per-listener audio effect applied while inside the entity's `shape`; requires `shape` and is sent only to peers that announce `audio_zones: true` in `world_hello` |
 
 The first six are required in `world_spawn`. Lengths of text are counted in Unicode characters, not in bytes
 or UTF-16 units. A `patch` may hold the others and `pos` and `rot` (not
@@ -154,6 +158,17 @@ one half.
 | `loop` | boolean | false |
 | `autoplay` | boolean: start when the entity is spawned, or when a patch gives it this sound | false |
 | `ref_distance` | `0.1..20` m, within which it is at full volume; beyond, it fades with `ref_distance / distance` | 1 |
+
+| `audio_zone` field | Range | Default |
+|---|---|---|
+| `profile` | `"normal" \| "muffled" \| "reverb" \| "cathedral" \| "underwater" \| "echo" \| "radio" \| "bright"` | `"normal"` |
+| `gain` | `0..2` (0 mutes, 1 normal) | 1 |
+| `priority` | integer `-1000..1000` (higher wins; ties go to smaller shape volume, then `id`) | 0 |
+| `targets` | ≤ 5 of `"all" \| "voice" \| "agents" \| "screens" \| "world"` | `["all"]` |
+| `fade_s` | `0.02..5` s transition smoothing | 0.15 |
+| `lowpass_hz` | `100..20000` Hz (overrides profile cutoff) | profile |
+| `wet` | `0..1` (overrides profile reverb/echo wet mix) | profile |
+| `mute_mic` | boolean (opt-in: mutes outgoing mic to others while inside; sent only to peers advertising `audio_zones_mic: true`) | false |
 
 The `shape` stays the collider of an entity with a `model`, and is what is shown until the model is there or if it
 never comes. A sound without `loop` that is part of a world being joined is not played: it belongs to a moment that
@@ -328,7 +343,7 @@ side whose clock does reach 4294967295 can change nothing until the next join.
 equal and its `peer` is lower.
 
 **What is stamped.** The physics; the last `world_reset`; and per entity its spawn and, separately, each
-of `pos`, `rot`, `scale`, `shape`, `material`, `body`, `grabbable`, `label`, `tags`, `model` and `sound`. A component that
+of `pos`, `rot`, `scale`, `shape`, `material`, `body`, `grabbable`, `label`, `tags`, `model`, `sound` and `audio_zone`. A component that
 was not changed since the spawn has the spawn's stamp, also if the entity does not have it. Poses from
 the simulation (§2) have no stamp and change none.
 
@@ -373,6 +388,7 @@ below have a fixed meaning; a rule set can use any other name (§8).
 | `enter`, `leave` | A body begins or ceases to overlap a `sensor` | The sensor | The body | |
 | `grab` | A player, or one of their puppets (§8), picked something up | The entity | | `peer_id`; for a puppet `data` `{ puppet }`, its id among that player's, and `caught: true` when it took the thing out of the air |
 | `release` | They let go of it | The entity | | `peer_id`; `data` `{ vx, vy, vz }`, the speed of the throw in m/s, and for a puppet `puppet` |
+| `audio_zone_enter`, `audio_zone_leave` | A player's listener enters or leaves an entity with `audio_zone` | The zone entity | | `peer_id` |
 | `play`, `stop` | Somebody starts the entity's `sound` from its beginning, or stops it | The entity | | `play` after a join: `data` `{ at_s }`, see below |
 | `rules` | A rule set started or stopped on the sender's side | | | `data` `{ name, on }`: its name (same pattern as `id`) and whether it runs now |
 | `rules-copy` | The sender's copy of the receiver's shared script runs, or stopped there by itself or by its player (§8) | | | `data` `{ name, load, on }`, and with `on: false` a `reason` of up to 200 characters |
@@ -595,8 +611,20 @@ Both players can hear it, each from where the puppet's head is, and each only if
 - `world_voice` carries the sound in parts of at most 9000 bytes, as base64 in `data`. `say` numbers the things said
   by the sender; the parts of one come in order, `part` from 0 to `parts - 1`, and nothing else of that sender's voices
   comes between them. The whole is a WAV, MP3 or Ogg file of at most 2 MiB (2097152 bytes); a receiver decides by the
-  bytes, not by a name. A sender shares no more than that: what is longer is heard by its own player only.
-- A receiver plays a voice once its last part is here, from the head of the sender's puppet `actor`, or in no place
+  bytes, not by a name. What is longer, a sender
+  cuts at a pause into several, one after the other.
+- **Both players hear a voice at the same moment.** A side that says `cues` in `world_voice_hears` keeps a voice whose
+  parts are `cued` until its `world_voice_start`. Once it has all of it and can begin, or finds that it cannot play it,
+  it answers with `world_voice_ready`. The sender, which decides when its puppets speak, waits for that (the page: 15
+  seconds at most), sends `world_voice_start`, and both begin at its `at`: a moment by the
+  receiver's clock, far enough ahead for the word to get there. The sender knows that clock and the way from
+  `world_voice_echo`, sent a few times after the hello and then beside `world_voice_hears`. Without `at` (a side that
+  does not say `here`, or a build from before) the receiver begins at once, and the sender half a round trip after it
+  sent the word. Either way the receiver begins whatever else is heard there; what was sent before it of that puppet and never begun is dropped. After a
+  hold, `world_voice_start` comes again with `from`. A `world_voice_start` may come before the last part: the voice
+  then begins when it is whole. A player who mutes voices sends it for what the other side still waits for. None of
+  this adds a version: a side from before says no `cues`, is sent voices without `cued`, and plays them as they come.
+- A receiver plays a voice that is not `cued` once its last part is here, from the head of the sender's puppet `actor`, or in no place
   if it has no such puppet. It plays nothing of a voice with a part missing, out of order or malformed, or whose next
   part does not come within 10 seconds, and nothing while its player has voices muted.
 - `volume` is how loud the agent set its own voice (`voice_set`): the receiver multiplies what it plays by it.
@@ -624,8 +652,8 @@ Both players can hear it, each from where the puppet's head is, and each only if
   every 2 seconds while `on` is true; a receiver that hears nothing more of a held puppet for 7 seconds lets it go
   on. A player who presses over the other side's puppet has their page send the message with `yours`; the receiver
   holds or lets go its own puppet and answers with the message without `yours`, which is what holds. Each page
-  stops its own sound where it is, keeps what arrives meanwhile behind it, and goes on from the same place; the two
-  need not be at the same word. A slap ends it, and so does the puppet leaving. A side that does not know the
+  stops its own sound where it is and keeps what arrives meanwhile behind it. Both go on from where the page it
+  belongs to had got to, unless the voice was not `cued`: then each from its own place. A slap ends it, and so does the puppet leaving. A side that does not know the
   message drops it: there the voice goes on.
 - A page says **whether each of its puppets is speaking**, so that the other side's rule scripts and agents can wait
   for it (`world.puppets()`, `puppet_list`, the event `puppet_voice`): `world_voice_state` with `voice` `queued` (it

@@ -1,7 +1,7 @@
 /**
- * One agent goes to another to talk (`persona_say`, agents/host/personaTalk.ts): its body glides up to the other's,
- * the two turn to each other, and it waits until the other has finished speaking. Of the friend's puppets only
- * theirs turn on their own page, which is told who came (`persona_face`).
+ * One agent goes to another to talk (`conversation_start`, agents/host/personaTalk.ts): its body glides up to the
+ * other's and the two turn to each other. Before each line of theirs the speaker waits until the other has finished
+ * speaking. Of the friend's puppets only theirs turn on their own page, which is told who speaks (`persona_face`).
  */
 import { CLEAR_OF_PLAYER_M, CLEAR_OF_PUPPET_M } from '../../agents/body/agentBodies.ts';
 import type { PuppetVoice, WorldActor } from '../types.ts';
@@ -15,7 +15,7 @@ export const TALK_DISTANCE_M = 1.1;
 export const NEAR_ENOUGH_M = { min: 0.7, max: 1.6 };
 /** Longest that one is waited for: to arrive, and for the other to finish speaking. */
 export const ARRIVE_WAIT_MS = 13_000;
-export const LISTEN_WAIT_MS = 20_000;
+export const LISTEN_WAIT_MS = 60_000;
 const LOOK_MS = 150;
 /** Where round the other it stands, as degrees from the straight way: the first that is free. */
 const SIDES_DEG = [0, 35, -35, 70, -70, 105, -105, 140, -140, 180];
@@ -63,7 +63,7 @@ export function createVisitOps({ puppets, bodyOf, heads, voiceOf, wait = (ms) =>
   };
 
   const ops = {
-    /** `convo` goes up to `to`. Answers once they face each other and the other is silent; false: one of them has no body. */
+    /** `convo` goes up to `to`. Answers once they face each other; false: one of them has no body. */
     persona_visit: async (args: Record<string, unknown>): Promise<{ together: boolean }> => {
       const who: Who = { convo: args.convo };
       const to = args.to as Who;
@@ -81,12 +81,20 @@ export function createVisitOps({ puppets, bodyOf, heads, voiceOf, wait = (ms) =>
       }
       face(who, to);
       face(to, who);
+      return { together: true };
+    },
+
+    /** It is `convo`'s turn to speak to `to`: they turn to each other, and it waits until the other is silent. One a player holds is waited for too. */
+    persona_listen: async (args: Record<string, unknown>): Promise<Record<string, never>> => {
+      const [who, to]: [Who, Who] = [{ convo: args.convo }, args.to as Who];
+      face(who, to);
+      face(to, who);
       const speaks = (): boolean => {
         const other = find(to);
-        return other !== null && ['speaking', 'queued'].includes(voiceOf(other.actor.id, other.own));
+        return other !== null && voiceOf(other.actor.id, other.own) !== 'silent';
       };
       for (let waited = 0; waited < LISTEN_WAIT_MS && speaks(); waited += LOOK_MS) await wait(LOOK_MS);
-      return { together: true };
+      return {};
     },
 
     /** `convo` turns to `to`, who came to talk to it. */

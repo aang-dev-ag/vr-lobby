@@ -132,3 +132,93 @@ export function rayToShape(
   }
   return near;
 }
+
+/**
+ * True when `point` lies inside `shape` (with optional outward `margin` in metres for hysteresis).
+ * Uses exact geometry for all six shape kinds and allocates nothing.
+ */
+export function pointInShape(
+  point: Readonly<Vec3Tuple>,
+  shape: WorldShape,
+  scale: number,
+  pos: Readonly<Vec3Tuple>,
+  rot: Readonly<QuatTuple>,
+  margin = 0,
+): boolean {
+  const [a = 0.1, b = a, c = a] = shape.size;
+  scratchA[0] = point[0] - pos[0];
+  scratchA[1] = point[1] - pos[1];
+  scratchA[2] = point[2] - pos[2];
+  if (shape.kind === 'sphere') {
+    const r = a * scale + margin;
+    return r >= 0 && scratchA[0] * scratchA[0] + scratchA[1] * scratchA[1] + scratchA[2] * scratchA[2] <= r * r;
+  }
+  const p = unrotate(rot, scratchA, scratchA);
+  switch (shape.kind) {
+    case 'box': {
+      const hx = (a / 2) * scale + margin;
+      const hy = (b / 2) * scale + margin;
+      const hz = (c / 2) * scale + margin;
+      return hx >= 0 && hy >= 0 && hz >= 0 && Math.abs(p[0]) <= hx && Math.abs(p[1]) <= hy && Math.abs(p[2]) <= hz;
+    }
+    case 'cylinder': {
+      const r = a * scale + margin;
+      const hy = (b / 2) * scale + margin;
+      return r >= 0 && hy >= 0 && Math.abs(p[1]) <= hy && p[0] * p[0] + p[2] * p[2] <= r * r;
+    }
+    case 'capsule': {
+      const r = a * scale + margin;
+      if (r < 0) return false;
+      const halfSeg = Math.max(0, b / 2 - a) * scale;
+      const cy = Math.max(-halfSeg, Math.min(halfSeg, p[1]));
+      const dy = p[1] - cy;
+      return p[0] * p[0] + dy * dy + p[2] * p[2] <= r * r;
+    }
+    case 'cone': {
+      const halfH = (b / 2) * scale;
+      if (halfH <= 0 || Math.abs(p[1]) > halfH + margin) return false;
+      const t = Math.max(0, Math.min(1, (halfH - p[1]) / (2 * halfH)));
+      const r = a * scale * t + margin;
+      return r >= 0 && p[0] * p[0] + p[2] * p[2] <= r * r;
+    }
+    case 'torus': {
+      const maj = a * scale;
+      const tube = b * scale + margin;
+      if (tube < 0) return false;
+      const radial = Math.hypot(p[0], p[2]) - maj;
+      return radial * radial + p[1] * p[1] <= tube * tube;
+    }
+  }
+}
+
+/** Enclosed volume of `shape` in cubic metres, with `scale` applied. */
+export function shapeVolume(shape: WorldShape, scale: number): number {
+  const [a = 0.1, b = a, c = a] = shape.size;
+  const s = Math.max(0, scale);
+  switch (shape.kind) {
+    case 'box':
+      return a * b * c * s * s * s;
+    case 'sphere': {
+      const r = a * s;
+      return (4 / 3) * Math.PI * r * r * r;
+    }
+    case 'cylinder': {
+      const r = a * s;
+      return Math.PI * r * r * (b * s);
+    }
+    case 'capsule': {
+      const r = a * s;
+      const seg = Math.max(0, b - 2 * a) * s;
+      return Math.PI * r * r * seg + (4 / 3) * Math.PI * r * r * r;
+    }
+    case 'cone': {
+      const r = a * s;
+      return (1 / 3) * Math.PI * r * r * (b * s);
+    }
+    case 'torus': {
+      const maj = a * s;
+      const tube = b * s;
+      return 2 * Math.PI * Math.PI * maj * tube * tube;
+    }
+  }
+}

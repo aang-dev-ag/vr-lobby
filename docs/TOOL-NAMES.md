@@ -42,6 +42,7 @@ The old names go away with the next change of names, so bring saved things over 
 | `ui_screenshot` | `panel_take_picture` |
 | `memory_delete` | `memory_remove` |
 | `thread_watches` | `thread_list` |
+| `persona_say` (2027-01-02) | `conversation_start`, then `conversation_say` |
 
 Every other tool kept its name.
 

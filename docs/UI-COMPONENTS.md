@@ -22,7 +22,7 @@ same ones in OpenUI Lang (`window_show`; [windowLibrary.ts](../web/src/ui/openui
 | `Status` | What somebody or something is doing |
 | `Flex` | A row or column that says where things stand: gaps, padding, alignment, spare room by `sizing.grow`, sizes of its own ([flex.ts](../web/src/ui/flex.ts)). A row with `wrap` goes on in further lines with what does not fit, as words do: give its children the `sizing.width` they need at the least, and `grow` to fill their line. The lobby's own code only |
 | `Markdown` | A formatted document with clickable links ([markdown.ts](../web/src/ui/markdown.ts)) |
-| `Html` | HTML and CSS as a still picture; no script, nothing loaded ([html.ts](../web/src/ui/html.ts)) |
+| `Html` | HTML and CSS as a still picture; no script, nothing loaded ([html.ts](../web/src/ui/html.ts)). Pulled by its corner, a window with it in gives the document the new width and height to lay itself out in, letters staying as they are ([htmlRoom.ts](../web/src/ui/htmlRoom.ts)) |
 | `Video` | A screen by name (`my-screen`, `friend-screen`, `bridge:<id>`), or an `https` video the player presses to load ([video.ts](../web/src/ui/video.ts)) |
 | `Transcript` | A conversation or a log, with optional Markdown rows and clickable links ([transcript.ts](../web/src/ui/transcript.ts)). The lobby's own code only |
 
@@ -147,7 +147,7 @@ Options of a `UiWindow` ([window.ts](../web/src/ui/window.ts)):
 |---|---|
 | `onClose` | Has a close button; without it there is none |
 | `sharing` | The caller says whether it is shared (the window then has no picture to mirror); without it `share(on)` does |
-| `resizable` | `'scale'` (all gets larger), `'reflow'` (more room for the content, its letters the size they are; chips that no longer fit side by side take a further row), or `false`. Content for a window that reflows is built of rows that `wrap`, so that it finds its places at every width by itself |
+| `resizable` | `'scale'` (all gets larger), `'reflow'` (more room for the content, its letters the size they are; chips that no longer fit side by side take a further row), or `false`. Content for a window that reflows is built of rows that `wrap`, so that it finds its places at every width by itself. A window with `Html` in it always reflows |
 | `widthPx`, `viewPx`, `fixedHeight`, `limits`, `metresPerPx` | Its size |
 | `canvas`, `pressable` | The canvas to paint on, for a page that shows it flat; asked as a press begins, false for a question that has only just come up |
 | `stickToEnd`, `dragScroll` | A transcript; content that is also scrolled by pulling it |
@@ -202,8 +202,10 @@ the agent's panel ([panelContent.ts](../web/src/agentUi/panelContent.ts)), the s
 
 Ordinary world entities with sizes and weights that work: [builders.ts](../web/src/world/prototypes/builders.ts), and for
 agents `world_build` ([sceneLibrary.ts](../web/src/world/prototypes/sceneLibrary.ts)): `Table`, `Ball`, `Block`, `Tower`,
-`Dominoes`, `Pins`, `Lamp`, `Sign`, `Photo` (a picture in a frame), and `Portal`, a ring the players step through into another room
-([ROOMS.md](ROOMS.md)).
+`Dominoes`, `Pins`, `Lamp`, `Sign`, `Photo` (a picture in a frame), `Portal` (a ring the players step through into another room,
+[ROOMS.md](ROOMS.md)), and `AudioZone` (a translucent region with a floor marker that changes what a player standing inside
+hears — gain including full mute and an audio profile such as `muffled`, `reverb`, `cathedral`, `underwater`, `echo`,
+`radio`, `bright`, or shorthands `quiet`/`mute` — with optional `muteMic` for outgoing mic isolation and gizmo controls for volume, profile, mic muting and local bypass).
 
 ### Not components yet
 

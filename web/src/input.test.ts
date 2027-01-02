@@ -330,7 +330,7 @@ describe('desktop agent messages', () => {
 
 describe('helper installer pairing', () => {
   it('fills in the page origin and rejects anything that is not a plain origin', async () => {
-    const { personaliseInstaller } = await import('./screen/desktopAgent.ts');
+    const { personaliseInstaller } = await import('./screen/helperInstaller.ts');
     expect(personaliseInstaller("$origin = '__VRL_ORIGIN__'", 'https://example.github.io')).toBe(
       "$origin = 'https://example.github.io'",
     );
@@ -339,7 +339,7 @@ describe('helper installer pairing', () => {
   });
 
   it("pins the update address to the page's own folder", async () => {
-    const { personaliseInstaller } = await import('./screen/desktopAgent.ts');
+    const { personaliseInstaller } = await import('./screen/helperInstaller.ts');
     const fill = (page: string): string =>
       personaliseInstaller('__VRL_ORIGIN__ [__VRL_UPDATE_URL__]', 'https://example.github.io', page);
     expect(fill('https://example.github.io/vr-lobby/?x=1#invite=tc1')).toBe(
@@ -350,7 +350,7 @@ describe('helper installer pairing', () => {
   });
 
   it('names a downloaded setup after the helper version inside it', async () => {
-    const { installerDownloadName, installerVersion } = await import('./screen/desktopAgent.ts');
+    const { installerDownloadName, installerVersion } = await import('./screen/helperInstaller.ts');
     const setup = '@echo off\r\nrem vr-lobby helper version 12\r\nsetlocal\r\n';
     expect(installerVersion(setup)).toBe(12);
     expect(installerDownloadName(12)).toBe('vr-lobby-helper-setup-v12.cmd');

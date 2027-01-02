@@ -23,7 +23,8 @@ import {
 type Obj = Record<string, unknown>;
 
 /** Names with a fixed meaning. A rule set must not make them up: the friend's side acts on some. */
-const BUILT_IN_EVENTS = ['contact', 'enter', 'leave', 'grab', 'release', 'start', 'timer', 'tick', 'play', 'stop', RULES_EVENT];
+const BUILT_IN_EVENTS = ['contact', 'enter', 'leave', 'grab', 'release', 'audio_zone_enter', 'audio_zone_leave', 'start', 'timer', 'tick', 'play', 'stop', RULES_EVENT];
+const SINGLE_PLAYER_EVENTS = new Set(['grab', 'release', 'audio_zone_enter', 'audio_zone_leave']);
 
 export const RULE_OPERATORS = ['==', '!=', '<', '<=', '>', '>='] as const;
 type Op = (typeof RULE_OPERATORS)[number];
@@ -147,15 +148,15 @@ function parseWhen(v: unknown, path: string): When {
   for (const key of ['id', 'tag', 'other', 'other_tag'] as const) {
     if (o[key] === undefined) continue;
     if (when.event === 'start' || when.event === 'timer') fail(`${path}.${key}`, `a "${when.event}" event has no entity`);
-    if (key.startsWith('other') && (when.event === 'grab' || when.event === 'release')) {
+    if (key.startsWith('other') && SINGLE_PLAYER_EVENTS.has(when.event)) {
       fail(`${path}.${key}`, `a "${when.event}" event has no other entity; use id or tag`);
     }
     when[key] = asId(o[key], `${path}.${key}`);
   }
   if (o.peer_id !== undefined) {
     if (o.peer_id !== 0 && o.peer_id !== 1) fail(`${path}.peer_id`, `must be 0 (the host) or 1 (the guest), got ${show(o.peer_id)}`);
-    if (when.event !== 'grab' && when.event !== 'release' && BUILT_IN_EVENTS.includes(when.event)) {
-      fail(`${path}.peer_id`, `a "${when.event}" event has no player; only "grab", "release" and your own events can`);
+    if (!SINGLE_PLAYER_EVENTS.has(when.event) && BUILT_IN_EVENTS.includes(when.event)) {
+      fail(`${path}.peer_id`, `a "${when.event}" event has no player; only "grab", "release", "audio_zone_enter", "audio_zone_leave" and your own events can`);
     }
     when.peer_id = o.peer_id;
   }
@@ -208,7 +209,7 @@ function checkTemplates(value: unknown, path: string, when: When, vars: Vars): b
       found = true;
       if (name === 'id' || name === 'other') {
         const none = when.event === 'start' || when.event === 'timer';
-        if (none || (name === 'other' && (when.event === 'grab' || when.event === 'release'))) {
+        if (none || (name === 'other' && SINGLE_PLAYER_EVENTS.has(when.event))) {
           fail(at, `{${name}} is not there in a "${when.event}" event`);
         }
       } else if (!vars.has(name)) {

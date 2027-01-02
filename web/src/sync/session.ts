@@ -77,6 +77,8 @@ export function createSession(opts: SessionOptions) {
   const compared = new Set<string>();
   /** The two did not part: one of the pages was renewed by a live update. */
   let together = opts.together === true;
+  let peerAudioZones = false;
+  let peerAudioZonesMic = false;
 
   const key = (kind: string, id: string): string => `${kind}/${id}`;
 
@@ -91,9 +93,27 @@ export function createSession(opts: SessionOptions) {
     all.forEach((data, part) => opts.send({ type: 'sync', id, part, parts: all.length, data }));
   };
 
+  /** Strips fields an N-1 peer would drop when reading saved room entities. */
+  const wireEntry = (kind: string, entry: Entry): Entry => {
+    const out = bare(entry);
+    if (kind !== 'room' || !('audio_zone' in out.fields)) return out;
+    if (!peerAudioZones) {
+      delete out.fields.audio_zone;
+    } else if (!peerAudioZonesMic) {
+      const field = out.fields.audio_zone;
+      if (field?.value && typeof field.value === 'object' && 'mute_mic' in field.value) {
+        const stripped = { ...(field.value as Record<string, unknown>) };
+        delete stripped.mute_mic;
+        out.fields.audio_zone = { ...field, value: stripped };
+      }
+    }
+    return out;
+  };
+
   const sendState = (kind: string, entries: Array<[string, Entry]>): void => {
-    for (const [id, entry] of entries) theirs.set(key(kind, id), canonical(bare(entry)));
-    send({ t: 'state', kind, entries: Object.fromEntries(entries.map(([id, e]) => [id, bare(e)])) });
+    const sent = entries.map(([id, entry]): [string, Entry] => [id, wireEntry(kind, entry)]);
+    for (const [id, entry] of sent) theirs.set(key(kind, id), canonical(entry));
+    send({ t: 'state', kind, entries: Object.fromEntries(sent) });
   };
 
   const entriesOf = (kind: string): Array<[string, Entry]> =>
@@ -173,7 +193,8 @@ export function createSession(opts: SessionOptions) {
       const told = canonical(bare(remote));
       theirs.set(key(source.kind, id), told);
       // Only when something was learnt here that they may lack; else the two would answer for ever.
-      if (canonical(bare(next)) !== told && (!before || canonical(bare(next)) !== canonical(bare(before)))) answer.push([id, next]);
+      const nextWire = canonical(wireEntry(source.kind, next));
+      if (nextWire !== told && (!before || nextWire !== canonical(wireEntry(source.kind, before)))) answer.push([id, next]);
     }
     if (answer.length > 0) sendState(source.kind, answer);
     opts.onTaken?.(source.kind);
@@ -181,11 +202,20 @@ export function createSession(opts: SessionOptions) {
   };
 
   const hello = (reply?: true): void =>
-    send({ t: 'hello', v: SYNC_PROTOCOL, kinds: [...sources.keys()], ...(reply ? { reply } : opts.together ? { again: true as const } : {}) });
+    send({
+      t: 'hello',
+      v: SYNC_PROTOCOL,
+      kinds: [...sources.keys()],
+      audio_zones: true,
+      audio_zones_mic: true,
+      ...(reply ? { reply } : opts.together ? { again: true as const } : {}),
+    });
 
   const handle = (message: SyncMessage): void => {
     if (message.t === 'hello') {
       if (message.v < SYNC_PROTOCOL - 1) return;
+      peerAudioZones = message.audio_zones === true;
+      peerAudioZonesMic = message.audio_zones_mic === true;
       open = true;
       // They may have come first, or renewed their page: then ours goes again, all of it.
       if (!message.reply) {
@@ -217,7 +247,7 @@ export function createSession(opts: SessionOptions) {
     for (const kind of changedKinds) {
       const source = sources.get(kind)!;
       refresh(source);
-      const news = entriesOf(kind).filter(([id, e]) => theirs.get(key(kind, id)) !== canonical(bare(e)));
+      const news = entriesOf(kind).filter(([id, e]) => theirs.get(key(kind, id)) !== canonical(wireEntry(kind, e)));
       if (news.length > 0) sendState(kind, news);
     }
     changedKinds.clear();
