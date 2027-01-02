@@ -1,4 +1,5 @@
 /** Screens: which of the player's screens are in the room, who sees them, how sharp they are sent and received, and whether the pointer drives them. */
+import type { Sharing } from '../../screen/sharing.ts';
 import type { ScreenMenu } from '../../xr/menu/types.ts';
 import type { Option, Setting } from '../registry.ts';
 import type { DisplayAccess } from './graphics.ts';
@@ -8,6 +9,7 @@ export interface ScreensAccess {
   screens: { readonly all: ReadonlyArray<{ id: string; label?: string | undefined }>; prefs: (id: string) => { shared: boolean } };
   screenControls: { control: (id: string, what: 'share' | 'close') => void; readonly pcSound: { line: string; take: boolean } | null; readonly pcSoundDetail: string; takePcSound: () => void; readonly pcSoundShared?: boolean; sharePcSound?: () => Promise<void> };
   display: DisplayAccess;
+  sharing: Sharing;
 }
 
 const RECEIVE_OPTIONS: readonly Option[] = [
@@ -43,7 +45,31 @@ export function screenSettings(page: ScreensAccess): Setting[] {
     keywords: 'audio pc computer screen sound music hear silent echo feedback loop friend take live both same time share system',
   });
   const share = page.screenControls.sharePcSound;
+  const { sharing } = page;
   return [
+    {
+      ...at('share', 'Show in the room', 'Share your screen', 'show friend start stop turn on off present screen sharing share screen pc desktop monitor', 'On: the screen you shared last is in the room, and your friend sees it. Off: nobody does'),
+      quick: true,
+      kind: 'toggle',
+      get: sharing.screen.on,
+      set: sharing.screen.set,
+      says: sharing.screen.line,
+      confirm: (to) => (to === 'on' ? 'Your friend then sees your screen' : null),
+    },
+    {
+      key: 'sound.share',
+      section: 'sound',
+      group: PC_SOUND_GROUP,
+      label: 'Share your PC’s sound',
+      help: 'Your friend hears what your PC plays. To hear both PCs at once, each of you starts this before entering VR',
+      keywords: 'audio pc computer screen sound music hear friend start stop turn on off share sound system',
+      quick: true,
+      kind: 'toggle',
+      get: sharing.sound.on,
+      set: sharing.sound.set,
+      says: sharing.sound.line,
+      confirm: (to) => (to === 'on' ? 'Your friend then hears what your PC plays' : null),
+    },
     {
       ...at('mouse_control', 'Use them', 'PC mouse control', 'pointer click cursor remote desktop computer use keyboard type drive operate', 'Your pointer works as the mouse on a screen shown from your PC'),
       quick: true,
@@ -66,6 +92,8 @@ export function screenSettings(page: ScreensAccess): Setting[] {
       ? [
           {
             ...pcSoundAt('pc_sound_share', 'Share this PC’s sound', 'Your friend hears what your PC plays, without the lobby in it: when you both do, both PCs are heard at once. Pick a screen and tick “Also share system audio”. Start it before you enter VR'),
+            // The switch does it for a player; here an agent finds the browser's own capture.
+            hidden: true as const,
             kind: 'action' as const,
             button: () => (page.screenControls.pcSoundShared ? 'Stop' : 'Share'),
             run: () => void share(),

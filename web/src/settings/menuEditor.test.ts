@@ -22,10 +22,22 @@ const SETTINGS: Setting[] = [
 const model = (): ConfigModel => ({ services: { list: [], open: null, friend: null }, layout: { wrist: 'quick' }, section: '', settings: SETTINGS, editing: null, problem: '', note: '', query: '' });
 
 const kept = new Map<string, string>();
+/** A menu with something of each kind, for the tests to change. */
+const MINE = {
+  id: 'mine',
+  name: 'My menu 1',
+  tabs: [
+    { name: 'Home', items: ['part:settings', 'part:find', 'sound.friend_volume', 'room.game_table', 'sound.persona_voices', 'screens.mouse_control', 'comfort.recentre', 'screens.show.*'].map((use, i) => ({ use, width: i === 2 || i === 7 ? 'full' : 'half' })) },
+    { name: 'Personas', items: ['part:agent'] },
+    { name: 'Clipboard', items: ['part:clipboard'] },
+  ],
+  dock: [{ use: 'part:mic', width: 'half' }, 'part:talk'],
+};
 const fields: Array<{ value: string; oninput?: () => void; onkeydown?: (ev: unknown) => void }> = [];
 
 beforeEach(() => {
   kept.clear();
+  kept.set('vr-lobby.menu.profiles', JSON.stringify({ version: 1, profiles: [MINE] }));
   fields.length = 0;
   vi.stubGlobal('window', { localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) } });
   const ctx = new Proxy({}, { get: (_, key) => (key === 'createLinearGradient' ? () => ({ addColorStop: () => {} }) : key === 'measureText' ? () => ({ width: 10 }) : () => {}), set: () => true });
@@ -219,7 +231,7 @@ describe('the menu editor', () => {
     expect(currentProfile()).toBeNull();
     expect(there('ed:undo')).toBe(false);
     expect(there(`ed:ask:${DEFAULT_PROFILE}`)).toBe(false);
-    press('ed:default:clipboard');
+    press('ed:tab:1');
     press('ed:new:default');
     expect(currentProfile()?.name).toBe('My menu 2');
     expect(there('ed:ask:' + currentProfile()!.id)).toBe(true);
@@ -246,7 +258,7 @@ describe('the menu editor', () => {
     expect(draw()).toBe(false);
     chooseProfile(DEFAULT_PROFILE);
     expect(draw()).toBe(true);
-    expect(there('ed:default:clipboard')).toBe(true);
+    expect(there('ed:add_tab')).toBe(false);
     press('ed:close');
     expect(close).toHaveBeenCalledOnce();
   });
@@ -266,9 +278,9 @@ describe('where its controls are', () => {
     const profile = { ...copyOfDefault('M'), tabs: Array.from({ length: 10 }, (_, i) => ({ id: `t${i}`, name: `Tab ${i}`, items: [], ...(i === 0 ? { tabs: Array.from({ length: 6 }, (_s, n) => ({ id: `s${n}`, name: `Sub ${n}`, items: copyOfDefault('M').tabs[0]!.items.map((it) => ({ ...it, id: `${n}${it.id}` })) })) } : {}) })) };
     const own = profileView(profile, model());
     const zones = [...profile.tabs.map((t) => ({ id: t.id, label: t.name, on: false })), { id: 'dock', label: 'Bottom bar', on: true }];
-    const base = { state: fullMenuState(), own, at: { tab: 0, sub: 1 }, page: 0, defaultPage: 'quick' as const, selected: null, canAddMenu: true, canAddTab: true, canAddSub: true, canUndo: true, canRedo: true, said: '' };
+    const base = { state: fullMenuState(), own, locked: false, at: { tab: 0, sub: 1 }, page: 0, selected: null, canAddMenu: true, canAddTab: true, canAddSub: true, canUndo: true, canRedo: true, said: '' };
     const panes = [
-      { kind: 'item' as const, name: 'X', typing: null, width: 'half' as const, zones, subs: zones.slice(0, 6), note: 'What it does' },
+      { kind: 'item' as const, name: 'X', typing: null, width: 'half' as const, tall: false, zones, subs: zones.slice(0, 6), note: 'What it does' },
       { kind: 'tab' as const, name: 'X', typing: null, removable: true, sub: true, into: zones.slice(1, 10), canLift: true, note: 'Why' },
       { kind: 'new' as const, from: Array.from({ length: 9 }, (_, i) => ({ id: `m${i}`, name: `Menu ${i}` })) },
       { kind: 'list' as const, query: '', searching: false, sections: Array.from({ length: 10 }, (_, i) => ({ id: `s${i}`, label: `Section ${i}` })), section: 's0', rows: Array.from({ length: 30 }, (_, i) => ({ use: `a.b${i}`, name: `Thing ${i}`, on: false })), page: 1 },

@@ -60,6 +60,6 @@ export function roomSettings(page: RoomAccess): Setting[] {
       }),
     ),
     ...(ideas ? [{ ...at('room.ideas', 'Ideas', 'Ideas for the room', 'notes suggestions backlog list read', 'Read them together'), kind: 'action' as const, button: () => 'Open', run: ideas }] : []),
-    ...(page.inVR() ? [{ ...at('room.leave_vr', 'Leaving', 'Leave VR', 'exit quit out stop end close headset done desktop', 'Back to the page on your screen'), kind: 'action' as const, button: () => 'Leave', run: () => page.el('btn-enter-vr').click() }] : []),
+    ...(page.inVR() ? [{ ...at('room.leave_vr', 'Leaving', 'Leave VR', 'exit quit out stop end close headset done desktop', 'Back to the page on your screen'), kind: 'action' as const, twice: true as const, button: () => 'Leave', run: () => page.el('btn-enter-vr').click() }] : []),
   ];
 }

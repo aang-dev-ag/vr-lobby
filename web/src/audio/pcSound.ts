@@ -296,12 +296,12 @@ export function pcSoundReport(s: PcSoundState): string[] {
   const who = { both: 'Both PCs are heard in the room at once: neither’s sound has the lobby in it.', mine: 'Your PC is the one heard in the room.', theirs: 'Your friend’s PC is the one heard in the room.', none: 'No PC’s sound is in the room.' };
   const lines = [who[s.of]];
   if (s.ours === 'none') lines.push('This page has no sound of your PC to send: no screen of your PC that has sound is shown to your friend.');
-  else if (s.ours === 'waits') lines.push(`Your PC’s sound is not sent, because your friend’s is the one heard: “Make your PC the one heard” changes that.${s.clean ? ' Both are heard at once when your friend presses “Share this PC’s sound” too.' : ''}`);
+  else if (s.ours === 'waits') lines.push(`Your PC’s sound is not sent, because your friend’s is the one heard: “Make your PC the one heard” changes that.${s.clean ? ' Both are heard at once when your friend presses “Share your PC’s sound” too.' : ''}`);
   else {
     lines.push(`Your PC’s sound is sent to your friend${s.clean ? ' without the lobby in it' : ''}, and it ${sounding(s.sentQuietMs)}.${carried(s.sentFlows)}`);
     if (s.sentQuietMs >= QUIET_MS) lines.push(s.clean ? 'Silent means that nothing plays on your PC, or that “Also share system audio” was not ticked.' : 'Silent means that nothing plays on your PC, or that the capture the bridge sends of it carries nothing.');
     if (s.clean) {
-      if (s.of !== 'both') lines.push('Your friend’s PC can be heard at the same time once they press “Share this PC’s sound” too.');
+      if (s.of !== 'both') lines.push('Your friend’s PC can be heard at the same time once they press “Share your PC’s sound” too.');
     } else if (!s.friendAgrees) lines.push(`Your friend’s page does not say whose PC is heard (an older build, or it has not answered), so yours is cut while somebody talks${s.sentCut ? ', as it is now' : ''}.`);
     else if (s.friendHeard === true) lines.push('Your friend’s page says it arrives there and sounds.');
     else if (s.friendHeard === false) lines.push('Your friend’s page says that nothing of it sounds there.');

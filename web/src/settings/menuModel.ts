@@ -29,6 +29,8 @@ export interface ConfigModel {
   problem: string;
   /** What is searched for; empty shows the section. */
   query: string;
+  /** How the setup stands in a line, and whether something there is for the player to do. */
+  setup?: { line: string; calls: boolean };
   /** What is being done by itself, or waited for, so that a changed setting holds. */
   note: string;
 }

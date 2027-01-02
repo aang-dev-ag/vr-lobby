@@ -6,11 +6,13 @@ import type { Movable } from '../ui/movable.ts';
 import { soundLevels } from '../audio/soundLevels.ts';
 import type { VirtualScreen } from './virtualScreen.ts';
 
+/** What the key of each begins with. Not screenSounds.ts's `screenSoundKey`: that module is fetched only when there is sound. */
+export const FRIEND_SCREEN = 'friend-screen:';
+
 export function friendScreenGizmos(screenOf: (id: string) => VirtualScreen | null): (ids: readonly string[]) => Movable[] {
   const made = new Map<string, Movable>();
   const gizmo = (id: string): Movable => {
-    // Not screenSounds.ts's `screenSoundKey`: that module is fetched only when there is sound.
-    const key = `friend-screen:${id}`;
+    const key = `${FRIEND_SCREEN}${id}`;
     return {
       key,
       title: 'Friend’s screen',

@@ -47,7 +47,7 @@ const FIXED: Readonly<Record<string, Place>> = {
     key: 'screens.sound',
     section: 'sound',
     group: PC_SOUND_GROUP,
-    help: 'Whether a screen your bridge shows is heard in the room. “Share this PC’s sound” takes its place for your own PC',
+    help: 'Whether a screen your bridge shows is heard in the room. “Share your PC’s sound” takes its place for your own PC',
     keywords: 'audio video movie film game computer pc music youtube stream hear silent',
     why: whenOn('Your friend then hears what that computer plays'),
   },

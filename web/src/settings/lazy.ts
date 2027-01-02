@@ -69,6 +69,10 @@ export function createSettings(page: SettingsPage) {
     blur(): void {
       made?.blur();
     },
+    /** Opens a tab of the settings, in the wrist menu or in the window, as the player has them. */
+    open(section: string): void {
+      void ready.then((m) => (m.inWrist() ? m.door.wrist.press(`tab:${section}`) : m.door.open(section)));
+    },
     /** Opens the config menu with its search field typed into; done when it is. */
     search: (): Promise<void> => ready.then((m) => (m.inWrist() ? m.door.wrist.press('search') : m.door.search())),
     movables: (): Movable[] => made?.door.movables() ?? [],

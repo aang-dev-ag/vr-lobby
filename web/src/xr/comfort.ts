@@ -18,7 +18,6 @@ const CHOICES = {
   vignette: ['off', 'light', 'strong'],
   blink: ['off', 'on'],
   space: ['off', 'on'],
-  voice: ['50', '100', '150'],
   /** The loudspeaker that announces an update (changes/announcer.ts). */
   announce: ['on', 'off'],
   announceVolume: ['25', '50', '75', '100', '125', '150'],
@@ -29,6 +28,8 @@ export type ChoiceKey = keyof typeof CHOICES;
 export type ComfortSettings = { [K in ChoiceKey]: (typeof CHOICES)[K][number] } & {
   /** How much higher than the seat's eye height the player is put. */
   heightCm: number;
+  /** How loud the friend's voice is, in percent. */
+  voice: number;
 };
 
 export const DEFAULT_COMFORT: Readonly<ComfortSettings> = {
@@ -43,14 +44,16 @@ export const DEFAULT_COMFORT: Readonly<ComfortSettings> = {
   vignette: 'off',
   blink: 'off',
   space: 'off',
-  voice: '100',
   announce: 'on',
   announceVolume: '100',
   heightCm: 0,
+  voice: 100,
 };
 
 export const HEIGHT_STEP_CM = 5;
 export const HEIGHT_MAX_CM = 50;
+export const VOICE_STEP_PERCENT = 5;
+export const VOICE_MAX_PERCENT = 150;
 
 export const TURN_SPEED_RAD_PER_SEC: Record<ComfortSettings['turnSpeed'], number> = {
   slow: Math.PI / 3,
@@ -63,6 +66,7 @@ export const VIGNETTE_STRENGTH: Record<ComfortSettings['vignette'], number> = { 
 export const PERSONAL_SPACE_M = 0.6;
 
 const clampHeight = (cm: number): number => Math.max(-HEIGHT_MAX_CM, Math.min(HEIGHT_MAX_CM, Math.round(cm)));
+const clampVoice = (percent: number): number => Math.max(0, Math.min(VOICE_MAX_PERCENT, Math.round(percent)));
 
 /** What was stored, with the default for anything missing or unknown (an older or a newer build's). */
 export function parseComfort(stored: string): ComfortSettings {
@@ -78,6 +82,9 @@ export function parseComfort(stored: string): ComfortSettings {
     if ((allowed as readonly unknown[]).includes(raw[key])) out[key] = raw[key];
   }
   if (typeof raw.heightCm === 'number' && Number.isFinite(raw.heightCm)) out.heightCm = clampHeight(raw.heightCm);
+  // Once a choice of three, kept as text.
+  const voice = typeof raw.voice === 'string' && raw.voice !== '' ? Number(raw.voice) : raw.voice;
+  if (typeof voice === 'number' && Number.isFinite(voice)) out.voice = clampVoice(voice);
   return out as ComfortSettings;
 }
 
@@ -86,6 +93,10 @@ export function changeComfort(settings: Readonly<ComfortSettings>, key: string, 
   if (key === 'heightCm') {
     const cm = Number(value);
     return Number.isFinite(cm) ? { ...settings, heightCm: clampHeight(cm) } : { ...settings };
+  }
+  if (key === 'voice') {
+    const percent = Number(value);
+    return value !== '' && Number.isFinite(percent) ? { ...settings, voice: clampVoice(percent) } : { ...settings };
   }
   if (key === 'height') {
     const heightCm = value === 'zero' ? 0 : settings.heightCm + (value === 'up' ? HEIGHT_STEP_CM : -HEIGHT_STEP_CM);

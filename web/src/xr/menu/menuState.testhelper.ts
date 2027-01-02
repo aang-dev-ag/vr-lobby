@@ -66,7 +66,7 @@ const TABS = ['Sound', 'Screens', 'Personas', 'Games', 'Moving', 'Graphics', 'Ro
 /** One of every kind of setting, and enough of them for several pages. */
 const ROWS: readonly SettingRow[] = [
   { kind: 'heading', text: 'Your voice' },
-  { kind: 'toggle', key: 'sound.microphone', label: 'Your microphone', on: true },
+  { kind: 'toggle', key: 'sound.microphone', label: 'Your microphone', on: true, says: 'They hear you' },
   { kind: 'choice', key: 'speech.stt.language', label: 'Language you speak', value: 'en', options: ['English', 'Deutsch', 'Français', 'Español', 'Italiano', 'Nederlands'].map((name) => ({ value: name.slice(0, 2).toLowerCase(), name })) },
   { kind: 'heading', text: 'What you hear' },
   { kind: 'choice', key: 'sound.friend_volume', label: 'Your friend’s volume', value: '100', options: ['50', '100', '150'].map((v) => ({ value: v, name: `${v}%` })) },
@@ -74,6 +74,7 @@ const ROWS: readonly SettingRow[] = [
   { kind: 'text', key: 'profile.name', label: 'Your name', value: 'Alex', typing: false },
   { kind: 'text', key: 'pc.helper_address', label: 'Helper address', value: 'ws://localhost:1', typing: true },
   { kind: 'action', key: 'sound.restart', label: 'Restart sound', button: 'Restart' },
+  { kind: 'action', key: 'room.leave_vr', label: 'Leave VR', button: 'Leave', twice: true },
   { kind: 'info', label: 'Bridge status', value: 'Connected' },
   { kind: 'heading', text: 'Voices' },
   { kind: 'choice', key: 'speech.tts.voice', label: 'Voice', value: 'v3', options: Array.from({ length: 23 }, (_, i) => ({ value: `v${i}`, name: `A voice with a long name ${i}` })) },

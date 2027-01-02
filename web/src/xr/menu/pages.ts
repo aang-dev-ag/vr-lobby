@@ -3,7 +3,7 @@ import type { DiagTab } from '../../diag/diagnostics.ts';
 import { BODY_BOTTOM, BODY_Y, DOCK_H, DOCK_Y, GAP, INNER_W, MENU_H, MENU_W, PAD, PAGE_H, PAGE_Y, TABS_H, TABS_Y, TITLE_H, button, cell, note, pageCount, row } from './cells.ts';
 import { quickPage } from './quickPage.ts';
 import { settingsPage } from './settingsPage.ts';
-import { clampAt, ownBody, ownFrame, ownSubs, wholePage, type OwnAt } from './ownPage.ts';
+import { clampAt, optionsBody, optionsOf, ownBody, ownFrame, ownSubs, wholePage, type OwnAt } from './ownPage.ts';
 import { micButton, talkButtons } from './voiceButtons.ts';
 import { ROSTER_UI, rosterPage, type RosterUi } from './rosterPage.ts';
 import { unseenPictures } from './picturesList.ts';
@@ -52,11 +52,14 @@ export interface MenuUi extends ClipboardUi {
   /** The open sub tab of each tab, by the tab's place: a tab is come back to as it was left. */
   ownSubs: Readonly<Record<number, number>>;
   ownSettings: boolean;
+  /** The setting whose options are open over the tab, and the action pressed once of the two times it takes. */
+  choosing: string | null;
+  armed: string | null;
   diagTab: DiagTab;
   roster: RosterUi;
 }
 
-export const INITIAL_UI: Readonly<MenuUi> = { page: 'quick', settingsPage: 0, ownTab: 0, ownSubs: {}, ownSettings: false, diagTab: 'overview', roster: ROSTER_UI, clipboardTab: 'text', clipboardPage: 0, clipboardView: null, picturePage: 0, pictureView: null };
+export const INITIAL_UI: Readonly<MenuUi> = { page: 'quick', settingsPage: 0, ownTab: 0, ownSubs: {}, ownSettings: false, choosing: null, armed: null, diagTab: 'overview', roster: ROSTER_UI, clipboardTab: 'text', clipboardPage: 0, clipboardView: null, picturePage: 0, pictureView: null };
 
 export interface LayoutOptions {
   /** Worn on the wrist: what can be pulled off has a grip. */
@@ -144,14 +147,14 @@ function dock(state: MenuState): Widget[] {
   return [micButton(at(PAD, MIC_W), state), ...talkButtons(at(PAD + MIC_W + GAP, INNER_W - MIC_W - GAP), state)];
 }
 
-/** A page of the room's menu that was opened from a menu of the player's own, with the way back. */
-function openedPage(page: MenuPage, ui: MenuUi, state: MenuState, options: LayoutOptions): Widget[] {
-  return [
-    button({ x: PAD, y: PAGE_Y, w: BACK_W, h: TITLE_H }, 'tab:quick', '‹ Back', { center: true }),
-    { kind: 'text', style: 'body', text: ui.ownSettings ? 'All settings' : titleOf(page, state), rect: { x: PAD + BACK_W + GAP, y: PAGE_Y + 10, w: INNER_W - BACK_W - GAP, h: 36 } },
-    ...pageBody(page, ui, state, options),
-  ];
-}
+/** The way back to the tab that `title` was opened over. */
+const backLine = (target: MenuTarget, title: string): Widget[] => [
+  button({ x: PAD, y: PAGE_Y, w: BACK_W, h: TITLE_H }, target, '‹ Back', { center: true }),
+  { kind: 'text', style: 'body', text: title, rect: { x: PAD + BACK_W + GAP, y: PAGE_Y + 10, w: INNER_W - BACK_W - GAP, h: 36 } },
+];
+
+/** A page of the room's menu that was opened from a menu of the player's own. */
+const openedPage = (page: MenuPage, ui: MenuUi, state: MenuState, options: LayoutOptions): Widget[] => [...backLine('tab:quick', ui.ownSettings ? 'All settings' : titleOf(page, state)), ...pageBody(page, ui, state, options)];
 
 const ownAt = (own: OwnMenu, ui: MenuUi): OwnAt => clampAt(own, { tab: ui.ownTab, sub: ui.ownSubs[ui.ownTab] ?? 0 });
 
@@ -168,6 +171,8 @@ function ownMenu(own: OwnMenu, ui: MenuUi, state: MenuState, options: LayoutOpti
   const opened = ui.page !== 'quick' || (ui.ownSettings && Boolean(state.settings));
   const frame = ownFrame(own, opened ? null : at.tab, state, { handle: 0 });
   const subs = opened ? [] : ownSubs(own, at, { handle: 0 }).widgets;
+  const choosing = ui.choosing === null ? null : optionsOf(own, ui.choosing);
+  if (choosing && !opened) return [...statusLine(state, options.worn), ...frame.widgets, ...backLine('own_choose:', choosing.label), ...optionsBody(choosing, ui.settingsPage)];
   let body: Widget[];
   if (page === null) body = ownBody(own, at, ui.settingsPage, state, { handle: 0 }).widgets;
   else if (opened) body = openedPage(page, ui, state, options);
@@ -185,6 +190,12 @@ function titleStrip(page: MenuPage, ui: MenuUi, state: MenuState, options: Layou
  * wrist), which `ui` then describes the inside of.
  */
 export function layoutMenu(view: MenuView, ui: MenuUi, state: MenuState, options: LayoutOptions): Widget[] {
+  const widgets = laidOut(view, ui, state, options);
+  const first = ui.armed === null ? null : (`arm:${ui.armed}` as const);
+  return widgets.map((w) => (first !== null && w.target === first && w.kind === 'button' ? { ...w, target: `set:${ui.armed}=run`, status: 'Press again', tone: 'off' } : w));
+}
+
+function laidOut(view: MenuView, ui: MenuUi, state: MenuState, options: LayoutOptions): Widget[] {
   if (view === 'menu' && state.own) return ownMenu(state.own, ui, state, options);
   const page = view === 'menu' ? ui.page : view;
   const body = [titleStrip(page, ui, state, options), ...pageBody(page, ui, state, options)];

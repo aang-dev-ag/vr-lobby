@@ -189,7 +189,7 @@ browser too; the friend's voice, the agents, the room's sounds and the friend's 
 lobby's page, are not. Such a sound carries nothing back, so nothing can go round and nothing needs to be turned
 down.
 
-- **How a player gets it.** **Share PC Sound** on the page, or Settings > Sound > "Share this PC's sound": the
+- **How a player gets it.** **Share PC Sound** on the page, or Settings > Sound > "Share your PC's sound": the
   browser's picker opens; the player picks a screen and ticks "Also share system audio". The picture of that
   capture is small, slow and never shown. Or with a window: "Share Steam Window" asks for the sound too while
   there is no such capture yet. The picker cannot be shown in VR, so it is started before.

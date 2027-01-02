@@ -5,9 +5,12 @@
  */
 import { BODY_BOTTOM, BODY_Y, DOCK_H, DOCK_Y, GAP, INNER_W, PAD, PAGE_Y, TABS_H, TABS_Y, TITLE_H, button, cell, clampPage, note, pager } from './cells.ts';
 import { blocksOf, CELL_GAP, HEADING_H, PAGER_H, paged, ROW_H, type Block, type Span } from './settingsPage.ts';
-import type { MenuState, MenuTarget, OwnMenu, OwnPart, OwnPlace, PartWidth } from './types.ts';
+import type { MenuState, MenuTarget, OwnMenu, OwnPart, OwnPlace, PartWidth, SettingRow } from './types.ts';
 import { micButton, talkButtons } from './voiceButtons.ts';
 import type { Rect, Widget } from './widgets.ts';
+
+/** What is pressed most is this high. */
+const TALL_H = 120;
 
 /** In sixths of a line. */
 const UNITS: Readonly<Record<PartWidth, number>> = { full: 6, half: 3, third: 2 };
@@ -67,29 +70,31 @@ export function wholePage(own: OwnMenu, at: OwnAt) {
 }
 
 /** What a part is made of, `span` across; the editor's `missing` too. */
-function blocksOfPart(part: OwnPart, span: Span, state: MenuState): Block[] {
-  const whole = (y: number, h = ROW_H): Rect => ({ x: span.x, y, w: span.w, h });
+function blocksOfPart(part: OwnPart, span: Span, state: MenuState, high = part.tall ? TALL_H : ROW_H): Block[] {
+  const whole = (y: number, h = high): Rect => ({ x: span.x, y, w: span.w, h });
   const one = (h: number, at: (y: number) => Widget[]): Block[] => [{ h, at }];
   switch (part.kind) {
     case 'heading':
       return [{ h: HEADING_H, heading: true, at: (y) => [{ kind: 'text', style: 'heading', text: part.text, rect: whole(y, HEADING_H) }] }];
     case 'space':
-      return one(ROW_H, () => []);
+      return one(high, () => []);
     case 'mic':
-      return one(ROW_H, (y) => [micButton(whole(y), state)]);
+      return one(high, (y) => [micButton(whole(y), state)]);
     case 'talk':
-      return one(ROW_H, (y) => talkButtons(whole(y), state));
+      return one(high, (y) => talkButtons(whole(y), state));
     case 'settings':
       // The settings are in this menu, or in a window in front of the player.
-      return one(ROW_H, (y) => [button(whole(y), state.settings ? 'own_settings' : 'config', part.label, { tone: 'main', arrow: true })]);
+      return one(high, (y) => [button(whole(y), state.settings ? 'own_settings' : 'config', part.label, { tone: 'main', arrow: true })]);
     case 'find':
-      return one(ROW_H, (y) => [button(whole(y), 'config_search', part.label, { status: 'Press, then say it', arrow: true })]);
+      return one(high, (y) => [button(whole(y), 'config_search', part.label, { status: 'Press, then say it', arrow: true })]);
     case 'page':
-      return one(ROW_H, (y) => [button(whole(y), `tab:${part.page}`, part.label, { arrow: true })]);
+      return one(high, (y) => [button(whole(y), `tab:${part.page}`, part.label, { arrow: true, ...(part.about ? { status: part.about } : {}) })]);
+    case 'open':
+      return one(high, (y) => [button(whole(y), `open:${part.section}`, part.label, { status: part.about, arrow: true, ...(part.calls ? { tone: 'main' as const } : {}) })]);
     case 'missing':
-      return one(ROW_H, (y) => [button(whole(y), null, part.label, { status: 'Not here now', dim: true })]);
+      return one(high, (y) => [button(whole(y), null, part.label, { status: 'Not here now', dim: true })]);
     case 'setting':
-      return blocksOf(part.row, span);
+      return blocksOf(part.row, span, high);
     case 'list':
       return listBlocks(part, span);
   }
@@ -97,7 +102,8 @@ function blocksOfPart(part: OwnPart, span: Span, state: MenuState): Block[] {
 
 /** The settings of a list under its name: switches and actions two to a line, the rest a line each. */
 function listBlocks({ label, rows }: Extract<OwnPart, { kind: 'list' }>, span: Span): Block[] {
-  const blocks: Block[] = [{ h: HEADING_H, heading: true, at: (y) => [{ kind: 'text', style: 'heading', text: label, rect: { ...span, y, h: HEADING_H } }] }];
+  // One in parts has a name over each of them.
+  const blocks: Block[] = rows[0]?.kind === 'heading' ? [] : [{ h: HEADING_H, heading: true, at: (y) => [{ kind: 'text', style: 'heading', text: label, rect: { ...span, y, h: HEADING_H } }] }];
   const half = (i: 0 | 1): Span => {
     const { x, w } = cell(i, 2, 0, 0, span.x, span.w);
     return { x, w };
@@ -216,8 +222,10 @@ function dockPart(part: OwnPart, { rect, handle }: Spot, state: MenuState): Widg
   const tall: Rect = { ...span, y: rect.y, h: rect.h };
   if (part.kind === 'mic') return [micButton(tall, state)];
   if (part.kind === 'talk') return talkButtons(tall, state);
-  const block = blocksOfPart(part, span, state)[0]!;
-  return block.at(rect.y + Math.max(0, (rect.h - block.h) / 2));
+  const block = blocksOfPart(part, span, state, rect.h)[0]!;
+  const widgets = block.at(rect.y + Math.max(0, (rect.h - block.h) / 2));
+  // So narrow a button has its words in the middle, as Mic and Talk beside it.
+  return widgets.map((w) => (w.kind === 'button' ? { ...w, arrow: false, center: true } : w));
 }
 
 /** The widgets that are on every tab: the tabs themselves and the bar. */
@@ -259,4 +267,31 @@ export function ownBody(own: OwnMenu, at: OwnAt, wanted: number, state: MenuStat
   }
   pager(widgets, BODY_BOTTOM - PAGER_H, page, pages.length, 'cfg_page:prev' satisfies MenuTarget, 'cfg_page:next');
   return { widgets, parts, page, pages: pages.length };
+}
+
+/** The options of the setting `key` of the menu on a page of their own; null where it is no longer on it. */
+export function optionsOf(own: OwnMenu, key: string): Extract<SettingRow, { kind: 'choice' }> | null {
+  const places = own.tabs.flatMap((tab) => tab.tabs ?? [tab]);
+  for (const part of [...places.flatMap((p) => p.parts), ...own.dock]) {
+    const rows = part.kind === 'setting' ? [part.row] : part.kind === 'list' ? part.rows : [];
+    for (const row of rows) if (row.kind === 'choice' && row.key === key) return row;
+  }
+  return null;
+}
+
+/** A page of the options, under the way back. */
+export function optionsBody(row: Extract<SettingRow, { kind: 'choice' }>, wanted: number): Widget[] {
+  const widgets: Widget[] = [];
+  const blocks = blocksOf({ ...row, label: 'Press one' });
+  const room = BODY_BOTTOM - BODY_Y;
+  const whole = paged(blocks, room);
+  const pages = whole.length > 1 ? paged(blocks, room - PAGER_H - GAP) : whole;
+  const page = clampPage(wanted, pages.length, 1);
+  let y = BODY_Y;
+  for (const block of pages[page] ?? []) {
+    widgets.push(...block.at(y));
+    y += block.h + CELL_GAP;
+  }
+  pager(widgets, BODY_BOTTOM - PAGER_H, page, pages.length, 'cfg_page:prev' satisfies MenuTarget, 'cfg_page:next');
+  return widgets;
 }

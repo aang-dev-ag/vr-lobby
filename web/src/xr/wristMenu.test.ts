@@ -46,6 +46,9 @@ const OWN: OwnMenu = {
         { id: 'p1', width: 'half', kind: 'find', label: 'Find' },
         { id: 'p2', width: 'full', kind: 'heading', text: 'Hear' },
         ...settingsMenu('tab').rows.flatMap((row, i): OwnPart[] => (row.kind === 'heading' ? [] : (row.kind === 'text' ? (['full'] as const) : (['full', 'half', 'third'] as const)).map((width) => ({ id: `r${i}${width}`, width, kind: 'setting' as const, row: 'key' in row ? { ...row, key: `${width}.${row.key}` } : row })))),
+        { id: 'o1', width: 'full', tall: true, kind: 'open', section: 'setup', label: 'Setup', about: '1 thing to do', calls: true },
+        { id: 'o2', width: 'half', kind: 'open', section: 'sound', label: 'Sound', about: '', calls: false },
+        { id: 'o3', width: 'half', kind: 'page', page: 'status', label: 'Connection', about: 'Frame rate' },
         { id: 'p3', width: 'third', kind: 'space' },
         { id: 'p4', width: 'third', kind: 'missing', label: 'Gone' },
         { id: 'p5', width: 'full', kind: 'list', label: 'Games', rows: Array.from({ length: 7 }, (_, i) => ({ kind: 'toggle' as const, key: `games.saved.g${i}`, label: `Game ${i}`, on: false })) },
@@ -87,6 +90,8 @@ function everyLayout(): Array<{ name: string; view: MenuView; widgets: Widget[] 
     { ownTab: 3 },
     { ownTab: 3, ownSubs: { 3: 1 } },
     { ownSettings: true },
+    { choosing: 'half.speech.tts.voice' },
+    { armed: 'room.leave_vr' },
   ];
   for (const inside of insides) {
     for (const view of VIEWS) {
@@ -583,6 +588,36 @@ describe('wrist menu in use', () => {
     press('own_tab:1');
     expect(menu.targetPosition('slide:sound.v')).toBeNull();
     expect(pressed).toHaveLength(1);
+    menu.dispose();
+  });
+
+  it('opens a tab of the settings, and a long choice on a page of its own with the way back', () => {
+    const pressed: MenuTarget[] = [];
+    const voices = { kind: 'choice' as const, key: 'room.background', label: 'Background', value: 'v1', options: Array.from({ length: 30 }, (_, i) => ({ value: `v${i}`, name: `Sky ${i}` })) };
+    const own: OwnMenu = { tabs: [{ id: 'a', label: 'A', parts: [{ id: 'v', width: 'half', kind: 'setting', row: voices }, { id: 's', width: 'half', kind: 'open', section: 'sound', label: 'Sound', about: '', calls: false }] }], dock: [], problem: '' };
+    const { menu, press } = open(menuState({ own }), pressed);
+    press('open:sound');
+    press('own_choose:room.background');
+    press('cfg_page:next');
+    press('set:room.background=v29');
+    press('own_choose:');
+    expect(menu.targetPosition('open:sound')).not.toBeNull();
+    expect(pressed).toEqual(['open:sound', 'set:room.background=v29']);
+    menu.dispose();
+  });
+
+  it('takes an action that ends something only at the second press in a row', () => {
+    const pressed: MenuTarget[] = [];
+    const leave: OwnPart = { id: 'l', width: 'third', kind: 'setting', row: { kind: 'action', key: 'room.leave_vr', label: 'Leave VR', button: 'Leave', twice: true } };
+    const own: OwnMenu = { tabs: [{ id: 'a', label: 'A', parts: [] }], dock: [{ id: 'm', width: 'third', kind: 'mic' }, leave], problem: '' };
+    const { menu, press } = open(menuState({ own }), pressed);
+    press('arm:room.leave_vr');
+    press('mic');
+    // Something else was pressed: it starts over.
+    expect(menu.targetPosition('set:room.leave_vr=run')).toBeNull();
+    press('arm:room.leave_vr');
+    press('set:room.leave_vr=run');
+    expect(pressed).toEqual(['mic', 'set:room.leave_vr=run']);
     menu.dispose();
   });
 

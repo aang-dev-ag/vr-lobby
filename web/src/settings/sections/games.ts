@@ -72,6 +72,7 @@ function saved(page: GamesAccess): Setting[] {
         ...at(key, `${verb} ${title}`, 'game art experiment asset play start stop launch quit end saved recall bring back load open AI built created', files ? 'On: it is in the room. It is files in your games folder' : 'On: it is in the room'),
         kind: 'toggle',
         get: () => of(name)?.running === true,
+        says: () => (of(name)?.running ? 'Running' : 'Press to start'),
         set: () => page.toggleSavedGame(name),
       };
       // For agents, which name a thing: the player moves one with the choice of the folder it goes to.

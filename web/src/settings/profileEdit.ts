@@ -80,12 +80,12 @@ export function moveItem(profile: Profile, id: string, where: Zone, at = Infinit
 }
 
 /** `name` empty gives a thing its own name back. */
-export function changeItem(profile: Profile, id: string, change: { width?: MenuItem['width']; name?: string }): Profile {
+export function changeItem(profile: Profile, id: string, change: { width?: MenuItem['width']; name?: string; tall?: boolean }): Profile {
   const found = findItem(profile, id);
   if (!found) return profile;
-  const { name: old, ...rest } = found.item;
+  const { name: old, tall: high, ...rest } = found.item;
   const name = change.name === undefined ? old : change.name.trim().slice(0, PROFILE_LIMITS.name);
-  const next: MenuItem = { ...rest, ...(change.width && !isList(rest.use) ? { width: change.width } : {}), ...(name ? { name } : {}) };
+  const next: MenuItem = { ...rest, ...(change.width && !isList(rest.use) ? { width: change.width } : {}), ...(name ? { name } : {}), ...((change.tall ?? high) ? { tall: true as const } : {}) };
   return withItems(profile, found.zone, (items) => void items.splice(found.index, 1, next));
 }
 

@@ -160,6 +160,8 @@ export class WristMenu {
     this.ui.roster.picked = null;
     this.ui.roster.asked = null;
     this.ui.clipboardView = null;
+    this.ui.choosing = null;
+    this.ui.armed = null;
     this.laid = null;
     this.face.group.visible = false;
     this.syncHover();
@@ -239,6 +241,7 @@ export class WristMenu {
   private entered(): void {
     const { ui } = this;
     ui.settingsPage = 0;
+    ui.choosing = null;
     ui.roster = { ...ROSTER_UI };
     ui.clipboardView = null;
     ui.clipboardPage = 0;
@@ -251,7 +254,12 @@ export class WristMenu {
 
   /** What only changes what the menu shows stays inside it. */
   private act(target: MenuTarget): void {
+    // Of the two presses an action takes, the second has to come next.
+    const armed = this.ui.armed;
+    this.ui.armed = target.startsWith('arm:') ? target.slice('arm:'.length) : null;
     const own = this.navigate(target);
+    if (this.ui.armed !== armed) this.laid = null;
+    if (target.startsWith('open:')) this.laid = null;
     // A press that is passed on can end a question or the choosing, which shows at once too.
     if (own || target.startsWith('roster:')) this.laid = null;
     const opened = this.state.pictures.find((p) => p.unseen && target === `picture_view:${p.id}`);
@@ -275,6 +283,17 @@ export class WristMenu {
     } else if (kind === 'own_sub') {
       ui.ownSubs = { ...ui.ownSubs, [ui.ownTab]: Number(value) };
       this.entered();
+    } else if (kind === 'own_choose') {
+      ui.choosing = value === '' ? null : target.slice('own_choose:'.length);
+      ui.settingsPage = 0;
+    } else if (kind === 'arm') {
+      return true;
+    } else if (kind === 'open') {
+      // Where every setting is in this menu, the page for it shows here.
+      ui.page = 'quick';
+      ui.ownSettings = Boolean(this.state.settings);
+      this.entered();
+      return false;
     } else if (target === 'own_settings') {
       ui.page = 'quick';
       ui.ownSettings = true;

@@ -18,6 +18,8 @@ export interface MenuItem {
   width: PartWidth;
   /** What it is called on this menu, in place of its own name. */
   name?: string;
+  /** It is half as high again: for what is pressed most. */
+  tall?: true;
 }
 
 /** Where things stand: a tab, or a sub tab of one. */
@@ -52,7 +54,7 @@ export const DEFAULT_PROFILE = 'default';
 /** So much may be kept: it is laid out again whenever the menu is looked over. */
 export const PROFILE_LIMITS = { profiles: 9, tabs: 10, subTabs: 6, items: 60, dock: 4, name: 28, use: 120, chars: 40000 } as const;
 
-/** The parts of the menu that are no settings. `list`: it takes the whole width. */
+/** The parts of the menu that are no settings. `about`: said under the name of one that opens a tab of the settings. */
 export const PARTS = {
   'part:heading': { name: 'Heading' },
   'part:space': { name: 'Empty space' },
@@ -62,9 +64,20 @@ export const PARTS = {
   'part:find': { name: 'Find a setting' },
   'part:agent': { name: 'Personas' },
   'part:clipboard': { name: 'Clipboard' },
-  'part:status': { name: 'Connection & performance' },
+  'part:status': { name: 'Connection & performance', about: 'Frame rate, delay, history' },
+  'part:setup': { name: 'Setup' },
+  'part:open_sound': { name: 'Sound settings', about: 'Each thing in the room' },
+  'part:open_screens': { name: 'Screen settings', about: 'Which, and who sees them' },
+  'part:open_personas': { name: 'Persona settings', about: 'Who hears you, what they may do' },
+  'part:open_games': { name: 'Manage games', about: 'Folders, move, delete' },
+  'part:open_moving': { name: 'Moving settings', about: 'Turning, walking, comfort' },
+  'part:open_graphics': { name: 'Graphics settings', about: 'Sharpness and detail' },
+  'part:open_room': { name: 'You and the room', about: 'Name, face, invite link' },
+  'part:open_network': { name: 'Network limits', about: 'How much may be sent' },
 } as const;
 export type PartUse = keyof typeof PARTS;
+/** The tab of the settings a part opens, or null. */
+export const opensOf = (use: PartUse): string | null => (use === 'part:setup' ? 'setup' : use.startsWith('part:open_') ? use.slice('part:open_'.length) : null);
 export const isPart = (use: string): use is PartUse => Object.hasOwn(PARTS, use);
 
 /** It stands for several settings, which come and go. */
@@ -80,33 +93,56 @@ let made = 0;
 export const freshId = (): string => `${Date.now().toString(36)}${(made++).toString(36)}`;
 export const item = (use: string, width: PartWidth = 'full', name?: string): MenuItem => ({ id: freshId(), use, width, ...(name ? { name } : {}) });
 
-/** The bar at the bottom as Default has it. */
+const tall = (use: string, width: PartWidth, name?: string): MenuItem => ({ ...item(use, width, name), tall: true });
+const defaultTab = (name: string, items: MenuItem[]): ProfileTab => ({ id: freshId(), name, items });
+
+/** The bar at the bottom of a menu that says nothing of its own. */
 const dock = (): MenuItem[] => [item('part:mic', 'half'), item('part:talk')];
 
-/** What Default has, as a menu to change. */
-export const copyOfDefault = (name: string): Profile => ({
-  id: freshId(),
-  name,
+/**
+ * The room's own menu: what is reached for most on the first tab, then games and the room, the personas, and the way
+ * to every setting. It is never kept or changed; a player changes a copy of it.
+ */
+export const DEFAULT_MENU: Profile = {
+  id: DEFAULT_PROFILE,
+  name: 'Default',
   tabs: [
-    {
-      id: freshId(),
-      name: 'Home',
-      items: [
-        item('part:settings', 'half'),
-        item('part:find', 'half'),
-        item('sound.friend_volume'),
-        item('room.game_table', 'half'),
-        item('sound.persona_voices', 'half'),
-        item('screens.mouse_control', 'half'),
-        item('comfort.recentre', 'half'),
-        item('screens.show.*'),
-      ],
-    },
-    { id: freshId(), name: 'Personas', items: [item('part:agent')] },
-    { id: freshId(), name: 'Clipboard', items: [item('part:clipboard')] },
+    defaultTab('Home', [
+      item('part:heading', 'full', 'Share with your friend'),
+      tall('screens.share', 'half', 'Share screen'),
+      tall('sound.share', 'half', 'Share sound'),
+      item('screens.mouse_control', 'half', 'PC mouse'),
+      item('sound.persona_voices', 'half', 'Hear personas'),
+      item('part:heading', 'full', 'How loud, for you only'),
+      item('sound.friend_volume', 'full', 'Your friend'),
+      item('sound.friend_pc_volume', 'full', 'Their PC'),
+      item('part:open_sound', 'half', 'Other volumes'),
+      item('part:find', 'half'),
+    ]),
+    defaultTab('Room', [
+      item('games.saved.*'),
+      item('part:heading', 'full', 'The room'),
+      item('room.game_table', 'half'),
+      item('room.fireworks', 'half', 'Fireworks'),
+      item('room.background', 'half', 'Background'),
+      item('part:open_games', 'half'),
+    ]),
+    defaultTab('Personas', [item('part:agent')]),
+    defaultTab('Settings', [
+      tall('part:setup', 'full'),
+      item('part:find'),
+      item('part:open_moving', 'half', 'Moving'),
+      item('part:open_graphics', 'half', 'Graphics'),
+      item('part:open_sound', 'half', 'Sound'),
+      item('part:open_screens', 'half', 'Screens'),
+      item('part:open_room', 'half', 'You'),
+      item('menu.edit', 'half', 'This menu'),
+      item('part:status', 'half', 'Connection'),
+      item('part:open_network', 'half'),
+    ]),
   ],
-  dock: dock(),
-});
+  dock: [item('part:mic', 'third'), item('part:talk', 'half'), item('comfort.recentre', 'third'), item('room.leave_vr', 'third')],
+};
 
 export const blankProfile = (name: string): Profile => ({ id: freshId(), name, tabs: [{ id: freshId(), name: 'Tab 1', items: [] }], dock: [] });
 
@@ -119,6 +155,9 @@ export const copyOf = (profile: Profile, name: string): Profile => ({
   tabs: profile.tabs.map((tab) => ({ ...copyOfPlace(tab), ...(tab.tabs ? { tabs: tab.tabs.map(copyOfPlace) } : {}) })),
   dock: profile.dock.map((i) => ({ ...i, id: freshId() })),
 });
+
+/** What Default has, as a menu to change. */
+export const copyOfDefault = (name: string): Profile => copyOf(DEFAULT_MENU, name);
 
 // --- Reading a document
 
@@ -138,11 +177,11 @@ function itemsOf(value: unknown, at: string, max: number, ids: Set<string>): Men
   return value.map((raw: unknown, i) => {
     const where = `${at}[${i}]`;
     // A bare key is a whole line of its own.
-    const { use, width = 'full', name, id } = typeof raw === 'string' ? ({ use: raw } as Record<string, unknown>) : isObject(raw) ? raw : ({} as Record<string, unknown>);
+    const { use, width = 'full', name, id, tall: high } = typeof raw === 'string' ? ({ use: raw } as Record<string, unknown>) : isObject(raw) ? raw : ({} as Record<string, unknown>);
     if (typeof use !== 'string' || use.length > PROFILE_LIMITS.use || !(isPart(use) || (!use.startsWith('part:') && (KEY.test(use) || REF.test(use)))))
       throw new Wrong(`${where}.use must be a setting key such as "sound.microphone" or "games.saved.*", a group such as "@sound/Your voice", or one of ${Object.keys(PARTS).join(', ')}`);
     if (!WIDTHS.includes(width as PartWidth)) throw new Wrong(`${where}.width must be one of ${WIDTHS.join(', ')}`);
-    return { id: idOf(id, ids), use, width: isList(use) ? 'full' : (width as PartWidth), ...(name === undefined ? {} : { name: nameOf(name, `${where}.name`) }) };
+    return { id: idOf(id, ids), use, width: isList(use) ? 'full' : (width as PartWidth), ...(name === undefined ? {} : { name: nameOf(name, `${where}.name`) }), ...(high === true ? { tall: true as const } : {}) };
   });
 }
 

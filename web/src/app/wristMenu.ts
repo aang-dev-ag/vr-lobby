@@ -31,6 +31,7 @@ export function wristMenuOf(of: () => WristMenuParts): Pick<WristPanelsDeps, 'ac
         config: () => settings.toggle(),
         // The search field is typed into as it opens, and listened for at once: one press, then say it.
         config_search: () => void settings.search().then(() => talk.idle && talk.toggle()),
+        open: (section) => settings.open(section),
         cfg: (what) => settings.wristPress(what),
         set: (change) => settings.change(change),
         ...personasPage.actions,

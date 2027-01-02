@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { defaultDisplaySettings } from '../scene/displaySettings.ts';
 import type { AgentLink } from '../agents/agentLink.ts';
 import { DEFAULT_COMFORT } from '../xr/comfort.ts';
+import { DEFAULT_MENU, isPart } from './menuDocument.ts';
+import { named } from './menuLayout.ts';
 import { GROUPS, inMenuOrder, SECTIONS, sectionWords, type Setting } from './registry.ts';
 import { createPageSettings, type PageAccess } from './pageSettings.ts';
 import { plain, queryWords, searchSettings, type Searched } from './search.ts';
@@ -48,11 +50,12 @@ function settings(): Setting[] {
     micOn: () => true,
     flipMic: () => {},
     voices: { on: true, set: () => {} },
-    movables: () => [],
+    movables: () => [{ key: 'friend-screen:c1', title: 'Friend’s screen', options: () => [{ kind: 'slider', id: 'sound-volume', value: 1, set: () => {} }] }],
     restartSound: () => {},
     forwarded: { menu: () => ({ status: '', sources: [{ id: 'd1', label: 'Desktop 1', state: 'off' }], mouse: false, mouseStatus: '' }), toggleMouse: () => {}, toggleSource: () => {} },
     screens: { all: [{ id: 's1', label: 'Desktop 1' }], prefs: () => ({ shared: true }) },
     screenControls: { control: () => {} },
+    sharing: { screen: { on: () => false, line: () => 'Nobody sees it', set: () => {} }, sound: { on: () => false, line: () => 'Only you hear it', set: () => {} } },
     link: () => link,
     on: () => true,
     talkPick: () => 'puppet',
@@ -84,6 +87,11 @@ describe('the config map as the menu shows it', () => {
       labels.set(s.label, s.key);
       expect(s.label.split(' ').length, s.label).toBeLessThanOrEqual(7);
     }
+  });
+
+  it('has every setting that the room’s own menu names', () => {
+    const uses = [...DEFAULT_MENU.tabs.flatMap((t) => t.items), ...DEFAULT_MENU.dock].map((i) => i.use).filter((use) => !isPart(use));
+    for (const use of uses) expect(named(list, use), use).not.toHaveLength(0);
   });
 
   it('has a tab for every section, each a single word', () => {
@@ -131,7 +139,10 @@ describe('searching for a setting', () => {
     ['stop the AI talking', 'sound.persona_voices'],
     ['there’s no sound from the movie', 'screens.sound'],
     ['show my desktop', 'screens.show.d1'],
-    ['share my screen', 'screens.show.d1'],
+    ['share my screen', 'screens.share'],
+    ['stop sharing my screen', 'screens.share'],
+    ['share my sound', 'sound.share'],
+    ['their PC is too loud', 'sound.friend_pc_volume'],
     ['hide my screen from my friend', 'screens.shared.s1'],
     ['use my computer from in here', 'screens.mouse_control'],
     ['mouse', 'screens.mouse_control'],

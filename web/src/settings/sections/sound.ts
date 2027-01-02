@@ -1,6 +1,8 @@
 /** Sound: how this player is heard, and what they hear and how loud. The speech services are in Setup (services.ts). */
+import { FRIEND_SCREEN } from '../../screen/friendScreenGizmos.ts';
 import type { Movable } from '../../ui/movable.ts';
 import { MAX_VOLUME } from '../../ui/soundOptions.ts';
+import { VOICE_MAX_PERCENT, VOICE_STEP_PERCENT } from '../../xr/comfort.ts';
 import type { Setting } from '../registry.ts';
 import { comfortChoice, type ComfortAccess } from './moving.ts';
 
@@ -42,6 +44,8 @@ function volumeOf(thing: Movable): { get: () => number; set: (percent: number) =
 
 export function soundSettings(comfort: ComfortAccess, page: SoundAccess): Setting[] {
   const at = (key: string, group: string, label: string, keywords: string, help?: string) => ({ key: `sound.${key}`, section: 'sound' as const, group, label, keywords, ...(help ? { help } : {}) });
+  const theirScreens = page.movables().flatMap((thing) => (thing.key.startsWith(FRIEND_SCREEN) ? (volumeOf(thing) ?? []) : []));
+  const theirPc = theirScreens[0];
   return [
     {
       ...at('microphone', 'Your voice', 'Your microphone', 'mic mute unmute muted talk speak friend hear me heard silent', 'Off: nobody hears you'),
@@ -50,7 +54,18 @@ export function soundSettings(comfort: ComfortAccess, page: SoundAccess): Settin
       set: page.flipMic,
       confirm: (to) => (to === 'on' ? 'It turns your microphone on' : null),
     },
-    { ...comfortChoice(comfort, 'voice', at('friend_volume', 'What you hear', 'Your friend’s volume', 'voice loud quiet louder quieter low faint hear chat', 'How loud their voice is, for you only'), [['50', '50%'], ['100', '100%'], ['150', '150%']]), quick: true },
+    {
+      ...at('friend_volume', 'What you hear', 'Your friend’s volume', 'voice loud quiet louder quieter low faint hear chat', 'How loud their voice is, for you only'),
+      quick: true,
+      kind: 'number',
+      min: 0,
+      max: VOICE_MAX_PERCENT,
+      step: VOICE_STEP_PERCENT,
+      unit: '%',
+      get: () => comfort.settings.voice,
+      set: (percent) => comfort.choose(`setting:voice:${percent}`),
+    },
+    ...(theirPc ? [{ ...at('friend_pc_volume', 'What you hear', 'Volume of your friend’s PC', 'screen sound music movie game loud quiet louder quieter mute', 'The sound of the screens they share, for you only; 0 mutes it'), kind: 'number' as const, min: 0, max: MAX_VOLUME * 100, step: 5, unit: '%', get: theirPc.get, set: (percent: number) => theirScreens.forEach((v) => v.set(percent)) }] : []),
     { ...at('persona_voices', 'What you hear', 'Hear personas speak', 'voice voices agent AI bot assistant talking stop silent mute aloud loud quiet shut up', 'Off: they answer in writing only'), quick: true, kind: 'toggle', get: () => page.voices.on, set: (on) => page.voices.set(on) },
     comfortChoice(comfort, 'announce', at('announcements', 'Announcements', 'Spoken announcements', 'announce updates notifications news read aloud loud lobby voice talking', 'The room reads its news aloud'), [['on', 'On'], ['off', 'Off']]),
     comfortChoice(comfort, 'announceVolume', at('announcement_volume', 'Announcements', 'Announcement volume', 'loud quiet louder quieter notifications news'), ['25', '50', '75', '100', '125', '150'].map((v) => [v, `${v}%`] as const)),

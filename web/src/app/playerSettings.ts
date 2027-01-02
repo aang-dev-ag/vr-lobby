@@ -15,6 +15,7 @@ import type { Fireworks } from '../scene/fireworks/door.ts';
 import type { LobbyScene } from '../scene/lobbyScene.ts';
 import type { createLocalScreenControls } from '../screen/localScreenControls.ts';
 import type { LocalScreens } from '../screen/localScreens.ts';
+import { createSharing } from '../screen/sharing.ts';
 import type { createPcHelper } from '../screen/pcHelper.ts';
 import { createSettings } from '../settings/lazy.ts';
 import { readStored, writeStored } from '../storedSettings.ts';
@@ -27,6 +28,8 @@ import type { createWristPanels } from './wristPanels.ts';
 
 /** What the wrist menu's Settings page changes (xr/comfort.ts). */
 const COMFORT_KEY = 'vr-lobby.comfort';
+/** Which screens were shared last, for the one switch that shares them again. */
+const SHARED_KEY = 'vr-lobby.shared.last';
 
 export interface PlayerSettingsDeps {
   stage: LobbyScene;
@@ -59,13 +62,34 @@ export function createPlayerSettings(page: PlayerSettingsDeps) {
   const { stage, parts } = page;
   const comfort = comfortStore(readStored(COMFORT_KEY), (settings) => {
     stage.setComfort(settings);
-    page.voice.engine.setVolume(Number(settings.voice) / 100);
+    page.voice.engine.setVolume(settings.voice / 100);
     writeStored(COMFORT_KEY, JSON.stringify(settings));
   });
   const display = displaySettingsStore(readStored(DISPLAY_SETTINGS_KEY), stage.hardwareProfileId, (s) => {
     stage.setDisplaySettings(s);
     page.displayChanged(s);
     writeStored(DISPLAY_SETTINGS_KEY, JSON.stringify(s));
+  });
+
+  const controls = page.screenControls;
+  const SOUND = 'video.sound';
+  const sharing = createSharing({
+    screens: page.screens,
+    sources: () => controls.forwarded.menu().sources,
+    toggleSource: (id) => controls.forwarded.toggleSource(id),
+    toggleShared: (id) => controls.control(id, 'share'),
+    last: { read: () => readStored(SHARED_KEY), write: (ids) => writeStored(SHARED_KEY, ids) },
+    sound: {
+      captured: () => controls.pcSoundCaptured,
+      stop: () => controls.stopPcSound(),
+      // The browser's picker does not show in VR.
+      start: () => (stage.inVR ? null : () => void controls.sharePcSound()),
+      bridge: () => parts().agents.link.bridgeConfig?.settings.find((s) => s.key === SOUND)?.value ?? null,
+      setBridge: (value) => void parts().agents.link.setBridgeSetting(SOUND, value),
+      waits: () => controls.pcSound?.take ?? false,
+      take: () => controls.takePcSound(),
+    },
+    setUp: () => settings.open('setup'),
   });
 
   const settings = createSettings({
@@ -104,6 +128,7 @@ export function createPlayerSettings(page: PlayerSettingsDeps) {
     forwarded: page.screenControls.forwarded,
     screens: page.screens,
     screenControls: page.screenControls,
+    sharing,
     link: () => parts().agents.link,
     on: () => parts().agents.on,
     talkPick: () => parts().agents.pick,
