@@ -1,23 +1,23 @@
 //! A stream to a `tcp` endpoint, in TLS where its url says `tls`: the page's binary messages are the
 //! byte stream, both ways.
 
-use axum::extract::ws::{CloseFrame, Message, WebSocket};
+use axum::extract::ws::{Message, WebSocket};
 use bytes::BytesMut;
 use futures_util::future::BoxFuture;
-use futures_util::{Sink, SinkExt, Stream, StreamExt};
+use futures_util::{Sink, SinkExt, StreamExt};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::rustls::pki_types::ServerName;
 use url::Url;
 
+use super::binary::{CLOSE_NORMAL, end, next};
 use super::secret::SecretLookup;
-use super::{CONNECT_TIMEOUT, StreamGuard, StreamRequest, address, nothing_extra, target_url};
+use super::{
+    CONNECT_TIMEOUT, StreamGuard, StreamRequest, address, nothing_extra, target_url, unreachable,
+};
 use crate::contracts::{EndpointConfig, Refusal, StreamTarget};
 
 const READ_BYTES: usize = 32 * 1024;
-/// "Unsupported data": a text message on a byte stream.
-const CLOSE_UNSUPPORTED: u16 = 1003;
-const CLOSE_NORMAL: u16 = 1000;
 
 trait Bytes: AsyncRead + AsyncWrite + Send + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> Bytes for T {}
@@ -48,39 +48,18 @@ pub(super) async fn connect(
     nothing_extra(request)?;
     let url = target_url(endpoint, None, None)?;
     let secret = secrets.get(endpoint).await?;
-    let failed = || Refusal::new("failed", "could not connect to the endpoint");
     let mut upstream = tokio::time::timeout(CONNECT_TIMEOUT, dial(&url))
         .await
         .ok()
         .flatten()
-        .ok_or_else(failed)?;
+        .ok_or_else(unreachable)?;
     if let (Some(preamble), Some(secret)) = (&endpoint.preamble, secret) {
         let first = preamble.replace("{secret}", secret.expose());
         let sent = upstream.write_all(first.as_bytes()).await;
-        sent.and(upstream.flush().await).map_err(|_| failed())?;
+        sent.and(upstream.flush().await)
+            .map_err(|_| unreachable())?;
     }
     Ok(Box::new(TcpTarget { upstream, guard }))
-}
-
-/// Gives the close code for the page when it sent what a byte stream cannot carry.
-async fn to_upstream(
-    page: &mut (impl Stream<Item = Result<Message, axum::Error>> + Unpin),
-    upstream: &mut (impl AsyncWrite + Unpin),
-) -> Option<u16> {
-    while let Some(Ok(message)) = page.next().await {
-        match message {
-            Message::Binary(bytes) => {
-                // TLS keeps what it has not been told to send.
-                if upstream.write_all(&bytes).await.is_err() || upstream.flush().await.is_err() {
-                    break;
-                }
-            }
-            Message::Text(_) => return Some(CLOSE_UNSUPPORTED),
-            Message::Close(_) => break,
-            Message::Ping(_) | Message::Pong(_) => {}
-        }
-    }
-    None
 }
 
 async fn to_page(
@@ -111,21 +90,25 @@ impl StreamTarget for TcpTarget {
             } = *self;
             let (mut up_rx, mut up_tx) = tokio::io::split(upstream);
             let (mut page_tx, mut page_rx) = socket.split();
+            let out = async {
+                loop {
+                    let bytes = match next(&mut page_rx).await {
+                        Ok(bytes) => bytes,
+                        Err(close) => return close,
+                    };
+                    // TLS keeps what it has not been told to send.
+                    if up_tx.write_all(&bytes).await.is_err() || up_tx.flush().await.is_err() {
+                        return None;
+                    }
+                }
+            };
             let close = tokio::select! {
                 () = guard.cancel.cancelled() => Some(CLOSE_NORMAL),
-                close = to_upstream(&mut page_rx, &mut up_tx) => close,
+                close = out => close,
                 close = to_page(&mut up_rx, &mut page_tx) => close,
             };
-            if close == Some(CLOSE_UNSUPPORTED) {
-                guard.ended.1 = Some("a tcp stream takes binary messages only".to_owned());
-            }
-            if let Some(code) = close {
-                let frame = CloseFrame {
-                    code,
-                    reason: guard.ended.1.as_deref().unwrap_or_default().into(),
-                };
-                let _ = page_tx.send(Message::Close(Some(frame))).await;
-            }
+            let unsupported = "a tcp stream takes binary messages only";
+            end(&mut page_tx, &mut guard, close, unsupported).await;
             let _ = up_tx.shutdown().await;
         })
     }

@@ -328,19 +328,21 @@ async fn next_line(
     }
 }
 
+/// Over a while after the program ended: whoever holds its pipes now is not waited for.
+async fn given_up(ended: &mut watch::Receiver<bool>) {
+    let _ = ended.wait_for(|ended| *ended).await;
+    sleep(DRAIN).await;
+}
+
 /// Passes the output on as it comes.
 async fn read_bytes(process: Arc<Process>, mut pipe: impl AsyncRead + Unpin) {
     let mut chunk = vec![0u8; CHUNK];
     let mut ended = process.ended.subscribe();
     loop {
-        let given_up = async {
-            let _ = ended.wait_for(|ended| *ended).await;
-            sleep(DRAIN).await;
-        };
         let read = tokio::select! {
             biased;
             read = pipe.read(&mut chunk) => read,
-            () = given_up => return,
+            () = given_up(&mut ended) => return,
         };
         let Ok(length @ 1..) = read else {
             return;
@@ -362,14 +364,10 @@ async fn read_output(process: Arc<Process>, pipe: impl AsyncRead + Unpin, stdout
     let mut line = Vec::new();
     let mut ended = process.ended.subscribe();
     loop {
-        let given_up = async {
-            let _ = ended.wait_for(|ended| *ended).await;
-            sleep(DRAIN).await;
-        };
         let whole = tokio::select! {
             biased;
             whole = next_line(&mut reader, &mut line, max) => whole,
-            () = given_up => None,
+            () = given_up(&mut ended) => None,
         };
         let Some(whole) = whole else {
             return;

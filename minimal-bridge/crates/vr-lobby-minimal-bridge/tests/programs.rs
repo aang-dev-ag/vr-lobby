@@ -142,3 +142,30 @@ async fn a_run_given_up_ends_and_is_not_answered() {
     assert!(page.frames.try_recv().is_err(), "no answer");
     assert!(!mark.exists(), "it was ended");
 }
+
+#[tokio::test]
+async fn a_run_ends_with_all_it_started_when_the_page_or_the_feature_goes() {
+    let folder = tempfile::tempdir().expect("a folder");
+    for page_leaves in [true, false] {
+        let mark = folder.path().join(format!("done-{page_leaves}"));
+        let begun = folder.path().join(format!("begun-{page_leaves}"));
+        let script = format!(
+            "(sleep 1; : > {}) & : > {}; wait",
+            mark.display(),
+            begun.display()
+        );
+        let page = page("oneshot-file", &script, "");
+        page.send(json!({ "type": "exec.run", "req_id": 3, "id": "one" }));
+        while !begun.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let Page { feature, .. } = page;
+        if page_leaves {
+            feature.page_disconnected();
+        } else {
+            drop(feature);
+        }
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert!(!mark.exists(), "it was ended");
+    }
+}
