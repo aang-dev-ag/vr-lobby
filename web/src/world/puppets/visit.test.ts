@@ -62,7 +62,7 @@ describe('an agent that goes to another to talk', () => {
   it('lets the other finish speaking first', async () => {
     let left = 5;
     const { ops, stop } = room(() => (left-- > 0 ? 'speaking' : 'silent'));
-    await ops.persona_visit({ convo: 'c1', to: { convo: 'c2' } });
+    await ops.persona_listen({ convo: 'c1', to: { convo: 'c2' } });
     stop();
     expect(left).toBeLessThan(0);
   });

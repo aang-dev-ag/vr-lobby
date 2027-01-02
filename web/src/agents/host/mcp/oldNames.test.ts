@@ -7,8 +7,9 @@ import { OLD_TOOLS, withCurrentTools } from './oldNames.ts';
 import { ROOM_TOOLS } from './tools.ts';
 import { DEBUG_TOOL } from './toolsDebug.ts';
 import { MEMORY } from './toolsMemory.ts';
+import { PERSONA_TOOLS } from './toolsPersonas.ts';
 
-const NOW = new Set([...ROOM_TOOLS, ...UI_TOOLS, ...THREAD_TOOLS, ...MEMORY, DEBUG_TOOL].map((t) => t.name));
+const NOW = new Set([...ROOM_TOOLS, ...UI_TOOLS, ...THREAD_TOOLS, ...MEMORY, ...PERSONA_TOOLS, DEBUG_TOOL].map((t) => t.name));
 
 describe('the tools by their old names', () => {
   it('each lead to a tool there is, and none is still the name of one', () => {

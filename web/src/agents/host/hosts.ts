@@ -32,6 +32,7 @@ import type { FiredWake } from './mcp/wakes.ts';
 import type { PlayerMessage, Wake } from './mcp/sessions.ts';
 import { pictureOwner } from './mcp/tools.ts';
 import { createPersonaTalk } from './personaTalk.ts';
+import { openTalkStore } from './talkStore.ts';
 import { createPersonaTools } from './mcp/toolsPersonas.ts';
 import { createPhotoShare } from './photoShare.ts';
 import { moverOf, type Mover, type MoveTarget } from './moveGate.ts';
@@ -287,13 +288,22 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
   // All of it is read late: the agent host and the wakes are made below.
   const photos = createPhotoShare({ acp: () => hosted, pictures: () => mcp.pictures, wakes: () => activeWakeHub, page: ops });
 
+  const talks = await openTalkStore(storage, warn('a conversation between personas could not be kept'));
   const talk = createPersonaTalk({
     acp: () => hosted,
     chat,
     page: ops,
+    talks,
     aloud,
+    heardFriend: (convo) => {
+      personas?.setTurnBy(convo, 'friend');
+      photos.turn(convo, 'friend');
+    },
     spoke: (convo, text) => void said.set(convo, [...(said.get(convo) ?? []), wordsOf(text)]),
   });
+
+  // Those of before are found in the personas' menus again.
+  for (const past of talks.list()) void ops.run('talk_show', { ...past, turn: null, past: true }).catch(() => undefined);
 
   const hostedRef = (convo: string): AgentRef => acp?.agentOf(convo) ?? { id: HOSTED_AGENT_ID, name: 'Persona' };
 
@@ -320,6 +330,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       if (stored) notes.push(`The player sent a picture of what they saw: it is "${stored.id}"; call picture_get to see it.`);
     }
     if (handed) notes.push(handedOverNote(handed.from));
+    if (key !== undefined) talk.interrupt(key);
     const delivered = acp?.prompt(request.text, { notes, ...(request.player ? { player: request.player } : {}), ...(key !== undefined ? { convo: key } : {}), ...(wake ? { rules: wake.rules } : {}) });
     if (!delivered) {
       chat.amend(line, (m: ChatMessage) => ({ ...m, undelivered: true }));
@@ -354,7 +365,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       onSay: (text, agent, about) => {
         if (!about?.reply) return page.onSay(text, agent, about);
         // The players hear what personas say to each other, and not what one tells about it.
-        if (talk.spokeIn(about.convo)) return;
+        if (talk.talkedIn(about.convo)) return;
         const lines = said.get(about.convo) ?? [];
         // It has greeted already, or only repeats itself. What is new is said, however much it said before: it stands
         // in the conversation, and a line there that nobody hears looks like a voice that failed.
@@ -401,14 +412,14 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       if (phase === 'begin') {
         personas?.setTurnBy(convo, player);
         photos.turn(convo, player);
-        talk.turn(convo, player);
+        talk.begin(convo, player);
         said.delete(convo);
         agentUi.beginTurn(convo);
       } else {
         greeting.delete(convo);
         personas?.setTurnBy(convo);
         photos.turn(convo);
-        talk.turn(convo);
+        talk.end(convo);
         agentUi.endTurn(convo);
       }
     },
@@ -575,6 +586,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
         greeting: (convo) => greeting.add(convo),
         heard: (convo, text, from) => {
           talk.attended();
+          talk.interrupt(convo);
           return chat.add({ from: 'player', text: from === undefined ? text : `${from}: ${text}`, agent: hostedRef(convo), convo });
         },
         lost: (line) => chat.amend(line, (m) => ({ ...m, undelivered: true })),
@@ -660,6 +672,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     request: takeRequest,
     interrupt(key) {
       voices.hush(key, hosted.busy(key));
+      talk.stopped(key);
       if (hosted.instanceOf(key)) hosted.cancelConvo(key);
     },
     mayMove(caller, target) {
