@@ -20,7 +20,7 @@ import { createSharedChats } from './agents/chat/sharedChats.ts';
 import { createScreenLimits } from './screen/screenLimits.ts';
 import { createTelemetryHud } from './diag/telemetryHud.ts';
 import { exposePageState } from './diag/pageState.ts';
-import { createUpdater } from './live/updater.ts';
+import { createHandover } from './live/handover.ts';
 import { createVrButton } from './xr/vrButton.ts';
 import { useLobbyStorage } from './net/tailcatSignaling.ts';
 import { createConnection } from './app/connection.ts';
@@ -42,6 +42,7 @@ import { adoptOldSettings, bootKept, browserKeys } from './store/kept.ts';
 import { DiagnosticsMonitor } from './diag/monitor.ts';
 import { DeferredChangeBoard } from './changes/deferredBoard.ts';
 import { createRoomPlacements } from './place/room.ts';
+import { createPlugins } from './plugins/door.ts';
 import { createScreenLink } from './screen/screenLink.ts';
 import { createAskAgents } from './agents/talk/askAgents.ts';
 import { createPersonasPage } from './persona/personasPage.ts';
@@ -74,7 +75,6 @@ import { browserKept, CHAT_WINDOWS_KEY, ROOM_WINDOWS_KEY } from './live/keptStor
 import { checkEmit } from './world/rules/tableRules.ts';
 import type { RulesSnapshot } from './world/rules/types.ts';
 import { combineInteractables } from './world/worldInteract.ts';
-import { peerEngines } from './world/worldStore.ts';
 
 export { HANDOFF_CONTRACT } from './live/hotUpdate.ts';
 
@@ -251,7 +251,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     controls: () => screenControls,
     pinned: () => pinned,
     field: () => settings.field ?? voicePicker.field ?? personas.field,
-    blurRoomField: () => (personas.blur(), voicePicker.blur()),
+    blurRoomField: () => (personas.blur(), voicePicker.blur(), plugins.part?.blur()),
     screenTouched: () => talk.dictation.screenTouched(),
   });
   const screenControls = createLocalScreenControls({
@@ -274,7 +274,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       storedMouse: readStored(FORWARDED_MOUSE_KEY),
       storeMouse: (value) => writeStored(FORWARDED_MOUSE_KEY, value),
     },
-    elements: () => screenLink.shared.screens,
+    elements: () => [...screenLink.shared.screens, ...(plugins.part?.host.screens() ?? [])],
     // A pulled panel is painted again with who sees it.
     shareChanged: (id) => {
       if (pinned.has(id)) pinned.repaint(id);
@@ -396,7 +396,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     handoff?.state.games,
   );
   const { desk: gameDesk } = games.table;
-  lobbyScene.scene.add(gameDesk.group);
+  lobbyScene.surroundings.add(gameDesk.group);
 
   // Everything the player can move has one gizmo, with its menu (place/). What both see stays where either put it.
   let ownMovables = (): readonly Movable[] => [];
@@ -404,11 +404,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     storage: { getItem: readStored, setItem: writeStored },
     scene: lobbyScene,
     desk: gameDesk,
-    deskShown: () => games.table.on,
+    deskShown: () => games.table.on && lobbyScene.surroundings.visible,
     putDeskAway: () => games.table.toggle(),
     own: () => ownMovables(),
-    board: () => changes.board,
-    summaryBoard: () => changes.summaryBoard,
+    board: () => (lobbyScene.surroundings.visible ? changes.board : null),
+    summaryBoard: () => (lobbyScene.surroundings.visible ? changes.summaryBoard : null),
     localPeerId: () => session.localPeerId,
     world: () => world,
     onGrab: (id) => puppets.taken(id),
@@ -452,9 +452,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     world.render();
   }
 
-  /** The table while it is there, and whatever the agents made: both can be pointed at and grabbed. */
+  /** What can be pointed at and grabbed: whatever the agents made, and the table while it is there, or what a plugin has in its room. */
   function setInteractable(): void {
-    lobbyScene.interactable = games.table.on ? combineInteractables(gameDesk, world.interact) : world.interact;
+    const place = plugins.part?.host.interactable ?? (games.table.on && lobbyScene.surroundings.visible ? gameDesk : null);
+    lobbyScene.interactable = place ? combineInteractables(place, world.interact) : world.interact;
   }
 
   const players = createPlayersInRoom({
@@ -630,18 +631,19 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const aiPanel = hosted.panel;
   lobbyScene.scene.add(aiPanel.group);
   // The agent's panel and the conversations' windows share the one pointer the scene gives to a panel.
-  const changes = new DeferredChangeBoard(handoff !== null, lobbyScene.scene, {
+  const changes = new DeferredChangeBoard(handoff !== null, lobbyScene.surroundings, {
     announce: { settings: () => ({ on: comfort.settings.announce === 'on', volume: Number(comfort.settings.announceVolume) / 100 }), audio: () => (voice.paused ? null : voiceEngine.audioContext), caption: (text) => captions.show(text) },
   }, () => room.apply());
   lobbyScene.screens.elements = screenLink.shared;
-  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, ...readers.panels, puppetView, ...changes.panels(), roomUi.panel, personas.panel, voicePicker.panel, keeping.panel, settings.panel], questions.question, (panel) => {
+  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, ...readers.panels, puppetView, ...(lobbyScene.surroundings.visible ? changes.panels() : []), ...(plugins.part?.panels() ?? []), roomUi.panel, personas.panel, voicePicker.panel, keeping.panel, settings.panel], questions.question, (panel) => {
     if (panel !== personas.panel) personas.blur();
     if (panel !== settings.panel) settings.blur();
     if (panel !== voicePicker.panel) voicePicker.blur();
+    plugins.part?.blur(panel);
   });
   if (aiPanel.flatCanvas) element('ai-panel').replaceChildren(aiPanel.flatCanvas);
   cleanups.push(aiPanel.bindFlatPointer());
-  ownMovables = () => [...screenControls.movables(), ...roomUi.movables(), ...readers.movables(), ...personas.movables(), ...voicePicker.movables(), ...keeping.movables(), ...settings.movables(), ...roomVoices.movables(), ...chatPanel.movables(), ...aiPanel.movables(), ...agentWindows.movables()];
+  ownMovables = () => [...screenControls.movables(), ...roomUi.movables(), ...readers.movables(), ...personas.movables(), ...voicePicker.movables(), ...keeping.movables(), ...settings.movables(), ...(plugins.part?.movables() ?? []), ...roomVoices.movables(), ...chatPanel.movables(), ...aiPanel.movables(), ...agentWindows.movables()];
 
   btnAiPanel.onclick = hosted.toggle;
 
@@ -662,6 +664,23 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     handoff && { rules: handoff.state.rules },
   );
   const { rooms } = ruleSets;
+  // Places from elsewhere on the web, each with its own surroundings (docs/PLUGINS.md).
+  const plugins = createPlugins({
+    session,
+    stage: lobbyScene,
+    peer: () => link.peer,
+    rooms: () => rooms,
+    world: () => world.store,
+    audio: () => voiceEngine.ensureContext(),
+    say: captions.show,
+    changed: () => {
+      setInteractable();
+      if (lobbyScene.surroundings.visible) room.apply();
+    },
+    screensChanged: () => screenControls.share(),
+  });
+  cleanups.push(() => plugins.dispose());
+  element<HTMLButtonElement>('btn-plugins').onclick = plugins.toggle;
   const pictures = createAgentPictures({
     stage: lobbyScene,
     world,
@@ -726,8 +745,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     keyboard: agent,
     pointed: screenLink.pointed,
     isPanel: (id) => pinned.has(id),
-    roomField: () => settings.typing() ?? voicePicker.typing() ?? personas.typing(),
-    blurRoomField: () => (personas.blur(), voicePicker.blur(), settings.blur()),
+    roomField: () => settings.typing() ?? voicePicker.typing() ?? plugins.part?.typing() ?? personas.typing(),
+    blurRoomField: () => (personas.blur(), voicePicker.blur(), settings.blur(), plugins.part?.blur()),
     remoteField: screenLink.remoteField,
     targetName: () => personasPage.targetText(),
     say: captions.show,
@@ -771,6 +790,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     games,
     keeping,
     personas,
+    plugins,
     room,
     roomPuppets,
     ruleSets,
@@ -839,6 +859,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     voicePicker.update();
     settings.update(lobbyScene.getListenerPose().pos, nowMs);
     keeping.update(worldMs, lobbyScene.getListenerPose().pos);
+    plugins.part?.update(dtSec, worldMs);
     // The first frames of a session move the player to their seat.
     hosted.showAsk(lobbyScene.inVR && lobbyScene.xrFramesRendered > 5);
     aiPanel.update(worldMs);
@@ -882,160 +903,53 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   // --- Live update: swap in a newer build without dropping the connection or the VR session ---
 
-  /** What the player reads and presses in the room. */
-  function disposeWindows(): void {
-    captions.panel.dispose();
-    roomUi.dispose();
-    questions.dispose();
-    chatPanel.dispose();
-    sharedChats.dispose();
-    readers.dispose();
-    aiPanel.dispose();
-    changes.dispose();
-    room.arranger.dispose();
-    talk.dispose();
-  }
-
-  /** Stops this build and returns its live resources, leaving them all running. */
-  function detachForHandoff(): AppHandoff {
-    handedOver = true;
-    // Gives the friend the player's voice back before the microphone and the connection move on.
-    talk.stop();
-    const autoJoinPending = door.waiting;
-    const puppetsHanded = roomPuppets.stop();
-    cleanups.forEach((fn) => fn());
-    cleanups.length = 0;
-    // Before the connection goes: letting go is something the friend's side has to hear.
-    room.arranger.releaseAll();
-    world.interact.releaseAll();
-    const worldHandoff = world.handOver();
-    const rules = ruleSets.stop();
-    // Closing the link closes the panel and ends the forwarded screen, so both are noted first.
-    const aiShown = shownNow();
-    // The bridge has room for one page, so this one leaves before the next build connects.
-    agents.close();
-    const worldAssets = world.handOverAssets();
-    const connection = link.handOver();
-    screenSink.onEnded = () => {};
-    const agentWanted = agent.enabled;
-    helper.dispose();
-    gameDesk.releaseAll();
-    world.dispose();
-    world.cache.close();
-    pinned.dispose();
-    screenLink.dispose();
-    screenControls.dispose();
-    disposeWindows();
-    const scene = lobbyScene.detachForHandoff();
-    games.dispose();
-    avatars.dispose();
-    voice.dispose();
-    return {
-      state: {
-        ...link.state(),
-        remoteSharing,
-        ...voice.handOver(),
-        backdrop: lobbyScene.backdropId,
-        avatarSeq: avatars.handOver(),
-        agentWanted,
-        statusText: status.text,
-        games: games.handOver(),
-        autoJoinPending,
-        world: worldHandoff,
-        aiAgent: { ...agents.handOver(), ...aiShown, ...puppetsHanded },
-        worldAssets,
-        rules,
-      },
-      ...connection,
-      localMicStream: voice.stream,
-      screens: [...localScreens.all],
-      screenSink,
-      scene,
-      releaseOld: () => lobbyScene.renderer.forceContextLoss(),
-    };
-  }
-
-  /** Something is under way that a swap would cut off or lose. */
-  function busyForUpdate(): boolean {
-    return (
-      lobbyScene.isInteracting ||
-      games.busy ||
-      world.holding ||
-      !talk.idle ||
-      personas.hearing ||
-      link.busy ||
-      screenControls.picking ||
-      helper.busy ||
-      vr.starting ||
-      // Ticks in the game list are not saved until they are applied.
-      (!lobbyScene.inVR && games.reviewing)
-    );
-  }
-
-  const updater = createUpdater<AppHandoff>({
+  const handover = createHandover({
     ownUrl: import.meta.url,
-    inVR: () => lobbyScene.inVR,
-    busy: busyForUpdate,
-    inUse: () => link.signaling !== null || localScreens.all.some((s) => !s.panel) || lobbyScene.inVR,
-    detach: detachForHandoff,
+    agents,
+    agentWindows,
+    avatars,
+    captions,
+    changes,
+    door,
+    drawer,
+    games,
+    helper,
+    hosted,
+    link,
+    localScreens,
+    personas,
+    plugins,
+    questions,
+    readers,
+    room,
+    roomPuppets,
+    roomUi,
+    ruleSets,
+    screenControls,
+    screenLink,
+    screenSink,
+    sharedChats,
+    stage: lobbyScene,
+    status,
+    talk,
+    voice,
+    vr,
+    world,
+    wrist,
+    remoteSharing: () => remoteSharing,
+    shownNow,
+    cleanUp: () => {
+      cleanups.forEach((fn) => fn());
+      cleanups.length = 0;
+    },
+    stopped: () => {
+      handedOver = true;
+    },
     gone: () => handedOver,
   });
+  const { updater } = handover;
   cleanups.push(() => updater.dispose());
   if (shouldAutoUpdate(window.location.search)) cleanups.push(watchForUpdates(updater.apply, captions.show));
-
-  /** Resumes the session handed over by the previous build. */
-  async function adoptHandoff(h: AppHandoff): Promise<void> {
-    games.render();
-    voice.render();
-    lobbyScene.restoreViewState(h.scene?.view);
-    screenControls.bindSink();
-
-    if (link.signaling) {
-      link.adopt(h.peer, world.lost);
-      if (!world.lost) {
-        if (h.peer) {
-          personas.peerArrived();
-          keeping.peerArrived();
-        }
-        // The friend's hello came to the build before this one: what it knew of who listens is asked for by saying it.
-        if (peerEngines(world.store) !== null) roomVoices.share.peerJoined();
-        world.media.assets.resume(h.state.worldAssets?.serving ?? []);
-      }
-    }
-    screenControls.render();
-
-    if (h.state.worldAssets) world.media.sounds.restore(h.state.worldAssets.sounds);
-
-    drawer.takePairingFromAddress();
-    const shown = h.state.aiAgent?.videos ?? (h.state.aiAgent?.video ? [h.state.aiAgent.video] : []);
-    screenControls.setResume([...screenControls.resume, ...shown]);
-    agents.sync();
-
-    if (h.scene?.xrSession) {
-      try {
-        await lobbyScene.adoptXRSession(h.scene.xrSession);
-      } catch (err) {
-        console.error('[vr-lobby][xr] Could not adopt the running VR session:', err);
-        status.say('Update applied — press Enter VR to return to VR');
-      }
-    }
-    h.releaseOld?.();
-
-    try {
-      await voice.restart();
-    } catch (err) {
-      console.warn('[vr-lobby] Audio restart after update deferred:', err);
-    }
-
-    // Game shelf: same cartridges, covers and console as before the update (nothing relaunches).
-    games.adopt(h.state.games);
-
-    helper.sync();
-    screenControls.refreshControl();
-    if (!world.lost && !session.connected) status.say(h.state.statusText || `Updated to build ${BUILD_ID}`);
-    if (h.state.autoJoinPending) door.waitAgain();
-    console.info(`[vr-lobby] Live update applied: now running build ${BUILD_ID}`);
-  }
 
   const telemetryHud = createTelemetryHud({
     inVR: () => lobbyScene.inVR,
@@ -1066,6 +980,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     monitor,
     personasPage,
     pictures,
+    plugins,
     roomPuppets,
     room,
     roomUi,
@@ -1083,7 +998,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   pinned.restore();
 
   if (handoff) {
-    void adoptHandoff(handoff).catch((err) => {
+    void handover.adopt(handoff).catch((err) => {
       console.error('[vr-lobby] Could not resume after live update; reloading:', err);
       window.location.reload();
     });
@@ -1104,6 +1019,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   listen('beforeunload', () => {
     keepForReload();
+    plugins.dispose();
     talk.stop();
     link.close();
     agent.disconnect();
@@ -1112,7 +1028,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     ruleSets.host.dispose();
     agents.close();
     world.dispose();
-    disposeWindows();
+    handover.disposeWindows();
     lobbyScene.dispose();
     games.dispose();
   });

@@ -40,6 +40,7 @@ const CONTROL: Record<keyof typeof CONTROL_SCHEMAS, object> = {
   ControlChatScroll: { type: 'chat_scroll', peer_id: 1, owner: 0, key: 'c1', up: 2 },
   ControlPersona: { type: 'persona', id: 1, part: 0, parts: 2, data: '{' },
   ControlSync: { type: 'sync', id: 1, part: 1, parts: 2, data: '}' },
+  ControlPlugin: { type: 'plugin', id: 1, part: 0, parts: 1, data: '{}' },
 };
 
 const ALL = [

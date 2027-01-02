@@ -198,7 +198,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 
 ### `IDEA-08` — Core vs. Pluggable Architecture Split (Hardened Hangout Core & Fault-Isolated Feature Plugins)
 
-- **Status:** `Idea` *(builds directly on TS monolith decomposition in `IDEA-04` and feature flags in `IDEA-06`)*
+- **Status:** `Idea` *(builds directly on TS monolith decomposition in `IDEA-04` and feature flags in `IDEA-06`)*. Places from a web address are built ([PLUGINS.md](PLUGINS.md)); no existing feature is a plugin.
 - **Scope:** `protocol/`, `web/`
 - **Proposed Goal:** Split `vr-lobby` into a **strictly versioned, fault-tolerant Core ("microkernel")** — owning P2P connectivity, spatial voice chat, lobby avatars, and basic environment synchronization — and **pluggable, guardrail-wrapped feature modules** (screen sharing/Moonlight, Game Shelf, Agent World, hosted ACP/UI panels, T3 Code orchestrator, etc.) so that no optional feature crash, latency spike, protocol mismatch, or bad update can ever break or interrupt the core VR hangout.
 - **Current State & Links:**

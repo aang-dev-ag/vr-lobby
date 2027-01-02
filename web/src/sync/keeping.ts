@@ -74,7 +74,7 @@ export function createKeeping(page: KeepingPage) {
     (session ??= (async () => {
       const [{ createSession }, { createSources }] = await Promise.all([import('./session.ts'), import('./sources.ts')]);
       const db = store!;
-      for (const name of ['persona', 'placement']) await db.collection(defineKind({ name }));
+      for (const name of ['persona', 'placement', 'plugin']) await db.collection(defineKind({ name }));
       const ledger = await db.collection(defineKind<Entry>({ name: 'ledger' }));
       const made = createSession({
         sources: createSources({ store: db, isHost: page.isHost, world: page.world, current: () => room!.room, placed: (items) => page.room.receive(items), personas: () => page.personas().reload() }).filter((s) => shares(s.kind as SharedKind)),

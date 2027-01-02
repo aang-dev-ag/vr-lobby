@@ -36,7 +36,7 @@ export const GROUPS: Readonly<Record<SectionId, readonly string[]>> = {
   games: ['Games', 'Art', 'Experiments', 'Table and shelf', 'Folders'],
   moving: ['Where you are', 'Turning', 'Walking', 'Comfort', 'Hands', 'Start over'],
   graphics: ['Overall', 'Sharpness', 'Screens in the room', 'Room detail', 'Slower headsets', 'Start over'],
-  room: ['You', 'Your menu', 'Look', 'Faces', 'Shared with your friend', 'Ideas', 'Leaving'],
+  room: ['You', 'Your menu', 'Look', 'Faces', 'Plugins', 'Shared with your friend', 'Ideas', 'Leaving'],
   setup: ['Bridge', 'Helper', 'Advanced'],
   network: ['Large sends to your friend', 'Other traffic to your friend', 'Start over'],
 };

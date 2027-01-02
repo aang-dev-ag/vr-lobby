@@ -10,6 +10,7 @@ import { createWorldStore } from '../world/worldStore.ts';
 import type { WorldStore } from '../world/types.ts';
 import type { Entry } from './ledger.ts';
 import { createSession, type Session, type SyncChunk } from './session.ts';
+import { pluginKind } from '../plugins/kept.ts';
 import { createSources } from './sources.ts';
 
 const personaKind = defineKind<Record<string, unknown>>({ name: 'persona' });
@@ -35,7 +36,7 @@ const settle = async (): Promise<void> => {
 
 async function makeStore(): Promise<Store> {
   const store = createStore(memoryBackend());
-  for (const kind of [personaKind, placementKind, ledgerKind, savedRoomKind]) await store.collection(kind as never);
+  for (const kind of [personaKind, placementKind, pluginKind, ledgerKind, savedRoomKind]) await store.collection(kind as never);
   return store;
 }
 
@@ -372,6 +373,34 @@ describe('two copies of the room', () => {
     await settle();
     expect(a.opened(personaKind).get('aa')).toMatchObject({ deleted: true });
     expect(a.opened(ledgerKind).all().every(([key]) => /^(room|placement|persona)\//.test(key))).toBe(true);
+    part(host, guest);
+  });
+
+  it('shares plugins, their updates and their removal, and not those on a player\'s own computer', async () => {
+    vi.useFakeTimers();
+    const [a, b] = [await makeStore(), await makeStore()];
+    const url = 'https://example.org/tv.js';
+    const [old, next] = ['1'.repeat(64), '2'.repeat(64)];
+    const [mine, theirs] = [a.opened(pluginKind), b.opened(pluginKind)];
+    mine.put(url, { born: 'one', hash: old });
+    mine.put('http://localhost:8080/draft.js', { born: 'two', hash: '' });
+    let [host, guest] = meet(a, b);
+    await settle();
+    expect(theirs.all()).toEqual([[url, { born: 'one', hash: old }]]);
+    theirs.put(url, { born: 'one', hash: next });
+    await settle();
+    expect(mine.get(url)).toEqual({ born: 'one', hash: next });
+    part(host, guest);
+    // Removed while the friend was away: it stays removed when they are back.
+    theirs.put(url, { born: 'one', hash: next, gone: true });
+    [host, guest] = meet(a, b);
+    await settle();
+    expect(mine.get(url)).toMatchObject({ gone: true });
+    // Added again, it is another.
+    mine.put(url, { born: 'three', hash: next });
+    await settle();
+    expect(theirs.get(url)).toEqual({ born: 'three', hash: next });
+    expect(mine.get('http://localhost:8080/draft.js')).toBeDefined();
     part(host, guest);
   });
 });

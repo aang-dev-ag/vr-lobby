@@ -72,8 +72,8 @@ the lobby's records of the new page.
 
 ## Not done
 
-- A way for a player to make a portal without an agent (a button in the menu's Assets tab).
+- A way for a player to make a portal without an agent, other than to a plugin's room ([PLUGINS.md](PLUGINS.md)).
 - Renaming or deleting a room; a room is emptied with `world_remove` (`all: true`) in it.
-- A backdrop per room, and screens that stay in a room.
+- A backdrop per room, other than a plugin's own surroundings, and screens that stay in a room.
 - Players in different rooms at the same time.
 - A fade while the room changes.

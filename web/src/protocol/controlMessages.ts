@@ -268,6 +268,8 @@ const chunk = { id: z.int(), part: z.int().check(z.gte(0)), parts: z.int().check
 const persona = z.object({ type: z.literal('persona'), ...chunk }).check(oneOfParts);
 /** A chunk of the comparison of the two pages' kept things (sync/session.ts). Older builds drop it. */
 const sync = z.object({ type: z.literal('sync'), ...chunk }).check(oneOfParts);
+/** A chunk of the two pages' talk about plugins (plugins/messages.ts). Older builds drop it. */
+const plugin = z.object({ type: z.literal('plugin'), ...chunk }).check(oneOfParts);
 
 // --- All of them.
 
@@ -294,11 +296,12 @@ export const CONTROL_SCHEMAS = {
   ControlChatScroll: chatScroll,
   ControlPersona: persona,
   ControlSync: sync,
+  ControlPlugin: plugin,
 };
 
 const controlMessage = z.discriminatedUnion('type', [
   peerInfo, layoutChange, backdropChange, fireworks, screenLimits, screenState, screens, voiceState, pointer, panelInputMessage, panelEditMessage,
-  rtcSignal, gameLibrary, gameArt, cartridge, roomTool, placement, chatWindow, chatScroll, persona, sync,
+  rtcSignal, gameLibrary, gameArt, cartridge, roomTool, placement, chatWindow, chatScroll, persona, sync, plugin,
 ]);
 export type ControlMessage = z.infer<typeof controlMessage>;
 /** The one of that `type`. */

@@ -36,6 +36,7 @@ jobs:
           - two-peers
           - rooms
           - room-cycles
+          - plugins
           - screen-sound
           - vr
     name: ${{ matrix.check }}
@@ -101,6 +102,9 @@ jobs:
               pnpm exec vite build
               VR_LOBBY_BUILD_ID=next pnpm exec vite build --outDir "$RUNNER_TEMP/next"
               node scripts/check-room-cycles.mjs --next "$RUNNER_TEMP/next" ;;
+            plugins)
+              pnpm exec vite build
+              node scripts/check-plugins.mjs ;;
             screen-sound)
               # Not with --old: that shows what one particular older build did wrong, and fails with a later one.
               node scripts/check-screen-sound.mjs ;;

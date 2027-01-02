@@ -29,6 +29,7 @@ const SHARED: Readonly<Record<SharedKind, readonly [label: string, keywords: str
   room: ['Share room objects', 'sync things builds built same copy'],
   placement: ['Share where things are placed', 'sync layout positions placement arrangement stand same copy'],
   persona: ['Share your persona list', 'sync AI agents characters same copy'],
+  plugin: ['Share your plugins', 'sync addons mods extensions rooms same copy'],
 };
 
 export function roomSettings(page: RoomAccess): Setting[] {
@@ -48,6 +49,7 @@ export function roomSettings(page: RoomAccess): Setting[] {
       set: page.setBackground,
     },
     { ...at('room.fireworks', 'Look', 'Fireworks show', 'firework new year eve celebrate celebration party rockets sky show finale midnight happy', 'Five minutes in the sky ahead, for both of you'), kind: 'toggle', get: page.fireworks, set: page.setFireworks },
+    { ...at('room.plugins', 'Plugins', 'Plugins', 'addon add-on mod extension extra new rooms places install url tv', 'New places for your lobby, from a web address'), kind: 'action', button: () => 'Open', run: () => page.el('btn-plugins').click() },
     ...SHARED_KINDS.map(
       (kind): Setting => ({
         ...at(`share.${kind}`, 'Shared with your friend', SHARED[kind][0], SHARED[kind][1], 'Combined with their copy when you meet'),

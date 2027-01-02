@@ -290,6 +290,25 @@ describe('signaling serialization and glare handling', () => {
     await handleOffer;
     expect(sent.filter((m) => m.type === 'sdp').map((m) => m.sdp_type)).toEqual(['answer', 'offer']);
   });
+
+  it('offers after its answer when the friend’s offer is taken while its own is being made', async () => {
+    const { peer, sent } = makeMediaPeer('host');
+    await peer.onSignalingConnected();
+    await peer.handleSignalingMessage({ type: 'sdp', sdp_type: 'answer', sdp: 'a1' });
+    const pc = MediaPeerConnection.lastMedia;
+    sent.length = 0;
+    const make = pc.createOffer.bind(pc);
+    pc.createOffer = async () => {
+      pc.createOffer = make;
+      pc.signalingState = 'have-remote-offer';
+      throw new DOMException('not now', 'InvalidStateError');
+    };
+    await expect(peer.setScreens([fakeScreen('c1')])).resolves.toBeUndefined();
+    expect(sent.filter((m) => m.type === 'sdp')).toEqual([]);
+    pc.signalingState = 'stable';
+    await peer.handleSignalingMessage({ type: 'sdp', sdp_type: 'offer', sdp: 'o2' });
+    expect(sent.filter((m) => m.type === 'sdp').map((m) => m.sdp_type)).toEqual(['answer', 'offer']);
+  });
 });
 
 describe('world channels', () => {

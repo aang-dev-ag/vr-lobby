@@ -5,6 +5,7 @@ import { memoryBackend } from '../../store/db.ts';
 import { createStore, defineKind, type Store } from '../../store/store.ts';
 import type { Entry } from '../../sync/ledger.ts';
 import { createSession, type Session, type SyncChunk } from '../../sync/session.ts';
+import { pluginKind } from '../../plugins/kept.ts';
 import { createSources } from '../../sync/sources.ts';
 import { portal } from '../prototypes/builders.ts';
 import { buildThings } from '../prototypes/build.ts';
@@ -46,7 +47,7 @@ const settle = async (): Promise<void> => {
 
 async function browser(): Promise<Browser> {
   const store = createStore(memoryBackend());
-  for (const kind of [personaKind, placementKind, ledgerKind, savedRoomKind]) await store.collection(kind as never);
+  for (const kind of [personaKind, placementKind, pluginKind, ledgerKind, savedRoomKind]) await store.collection(kind as never);
   return { store, keys: new Map() };
 }
 

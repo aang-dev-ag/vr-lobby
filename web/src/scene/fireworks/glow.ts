@@ -26,8 +26,8 @@ export class ShowLight {
   private pulses: Pulse[] = [];
 
   constructor(scene: THREE.Scene) {
-    this.sky = scene.children.find((o): o is THREE.HemisphereLight => (o as THREE.HemisphereLight).isHemisphereLight === true);
-    this.key = scene.children.find((o): o is THREE.DirectionalLight => (o as THREE.DirectionalLight).isDirectionalLight === true);
+    this.sky = scene.getObjectByProperty('isHemisphereLight', true) as THREE.HemisphereLight | undefined;
+    this.key = scene.getObjectByProperty('isDirectionalLight', true) as THREE.DirectionalLight | undefined;
     if (this.sky) {
       this.was.sky = this.sky.color.clone();
       this.was.ground = this.sky.groundColor.clone();
