@@ -9,6 +9,7 @@ import { UI_TOOLS } from '../../../agentUi/host/tools.ts';
 import { HOSTED_INSTRUCTIONS } from '../mcp/instructions.ts';
 import { NOT_HOSTED, ROOM_TOOLS } from '../mcp/tools.ts';
 import { memoryToolNames } from '../mcp/toolsMemory.ts';
+import { personaToolNames } from '../mcp/toolsPersonas.ts';
 import { wakeToolNames } from '../mcp/toolsWakes.ts';
 import { hasRoomTool, roomToolGroups } from '../../../persona/host/personas.ts';
 import type { Manifest } from '../../../minimalBridge/wire.ts';
@@ -31,6 +32,7 @@ const roomNames = (): string[] => [
     ...UI_TOOLS.map((t) => t.name),
     ...memoryToolNames(),
     ...wakeToolNames(),
+    ...personaToolNames(),
   ]),
 ];
 

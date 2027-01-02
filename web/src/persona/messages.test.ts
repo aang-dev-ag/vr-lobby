@@ -35,6 +35,7 @@ const MESSAGES: Record<keyof typeof PERSONA_SCHEMAS, PeerMessage> = {
     yours: [{ id: 'guppi', convo: 'c1', name: 'GUPPI 2', away: true }],
     parts: true,
     photos: true,
+    tells: true,
   },
   PersonaInstance: { t: 'instance', op: 'add', persona, convo: 'c1' },
   PersonaChat: { t: 'chat', convo: 'c1', lines: [{ from: 'agent', text: 'Done.' }], state: 'ready' },
@@ -45,6 +46,7 @@ const MESSAGES: Record<keyof typeof PERSONA_SCHEMAS, PeerMessage> = {
   PersonaHeard: { t: 'heard', req: 'v1', text: 'hi', error: 'no', again: true },
   PersonaLine: { t: 'line', id: 'guppi', name: 'GUPPI', text: 'Hi.' },
   PersonaPhoto: { t: 'photo', mime: 'image/png', data: 'AAAA', from: 'GUPPI', note: 'Look', persona: 'guppi' },
+  PersonaTell: { t: 'tell', id: 'guppi', instance: 'c1', from: { id: 'scout', instance: 'c2', name: 'Scout 2' }, text: 'Hi.', quiet: true },
   PersonaBorrow: { t: 'borrow', req: 'b1', persona, call: { kind: 'tool', offer: 'files', tool: 'read', args: { a: 1 } } },
   PersonaLent: { t: 'lent', req: 'b1', ok: true, audio_b64: 'AAAA', mime: 'audio/wav', text: 'x', error: 'y' },
 };

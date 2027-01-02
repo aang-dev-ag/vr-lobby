@@ -256,6 +256,11 @@ export function createRoomPuppets(deps: RoomPuppetsDeps, handed: PuppetsHandoff 
     things: sensedThings,
     gravity,
   });
+  /** How one agent goes to another to talk (visit.ts), loaded when one first does. */
+  const visiting = (op: 'persona_visit' | 'persona_face') => async (args: Record<string, unknown>): Promise<unknown> => {
+    const { createVisitOps } = await import('./visit.ts');
+    return createVisitOps({ puppets, bodyOf: (convo) => bodies.bodyOf(convo), heads: () => surroundings().players, voiceOf: (id, own) => voices.voiceOf(id, own) })[op](args);
+  };
   const gate = { puppets, bodies, front: agents.frontKey };
 
   /** When each conversation was last woken by a rule set. */
@@ -275,7 +280,7 @@ export function createRoomPuppets(deps: RoomPuppetsDeps, handed: PuppetsHandoff 
     /** What agents ask of their puppets, by name. */
     ops: actions.ops,
     /** And of their own body. */
-    bodyOps: { ...bodyOp(syncBodies, bodyOf, () => bodies), ...targetOp(actions.puppetOf, gate) },
+    bodyOps: { ...bodyOp(syncBodies, bodyOf, () => bodies), ...targetOp(actions.puppetOf, gate), persona_visit: visiting('persona_visit'), persona_face: visiting('persona_face') },
     /** What a script asks of one, which may not be another player's or another agent's body. */
     act: gatedPuppets(actions.act, { ...gate, mayMove: (caller, target) => agents.link.mayMove?.(caller, target) ?? true }),
 

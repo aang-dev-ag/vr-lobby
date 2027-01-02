@@ -18,6 +18,7 @@ import { services, type ServiceStore } from '../../services/store.ts';
 import { normalizePersonaColor } from '../colors.ts';
 import type { BridgeMessage, Grant, PageMessage, Person, Prompt } from '../../agents/linkFrames.ts';
 import type { Photo } from '../../photos/channel.ts';
+import type { Told } from '../friendTalk.ts';
 import type { McpToolDefinition, McpToolResult, MinimalStorage, PersonaCallbacks, PersonaHost, StoredApproval } from '../../minimalBridge/contracts.ts';
 import { COMEBACK_WAIT_MS } from '../../agents/host/acp/comeback.ts';
 import type { MemoryStore } from '../../agents/host/mcp/memory.ts';
@@ -38,7 +39,7 @@ const MAX_TOOLS = 64;
 /** Between the name of an offer and the name of its tool. */
 const SEPARATOR = '__';
 
-/** The groups the room's own tools are picked in. `help_read`, `chat_say`, `voice_set` and the `room_*` tools are part of every persona. */
+/** The groups the room's own tools are picked in. `help_read`, `chat_say`, `voice_set`, `persona_say` and the `room_*` tools are part of every persona. */
 const GROUPS: ReadonlyArray<ToolGroup & { prefixes: readonly string[] }> = [
   { id: 'world', label: 'Change the room', prefixes: ['world_', 'asset_'] },
   { id: 'rules', label: 'Rules and games', prefixes: ['rules_', 'behavior_'] },
@@ -198,6 +199,8 @@ export interface PersonaHostOptions {
   lender?: PersonaLender;
   /** A photo of the friend's for a persona that runs here (photoShare.ts). */
   photo?: (persona: string, photo: Photo) => void;
+  /** What a persona of the friend's said to one that runs here (agents/host/personaTalk.ts). */
+  told?: (to: { id: string; instance?: string }, told: Told) => void;
   /** The notes of the instances, for their owner to read and delete. */
   memory?: Pick<MemoryStore, 'all' | 'remove' | 'onChange'>;
   /** What the player shares (services/store.ts). */
@@ -1016,8 +1019,9 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
   return {
     sendPersona(frame) {
       if (disposed || !frame.type.startsWith('persona.')) return false;
-      // A photo waits for nothing that is under way.
+      // A photo and a persona's words wait for nothing that is under way.
       if (frame.type === 'persona.photo') opts.photo?.(frame.persona_id, frame.photo);
+      else if (frame.type === 'persona.told') opts.told?.(frame.to, frame.told);
       else queue = queue.then(() => handle(frame)).catch((err: unknown) => console.warn('[vr-lobby] a persona frame failed:', err));
       return true;
     },

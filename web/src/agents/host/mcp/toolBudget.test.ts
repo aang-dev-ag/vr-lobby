@@ -14,6 +14,7 @@ import { HOSTED_INSTRUCTIONS, PULLING_INSTRUCTIONS } from './instructions.ts';
 import { ROOM_TOOLS } from './tools.ts';
 import { DEBUG_TOOL } from './toolsDebug.ts';
 import { HISTORY, MEMORY } from './toolsMemory.ts';
+import { PERSONA_TOOLS } from './toolsPersonas.ts';
 import { WAKE_TOOLS } from './toolsWakes.ts';
 
 const ALL: readonly McpToolDefinition[] = [
@@ -22,6 +23,7 @@ const ALL: readonly McpToolDefinition[] = [
   ...MEMORY,
   HISTORY,
   ...WAKE_TOOLS,
+  ...PERSONA_TOOLS,
   ...THREAD_TOOLS,
   ...SETTINGS_TOOLS,
   DEBUG_TOOL,

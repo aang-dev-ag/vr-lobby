@@ -39,6 +39,10 @@ export const HOSTED_TURN = `What the player types or says arrives as a prompt. Y
 export const PANEL =
   'You can also build your player a panel with the panel_* tools: call panel_help with name "guide" before you first do, and check it with panel_get and panel_take_picture.';
 
+/** How personas talk to each other, for those the page hosts: a guest gets no turn by it. */
+export const TALKING =
+  'Talk to the other personas with persona_say, never chat_say, whether you need one, a player asks you to, or one talks to you: you walk up to them and say it aloud, so that the players can follow. Talk as people do, a sentence or two, then end your turn: their answer starts your next one. Stop when there is nothing new to say.';
+
 const SEEING =
   'To see what you built, use picture_take. To show the players a picture of yours, hang it in the room with picture_frame or send it privately with picture_send; neither needs it uploaded. picture_get gives a recent picture again, with its bytes for another tool.';
 
@@ -58,4 +62,4 @@ const manual = (...turn: string[]): string => `${ROOM}\n\n${[OWNER, BUILDING, ..
 
 export const PULLING_INSTRUCTIONS = manual(PULLING_TURN);
 
-export const HOSTED_INSTRUCTIONS = manual(`The lobby hosts you. ${HOSTED_TURN}`, PANEL);
+export const HOSTED_INSTRUCTIONS = manual(`The lobby hosts you. ${HOSTED_TURN}`, TALKING, PANEL);
