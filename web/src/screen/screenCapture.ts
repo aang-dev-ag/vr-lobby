@@ -5,6 +5,8 @@
 export interface CapturedSound {
   track: MediaStreamTrack;
   clean: boolean;
+  /** It is another tab of the browser: its sound alone, not all the PC plays. */
+  tab?: boolean;
 }
 
 export interface ScreenShareHandle {
@@ -61,7 +63,7 @@ export function capturedSound(stream: MediaStream): CapturedSound | undefined {
   if (!track) return undefined;
   const settings: MediaTrackSettings & { restrictOwnAudio?: boolean } = track.getSettings();
   const tab = stream.getVideoTracks()[0]?.getSettings().displaySurface === 'browser';
-  return { track, clean: tab || settings.restrictOwnAudio === true };
+  return { track, clean: tab || settings.restrictOwnAudio === true, ...(tab ? { tab } : {}) };
 }
 
 export interface PcSoundCapture extends CapturedSound {
@@ -70,12 +72,13 @@ export interface PcSoundCapture extends CapturedSound {
 
 /**
  * Captures what this PC plays, without a picture for the room: for a player whose screens come from the lobby
- * bridge. A browser gives sound only with a picture, so a small, slow one is taken and not shown.
+ * bridge. A browser gives sound only with a picture, so a small, slow one is taken and not shown. `first`: what the
+ * picker opens with; the player can go to the others from there.
  */
-export async function startPcSoundCapture(onEnded: () => void): Promise<PcSoundCapture> {
+export async function startPcSoundCapture(onEnded: () => void, first: 'monitor' | 'window' = 'monitor'): Promise<PcSoundCapture> {
   if (!navigator.mediaDevices?.getDisplayMedia) throw new Error('this browser cannot capture the PC’s sound.');
   const options: DisplayOptions = {
-    video: { displaySurface: 'monitor', frameRate: { ideal: 1, max: 5 }, width: { max: 640 }, height: { max: 360 } },
+    video: { displaySurface: first, frameRate: { ideal: 1, max: 5 }, width: { max: 640 }, height: { max: 360 } },
     ...WITH_SOUND,
     monitorTypeSurfaces: 'include',
     selfBrowserSurface: 'exclude',
@@ -85,7 +88,7 @@ export async function startPcSoundCapture(onEnded: () => void): Promise<PcSoundC
   const sound = capturedSound(stream);
   if (!sound) {
     stop();
-    throw new Error('no sound came with it. Pick a screen and tick “Also share system audio”.');
+    throw new Error('no sound came with it. Pick again and tick “Also share system audio” (“tab audio” for a tab).');
   }
   let stopped = false;
   const ended = (): void => {

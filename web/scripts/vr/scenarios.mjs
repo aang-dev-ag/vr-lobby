@@ -170,6 +170,73 @@ async function overTable(lab, report) {
   await context.close();
 }
 
+/** The sound of the PC from the ring over a shared window: picked from the browser's list, called off, and stopped. */
+async function screenSound(lab, report) {
+  const context = await lab.browserContext();
+  await context.addInitScript(() => {
+    // A window to share, and then what the player picks in the browser's list, which a test cannot click in.
+    window.__picks = [];
+    window.__pick = 'window';
+    navigator.mediaDevices.getDisplayMedia = async (options) => {
+      window.__picks.push({ surface: options.video.displaySurface, sound: options.audio !== false });
+      if (window.__pick === 'nothing') throw new DOMException('Permission denied by user', 'NotAllowedError');
+      const canvas = Object.assign(document.createElement('canvas'), { width: 1280, height: 720 });
+      const ctx = canvas.getContext('2d');
+      setInterval(() => ((ctx.fillStyle = '#2b5f8a'), ctx.fillRect(0, 0, 1280, 720)), 200);
+      const stream = canvas.captureStream(5);
+      if (window.__pick === 'sound') stream.addTrack(new AudioContext().createMediaStreamDestination().stream.getAudioTracks()[0]);
+      return stream;
+    };
+  });
+  const page = await lab.open(context);
+  const seen = await page.evaluate(async () => {
+    const P = window.__player;
+    const MENU = ['Share sound', 'Pick a window or tab…'];
+    document.getElementById('btn-share').click();
+    let middle = null;
+    for (let i = 0; i < 90 && !middle; i++) {
+      await P.frames(1);
+      middle = window.__vrLobbyDiag().screenPositions.local;
+    }
+    if (!middle) return { failed: 'the window did not come into the room' };
+    P.look(middle);
+    await P.frames(4);
+    P.point('right', () => middle);
+    await P.frames(8);
+    // Its ring stands a hand's breadth over its top, and the screen is as high as its place says.
+    const ring = (h) => P.add(middle, [0, h / 2 + 0.14, 0]);
+    for (let h = 0.5; h < 2.6 && !P.panel(...MENU); h += 0.05) {
+      P.point('right', () => middle);
+      await P.frames(3);
+      await P.press('right', ring(h));
+      await P.frames(4);
+    }
+    if (!P.panel(...MENU)) return { failed: 'its ring did not open a menu with the sound in it' };
+    const press = async (text) => {
+      await P.press('right', P.find(MENU, text));
+      await P.frames(8);
+      return P.textsOf(...MENU);
+    };
+    const menu = P.textsOf(...MENU);
+    window.__pick = 'nothing';
+    const off = await press('Share sound');
+    window.__pick = 'sound';
+    const on = await press('Pick a window or tab…');
+    const stopped = await press('Share sound');
+    return { menu, off, on, stopped, picks: window.__picks };
+  });
+  report.expect('the ring of a shared window has the sound under who sees it', !seen.failed, seen.failed);
+  if (!seen.failed) {
+    const { menu, off, on, stopped, picks } = seen;
+    report.expect('the sound comes before everything else the menu has', menu.indexOf('Share sound') < menu.indexOf('Tilt ▲'), menu.join(' | '));
+    report.expect('turning it on opens the list of windows and tabs, with sound', picks[1]?.surface === 'window' && picks[1].sound, JSON.stringify(picks));
+    report.expect('a list that is closed leaves it off, and the menu says so', off.includes('Nothing was picked'), off.join(' | '));
+    report.expect('what is picked is heard by the friend', on.includes('They hear your PC'), on.join(' | '));
+    report.expect('pressed again, it stops without asking', stopped.includes('Only you hear it') && picks.length === 3, stopped.join(' | '));
+  }
+  await context.close();
+}
+
 /** A bare hand pinches the tabs of the editor's list, which are as small as buttons get here. */
 async function pinches(lab, report) {
   const context = await lab.browserContext();
@@ -496,6 +563,7 @@ async function reload(lab, report) {
 export const SCENARIOS = {
   editor: { title: 'Menu editor and its dots', run: menuEditor },
   table: { title: 'Menu over the game table', run: overTable },
+  'screen-sound': { title: 'Sound of a shared window', run: screenSound },
   pinches: { title: 'Pinches', run: pinches },
   'quick-keys': { title: 'Quick keys while pointing', run: quickKeys },
   settings: { title: 'Settings and its corner', run: settingsCorner, timed: true },

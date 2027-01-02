@@ -20,6 +20,10 @@ export interface SharingDeps {
     stop: () => void;
     /** Asks the player what to capture; null where no such question can be shown, as in VR. */
     start: () => (() => void) | null;
+    /** Opens the browser's picker, from VR too: it then shows on the PC's own screen. */
+    pick: () => void;
+    /** How picking goes, while that is to be said. */
+    pickLine: () => string | null;
     /** What the bridge sends of a screen's sound: `on`, `off` or `here`; null without a bridge that does. */
     bridge: () => string | null;
     setBridge: (value: string) => void;
@@ -87,6 +91,10 @@ export function createSharing(deps: SharingDeps) {
     },
     sound: {
       on: soundOn,
+      pick: sound.pick,
+      pickLine: sound.pickLine,
+      /** Nothing here sends this PC's sound yet, so turning it on means picking what is heard. */
+      needsPick: (): boolean => !sound.waits() && sound.bridge() === null,
       line: (): string => {
         if (sound.waits()) return 'Their PC is heard now';
         if (!soundOn()) return 'Only you hear it';

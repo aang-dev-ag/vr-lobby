@@ -44,8 +44,8 @@ export function createSettings(page: SettingsPage) {
     menu: (): Pick<MenuState, 'quick' | 'settings' | 'own'> => made?.menu() ?? { quick: [] },
     /** The menu editor, for a panel of its own in the room; null for another view. */
     panelSource: (view: string): PanelSource | null => made?.panelSource(view) ?? null,
-    /** What the gizmo of a panel pulled off the wrist offers of the settings. */
-    panelOptions: (id: string): readonly ThingOption[] => made?.panelOptions(id) ?? [],
+    /** What the gizmo of one of the player's screens, or of a panel pulled off the wrist, offers of the settings. */
+    screenOptions: (id: string): readonly ThingOption[] => made?.screenOptions(id) ?? [],
     /** A press on the wrist menu's Settings page that is the settings' business. */
     wristPress(what: string): void {
       made?.door.wrist.press(what);

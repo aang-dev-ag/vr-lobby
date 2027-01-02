@@ -86,6 +86,8 @@ export function createPlayerSettings(page: PlayerSettingsDeps) {
       stop: () => controls.stopPcSound(),
       // The browser's picker does not show in VR.
       start: () => (stage.inVR ? null : () => void controls.sharePcSound()),
+      pick: () => void controls.pickPcSound(),
+      pickLine: () => controls.pcSoundPick,
       bridge: () => parts().agents.link.bridgeConfig?.settings.find((s) => s.key === SOUND)?.value ?? null,
       setBridge: (value) => void parts().agents.link.setBridgeSetting(SOUND, value),
       waits: () => controls.pcSound?.take ?? false,
