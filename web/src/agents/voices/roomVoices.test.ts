@@ -179,6 +179,27 @@ describe('the voices of the room', () => {
       voices.dispose();
     });
 
+    it('is begun by the friend’s page at the moment it is given, and at once when that is over', async () => {
+      const { voices, context, state } = room();
+      const starts: number[] = [];
+      const make = context.createBufferSource;
+      context.createBufferSource = () => {
+        const source = make();
+        source.start = (when = 0) => starts.push(when) > 0;
+        return source;
+      };
+      context.currentTime = 10;
+      voices.share.peerJoined();
+      for (const [say, at] of [[1, 1100], [2, 900]]) {
+        state.time = 1000;
+        voices.share.handleMessage({ type: 'world_voice', actor: `q${say}`, say, part: 0, parts: 1, data: 'UklGRg==', cued: true });
+        await vi.waitFor(() => expect(voices.agentVoice.answering).toContain(`their:q${say}`));
+        voices.share.handleMessage({ type: 'world_voice_start', actor: `q${say}`, say, at });
+      }
+      expect(starts).toEqual([10.1, 0]);
+      voices.dispose();
+    });
+
     it('is not waited for where the friend’s page is from before, has voices muted, or never has it', async () => {
       for (const hears of [{ on: true }, { on: false, cues: true }]) {
         const { voices } = room();
@@ -414,9 +435,9 @@ describe('the voices of the room', () => {
 
       press();
       await bothHear();
-      // Both from where the page it belongs to had got to.
-      expect(mine.sources[1].offset).toBeCloseTo(0.7);
-      expect(theirs.sources[1].offset).toBeCloseTo(0.7);
+      // Both from where the page it belongs to had got to; it began 20 ms after it was told to.
+      expect(mine.sources[1].offset).toBeCloseTo(0.68);
+      expect(theirs.sources[1].offset).toBeCloseTo(0.68);
       expect([mine.voices.pauseButton('p1', true), theirs.voices.pauseButton('p1', false)]).toEqual(['pause', 'pause']);
       mine.voices.dispose();
       theirs.voices.dispose();

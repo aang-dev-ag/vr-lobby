@@ -28,6 +28,11 @@ import { CUE_WAIT_MS, WordTime, type VoiceCue } from './voiceCue.ts';
 export const VOICE_PARTS_A_FRAME = 2;
 /** And at most so many at once, to catch up where no frames are drawn. */
 const VOICE_PARTS_AT_ONCE = 24;
+/**
+ * No piece is handed over while more bytes than this wait to leave: on a slow line the word to begin would wait behind
+ * what follows it, and so would the world.
+ */
+export const VOICE_QUEUE_BYTES = 64 * 1024;
 /** Longer since the last frame than this, and frames are not being drawn as they should. */
 const FRAME_LATE_MS = 100;
 /** So many voices may wait to be sent, as many as wait to be heard here. One more, and the oldest that waits is not sent. */
@@ -36,6 +41,8 @@ export const VOICE_SEND_WAITING = 32;
 export const VOICE_PART_TIMEOUT_MS = 10_000;
 /** Whether this player listens is said again this often, for a friend whose page has forgotten it. */
 export const VOICE_HEARS_REPEAT_MS = 5_000;
+/** How long a word takes is asked this often at first, until enough is known. */
+const WORD_ASK_MS = 250;
 /** While this player speaks it is said again this often; a friend of whom nothing more comes is done after the timeout. */
 export const SPEAKING_REPEAT_MS = 1_000;
 export const SPEAKING_TIMEOUT_MS = 3_000;
@@ -50,8 +57,10 @@ export interface VoiceShareOptions {
   hears: () => boolean;
   /** A voice of the friend's puppet `actor` is here, whole, as loud as its agent set it. `cued`: to be kept until `start` names it. */
   play: (actor: string, bytes: Uint8Array, volume: number, cued?: number) => void;
-  /** The friend's voice `say`, kept until now, begins `from` so many seconds into it. */
-  start?: (actor: string, say: number, from: number) => void;
+  /** The friend's voice `say`, kept until now, begins `from` so many seconds into it: at `atMs` by this page's clock, or now. */
+  start?: (actor: string, say: number, from: number, atMs?: number) => void;
+  /** How many bytes wait to leave by the channel voices go by. */
+  queued?: () => number;
   /** The friend has a voice of this side's that may have waited for them. */
   ready?: () => void;
   /** The friend's `world_hush`: a puppet was slapped, this side's (`own`) or the friend's. */
@@ -80,6 +89,7 @@ export class VoiceShare {
   private readonly cues = new Map<number, { actor: string; ready: boolean; atMs: number }>();
   /** How long a word to the friend takes. */
   private word = new WordTime();
+  private askedMs = 0;
   private updatedMs: number;
   private toldMs = 0;
   /** When the friend was last told that this player speaks. Null: they were told of no speaking. */
@@ -101,15 +111,22 @@ export class VoiceShare {
    */
   peerJoined(): void {
     this.open = true;
+    // Their page may be a new one, with another clock.
+    this.word = new WordTime();
     this.spokeMs = null;
     this.tell();
     this.opts.joined?.();
   }
 
+  private askWord(): void {
+    this.askedMs = this.now();
+    this.opts.send({ type: 'world_voice_echo', at: this.askedMs });
+  }
+
   private tell(): void {
     this.toldMs = this.now();
     this.opts.send({ type: 'world_voice_hears', on: this.opts.hears(), cues: true });
-    this.opts.send({ type: 'world_voice_echo', at: this.now() });
+    this.askWord();
   }
 
   peerClosed(): void {
@@ -183,8 +200,11 @@ export class VoiceShare {
       started: (from) => {
         const together = this.friendListens && this.cues.get(say)?.ready !== false;
         this.cues.delete(say);
-        if (this.open) this.opts.send({ type: 'world_voice_start', actor, say, ...(from > 0 ? { from } : {}) });
-        return together ? this.word.seconds : 0;
+        const lead = together ? this.word.seconds : 0;
+        const ahead = together ? this.word.aheadMs : null;
+        const at = ahead === null ? null : Math.max(0, this.now() + lead * 1000 + ahead);
+        if (this.open) this.opts.send({ type: 'world_voice_start', actor, say, ...(from > 0 ? { from } : {}), ...(at === null ? {} : { at }) });
+        return lead;
       },
     };
   }
@@ -221,7 +241,8 @@ export class VoiceShare {
     this.updatedMs = this.now();
     const most = since > FRAME_LATE_MS ? Math.min(VOICE_PARTS_AT_ONCE, VOICE_PARTS_A_FRAME * Math.floor(since / 16)) : VOICE_PARTS_A_FRAME;
     if (this.open && this.now() - this.toldMs >= VOICE_HEARS_REPEAT_MS) this.tell();
-    for (let sent = 0; sent < most && this.outgoing.length > 0; sent++) {
+    else if (this.open && this.word.fresh && this.now() - this.askedMs >= WORD_ASK_MS) this.askWord();
+    for (let sent = 0; sent < most && this.outgoing.length > 0 && (this.opts.queued?.() ?? 0) <= VOICE_QUEUE_BYTES; sent++) {
       const voice = this.outgoing[0];
       const from = voice.part * WORLD_VOICE_PART_BYTES;
       this.opts.send({ type: 'world_voice', actor: voice.actor, say: voice.say, part: voice.part, parts: voice.parts, data: toBase64(voice.bytes.subarray(from, from + WORLD_VOICE_PART_BYTES)), ...(voice.volume === 1 ? {} : { volume: voice.volume }), ...(voice.cued ? { cued: true as const } : {}) });
@@ -253,8 +274,8 @@ export class VoiceShare {
       return true;
     }
     if (m.type === 'world_voice_echo') {
-      if (m.back) this.word.took(this.now() - m.at);
-      else this.opts.send({ type: 'world_voice_echo', at: m.at, back: true });
+      if (m.back) this.word.took(m.at, m.here, this.now());
+      else this.opts.send({ type: 'world_voice_echo', at: m.at, back: true, here: this.now() });
       return true;
     }
     if (m.type === 'world_voice_ready') {
@@ -265,7 +286,7 @@ export class VoiceShare {
       return true;
     }
     if (m.type === 'world_voice_start') {
-      if (this.opts.hears()) this.opts.start?.(m.actor, m.say, m.from ?? 0);
+      if (this.opts.hears()) this.opts.start?.(m.actor, m.say, m.from ?? 0, m.at);
       return true;
     }
     if (m.type === 'world_voice_state') {
