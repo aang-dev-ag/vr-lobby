@@ -2,12 +2,20 @@ import { describe, expect, it } from 'vitest';
 import type { AgentInfo } from '../agentChat.ts';
 import { TALK_CONE_DEG, TALK_RANGE_M, chooseTalk, facedPuppet, friendsAgentText, heardOf, listenerName, litBody, nextTalkPick, readTalkPick, talkChoiceOf, type AimCandidate } from './talkAim.ts';
 import type { Vec3Tuple } from '../../protocol/packets.ts';
+import { getSeatAnchor, rotateY } from '../../avatar/spatialTemplate.ts';
+import { freeSpot, surroundingsOf } from '../body/agentBodies.ts';
 
 const HEAD: Vec3Tuple = [0, 1.5, 0];
 /** A puppet `dist` metres away, `deg` to the right of straight ahead (-Z). */
 const at = (id: string, deg: number, dist: number, own = true, dy = 0): AimCandidate => {
   const a = (deg * Math.PI) / 180;
   return { id, own, pos: [HEAD[0] + Math.sin(a) * dist, HEAD[1] + dy, HEAD[2] - Math.cos(a) * dist] };
+};
+/** A point given from a player's seat, in the room. */
+const inSeat = (seat: number, pos: Vec3Tuple): Vec3Tuple => {
+  const { position, yawRad } = getSeatAnchor(seat);
+  const turned = rotateY(pos, yawRad);
+  return [turned[0] + position[0], turned[1] + position[1], turned[2] + position[2]];
 };
 const AHEAD: Vec3Tuple = [0, 0, -1];
 
@@ -27,6 +35,21 @@ describe('facedPuppet', () => {
   it('is nobody beyond the range', () => {
     expect(facedPuppet(HEAD, AHEAD, [at('p1', 0, TALK_RANGE_M + 0.1)])).toBeNull();
     expect(facedPuppet(HEAD, AHEAD, [at('p1', 0, TALK_RANGE_M - 0.1)])?.id).toBe('p1');
+  });
+
+  it('reaches every place where a new body of either player stands, from both seats', () => {
+    const eyes = [0, 1].map((seat) => inSeat(seat, [0, 0, 0]));
+    for (const owner of [0, 1]) {
+      const taken: Vec3Tuple[] = [];
+      for (let i = 0; i < 12; i++) {
+        const spot = freeSpot(surroundingsOf(owner, inSeat, [eyes[owner]!, eyes[1 - owner]!], taken));
+        taken.push(spot);
+        for (const from of eyes) {
+          const forward: Vec3Tuple = [spot[0] - from[0], spot[1] - from[1], spot[2] - from[2]];
+          expect(facedPuppet(from, forward, [{ id: 'p1', own: false, pos: spot }])?.id).toBe('p1');
+        }
+      }
+    }
   });
 
   it('is the one nearest the middle of two that stand side by side', () => {
@@ -75,9 +98,10 @@ describe('chooseTalk', () => {
     expect(chooseTalk('puppet', 'p1', { id: 'p1', own: false }, keyOf)).toEqual({ kind: 'pointed', key: 'a1' });
   });
 
-  it('leaves it to the list when the player chose that, whoever is faced', () => {
+  it('leaves it to the list when the player chose that, whichever of their own is faced', () => {
     expect(chooseTalk('list', null, { id: 'p2', own: true }, keyOf)).toEqual({ kind: 'list' });
-    expect(chooseTalk('list', null, { id: 'p1', own: false }, keyOf)).toEqual({ kind: 'list' });
+    // The friend's are not in the list: facing is the only way to them.
+    expect(chooseTalk('list', null, { id: 'p1', own: false }, keyOf)).toEqual({ kind: 'friends', puppet: 'p1' });
     // Pointing at a body with the hand worked before puppets chose, and still does.
     expect(chooseTalk('list', 'p2', null, keyOf)).toEqual({ kind: 'pointed', key: 'c2' });
   });
@@ -138,9 +162,11 @@ describe('a press of the talk control', () => {
     expect(friendsAgentText({ kind: 'faced', key: 'a1' }, shown, 'Robin')).toBeNull();
   });
 
-  it('is for the list\'s choice when the player went back to the list, whoever is faced', () => {
+  it('is for the list\'s choice when the player went back to the list, unless the friend\'s is faced', () => {
     expect(talkChoiceOf('list', look(-10), shown, null, keyOf)).toEqual({ kind: 'list' });
-    expect(talkChoiceOf('list', look(58), shown, null, keyOf)).toEqual({ kind: 'list' });
+    expect(talkChoiceOf('list', look(170), shown, null, keyOf)).toEqual({ kind: 'list' });
+    expect(talkChoiceOf('list', null, shown, null, keyOf)).toEqual({ kind: 'list' });
+    expect(talkChoiceOf('list', look(58), shown, null, keyOf)).toEqual({ kind: 'friends', puppet: 'p1' });
   });
 
   it('knows who hears: the agent the press chose, or else the one talked to before', () => {

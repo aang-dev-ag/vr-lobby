@@ -162,7 +162,8 @@ the code unless it says otherwise.
   button of a window in VR, pointing at a body while talking, a hosted agent with several conversations. Two players
   and a live update were run on 2026-12-28 by a script removed since (`check-agent-puppets.mjs`: two headless pages, IWER, stand-in
   bridges): a body per agent on both pages, facing, the friend's agent, the list, leaving and returning, and the same
-  against the build before. Facing has **not** been tried in a headset: the cone (25°), the range (4 m) and the places
+  against the build before. Facing has **not** been tried in a headset: the cone (25°), the range (7 m; until 2027-01-02 it was 4 m,
+  which left the friend's seat out of reach of every new body) and the places
   beside the player are reasoned from the room's size, not felt.
 - In a picture that is not from a puppet's eyes, names and speech plates are turned to the camera by calling
   `puppetView.update` from `faceLabels`; a new kind of plate has to be turned there too.
