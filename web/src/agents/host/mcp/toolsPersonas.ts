@@ -17,7 +17,7 @@ export const PERSONA_TOOLS: McpToolDefinition[] = [
   },
   {
     name: 'conversation_say',
-    description: 'Says text aloud on your turn and waits for the answer. {waiting: true}: call again, no text. end: your last line.',
+    description: 'Says text aloud on your turn and waits for the answer. {waiting: true}: call again, no text. end: last line.',
     inputSchema: object({ conversation: text(), text: spoken(), end: flag() }, ['conversation']),
   },
 ];
