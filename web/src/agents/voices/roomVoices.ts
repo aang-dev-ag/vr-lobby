@@ -48,6 +48,8 @@ export interface RoomVoicesOptions {
   /** Who an op comes from, and the puppet that is its body, if it stands in the room. */
   callerOf: (args: Record<string, unknown>) => { convo?: string; by?: string };
   bodyOf: (args: Record<string, unknown>) => string | undefined;
+  /** The agent is in another room than the players. */
+  isElsewhere?: (args: Record<string, unknown>) => boolean;
   /** Whether that puppet of this side's is in the room. */
   hasPuppet: (puppet: string) => boolean;
   /** The agent whose body that puppet of this side's is. */
@@ -315,7 +317,8 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
     const sharedFrom = body !== undefined && opts.hasPuppet(body) ? body : null;
     // More than one voice may be is said in two: the friend would hear nothing of it else.
     const pieces = bytes.length > WORLD_VOICE_MAX_BYTES ? (await import('../../speech/cutWav.ts')).cutWav(bytes, WORLD_VOICE_MAX_BYTES) : [bytes];
-    if (!on) {
+    // One that stayed in another room is not heard in this one.
+    if (!on || opts.isElsewhere?.(args)) {
       const shared = sharedFrom !== null && pieces.map((piece) => share.share(sharedFrom, piece, ownVolume(sharedFrom))).every(Boolean);
       // It is not heard here, and lasts as long all the same: the friend may hear it, and a script waits for it.
       const seconds = wavSeconds(bytes);
@@ -401,6 +404,17 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
       speech.update();
       lookAtButtons();
     },
+
+    /** The players are in another room: what the agents of the one they left were saying is heard no longer. */
+    roomChanged(): void {
+      agentVoice.stop((speaker) => {
+        const { kind, id } = whoOf(speaker);
+        return kind === 'agent' && opts.isElsewhere?.({ convo: id, by: id }) === true;
+      });
+    },
+
+    /** This puppet of the friend's has left: nothing of it is said from nowhere. */
+    theirGone: (puppet: string): void => agentVoice.stop(`${THEIR_VOICE}${puppet}`),
 
     /** What stands over that puppet's head: a button to hold what it says, one to let it go on, or none. */
     pauseButton: (puppet: string, own: boolean): PauseButton => buttons.get(buttonKey(puppet, own)) ?? null,

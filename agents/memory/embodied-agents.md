@@ -167,6 +167,7 @@ the code unless it says otherwise.
   beside the player are reasoned from the room's size, not felt.
 - In a picture that is not from a puppet's eyes, names and speech plates are turned to the camera by calling
   `puppetView.update` from `faceLabels`; a new kind of plate has to be turned there too.
+- **A body is only in the room its agent is in (2027-01-02)**: see [rooms.md](rooms.md).
 - **A body's place outlives the page and the bridge** (`agents/body/bodyPlaces.ts`, localStorage, per seat). It goes by
   `Talkable.home` (`convo:<session id>`, or `agent:<name>`), never by `key`: keys (`c1`…) are numbered anew.
   The page keeps what it needs to open a conversation again (`web/src/agents/host/acp/records.ts`). Puppets

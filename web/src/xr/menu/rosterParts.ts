@@ -11,7 +11,10 @@ export interface Switch {
   target: MenuTarget;
 }
 
-const isHere = (i: RosterInstance): boolean => i.state === 'room' || i.state === 'theirs';
+const isHere = (i: RosterInstance): boolean => (i.state === 'room' || i.state === 'theirs') && !i.elsewhere;
+
+/** The switch of one that stayed in another room: it calls it into this one. */
+export const comeSwitch = (i: RosterInstance): Switch | undefined => (i.elsewhere && i.talk !== undefined ? { on: false, target: `roster:come:${i.talk}` } : undefined);
 
 export const copiesOf = (roster: Roster, id: string): RosterInstance[] => roster.instances.filter((i) => i.of === id);
 
@@ -21,15 +24,19 @@ export function standing(roster: Roster, id: string): string {
   const here = copies.filter(isHere);
   const first = here.find((i) => i.talking) ?? here[0];
   if (first) return [here.length > 1 ? `${here.length} in the room` : 'In the room', ...(first.status ? [first.status] : [])].join(' · ');
+  if (copies.some((i) => i.elsewhere)) return 'In another room';
   const away = copies.find((i) => i.state === 'away');
   if (away?.why) return away.why.replace(/\.$/, '');
   return away ? 'Away' : 'Not in the room yet';
 }
 
-/** The switch of a persona: off sends all of it away, on brings the last one back. */
+/** The switch of a persona: off sends all of it away, on calls one from another room or brings the last one back. */
 export function personaSwitch(roster: Roster, p: RosterPersona): Switch | undefined {
-  const on = copiesOf(roster, p.id).some((i) => i.state === 'room');
+  const copies = copiesOf(roster, p.id);
+  const on = copies.some((i) => i.state === 'room' && isHere(i));
   if (on) return { on, target: `roster:off:${p.id}` };
+  const come = copies.map(comeSwitch).find((one) => one !== undefined);
+  if (come) return come;
   return p.add ? { on, target: `roster:on:${p.id}` } : undefined;
 }
 

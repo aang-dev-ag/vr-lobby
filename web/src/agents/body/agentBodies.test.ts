@@ -162,7 +162,7 @@ describe('AgentBodies', () => {
     puppets.remove(first);
     bodies.sync(list, 1);
     expect(puppets.list()).toEqual([]);
-    expect(bodies.anyDismissed).toBe(true);
+    expect(bodies.anyToCall).toBe(true);
     expect(bodies.recall('a1')).toBe(true);
     bodies.sync(list, 2);
     expect(puppets.list()).toHaveLength(1);
@@ -495,7 +495,7 @@ describe('where a body was left', () => {
     const after = load(kept);
     after.bodies.sync([chess, darts], 0);
     expect(after.puppets.list().map((a) => a.name)).toEqual(['Chess']);
-    expect(after.bodies.anyDismissed).toBe(true);
+    expect(after.bodies.anyToCall).toBe(true);
     expect(after.bodies.recall('c2')).toBe(true);
     after.bodies.sync([chess, darts], 1);
     expect(after.puppets.list().map((a) => a.name)).toEqual(['Chess', 'Darts']);

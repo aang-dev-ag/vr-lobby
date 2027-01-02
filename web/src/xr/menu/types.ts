@@ -188,6 +188,8 @@ export interface RosterInstance {
   persona: string;
   of: string;
   state: 'room' | 'away' | 'theirs' | 'visitor';
+  /** It stayed in another room than the players are in. */
+  elsewhere?: true;
   /** What pressing its name talks to, where this player can choose it. */
   talk?: string;
   talking?: boolean;
