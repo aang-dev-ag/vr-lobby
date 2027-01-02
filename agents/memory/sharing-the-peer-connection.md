@@ -19,3 +19,5 @@ limits the rate and drops what overflows its queue), not on a headset or a real 
   100 ms and more) every single part looks late, and the sending crept at 75 KiB/s on a line of 2 MB/s. Judge a new size only
   by what was sent after it filled the path, or it doubles once too often. Through `slow-link.mjs`, with
   `web/scripts/check-file-share.mjs`: 8 Mbit/s: 407 KiB/s, poses at most 0.35 s apart; 768 kbit/s: 64 KiB/s, 0.56 s.
+  Poses wait up to 0.25 s there with no file going at all, so the script measures that first. The quickest time has to be learned anew when a single part
+  still takes long: until 2027-01-02 a page that became slow in the middle of a file was sent 50 KB/s for up to a minute.

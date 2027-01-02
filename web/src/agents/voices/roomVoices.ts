@@ -15,7 +15,7 @@ import { agentGizmoKey } from '../body/agentGizmo.ts';
 import { AgentVoice, VOICE_MAX_BYTES, type Gaze, type HeldVoice } from './agentVoice.ts';
 import { PuppetSpeech, wavSeconds } from '../../world/puppets/puppetSpeech.ts';
 import { theirPuppetGizmos, theirPuppetKey, type TheirPuppet } from '../../world/theirPuppetGizmos.ts';
-import { WorldError, type PuppetVoice, type WorldVoiceMessage } from '../../world/types.ts';
+import { WORLD_VOICE_MAX_BYTES, WorldError, type PuppetVoice, type WorldVoiceMessage } from '../../world/types.ts';
 import { LevelGate, PlayerTalking, TalkFade, TalkHold, type TalkSigns } from './voiceFloor.ts';
 import { pauseButton, VoicePauses, type PauseButton } from './voicePause.ts';
 import { VoiceShare } from './voiceShare.ts';
@@ -158,6 +158,10 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
     held: isHeld,
     isSample: (speaker) => speaker.startsWith(PUPPET_VOICE),
     now,
+    cueOf: (speaker, say) => {
+      const body = ownBody(speaker);
+      return body === undefined ? undefined : share.cueOf(body, say);
+    },
   });
   // Both lobbies play an agent's voice and this player's: they are turned down in the friend's PC sound
   // (audio/pcSound.ts). Only one that sounds now, not one held or waiting; and of the microphone only talk, as
@@ -196,12 +200,19 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
     // At once, also where no frames are drawn.
     friendSpoke: () => agentVoice.update(),
     hears: () => on,
-    play: (actor, bytes, volume) => {
+    play: (actor, bytes, volume, cued) => {
       theirVolumes.set(actor, volume);
       void opts.audio.ensureContext().catch(() => undefined);
       // A sound the browser cannot play is the friend's bridge's to put right.
-      void agentVoice.speak(`${THEIR_VOICE}${actor}`, bytes).catch(() => undefined);
+      void agentVoice
+        .speak(`${THEIR_VOICE}${actor}`, bytes, cued)
+        .catch(() => undefined)
+        // Also when it cannot be played here: its own player need not wait for that.
+        .finally(() => cued !== undefined && share.isReady(actor, cued));
     },
+    start: (actor, say, from) => agentVoice.cued(`${THEIR_VOICE}${actor}`, say, from),
+    // At once, also where no frames are drawn.
+    ready: () => agentVoice.update(),
     hushed: (actor, own) => {
       hush(actor, own);
       // The friend slapped one of this side's: they are told it is silent, and what was still on its way stops.
@@ -252,7 +263,10 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
     opts.stored.write(on ? '1' : '0');
     opts.button.textContent = on ? 'Agent Voices: On' : 'Agent Voices: Muted';
     opts.button.classList.toggle('active', on);
-    if (!on) agentVoice.stop();
+    if (!on) {
+      agentVoice.leaveToFriend();
+      agentVoice.stop();
+    }
     share.hearsChanged();
   }
   opts.button.onclick = () => set(!on);
@@ -295,8 +309,11 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
     const convo = caller.convo ?? caller.by ?? '';
     // What a body says, the friend may hear too, from that body: only if they listen, and only a body.
     const body = opts.bodyOf(args);
-    const shared = body !== undefined && opts.hasPuppet(body) && share.share(body, bytes, ownVolume(body));
+    const sharedFrom = body !== undefined && opts.hasPuppet(body) ? body : null;
+    // More than one voice may be is said in two: the friend would hear nothing of it else.
+    const pieces = bytes.length > WORLD_VOICE_MAX_BYTES ? (await import('../../speech/cutWav.ts')).cutWav(bytes, WORLD_VOICE_MAX_BYTES) : [bytes];
     if (!on) {
+      const shared = sharedFrom !== null && pieces.map((piece) => share.share(sharedFrom, piece, ownVolume(sharedFrom))).every(Boolean);
       // It is not heard here, and lasts as long all the same: the friend may hear it, and a script waits for it.
       const seconds = wavSeconds(bytes);
       speech.unheard(convo, seconds);
@@ -304,7 +321,19 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
     }
     // The player may not have touched the page yet: the sound waits in a context that is not running.
     void opts.audio.ensureContext().catch(() => undefined);
-    return { ...(await agentVoice.speak(convo, bytes)), shared };
+    let all = { seconds: 0, from: 'nowhere' as 'body' | 'nowhere', waiting: 0, shared: sharedFrom !== null };
+    for (const piece of pieces) {
+      const { shared, cue } = sharedFrom === null ? { shared: false } : share.shareTogether(sharedFrom, piece, ownVolume(sharedFrom));
+      try {
+        const said = await agentVoice.speak(convo, piece, cue);
+        all = { ...said, seconds: Math.round((all.seconds + said.seconds) * 100) / 100, shared: all.shared && shared };
+      } catch (error) {
+        // It cannot be heard here. The friend, who may hear it, does not wait for this page.
+        cue?.started(0);
+        throw error;
+      }
+    }
+    return all;
   };
 
   /** The volume of the tool `voice_set`: the caller's own voice, on top of what each player has it at. */

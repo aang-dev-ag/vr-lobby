@@ -218,6 +218,13 @@ Unit tests only so far: not heard with a real voice engine, and not tried betwee
   (`puppet_remove`, Put away on its window) was remembered only by that page; it is kept by `home` now
   (`bodyPlaces.ts`, `setAway`). Taking a persona's body away does not put the persona away: its conversation stays
   open, and Put away in Personas is what ends it.
+- **Both players hear a line, together** (the owner, 2027-01-01: never out of step, never for one alone unless one has
+  voices muted). The page whose agent speaks waits for the friend's page to have the sound, then begins both
+  (`voiceCue.ts`, `world_voice_ready`/`world_voice_start`/`world_voice_echo`, optional messages without a new protocol
+  number). Sound over 2 MiB, about 22 s at 48 kHz, was once silently kept from the friend: it is cut in pauses now
+  (`speech/cutWav.ts`). An answer after several `chat_say` lines is spoken unless it repeats them (`repeats` in
+  `hosts.ts`). Measured in two headless pages on one machine (`scripts/check-voices-together.mjs`): within 60 ms, with
+  frames of 140 ms. Not on two computers, in a headset, or with a real voice server.
 
 ## Personas that talk to each other (2027-01-02)
 

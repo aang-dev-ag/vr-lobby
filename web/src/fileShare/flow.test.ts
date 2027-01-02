@@ -3,7 +3,7 @@ import { CHUNK_BYTES } from './chunk.ts';
 import { createFlow } from './flow.ts';
 
 /** Sends over a line of this speed for some seconds, between pages that look at what came once in `frameMs`; gives the bytes per second that arrived and the longest queue, in ms. */
-function run(bytesPerMs: number, delayMs: number, seconds: number, frameMs = 1): { rate: number; queueMs: number } {
+function run(bytesPerMs: number, delayMs: number, seconds: number, frameMs = 1, laterFrameMs = frameMs): { rate: number; queueMs: number } {
   const flow = createFlow();
   const acks: Array<{ at: number; total: number }> = [];
   let sent = 0;
@@ -11,7 +11,8 @@ function run(bytesPerMs: number, delayMs: number, seconds: number, frameMs = 1):
   let free = 0;
   let queueMs = 0;
   for (let now = 0; now < seconds * 1000; now++) {
-    if (now % frameMs !== 0) continue;
+    const everyMs = now < 3000 ? frameMs : laterFrameMs;
+    if (now % everyMs !== 0) continue;
     while (acks[0] && acks[0].at <= now) {
       arrived = acks.shift()!.total;
       flow.acked(arrived, now);
@@ -21,7 +22,7 @@ function run(bytesPerMs: number, delayMs: number, seconds: number, frameMs = 1):
       flow.sent(CHUNK_BYTES, now);
       queueMs = Math.max(queueMs, free - now);
       free = Math.max(free, now) + CHUNK_BYTES / bytesPerMs;
-      acks.push({ at: Math.ceil(free / frameMs) * frameMs + delayMs, total: sent });
+      acks.push({ at: Math.ceil(free / everyMs) * everyMs + delayMs, total: sent });
     }
   }
   return { rate: arrived / seconds, queueMs };
@@ -39,6 +40,9 @@ it('uses most of a line and lets no long queue build up, whatever its speed', ()
   expect(slow.rate).toBeGreaterThan(60_000);
   expect(slow.queueMs).toBeLessThan(700);
   // Pages that are slow to draw.
+  // A page that becomes slow finds its speed again.
+  const later = run(1000, 40, 60, 1, 200);
+  expect(later.rate).toBeGreaterThan(400_000);
   const busy = run(2000, 40, 20, 90);
   expect(busy.rate).toBeGreaterThan(1_000_000);
 });

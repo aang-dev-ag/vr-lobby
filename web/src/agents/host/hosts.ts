@@ -118,6 +118,18 @@ const CONVO_KEY = /^c\d{1,9}$/;
 /** The words alone: "Ready!" says what "ready." said. */
 const wordsOf = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
+/** So much of an answer's words said already, and it is the same again. */
+const REPEATS = 0.6;
+
+/** Whether an answer says only what its agent said for itself in the turn, in the same words or nearly. */
+function repeats(answer: string, lines: readonly string[]): boolean {
+  const words = new Set(wordsOf(answer).split(' '));
+  const before = new Set(lines.flatMap((line) => line.split(' ')));
+  // A number that was not said is news, however alike the rest is.
+  if ([...words].some((word) => /\p{N}/u.test(word) && !before.has(word))) return false;
+  return [...words].filter((word) => before.has(word)).length >= words.size * REPEATS;
+}
+
 const warn = (what: string) => (error: unknown): void => console.warn(`[vr-lobby] ${what}`, error);
 
 const VOICES_MUTED = 'Not heard: persona voices are muted. Turn on Hear personas speak on the wrist menu.';
@@ -261,10 +273,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     },
     sharePhoto: (from, to, photo) => photos.send(from, to, photo),
     spoke: (convo, text) => {
-      const lines = [...(said.get(convo) ?? []), wordsOf(text)];
-      said.set(convo, lines);
-      // The first is the quick reaction it is asked for; after a second, its answer is not said again.
-      if (lines.length > 1) speech.stopSpeaking();
+      said.set(convo, [...(said.get(convo) ?? []), wordsOf(text)]);
     },
     onAgents: (agents) => {
       recorder.agents(agents);
@@ -346,10 +355,10 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
         if (!about?.reply) return page.onSay(text, agent, about);
         // The players hear what personas say to each other, and not what one tells about it.
         if (talk.spokeIn(about.convo)) return;
-        // It spoke for itself: its answer needs no notice of its own.
         const lines = said.get(about.convo) ?? [];
-        // Nor where it only repeats itself, or has already greeted.
-        if (lines.length > (greeting.has(about.convo) ? 0 : 1) || lines.includes(wordsOf(text))) return;
+        // It has greeted already, or only repeats itself. What is new is said, however much it said before: it stands
+        // in the conversation, and a line there that nobody hears looks like a voice that failed.
+        if (lines.length > 0 && (greeting.has(about.convo) || repeats(text, lines))) return;
         page.onSay(text, agent, about);
         if (agent) aloud(text, agent, about.convo);
       },
