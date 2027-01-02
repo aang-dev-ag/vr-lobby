@@ -1,7 +1,8 @@
 import { debugEvent, provideDebugView } from '../../diag/debugLog.ts';
 import type { QuatTuple, Vec3Tuple } from '../../protocol/packets.ts';
 import { HOSTED_AGENT_ID, type AgentInfo, type AgentRef, type AgentSessions } from '../agentChat.ts';
-import { bodyPlaces, onForgottenHomes, type BodyPlaces } from './bodyPlaces.ts';
+import { bodyPlaces, onForgottenHomes, type BodyPlace, type BodyPlaces } from './bodyPlaces.ts';
+import { facing } from '../../world/puppets/senses.ts';
 import { WORLD_MAX_ACTORS, WorldError, type WorldActorState } from '../../world/types.ts';
 
 /**
@@ -136,6 +137,15 @@ export function freeSpot(around: Surroundings): Vec3Tuple {
     }
   }
   return spot;
+}
+
+/** The point that a body at `pos` faces its owner by: their head, at its own height so that it does not nod. */
+const ownerFrom = (pos: Vec3Tuple, head: Vec3Tuple): Vec3Tuple => [head[0], pos[1], head[2]];
+
+/** Whether a body has its back to its owner. */
+export function turnedAway({ pos, rot }: BodyPlace, head: Vec3Tuple): boolean {
+  const [x, z] = facing(rot);
+  return x * (head[0] - pos[0]) + z * (head[2] - pos[2]) < 0;
 }
 
 /**
@@ -285,6 +295,7 @@ export interface BodyPuppets {
   /** This side's puppets. */
   list(): ReadonlyArray<{ pos: Vec3Tuple }>;
   setPose(id: string, pos: Vec3Tuple, rot: QuatTuple): unknown;
+  lookAt(id: string, point: Vec3Tuple): unknown;
   /** Its head follows something for now, so how it is turned is not where it was left. */
   gazing(id: string): boolean;
 }
@@ -560,7 +571,10 @@ export class AgentBodies {
     for (const t of list) {
       const body = this.bodies.get(t.key);
       const place = t.home ? this.places.get(seat, t.home) : undefined;
-      if (body && place) this.opts.puppets.setPose(body.puppet, place.pos, place.rot);
+      if (!body || !place) continue;
+      const { head } = this.opts.around();
+      this.opts.puppets.setPose(body.puppet, place.pos, place.rot);
+      if (turnedAway(place, head)) this.opts.puppets.lookAt(body.puppet, ownerFrom(place.pos, head));
     }
   }
 
@@ -641,13 +655,11 @@ export class AgentBodies {
     const left = t.home ? this.places.get(this.seat ?? 0, t.home) : undefined;
     // Where it was left, unless another puppet is there by now.
     const free = left && puppets.list().every((a) => Math.hypot(a.pos[0] - left.pos[0], a.pos[1] - left.pos[1], a.pos[2] - left.pos[2]) > 0.1);
-    let spec: Parameters<BodyPuppets['spawn']>[0];
-    if (left && free) spec = { name: t.name, pos: left.pos, rot: left.rot, agent: true, ...(t.color ? { color: t.color } : {}) };
-    else {
-      const around = this.opts.around();
-      const pos = freeSpot(around);
-      spec = { name: t.name, pos, look_at: [around.head[0], pos[1], around.head[2]], agent: true, ...(t.color ? { color: t.color } : {}) };
-    }
+    const around = this.opts.around();
+    const pos = left && free ? left.pos : freeSpot(around);
+    // It went there with its back to where its player is now, or an agent of the same name did: it turns to them.
+    const turn = left && free && !turnedAway(left, around.head) ? { rot: left.rot } : { look_at: ownerFrom(pos, around.head) };
+    const spec = { name: t.name, pos, ...turn, agent: true as const, ...(t.color ? { color: t.color } : {}) };
     try {
       const { id } = puppets.spawn(spec);
       const body: Body = { puppet: id, name: t.name, goneMs: null, home: t.home };

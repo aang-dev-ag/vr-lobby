@@ -1,7 +1,7 @@
 import { forgetBodyPlaces } from './bodyPlaces.ts';
 import { describe, expect, it } from 'vitest';
 import { debugEvents, debugView } from '../../diag/debugLog.ts';
-import { Puppets } from '../../world/puppets/puppets.ts';
+import { angleBetween, lookRotation, Puppets } from '../../world/puppets/puppets.ts';
 import { AgentBodies, BODY_GRACE_MS, CLEAR_OF_PLAYER_M, CLEAR_OF_PUPPET_M, MAX_BODIES, bodyOfCaller, calledTo, callerOf, freeSpot, frontOf, gatedPuppets, othersBody, surroundingsOf, targetOp, talkKeyOf, talkables, bodyOp, type Surroundings, type Talkable } from './agentBodies.ts';
 import type { AgentInfo, AgentSessions } from '../agentChat.ts';
 import { MAX_BODY_PLACES, bodyPlaces } from './bodyPlaces.ts';
@@ -530,6 +530,40 @@ describe('where a body was left', () => {
     const after = load(kept);
     after.bodies.sync([chess], 0);
     expect(after.at('c1')).toEqual([-1, 1.3, 0.5]);
+  });
+
+  // What failed: a new session under a name used before stood where the last one went, with its back to the player.
+  it('turns to its player where it was left with its back to them, and else stays as it was turned', () => {
+    const kept = { value: null as string | null };
+    const before = load(kept);
+    before.bodies.sync([chess, darts], 0);
+    const aside = lookRotation([1, 0, 0.2])!;
+    // Both stand ahead of the player: one looks on towards the screens, one to the side.
+    before.puppets.setPose(before.bodies.bodyOf('c1')!, [HEAD[0], 1.5, -1], [0, 0, 0, 1]);
+    before.puppets.setPose(before.bodies.bodyOf('c2')!, [HEAD[0], 1.5, 0], aside);
+    before.bodies.sync([chess, darts], 2000);
+    const after = load(kept);
+    after.bodies.sync([chess, darts], 0);
+    const rot = (key: string) => after.puppets.get(after.bodies.bodyOf(key)!)!.rot;
+    expect(after.at('c1')).toEqual([HEAD[0], 1.5, -1]);
+    expect(angleBetween(rot('c1'), lookRotation([0, 0, 1])!)).toBeCloseTo(0);
+    expect(angleBetween(rot('c2'), aside)).toBeCloseTo(0);
+  });
+
+  it('turns to its player also when they take another seat, where it was left with its back to them', () => {
+    const kept = { value: null as string | null };
+    const before = load(kept, () => 1);
+    before.bodies.sync([chess], 0);
+    before.puppets.setPose(before.bodies.bodyOf('c1')!, [HEAD[0], 1.5, -1], [0, 0, 0, 1]);
+    before.bodies.sync([chess], 2000);
+    let seat = 0;
+    const after = load(kept, () => seat);
+    after.bodies.sync([chess], 0);
+    seat = 1;
+    after.bodies.sync([chess], 16);
+    for (let i = 0; i < 200; i++) after.puppets.update(0.016, 16 + i * 16);
+    expect(after.at('c1')).toEqual([HEAD[0], 1.5, -1]);
+    expect(angleBetween(after.puppets.get(after.bodies.bodyOf('c1')!)!.rot, lookRotation([0, 0, 1])!)).toBeCloseTo(0);
   });
 
   it('goes by the conversation, as a restarted bridge numbers them anew', () => {

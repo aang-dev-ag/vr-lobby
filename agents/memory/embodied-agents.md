@@ -226,3 +226,12 @@ conversation off) and has a limit of its own, `MAX_UNATTENDED`. The listener get
 speak, so its thinking overlaps the speech; the next speaker waits for silence in `persona_visit`, which is what keeps
 them from getting ahead of their voices. It therefore relies on `roomVoices.voiceOf`. A page that draws nothing moves
 nobody, so the walk is waited for 13 s at most. `visit.ts` is loaded on demand: the entry chunk is near its 200 KiB.
+
+## Which way a new one faces (2027-01-02)
+
+Unturned (`[0, 0, 0, 1]`) a puppet looks along -Z, at the screens, so its back is to the players. Whatever makes one has
+to say where it looks: `puppet_spawn` and `world.puppet.spawn` take the player where nothing is said, and a body that comes
+back to its saved place keeps its turn only while that is not away from its player (`turnedAway`, `agentBodies.ts`):
+a guest's place goes by its name, so a new session inherits where the last one of that name went, and a move
+leaves a puppet facing the way it went. Live updates (`restore`) keep the turn as it was. Measured in a test on the drawn eyes,
+not seen in a headset.

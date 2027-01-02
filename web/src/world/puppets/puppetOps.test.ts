@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Puppets } from './puppets.ts';
+import { angleBetween, lookRotation, Puppets } from './puppets.ts';
 import { createPuppetActions } from './puppetOps.ts';
 
 function setup() {
@@ -27,6 +27,13 @@ describe('puppetOps', () => {
     expect(spawn.mock.calls).toStrictEqual([[spec]]);
     await ways.ops.puppet_spawn({ ...spec, id: 'ball-2', other: 'left out' });
     expect(spawn.mock.calls[1]).toStrictEqual([{ ...spec, id: 'ball-2' }]);
+  });
+
+  it('faces its player when nothing is said of where it looks, for agents and scripts alike', async () => {
+    const { puppets, ways } = setup();
+    ways.act('puppet_spawn', { id: 'one', pos: [0, 1.2, -2] });
+    await ways.ops.puppet_spawn({ id: 'two', pos: [0, 1.2, -2] });
+    for (const id of ['one', 'two']) expect(angleBetween(puppets.get(id)!.rot, lookRotation([0, 0, 1])!)).toBeCloseTo(0);
   });
 
   it('dispatches agent ops using the caller body by default and rounding poses', async () => {

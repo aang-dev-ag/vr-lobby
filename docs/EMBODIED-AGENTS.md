@@ -348,7 +348,7 @@ and the diagnostics name it (`actors.without`).
 | Tool | Does |
 |---|---|
 | `puppet_list` | `{ puppets, yours }`: this player's puppets, and the id of the caller's own body or `null` |
-| `puppet_spawn` | Makes one: `pos`, and optionally `id`, `name`, `look_at`, `color` (Minimal Bridge only) |
+| `puppet_spawn` | Makes one: `pos`, and optionally `id`, `name`, `look_at` (without it, it faces its player), `color` (Minimal Bridge only) |
 | `puppet_move_to` | Glides one to `pos` at `speed` (0.1–3 m/s, default 1), turned the way it goes. Answers on arrival, after 12 s on the way (`arrived: false`, `eta_s`), or when sent elsewhere meanwhile |
 | `puppet_look_at` | Turns a head to exactly one of `at` (a point), `entity` (an id), `player` (`mine` or `friend`) |
 | `puppet_remove` | Takes one away, also an agent's body, which then stays away until the player's `body` button |

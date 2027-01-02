@@ -139,11 +139,17 @@ export function createPuppetActions({ puppets, bodies, bodyOf, players: describe
     return { removed: actor.id };
   }
 
+  /** What a new puppet faces when nobody says: this side's player, level. Unturned it would have its back to them. */
+  function playerFrom(pos: unknown): { look_at?: unknown } {
+    const head = (describePlayers() as { local: { head: AgentPose } } | null)?.local.head.pos;
+    return head && Array.isArray(pos) ? { look_at: [head[0], pos[1], head[2]] } : {};
+  }
+
   const puppetSpec = (args: Record<string, unknown>): PuppetSpec => ({
     ...(args.id === undefined ? {} : { id: args.id as string }),
     ...(typeof args.name === 'string' ? { name: args.name } : {}),
     pos: args.pos,
-    ...(args.look_at === undefined ? {} : { look_at: args.look_at }),
+    ...(args.look_at === undefined ? playerFrom(args.pos) : { look_at: args.look_at }),
     ...(typeof args.color === 'string' ? { color: args.color } : {}),
   });
 
