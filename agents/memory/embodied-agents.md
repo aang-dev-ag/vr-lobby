@@ -224,7 +224,9 @@ Unit tests only so far: not heard with a real voice engine, and not tried betwee
   (`voiceCue.ts`, `world_voice_ready`/`world_voice_start`/`world_voice_echo`, optional messages without a new protocol
   number). Sound over 2 MiB, about 22 s at 48 kHz, was once silently kept from the friend: it is cut in pauses now
   (`speech/cutWav.ts`). An answer after several `chat_say` lines is spoken unless it repeats them (`repeats` in
-  `hosts.ts`). Measured in two headless pages on one machine (`scripts/check-voices-together.mjs`): within 60 ms, with
+  `hosts.ts`). The word to begin names a moment by the friend's clock (`WordTime`), and no voice piece is handed over
+  while 64 KB wait on the `world` channel: on a slow line that word otherwise waited behind the next voice, and the
+  friend heard the line over a second late (seen 2027-01-02, two pages over 1 MB/s). Measured in two headless pages on one machine (`scripts/check-voices-together.mjs`): within 60 ms, with
   frames of 140 ms. Not on two computers, in a headset, or with a real voice server.
 
 ## Personas that talk to each other (2027-01-02)

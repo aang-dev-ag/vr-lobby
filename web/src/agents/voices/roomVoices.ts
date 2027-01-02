@@ -65,6 +65,8 @@ export interface RoomVoicesOptions {
   /** What the build before this one held, after a live update. */
   handed?: VoicesHandoff | undefined;
   now?: () => number;
+  /** How many bytes wait to leave for the friend, by the channel of `send`. */
+  queued?: () => number;
 }
 
 export function createRoomVoices(opts: RoomVoicesOptions) {
@@ -210,9 +212,10 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
         // Also when it cannot be played here: its own player need not wait for that.
         .finally(() => cued !== undefined && share.isReady(actor, cued));
     },
-    start: (actor, say, from) => agentVoice.cued(`${THEIR_VOICE}${actor}`, say, from),
+    start: (actor, say, from, atMs) => agentVoice.cued(`${THEIR_VOICE}${actor}`, say, from, atMs),
     // At once, also where no frames are drawn.
     ready: () => agentVoice.update(),
+    ...(opts.queued ? { queued: opts.queued } : {}),
     hushed: (actor, own) => {
       hush(actor, own);
       // The friend slapped one of this side's: they are told it is silent, and what was still on its way stops.

@@ -6,7 +6,7 @@
  * build, where both hear it, each as soon as they can.
  *
  *   pnpm build
- *   node scripts/check-voices-together.mjs [--dist dist] [--old <dir of an older build>]
+ *   node scripts/check-voices-together.mjs [--dist dist] [--old <dir of an older build>] [--only <part of a name>]
  *
  * It notes when each page starts a sound, by the computer's clock. Playwright as for check-file-share.mjs (PLAYWRIGHT,
  * CHROME). Not covered: how long a headset takes to play a sound, a voice server, real signaling, two computers.
@@ -87,6 +87,7 @@ const browser = await chromium.launch({
 let failed = false;
 
 async function scenario(name, { guest: guestSite = 'new', link }, run) {
+  if (arg('--only') && !name.includes(arg('--only'))) return;
   const context = await browser.newContext({ permissions: ['microphone'] });
   await context.addInitScript(prepare);
   const line = link ? await slowLink(context, link) : null;
