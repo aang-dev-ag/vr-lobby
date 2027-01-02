@@ -103,7 +103,7 @@ async function scenario(name, run, link) {
   };
   let said = '';
   try {
-    said = (await run({ open, ready })) ?? '';
+    said = (await run({ open, ready, line })) ?? '';
   } catch (err) {
     errors.push(String(err?.message ?? err).split('\n')[0]);
   }
@@ -148,15 +148,29 @@ const same = (is, was) => {
 const QUIET_MS = 8000;
 
 /** How long the friend's poses stayed away at most while a file of this size went, and how fast it was. */
-async function measured({ open }, size, maxGapMs, minBytesPerSec) {
+async function measured({ open, line }, size, maxGapMs, minBytesPerSec) {
   const host = await open('host');
   const guest = await open('guest');
   await reachable(host, guest);
   await drop(host, 'film.bin', size);
   const waiting = guest.waitForEvent('download', { timeout: 120_000 });
   await until(guest, "(f) => f.list().length > 0");
-  /** The longest wait for a pose since the last look. */
-  const longest = () => guest.evaluate(() => Math.max(0, ...window.__link.poses.splice(0).map((at, i, all) => at - (all[i - 1] ?? at))));
+  /** The longest wait for a pose since the last look, and when it ended. */
+  const wait = () =>
+    guest.evaluate(() =>
+      window.__link.poses
+        .splice(0)
+        .map((at, i, all) => ({ ms: at - (all[i - 1] ?? at), until: performance.timeOrigin + at }))
+        .reduce((a, b) => (b.ms > a.ms ? b : a), { ms: 0, until: 0 }),
+    );
+  const longest = async () => (await wait()).ms;
+  for (const page of [host, guest]) {
+    await page.evaluate(() => {
+      window.__frames = [];
+      const next = () => (window.__frames.push(performance.timeOrigin + performance.now()), requestAnimationFrame(next));
+      next();
+    });
+  }
   // Poses are sent once a frame, and this machine draws without a graphics card: what it stalls by itself is not the file's doing.
   await longest();
   await guest.waitForTimeout(QUIET_MS);
@@ -165,8 +179,17 @@ async function measured({ open }, size, maxGapMs, minBytesPerSec) {
   await accept(guest);
   await waiting;
   const seconds = (Date.now() - from) / 1000;
-  const gap = await longest();
-  const text = `${Math.round(size / seconds / 1024)} KiB/s, poses at most ${Math.round(gap)} ms apart, ${Math.round(quiet)} ms without it`;
+  const { ms: gap, until: ended } = await wait();
+  // What stood still then: a page, this relay, or the connection after it lost packets.
+  const began = ended - gap;
+  const during = (at) => at > began - 300 && at < ended;
+  const frame = (page) =>
+    page.evaluate(
+      ([a, b]) => Math.round(Math.max(0, ...window.__frames.map((at, i, all) => (at > a && (all[i - 1] ?? at) < b ? at - (all[i - 1] ?? at) : 0)))),
+      [began, ended],
+    );
+  const then = `${((began - from) / 1000).toFixed(1)} s in, longest frames ${await frame(host)} and ${await frame(guest)} ms, relay late by ${Math.round(Math.max(0, ...line.late.filter(([at]) => during(at)).map(([, ms]) => ms)))} ms, ${line.drops.filter(during).length} of ${line.drops.filter((at) => at > from).length} lost packets`;
+  const text = `${Math.round(size / seconds / 1024)} KiB/s, poses at most ${Math.round(gap)} ms apart, ${Math.round(quiet)} ms without it; ${then}`;
   if (gap - quiet > maxGapMs || size / seconds < minBytesPerSec) throw new Error(text);
   return text;
 }
@@ -247,6 +270,8 @@ await Promise.all([
 ]);
 // Alone, since they measure.
 await scenario('8 Mbit/s', (pages) => measured(pages, 10 * MB, 700, 250 * 1024), { bytesPerSec: 1_000_000 });
+// What overflows this line at once froze the poses for 1 to 3 s.
+await scenario('3.2 Mbit/s', (pages) => measured(pages, 5 * MB, 700, 100 * 1024), { bytesPerSec: 400_000 });
 await scenario('768 kbit/s', (pages) => measured(pages, MB, 1500, 40 * 1024), { bytesPerSec: 96_000 });
 
 await browser.close();
