@@ -112,6 +112,13 @@ describe('validateEntitySpec', () => {
     expect(spec).toStrictEqual({ rot: [0, 0, 0, 1], tags: ['a'] });
     expect(spec.tags).not.toBe(input.tags);
   });
+
+  it('leaves a rotation it has normalised before exactly as it is', () => {
+    for (let i = 1; i <= 500; i++) {
+      const once = validateEntitySpec({ rot: [0, Math.sin(i / 7), 0, Math.cos(i / 7) + 1e-4] });
+      expect(validateEntitySpec(once).rot).toStrictEqual(once.rot);
+    }
+  });
 });
 
 describe('validateEntity', () => {

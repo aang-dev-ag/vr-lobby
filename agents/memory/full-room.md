@@ -26,6 +26,10 @@ carry it in `protocol/schema.json`. Times below are from Node and headless Chrom
   body used to look through all pairs of the room.
 - **Other engines and physics on the graphics card** were measured or looked into and not taken:
   [docs/WORLD-PHYSICS.md](../../docs/WORLD-PHYSICS.md#box3d-the-usual-engine).
+- **The pyramid of 10 000 blocks** (`games/block-pyramid`, asked for by the owner) showed what else grows with what moves: the whole pile woke at one hit
+  (`settling` in `shim.c`), each place was written to the database in a transaction of its own (`store.ts` now writes what comes in one go together, `savedRoom.ts` 25 things a
+  frame), each touch was a checked event (50 a frame now), and scripts were sent every pose (500 a batch now). To look for more: load the game with
+  `__vrLobbyDiag().roomCheck.games.agentRules.load`, emit `bp-fire`, and take a CPU profile.
 - **Heavy `box3d` rooms run in a worker, and frames never wait for them** (`box3dWatched.ts`, `box3dDetached.ts`, asked for by the owner, who wants
   "tons of entities"). A change made while a step is under way is not in its answer, so `Unsent` corrects the answer. A nudge by the
   friend's packets is sent as a move by so much, since an absolute pose would throw the body back by the time of a step. What is left per moving

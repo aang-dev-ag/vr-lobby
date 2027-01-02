@@ -12,7 +12,7 @@ const files: BridgeFiles = {
 describe('the door to the games folder', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('knows of nothing until it is asked, and can be asked with no bridge', async () => {
+  it('knows of nothing until it is asked, and then of the games of the page, with no bridge', async () => {
     const changed = vi.fn();
     const door = createGamesFolder(changed);
     door.attach(null);
@@ -21,15 +21,18 @@ describe('the door to the games folder', () => {
     expect(await door.behaviors()).toEqual([]);
     expect(await door.behavior('x')).toBeNull();
     await expect(door.open('toss')).rejects.toMatchObject({ code: 'not_found' });
-    expect(changed).not.toHaveBeenCalled();
+    expect(door.games.map((g) => g.name)).toEqual(['block-pyramid', 'bucket-blitz']);
+    expect((await door.open('bucket-blitz')).assets).toHaveLength(2);
+    expect(door.problems).toEqual([]);
+    expect(changed).toHaveBeenCalledTimes(1);
   });
 
   it('reads the folder when the bridge connects, without being asked', async () => {
     const changed = vi.fn();
     const door = createGamesFolder(changed);
     door.attach(files);
-    await vi.waitFor(() => expect(door.games).toEqual([expect.objectContaining({ name: 'toss', title: 'Ring toss' })]));
-    expect(changed).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(door.games[0]).toMatchObject({ name: 'toss', title: 'Ring toss' }));
+    expect(changed).toHaveBeenCalledTimes(2);
     expect((await door.open('toss')).script).toBe('1;');
   });
 });

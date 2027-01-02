@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { QuatTuple, Vec3Tuple } from '../../protocol/packets.ts';
-import type { BodyPose, PhysicsBackend, PhysicsConfig, PhysicsContact, ShapeKind, WorldBody } from '../types.ts';
+import type { BodyPose, PhysicsBackend, PhysicsConfig, PhysicsContact, ShapeKind, WorldBody, WorldShape } from '../types.ts';
 import { Box3dBackend, loadBox3d } from './box3dBackend.ts';
 import { DetachedBox3d, type StepPort } from './box3dDetached.ts';
 import { StepServer } from './box3dWorker.ts';
@@ -278,6 +278,73 @@ describe('rapier backend', () => {
     run(b, 1.5);
     expect(read(b, 'small').pos[1]).toBeLessThan(0.3);
     expect(read(b, 'big').pos[1]).toBeGreaterThan(1);
+    b.dispose();
+  });
+});
+
+describe('box3d with what lies still fixed', () => {
+  const CUBE: WorldShape = { kind: 'box', size: [0.2, 0.2, 0.2] };
+  const room = (settle?: number): Promise<PhysicsBackend> => createPhysicsBackend({ ...EARTH, engine: 'box3d', ...(settle === undefined ? {} : { params: { settle } }) });
+  const awake = (b: PhysicsBackend): number => {
+    const { native, room: of } = b as unknown as { native: Awaited<ReturnType<typeof loadBox3d>>; room: Parameters<Awaited<ReturnType<typeof loadBox3d>>['room_awake']>[0] };
+    return native.room_awake(of);
+  };
+  /** A wall of `wide` by `high` blocks, at rest. */
+  async function wall(wide: number, high: number, settle?: number) {
+    const b = await room(settle);
+    for (let y = 0; y < high; y++) for (let x = 0; x < wide; x++) b.addBody(`${x}:${y}`, DYNAMIC, CUBE, 1, at([x * 0.25, 0.1 + y * 0.2, 0]));
+    run(b, 2);
+    return b;
+  }
+
+  it('wakes only what is near where a ball hits, and lets what was above fall', async () => {
+    const b = await wall(40, 5, 1);
+    expect(awake(b)).toBe(0);
+    b.addBody('ball', { type: 'dynamic', mass: 20 }, { kind: 'sphere', size: [0.15] }, 1, at([5, 0.3, 2], [0, 0, -15]));
+    let most = 0;
+    run(b, 3, () => (most = Math.max(most, awake(b))));
+    expect(most).toBeGreaterThan(5);
+    expect(most).toBeLessThan(80);
+    expect(read(b, '20:0').pos[2]).toBeLessThan(-0.3);
+    // Nothing is left hanging where what carried it is gone.
+    for (let y = 1; y < 5; y++) expect(read(b, `20:${y}`).pos[1]).toBeLessThan(0.1 + y * 0.2 - 0.1);
+    expect(read(b, '0:4').pos[1]).toBeCloseTo(0.9, 1);
+    run(b, 6);
+    // The ball may still roll.
+    expect(awake(b)).toBeLessThanOrEqual(1);
+    b.dispose();
+  });
+
+  it('lets what was carried fall when its support is taken away, put elsewhere or pushed by the page', async () => {
+    for (const take of [
+      (b: PhysicsBackend) => b.removeBody('0:0'),
+      (b: PhysicsBackend) => b.setPose('0:0', [5, 0.1, 5], [0, 0, 0, 1]),
+      (b: PhysicsBackend) => b.setVelocity('0:0', [0, 0, 6], [0, 0, 0]),
+      (b: PhysicsBackend) => b.applyImpulse('0:0', [0, 0, 6]),
+    ]) {
+      const b = await wall(1, 2, 1);
+      expect(read(b, '0:1').sleeping).toBe(true);
+      take(b);
+      run(b, 2);
+      expect(read(b, '0:1').pos[1]).toBeLessThan(0.25);
+      b.dispose();
+    }
+  });
+
+  it('begins by itself with a crowd, also one that sleeps already, and ends with it', async () => {
+    const b = await wall(33, 30);
+    const fixes = vi.spyOn((b as unknown as { native: { room_settle: () => void } }).native, 'room_settle');
+    for (let i = 0; i < 10; i++) b.addBody(`more${i}`, DYNAMIC, CUBE, 1, at([i, 0.1, 5]));
+    expect(fixes).toHaveBeenLastCalledWith(expect.anything(), 1);
+    run(b, 1);
+    b.setVelocity('5:29', [0, 0, 3], [0, 0, 0]);
+    b.step(DT);
+    expect(awake(b)).toBeLessThan(40);
+    for (let y = 29; y > 15; y--) for (let x = 0; x < 33; x++) b.removeBody(`${x}:${y}`);
+    expect(fixes).toHaveBeenLastCalledWith(expect.anything(), 0);
+    run(b, 2);
+    expect(read(b, '5:15').pos[1]).toBeCloseTo(3.05, 1);
+    fixes.mockRestore();
     b.dispose();
   });
 });

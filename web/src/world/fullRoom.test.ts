@@ -65,6 +65,25 @@ describe('a full room', () => {
     expect(view.pick(from, way)).not.toBeNull();
   });
 
+  it('writes down where thousands of moved things are over many frames, and all at once when asked', () => {
+    const saves = vi.spyOn(disk.opened(savedRoomKind), 'put');
+    const ids = Array.from({ length: 3000 }, (_, i) => `e${i * 2}`);
+    const move = (y: number): void => {
+      for (const id of ids) store.setPose(id, [0, y, 0], [0, 0, 0, 1]);
+    };
+    move(1);
+    let now = 20_000;
+    keeper.update(now);
+    expect(saves.mock.calls.length).toBeLessThanOrEqual(25);
+    for (let i = 0; i < 300; i++) keeper.update((now += 14));
+    const last = disk.opened(savedRoomKind).all().filter(([, thing]) => thing.entity?.pos?.[1] === 1);
+    expect(last).toHaveLength(ids.length);
+    move(2);
+    keeper.savePoses();
+    expect(disk.opened(savedRoomKind).all().filter(([, thing]) => thing.entity?.pos?.[1] === 2)).toHaveLength(ids.length);
+    saves.mockRestore();
+  });
+
   it('is cleared at once, and every removal is remembered', () => {
     const from = performance.now();
     store.clear();

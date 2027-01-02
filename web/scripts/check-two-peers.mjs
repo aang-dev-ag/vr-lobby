@@ -414,7 +414,8 @@ const size = (page) => page.evaluate(() => window.__vrLobbyDiag().worldStore.siz
 async function has(page, who, count, seconds = 40) {
   let now = -1;
   for (const end = Date.now() + seconds * 1000; Date.now() < end; await page.waitForTimeout(250)) if ((now = await size(page)) === count) return null;
-  return `the ${who} has ${now} things, not ${count}`;
+  const some = await page.evaluate(() => [...window.__vrLobbyDiag().worldStore.entities()].slice(0, 3).map(({ id, creator, pos, tags }) => ({ id, creator, pos, tags })));
+  return `the ${who} has ${now} things, not ${count}: ${JSON.stringify(some)}`;
 }
 const colorOf = (page, id) => page.evaluate((of) => window.__vrLobbyDiag().worldStore.get(of)?.material?.color, id);
 

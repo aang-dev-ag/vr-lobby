@@ -19,7 +19,9 @@
  * two: finding the contacts, which each step does once, is most of the work in a pile.
  *
  * `params`: `substeps` (1..16, default 4), the solver's sub-steps per step; `rolling_resistance`
- * (0..1, default 0.0015), which brings rolling things to rest.
+ * (0..1, default 0.0015), which brings rolling things to rest; `settle` (0 or 1, by itself from `SETTLE_FROM`
+ * bodies on), whether what lies still is fixed until something fast comes near or its support goes, so that a
+ * hit on a huge pile does not wake all of it.
  */
 import type { QuatTuple, Vec3Tuple } from '../../protocol/packets.ts';
 import type { BodyPose, PhysicsBackend, PhysicsConfig, PhysicsContact, WorldBody, WorldShape } from '../types.ts';
@@ -31,6 +33,10 @@ const MAX_STEP_SEC = 1 / 90;
 const CROWD = 100;
 /** A body sent off at least this fast is a bullet: the engine then also looks for moving things in its way. */
 const BULLET_MPS = 4;
+/** With so many dynamic bodies, what lies still is fixed until something comes near (`settling` in `shim.c`). */
+const SETTLE_FROM = 1000;
+/** Below this many no longer. */
+const SETTLE_UNTIL = 700;
 /** One step for a frame at 60 Hz or faster, also where a frame takes a little longer than it should. */
 const CROWD_STEP_SEC = 1 / 50;
 /** Shorter steps (deep slow motion) are saved up until they amount to this. */
@@ -99,6 +105,10 @@ export class Box3dBackend implements PhysicsBackend {
   private timeScale = 1;
   private substeps = 4;
   private rollingResistance = ROLLING_RESISTANCE;
+  /** How many dynamic bodies there are, and whether what lies still is made fixed. */
+  private dynamics = 0;
+  private settling = false;
+  private settleAsked: boolean | null = null;
   private pendingSec = 0;
   private stepCount = 0;
   /** The engine's memory. Views on it die when it grows, which any call that adds something can make it do. */
@@ -124,6 +134,8 @@ export class Box3dBackend implements PhysicsBackend {
       this.rollingResistance = rolling;
       for (const { slot } of this.byId.values()) native.body_rolling(room, slot, rolling);
     }
+    this.settleAsked = typeof config.params?.settle === 'number' ? config.params.settle >= 0.5 : null;
+    this.settleOrNot();
     native.room_floor(room, Number(config.floor ?? true), FLOOR_HALF_SIZE_M, FLOOR_HALF_THICKNESS_M, FLOOR_FRICTION);
     for (const entry of this.byId.values()) if (entry.type === 'dynamic') this.wake(entry);
   }
@@ -137,7 +149,9 @@ export class Box3dBackend implements PhysicsBackend {
       this.removeBody(id);
       entry = undefined;
     }
+    if (spec.type === 'dynamic') this.dynamics++;
     if (entry) {
+      if (entry.type === 'dynamic') this.dynamics--;
       // Changed in place. Box3D makes the contacts of a body anew when its type changes, so what
       // it touches now is kept from being reported a second time.
       if (entry.type !== spec.type) {
@@ -172,6 +186,7 @@ export class Box3dBackend implements PhysicsBackend {
       this.byId.set(id, entry);
       this.bySlot[entry.slot] = entry;
     }
+    this.settleOrNot();
     const { slot } = entry;
     native.body_matter(
       room, slot, Math.max(1e-6, spec.mass ?? 1), spec.friction ?? 0.6, spec.restitution ?? 0.3,
@@ -198,7 +213,9 @@ export class Box3dBackend implements PhysicsBackend {
     this.driven.delete(entry);
     this.mutedOnes.delete(entry);
     for (const other of entry.touches.keys()) other.touches.delete(entry);
+    if (entry.type === 'dynamic') this.dynamics--;
     this.native.body_destroy(this.room, entry.slot);
+    this.settleOrNot();
   }
 
   setPose(id: string, pos: Readonly<Vec3Tuple>, rot: Readonly<QuatTuple>): void {
@@ -371,6 +388,13 @@ export class Box3dBackend implements PhysicsBackend {
       b.touches.delete(a);
       if (sensor) this.contacts.push({ kind: 'leave', a: a.id, b: b.id });
     }
+  }
+
+  private settleOrNot(): void {
+    const on = this.settleAsked ?? this.dynamics >= (this.settling ? SETTLE_UNTIL : SETTLE_FROM);
+    if (on === this.settling) return;
+    this.settling = on;
+    this.native.room_settle(this.room, Number(on));
   }
 
   private noteSpeed(entry: Entry, linvel: Readonly<Vec3Tuple>): void {

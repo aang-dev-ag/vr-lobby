@@ -255,6 +255,9 @@
     spawn: (spec) => call('spawn', { spec }),
     update: (id, patch) => call('update', { id, patch }),
     remove: (id) => call('remove', { id }),
+    /** Up to 500 in one call. Answers with how many; they are in world.get() and world.entities() from the next event on. */
+    spawnMany: (specs) => call('spawn_many', { specs }),
+    removeMany: (ids) => call('remove_many', { ids }),
     setPhysics: (config) => call('physics', { physics: config }),
     /** Shown to a player near what it is about: `at`, else the thing of the event at hand, else the set's things. */
     say: (words, { at } = {}) => call('say', { text: String(words), ...(at === undefined ? {} : { at }), ...(about === undefined ? {} : { about }) }),

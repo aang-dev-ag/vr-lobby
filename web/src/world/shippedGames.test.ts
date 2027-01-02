@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseGame } from '../games/folder/gameFile.ts';
 import { hashAsset } from './assets/chunkCodec.ts';
 import { inspectAsset } from './assets/inspect.ts';
@@ -223,6 +223,38 @@ describe('Bucket Blitz', () => {
     await frames(6);
     const chute = store.get('bb-chute')!.pos;
     expect(store.get('bb-ball-0')!.pos[1]).toBeLessThan(chute[1]);
+    host.dispose();
+  });
+});
+
+describe('Block Pyramid', () => {
+  it('builds its blocks, fires from the launcher where it points, counts what fell and builds again', async () => {
+    const { store, host, frames, windows } = await started('block-pyramid', { rows: 4 });
+    /** As the board last said it: what else it says is written again by itself. */
+    const score = () => windows.map(([, { code }]) => String(code)).filter((code) => code.includes('Knocked down')).at(-1);
+    const blocks = () => [...store.entities()].filter(({ id }) => /^bp-\d/.test(id));
+    await vi.waitFor(async () => (await frames(4), expect(blocks()).toHaveLength(30)));
+    // Ahead of the player, who looks along -z.
+    expect(Math.max(...blocks().map(({ pos }) => pos[2]))).toBeLessThan(-3.5);
+    const ball = () => [...store.entities()].filter(({ id }) => id.startsWith('bp-ball-'));
+    store.emit({ name: 'use', id: 'bp-launcher', peer_id: 1, data: { x: 1, y: 1.2, z: 2, qx: 0, qy: Math.SQRT1_2, qz: 0, qw: Math.SQRT1_2 } });
+    await frames(6);
+    expect(host.list()[0]!.log).toEqual([]);
+    expect(ball()).toHaveLength(1);
+    // Turned a quarter to the left.
+    expect(ball()[0]!.pos[0]).toBeLessThan(0.6);
+    expect(ball()[0]!.pos[2]).toBeCloseTo(2, 5);
+
+    const gone = blocks().slice(0, 7);
+    for (const { id, pos } of gone) store.update(id, { pos: [pos[0] + 2, 0.1, pos[2]] });
+    await frames(90);
+    expect(host.list()[0]!.vars.best).toBe(7);
+    expect(score()).toContain('Knocked down: 7 of 30');
+    store.emit({ name: 'bp-again' });
+    await vi.waitFor(async () => (await frames(20), expect(ball()).toHaveLength(0), expect(blocks()).toHaveLength(30)), 5000);
+    await frames(90);
+    expect(score()).toContain('Knocked down: 0 of 30');
+    expect(host.list()[0]!.log).toEqual([]);
     host.dispose();
   });
 });

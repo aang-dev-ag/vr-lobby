@@ -1,0 +1,6 @@
+{
+  "title": "Block Pyramid",
+  "script": "main.js",
+  "tag": "g-block-pyramid",
+  "vars": { "rows": 31, "power": 45, "best": 0 }
+}

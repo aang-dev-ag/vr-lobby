@@ -987,6 +987,20 @@ describe('the script protocol, with the test as the script', () => {
     expect(info(host).log[0]).toMatch(/dropped 50 calls/);
   });
 
+  it('makes and removes many things for one call, up to the first that is refused', () => {
+    const { host, box } = begin();
+    box.say({ t: 'up' });
+    const specs = Array.from({ length: 300 }, (_, i) => ({ id: `m${i}`, pos: [0, i / 100, 0] }));
+    box.say({ t: 'out', calls: [[1, 'spawn_many', { specs }], [2, 'remove_many', { ids: ['m0', 'm1'] }], [3, 'spawn_many', { specs: [{ id: 'last' }, { id: 'm5' }, { id: 'never' }] }], [4, 'remove_many', { ids: new Array(501).fill('m9') }]] });
+    const { results } = box.received.at(-1);
+    expect(results.slice(0, 2)).toEqual([[1, true, 300], [2, true, 2]]);
+    expect(results[2]).toMatchObject([3, false, { code: 'exists' }]);
+    expect(results[3]).toMatchObject([4, false, { code: 'invalid' }]);
+    expect([store.get('m0'), store.get('never')]).toEqual([undefined, undefined]);
+    expect(store.get('m2') && store.get('last') && store.get('m9')).toBeTruthy();
+    expect(info(host).log).toEqual([]);
+  });
+
   it('ends the sandbox on stop, replacement, unload, failure and page end', () => {
     vi.useFakeTimers();
     const { create, all } = createFakeSandboxes();

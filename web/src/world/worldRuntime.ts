@@ -46,6 +46,8 @@ const BACKDATE_SLACK_M = 0.02;
 const LOWEST_Y = -5;
 /** Contact events sent to the friend per second at most; a collapsing pile makes hundreds. */
 const MAX_FORWARDED_CONTACTS = 60;
+/** Of `contact` events here, in one frame. A pile of thousands that falls makes more than anything could listen to. */
+const MAX_CONTACTS_A_FRAME = 50;
 const HIT_MIN_MPS = 0.05;
 /** A driven body that waits this long past its last pose for the next one has stopped. */
 const DRIVE_STOP_SEC = DRIVE_DELAY_SEC + 1 / 30;
@@ -290,6 +292,7 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
   /** Where in `list` the next packets begin, when not all fit in one round. */
   let sendFrom = 0;
   let contactBudget = MAX_FORWARDED_CONTACTS;
+  let contactsNow = 0;
   let rescues = 0;
   let disposed = false;
 
@@ -627,6 +630,7 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
 
   /** `id` is the sensor, or else the moving body; `other` is what it met. */
   function report(name: PhysicsContact['kind'], a: Tracked, b: Tracked): void {
+    if (name === 'contact' && ++contactsNow > MAX_CONTACTS_A_FRAME) return;
     const swap = a.sensor !== b.sensor ? b.sensor : !a.dynamic && b.dynamic;
     const [first, second] = swap ? [b, a] : [a, b];
     // `leave` always goes out: a rule set counting what is inside must not drift.
@@ -989,6 +993,7 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
 
     backend.step(dt);
     // Listeners may add and remove entities here, so this comes before the loop over them.
+    contactsNow = 0;
     for (const contact of backend.drainContacts()) onContact(contact);
     if (settleSec > 0) {
       settleSec -= dt;

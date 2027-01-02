@@ -154,6 +154,31 @@ describe('reading the games folder', () => {
   });
 });
 
+describe('the games that come with the page', () => {
+  const ours = { folder: 'toss', files: { 'game.json': { text: '{"title":"Of the page","script":"m.js"}' }, 'm.js': { text: 'page' } } };
+  const shipped = async () => [ours, { ...ours, folder: 'other' }];
+  const open = async (folder: FakeFolder | null) => {
+    const games = createFolderReader({ changed: () => undefined, openStorage: async () => memoryStorage(), shipped });
+    games.attach(folder && createBridgeFiles(folder.transport));
+    await games.refresh();
+    return games;
+  };
+
+  it('are there without a folder', async () => {
+    const games = await open(null);
+    expect(names(games)).toEqual(['toss', 'other']);
+    expect(await games.open('toss')).toMatchObject({ title: 'Of the page', script: 'page' });
+  });
+
+  it('give way to one of the player under the same name, which is no problem to speak of', async () => {
+    const games = await open(fakeFolder(TOSS));
+    expect(names(games)).toEqual(['toss', 'other']);
+    expect((await games.open('toss')).title).toBe('Ring toss');
+    expect((await games.open('other')).script).toBe('page');
+    expect(games.problems).toEqual([]);
+  });
+});
+
 describe('looking again', () => {
   it('happens when asked, not more often than every ten seconds, and reads only what changed', async () => {
     const folder = fakeFolder(TOSS);

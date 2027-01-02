@@ -798,6 +798,7 @@ games/<folder>/<script files>
 }
 ```
 
+- **The games in the repository's [`games/`](../games/README.md) come with the page** and are listed like those of the folder. One of the player's own under the same name takes its place.
 - **Its switch** starts and stops it as it does a saved game. Each start reads the files anew, so an edit counts from
   the next start on. Like a saved game it starts in an empty room and has to build everything itself.
 - **The folder is read** when the bridge connects, and again, at most every 10 seconds, while the menu shows the games
@@ -854,8 +855,9 @@ agent's own program: a behavior is a script that runs in the room.
 
 | Event | `id` | `other` | `peer_id` | When |
 |---|---|---|---|---|
-| `contact` | One body | The other | | Two bodies begin to touch |
+| `contact` | One body | The other | | Two bodies begin to touch. At most 50 in one frame: a falling pile makes more, and the rest is not told |
 | `enter`, `leave` | The sensor | What went in or out | | |
+| `use` | A thing a player holds | | The player | The other button of that hand went down: the trigger of a thing held by the grip, or the grip of one held by the trigger. Not with the mouse. `data`: where the thing is, `{ x, y, z, qx, qy, qz, qw }`, newer than `world.get` has it. For what shoots or switches |
 | `grab`, `release` | The thing | | The player | By a [puppet](#puppets-and-a-body-in-the-room): `data.puppet`, its id among that player's |
 | `play`, `stop` | The entity | | | Its sound was started or stopped |
 | `start` | | | | Once, after loading |
@@ -968,6 +970,7 @@ wants to hear, and stays alive. Everything goes through one object, `world`:
 | `await world.spawn(spec)` | The new entity |
 | `await world.update(id, patch)` | The entity as it is then |
 | `await world.remove(id)` | `true` |
+| `await world.spawnMany(specs)`, `await world.removeMany(ids)` | How many: up to 500 in one call, which counts as one of the 200 a second. It ends at the first that is refused; those before it stay done. What was made is in `world.get` and `world.entities` from the next event on. For thousands, leave a pause such as 30 ms between the calls, so that no frame has much to do |
 | `await world.setPhysics(config)` | The physics |
 | `await world.say(text, { at }?)` | `true`. Shown above a thing, to a player near it: `at` (an entity's id), else the thing of the event at hand, else the set's own things (what it spawned or is tagged `g-<set>`); with none of these, a caption for your player |
 | `await world.emit(name, { id, other, data })` | `true`. The second argument is optional |
@@ -983,7 +986,7 @@ rejection that nobody catches is logged and counts as an error. There is no `res
 |---|---|
 | `world.on(event, fn)` | Calls `fn({ name, id, other, peer_id, data })` for each such event. Returns a function that ends it. Throws a `TypeError` if `fn` is not a function |
 | `world.on('start', fn)` | `fn({ resumed })`: `resumed` is `true` when the page has updated itself or was reloaded and the script starts over. What the script spawned before is still in the room as it was left: a `world.spawn` of such an id then gives back the thing that is there instead of failing with `exists`, so a script that builds its game at the start needs nothing special; it makes only what is missing. A part it moved with `world.drive` is back where it stood before it was first driven |
-| `world.on('tick', fn)` | `fn({ dt, time })`: real seconds since the last tick, and since the script started. Not affected by `time_scale` |
+| `world.on('tick', fn)` | `fn({ dt, time })`: real seconds since the last tick, and since the script started. Not affected by `time_scale`. While more than 500 things move, the script is told where they are in turns, so `world.get` can be some ticks behind |
 | `world.vars` | The variables of `vars`, to read, set and delete: `world.vars.score++`. **Only these survive an update of the page**, and `rules_list` shows them. Setting something other than a number, `true`/`false` or text of up to 200 characters throws |
 | `world.log(…)` | A line in the log, up to 500 characters. `console.log` does the same |
 | `setTimeout`, `setInterval`, `Math`, `Date`, … | As usual |

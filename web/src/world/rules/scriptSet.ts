@@ -8,6 +8,7 @@ import { WorldError, type WorldEntity, type WorldEvent, type WorldStore } from '
 import { buildWorkerSource } from './scriptSource.ts';
 import { asScalar, parseVars } from './tableRules.ts';
 import {
+  MANY_OPS,
   PUPPET_OPS,
   RULES_LOG_LINE_CHARS,
   RULES_MAX_ERRORS_IN_A_ROW,
@@ -31,6 +32,8 @@ const START_TIMEOUT_MS = 15_000;
 /** Poses closer than this to the last ones sent are not sent again: m, and quaternion components. */
 const SAME = 1e-4;
 const MAX_POSES = 512;
+/** The most poses a script is told at once. More take turns, so that a room of thousands in motion costs no frame. */
+const POSES_A_BATCH = 500;
 /** The script has let go of a body after this many batches in which it did not move it. */
 const DRIVING_BATCHES = 2;
 
@@ -39,7 +42,7 @@ export { PUPPET_OPS, type PuppetOp };
 /** `world.wake`: prompts the agent whose body a puppet is. */
 export const WAKE_OP = 'wake';
 export const WAKE_MAX_CHARS = 1000;
-export const SCRIPT_OPS = ['spawn', 'update', 'remove', 'physics', 'say', 'emit', 'play', 'stop', WAKE_OP, ...PUPPET_OPS, ...WINDOW_OPS] as const;
+export const SCRIPT_OPS = ['spawn', 'update', 'remove', 'physics', 'say', 'emit', 'play', 'stop', WAKE_OP, ...MANY_OPS, ...PUPPET_OPS, ...WINDOW_OPS] as const;
 export type ScriptOp = (typeof SCRIPT_OPS)[number];
 
 export interface ScriptSetOptions {
@@ -77,6 +80,8 @@ export class ScriptSet {
   private physicsDirty = false;
   private events: Array<WorldEvent & { resumed?: boolean }> = [];
   private lostEvents = 0;
+  /** How many entities the next comparison passes over: it goes on where the last one stopped. */
+  private posesFrom = 0;
   private readonly sentPoses = new Map<string, number[]>();
   /**
    * What the script moves itself, by the batch it last did so in. The body glides there a little
@@ -144,6 +149,7 @@ export class ScriptSet {
   }
 
   noteCleared(): void {
+    this.posesFrom = 0;
     this.cleared = true;
     this.dirty.clear();
     this.sentPoses.clear();
@@ -187,8 +193,10 @@ export class ScriptSet {
     const idle = !this.wantsTick && this.events.length === 0 && !this.cleared && !this.physicsDirty && this.driving.size === 0;
     if (idle && !scan && this.dirty.size === 0) return this.skip();
     const { up, gone } = this.takeDirty();
+    const from = this.posesFrom;
     const poses = scan ? this.changedPoses() : [];
-    this.lastPoseRev = poseRev ?? -1;
+    // Not all were looked at: again with the next batch, also if nothing has moved since.
+    this.lastPoseRev = from > 0 || this.posesFrom > 0 ? -1 : (poseRev ?? -1);
     if (idle && up.length === 0 && gone.length === 0 && poses.length === 0) return this.skip();
     this.sentAtMs[(this.sent + 1) % MAX_IN_FLIGHT] = nowMs;
     const hears = (due && this.wantsTick) || this.events.length > 0;
@@ -245,10 +253,18 @@ export class ScriptSet {
     return { up, gone };
   }
 
+  /** From where the last batch was full. */
   private changedPoses(): Array<[string, number[]]> {
     const poses: Array<[string, number[]]> = [];
+    const from = this.posesFrom;
+    this.posesFrom = 0;
+    let at = -1;
     for (const { id, pos, rot } of this.opts.store.entities()) {
-      if (this.driving.has(id)) continue;
+      if (++at < from || this.driving.has(id)) continue;
+      if (poses.length === POSES_A_BATCH) {
+        this.posesFrom = at;
+        break;
+      }
       let last = this.sentPoses.get(id);
       if (last) {
         let same = true;
