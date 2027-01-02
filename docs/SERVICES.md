@@ -38,7 +38,7 @@ A persona on a shared agent can be run by either player, each their own instance
 brings it back and deletes it. It needs no bridge of their own. Which instances are whose is kept by the owner's
 browser (`vr-lobby.services.served`). The owner's page tells the other one its `yours` in the persona `state` message,
 and `instance` / `chat` carry the rest ([guestControl.ts](../web/src/persona/guestControl.ts),
-[guestInstances.ts](../web/src/minimalBridge/guestInstances.ts)). With an older page or the old bridge on the owner's
+[guestInstances.ts](../web/src/persona/host/guestInstances.ts)). With an older page or the old bridge on the owner's
 side, none of this is offered.
 
 ## Limits

@@ -10,7 +10,7 @@ import { HOSTED_INSTRUCTIONS } from '../mcp/instructions.ts';
 import { NOT_HOSTED, ROOM_TOOLS } from '../mcp/tools.ts';
 import { memoryToolNames } from '../mcp/toolsMemory.ts';
 import { wakeToolNames } from '../mcp/toolsWakes.ts';
-import { hasRoomTool, roomToolGroups } from '../personas.ts';
+import { hasRoomTool, roomToolGroups } from '../../persona/host/personas.ts';
 import type { Manifest } from '../wire.ts';
 import { launchOf } from './launch.ts';
 import { firstPrompt, FIRST_PROMPT_END } from './prompts.ts';

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_INSTRUCTIONS, MAX_NAME } from '../../persona/messages.ts';
-import type { AgentSettings, SettingView } from '../../settings/agentAccess.ts';
-import type { McpSession, McpToolResult } from '../contracts.ts';
+import { MAX_INSTRUCTIONS, MAX_NAME } from '../../messages.ts';
+import type { AgentSettings, SettingView } from '../../../settings/agentAccess.ts';
+import type { McpSession, McpToolResult } from '../../../minimalBridge/contracts.ts';
 import { createSettingsTools } from './settingsTools.ts';
 import { ASSISTANT_INSTRUCTIONS, ASSISTANT_NAME, assistantPersona } from './template.ts';
 

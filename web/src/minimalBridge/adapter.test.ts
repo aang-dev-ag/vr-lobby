@@ -1,7 +1,7 @@
 import { NO_VOICE } from '../speech/ttsClient.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ASSISTANT_ID } from '../persona/instances.ts';
-import { ASSISTANT_GREETING, assistantPersona } from './assistant/template.ts';
+import { ASSISTANT_GREETING, assistantPersona } from '../persona/host/assistant/template.ts';
 import type { AgentLink, AgentLinkOptions, AgentLinkState } from '../world/agentLink.ts';
 import { DEFAULT_PHYSICS, type WorldChange, type WorldStore } from '../world/types.ts';
 import { FakeAgent, FakeBridge, MANIFEST, memoryStorage } from './acp/fake.testhelper.ts';

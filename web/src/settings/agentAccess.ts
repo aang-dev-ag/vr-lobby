@@ -1,5 +1,5 @@
 /**
- * The config map as agents have it (minimalBridge/assistant/settingsTools.ts): read all of it, change any
+ * The config map as agents have it (persona/host/assistant/settingsTools.ts): read all of it, change any
  * of it. A change that opens up something of the player's (`confirm`) is made only on their own press.
  */
 import { readSetting, refusal, SECTIONS, type Registry, type Setting } from './registry.ts';

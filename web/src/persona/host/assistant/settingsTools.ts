@@ -3,8 +3,8 @@
  * map (settings/registry.ts, docs/CONFIG.md), which is kept in this browser where no file edit reaches it.
  * A change that opens up something of the player's is made only when they allow it (settings/agentAccess.ts).
  */
-import type { AgentSettings, SettingView } from '../../settings/agentAccess.ts';
-import type { McpSession, McpToolDefinition, McpToolProvider, McpToolResult } from '../contracts.ts';
+import type { AgentSettings, SettingView } from '../../../settings/agentAccess.ts';
+import type { McpSession, McpToolDefinition, McpToolProvider, McpToolResult } from '../../../minimalBridge/contracts.ts';
 
 export const SETTINGS_TOOLS: McpToolDefinition[] = [
   {

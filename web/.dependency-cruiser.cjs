@@ -78,9 +78,9 @@ module.exports = {
       name: 'core-free-of-agent-code',
       severity: 'error',
       comment:
-        'src/minimalBridge/, src/speech/ and src/agentUi/host/ are loaded on demand (docs/MINIMAL-BRIDGE-PLAN.md): scene/, xr/, ui/, net/ and protocol/ never import them.',
+        'src/minimalBridge/, src/speech/, src/agentUi/host/ and src/persona/host/ are loaded on demand (docs/MINIMAL-BRIDGE-PLAN.md): scene/, xr/, ui/, net/ and protocol/ never import them.',
       from: { path: '^src/(?:scene|xr|ui|net|protocol)/' },
-      to: { path: '^src/(?:minimalBridge|speech|agentUi/host)/' },
+      to: { path: '^src/(?:minimalBridge|speech|agentUi/host|persona/host)/' },
     },
     {
       name: 'speech-knows-no-agents',

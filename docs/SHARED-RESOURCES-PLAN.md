@@ -29,7 +29,7 @@ that is not tied to personas.
 | Friend talks to the owner's persona | Works, also by voice: the owner's bridge writes it down ([voiceRelay.ts](../web/src/persona/voiceRelay.ts)) | only while facing that puppet |
 | Friend's other dictation (own agents, text fields) | Needs the friend's own STT | **not shared** |
 | Friend's own agents speaking | Need the friend's own TTS | **not shared**, except as below |
-| A persona's voice from the other player | `borrow` / `lend` ([personas.ts](../web/src/minimalBridge/personas.ts)) | needs a bridge on both sides, a persona, the `lend` switch and an approval |
+| A persona's voice from the other player | `borrow` / `lend` ([personas.ts](../web/src/persona/host/personas.ts)) | needs a bridge on both sides, a persona, the `lend` switch and an approval |
 | Persona on the owner's agent | Works: it runs as the owner's instance, on their page | approval per persona version; see below |
 
 For the agent, what is missing for the friend:

@@ -3,8 +3,8 @@
  * it on its page. They are kept in this browser with the other preferences, in the fields the agent in use
  * always had, so that Bridge ▸ Configure ▸ Agent shows and changes the same choice.
  */
-import type { AgentOffer } from '../../persona/messages.ts';
-import type { MinimalBridgePrefs } from '../contracts.ts';
+import type { AgentOffer } from '../../messages.ts';
+import type { MinimalBridgePrefs } from '../../../minimalBridge/contracts.ts';
 import { offerId } from '../offerCatalog.ts';
 import type { AssistantPick } from './template.ts';
 

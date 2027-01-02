@@ -2,11 +2,11 @@
  * What the other player does with their own instances on this computer (personas.ts). Only those that
  * were started at their asking are theirs, and what starts one is the same question as any other start.
  */
-import type { GuestFrame, HistoryMessage } from '../persona/guestInstances.ts';
-import { type GuestLine, type GuestState, MAX_GUEST_LINE, MAX_GUEST_LINES, type Persona } from '../persona/messages.ts';
-import type { PutAway, StartWish } from '../persona/instances.ts';
-import type { ServiceStore } from '../services/store.ts';
-import type { Person } from '../world/linkFrames.ts';
+import type { GuestFrame, HistoryMessage } from '../guestInstances.ts';
+import { type GuestLine, type GuestState, MAX_GUEST_LINE, MAX_GUEST_LINES, type Persona } from '../messages.ts';
+import type { PutAway, StartWish } from '../instances.ts';
+import type { ServiceStore } from '../../services/store.ts';
+import type { Person } from '../../world/linkFrames.ts';
 
 /** What of the stage (personas.ts, `PersonaStage`) is used here. */
 export interface GuestStage {

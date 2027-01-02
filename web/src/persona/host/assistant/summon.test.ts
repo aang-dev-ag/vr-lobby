@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { PlayerMessage } from '../mcp/sessions.ts';
+import type { PlayerMessage } from '../../../minimalBridge/mcp/sessions.ts';
 import type { Summoned } from '../personas.ts';
 import { CALLING, SUMMON_WAIT_MS, callsAssistant, createSummoner } from './summon.ts';
 
@@ -136,12 +136,12 @@ async function vi_wait(done: () => boolean): Promise<void> {
 }
 
 describe('the one way in', () => {
-  const sources = import.meta.glob<string>(['../../**/*.ts', '!../../**/*.test.ts', '!../../**/*.testhelper.ts'], { query: '?raw', import: 'default', eager: true });
+  const sources = import.meta.glob<string>(['/src/**/*.ts', '!/src/**/*.test.ts', '!/src/**/*.testhelper.ts'], { query: '?raw', import: 'default', eager: true });
   /** The files that have `needle`, and how often. */
   const uses = (needle: string): Record<string, number> =>
     Object.fromEntries(
       Object.entries(sources)
-        .map(([path, text]) => [new URL(path, 'file:///minimalBridge/assistant/').pathname.slice(1), text.split(needle).length - 1] as const)
+        .map(([path, text]) => [path.slice('/src/'.length), text.split(needle).length - 1] as const)
         .filter(([, count]) => count > 0),
     );
 
@@ -151,12 +151,12 @@ describe('the one way in', () => {
     expect(uses('requestPicture.send(')).toEqual({ 'main.ts': 2 });
     expect(uses('ownWords()')).toEqual({ 'minimalBridge/adapter.ts': 1 });
     // It is not part of anything that is sent on: not to the friend's page, the bridge or an agent.
-    expect(uses('.own ===')).toEqual({ 'minimalBridge/assistant/summon.ts': 1 });
+    expect(uses('.own ===')).toEqual({ 'persona/host/assistant/summon.ts': 1 });
   });
 
   it('is asked only where the page takes a request of its own player', () => {
     expect(uses('.takes(')).toEqual({ 'minimalBridge/hosts.ts': 1 });
-    expect(uses('.summon(')).toEqual({ 'minimalBridge/hosts.ts': 1, 'minimalBridge/assistant/summon.ts': 1 });
-    expect(uses('summoned: true')).toEqual({ 'minimalBridge/personas.ts': 1 });
+    expect(uses('.summon(')).toEqual({ 'minimalBridge/hosts.ts': 1, 'persona/host/assistant/summon.ts': 1 });
+    expect(uses('summoned: true')).toEqual({ 'persona/host/personas.ts': 1 });
   });
 });

@@ -6,8 +6,8 @@
  * coding agent on the player's computer through the T3 Code MCP server, which the agent it runs on has
  * to be signed in to.
  */
-import { ASSISTANT_ID } from '../../persona/instances.ts';
-import type { AgentPick, Persona, ToolGroup } from '../../persona/messages.ts';
+import { ASSISTANT_ID } from '../../instances.ts';
+import type { AgentPick, Persona, ToolGroup } from '../../messages.ts';
 
 export const ASSISTANT_NAME = 'Assistant';
 

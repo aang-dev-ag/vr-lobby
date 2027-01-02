@@ -3,16 +3,16 @@
  * stand in, what this computer can offer, and what it lends to the other player's personas. A persona
  * borrows no MCP tools here: the manifest does not say which endpoint speaks MCP, so none is offered.
  */
-import { ASSISTANT_ID } from '../persona/instances.ts';
-import type { Offers } from '../persona/messages.ts';
-import type { MinimalAcpHost } from './acp/slots.ts';
+import { ASSISTANT_ID } from '../instances.ts';
+import type { Offers } from '../messages.ts';
+import type { MinimalAcpHost } from '../../minimalBridge/acp/slots.ts';
 import { ASSISTANT_GREETING } from './assistant/template.ts';
-import type { MinimalBridgePrefs, MinimalTransport } from './contracts.ts';
+import type { MinimalBridgePrefs, MinimalTransport } from '../../minimalBridge/contracts.ts';
 import { offerId, type OfferCatalog } from './offerCatalog.ts';
 export { offerId };
 import type { PersonaLender, PersonaStage } from './personas.ts';
-import type { SpeechDsp } from '../speech/dsp.ts';
-import { synthesize } from '../speech/ttsClient.ts';
+import type { SpeechDsp } from '../../speech/dsp.ts';
+import { synthesize } from '../../speech/ttsClient.ts';
 
 export interface PersonaStageOptions {
   acp: MinimalAcpHost;

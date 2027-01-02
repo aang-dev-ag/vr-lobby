@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SETTINGS_TOOLS } from '../assistant/settingsTools.ts';
+import { SETTINGS_TOOLS } from '../../persona/host/assistant/settingsTools.ts';
 import { MAX_DETAIL_CHARS, MAX_DETAIL_LINES } from '../../agentUi/types.ts';
 import { UI_TOOLS } from '../../agentUi/host/tools.ts';
 import { ROOM_TOOLS } from '../mcp/tools.ts';
