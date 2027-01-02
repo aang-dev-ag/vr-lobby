@@ -2,7 +2,7 @@
  * The one look of everything drawn in the room: colours named by what they mean, the type scale and
  * the spacing. Lengths are logical pixels on a canvas `WINDOW_PX` across, which is `WINDOW_M` wide
  * in the room, seen from about 1.15 m: body text is then 24 mm per metre of distance, and nothing is
- * under 20 (docs/COMMON-UI.md §5.4).
+ * under 20 (docs/UI-COMPONENTS.md, "Look and place").
  */
 
 export const FONT_FAMILY = '-apple-system, "Segoe UI", Roboto, sans-serif';

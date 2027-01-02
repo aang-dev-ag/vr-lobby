@@ -67,7 +67,7 @@ module.exports = {
     {
       name: 'ui-is-leaf',
       severity: 'error',
-      comment: 'src/ui/ is the common UI library (docs/COMMON-UI.md): it imports no feature. From scene/ only the pointer stack, the choice of a free spot and types.',
+      comment: 'src/ui/ is the common UI library (docs/UI-COMPONENTS.md): it imports no feature. From scene/ only the pointer stack, the choice of a free spot and types.',
       from: { path: '^src/ui/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
       to: { path: '^src/', pathNot: ['^src/ui/', '^src/shared/', '^src/scene/(?:panelStack|openSpot)\\.ts$'], dependencyTypesNot: ['type-only'] },
     },

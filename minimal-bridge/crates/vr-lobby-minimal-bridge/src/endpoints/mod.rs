@@ -1,4 +1,4 @@
-//! Forwards to the allowlisted `http`, `ws` and `tcp` endpoints. Wave 1, R4.
+//! Forwards to the allowlisted `http`, `ws` and `tcp` endpoints.
 //!
 //! A refused frame is answered here, with its `req_id` and code. Error messages are fixed texts:
 //! an endpoint's URL and secret are never repeated to the page.

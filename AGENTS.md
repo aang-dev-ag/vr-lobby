@@ -8,8 +8,9 @@ the code and git history do not show.
 
 - **Stabilize the web client (`web/`).**
 - **The only bridge is the Minimal Bridge (`minimal-bridge/`, protocol `minimal/v1`, [docs/MINIMAL-BRIDGE-PLAN.md](docs/MINIMAL-BRIDGE-PLAN.md)).** The earlier bridges (the JavaScript/Node one in `tools/lobby-bridge/` and the Rust `bridge/`, `vr-lobby-bridge`, protocol v2, with its shared pack and extensions) and the page's client for them **are removed (2026-12-30)**. Do **not** reference, rely on, or recreate them.
-  - **Bridge sole responsibility:** Forward only operations impossible inside a web browser (authenticated loopback/TLS link & OS secret injection, allowlisted executable spawning, transparent inbound `/mcp` JSON-RPC forwarding, allowlisted `http`/`ws`/`tcp` forwarding, Moonlight sidecar + `str0m` WebRTC/input forwarding, and opt-in raw `web_fetch` / `open_url` / scoped `file_read`).
-  - **Bridge config sole scope:** Declare only enabled features and the URLs, protocols, or executables backing them (plus minimal host security boundaries). How an agent is set up (variables, private folders, permission rules) is the page's (`web/src/agents/host/acp/launch.ts`, `page_env`). Never add UI labels, runtime model/voice/language/resolution preferences, or remote config mutation.
+  - What it may do and what its config may say: [the guardrail below](#guardrail-minimal-bridge-strict-scope-minimal-bridge).
+    How an agent is set up (variables, private folders, permission rules) is the page's
+    (`web/src/agents/host/acp/launch.ts`, `page_env`).
   - **Product logic lives in the page** (`web/src/`), one folder per subject: agents in `agents/`, personas in `persona/`, agents' panels in `agentUi/`, speech and audio DSP in `speech/`, the games folder in `games/folder/`. What runs them is in their `host/` folders and is loaded on demand. `minimalBridge/` holds only the link to the bridge: its protocol, storage, and what is read through it. The dependency rules keep it so. Small helpers any folder may use (base64, `isObject`) are in `shared/`: look there before writing one.
   - **Claude Desktop handoff is permanently eliminated:** Do not extend, wire new features into, or rely on Claude Desktop handoff.
 - **The native Steam Frame VR client (`frame/`) is removed (2026-12-30).** What is kept for the Steam Frame is the Frame Communicator (`communicator/`), a voice client and panel. The Rust crates it shares with the Minimal Bridge and its tray are in `crates/` (`proto`, `net`, `voice`, `updater`).
@@ -72,13 +73,9 @@ only revise a budget intentionally with measured headset/GPU evidence.
 - **Tier 1 (`pnpm test` → [`web/src/perf/perfGate.test.ts`](web/src/perf/perfGate.test.ts)):**
   graphics profile / sky-baking / crisp-shader ceilings, zero idle churn invariants, and per-call
   CPU hot-path microbenchmarks.
-- **Tier 2 (`pnpm check:perf` → [`web/scripts/check-perf.mjs`](web/scripts/check-perf.mjs), run
-  after `pnpm build`):** headless Chromium WebXR benchmark (`synthwave` baked sky + 3 pinned panels +
-  tracked hands) checking bundle size, sky baking, draw calls (`<= 60`), triangles (`<= 16,000`),
-  textures (`<= 24`), geometries (`<= 60`), zero texture/geometry leaks, DOM churn
-  (`LayoutCount`/`RecalcStyleCount` = `0`, `Nodes`/`LayoutObjects` delta `<= 2`), texture uploads
-  (`<= 3/s`), canvas draws (`<= 4/s`), steady shader compiles (`0`), script ms/frame (`<= 15 ms`
-  under SwiftShader), and zero console/page errors.
+- **Tier 2 (`pnpm check:perf` → [`web/scripts/check-perf.mjs`](web/scripts/check-perf.mjs), run after `pnpm build`):**
+  headless Chromium WebXR benchmark (baked sky, 3 pinned panels, tracked hands) of bundle size, draw calls, triangles,
+  textures, leaks, DOM churn, uploads, shader compiles, script time per frame and console errors.
 
 Context, measurements, and optimization rules: [agents/memory/performance-gate.md](agents/memory/performance-gate.md).
 

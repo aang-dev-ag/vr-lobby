@@ -8,7 +8,7 @@ import { promptFor } from './prompt.ts';
 /**
  * The window components as an agent sees them. Arguments are written by position, so the order here is
  * part of the language: only ever append to a component, and never reuse or remove one
- * (docs/COMMON-UI.md §5.2). Sets that may grow are strings, not enums: an older page drops a whole
+ * (docs/UI-COMPONENTS.md, "Rules of the library"). Sets that may grow are strings, not enums: an older page drops a whole
  * element for an enum value it does not know.
  */
 

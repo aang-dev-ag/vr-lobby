@@ -1,7 +1,7 @@
 # Common UI and OpenUI (`web/src/ui/`)
 
-As of 2026-12-29. Design and what is built: [docs/COMMON-UI.md](../../docs/COMMON-UI.md). Catalog and how to add a
-component: [docs/UI-COMPONENTS.md](../../docs/UI-COMPONENTS.md). The user wants every agent, coding or in the room, to
+As of 2026-12-29. Catalog, rules, reasons and how to add a component:
+[docs/UI-COMPONENTS.md](../../docs/UI-COMPONENTS.md). The user wants every agent, coding or in the room, to
 use components and to build missing ones as components (2026-12-29).
 
 - **A shared window is pressed by the friend everywhere** (bar, chips, footer, dialogs; 2026-12-30), so mark a button
@@ -18,7 +18,6 @@ use components and to build missing ones as components (2026-12-29).
 - `marked` reads some documents of 12 000 characters for over a minute or overflows the stack (deep quotes and lists,
   many `*` and `_`); measured in Node 2026-12-29. `ui/markdown.ts` bounds nesting, lines and emphasis; use it, not
   `marked` directly.
-- A cold `cargo build` with clippy and tests in `bridge/` took about 8 GB of disk on macOS (2026-12-29).
 - `Html` is an SVG `foreignObject` picture (2026-12-29, Chromium). A `data:` address keeps the canvas clean; a
   `blob:` one taints it and WebGL refuses it. Nothing in it ran or loaded in a test with a logging server.
 - Painting it blocks the main thread and cannot be stopped: CSS blurs took 41 s and stacked box shadows 143 s in

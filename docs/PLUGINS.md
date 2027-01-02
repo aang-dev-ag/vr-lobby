@@ -46,7 +46,7 @@ you trust.**
 
 ## Writing a plugin
 
-The contract is typed in [`web/src/plugins/api.ts`](../web/src/plugins/api.ts): `PluginModule`,
+The contract is typed in `web/src/plugins/api.ts` of that prototype: `PluginModule`,
 `PluginContext`, `PluginRoomSpec`, `PluginEnvironment`, `PluginEnvironmentContext`, `PluginCanvasScreen`.
 
 ```js

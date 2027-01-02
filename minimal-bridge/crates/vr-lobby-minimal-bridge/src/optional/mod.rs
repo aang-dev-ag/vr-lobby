@@ -1,4 +1,4 @@
-//! The opt-in `web_fetch`, `file_read` (with `fs.list`) and `open_url`. Wave 1, R4.
+//! The opt-in `web_fetch`, `file_read` (with `fs.list`) and `open_url`.
 //!
 //! Each is off unless configured. A refused frame is answered with `error`; one that was tried and
 //! failed, with its own result frame.

@@ -7,7 +7,7 @@ import { keepsAny, type KeptStore } from '../live/keptStore.ts';
 
 /**
  * What players and their agents put into the room with `ui/`: windows, ready-made objects and the
- * short notices of the page (docs/COMMON-UI.md). This is its door, small enough to be in the page from
+ * short notices of the page (docs/UI-COMPONENTS.md). This is its door, small enough to be in the page from
  * the start; the rest is fetched when a player enters VR, turns their agent on or tries an example, and
  * if that fails the room goes on without it.
  */

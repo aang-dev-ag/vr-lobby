@@ -1,5 +1,5 @@
 /**
- * The page's end of the Minimal Bridge (docs/MINIMAL-BRIDGE-PLAN.md §4.3, I2): the `AgentLink` of
+ * The page's end of the Minimal Bridge (docs/MINIMAL-BRIDGE-PLAN.md): the `AgentLink` of
  * agents/agentLink.ts, which is all the rest of the page knows of it. The connection is transport.ts;
  * what the bridge leaves to the page is hosts.ts.
  *

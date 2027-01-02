@@ -1,5 +1,5 @@
 /**
- * Personas for the Minimal Bridge (docs/PERSONAS.md, docs/MINIMAL-BRIDGE-PLAN.md §4.3 W6). The bridge
+ * Personas for the Minimal Bridge (docs/PERSONAS.md, docs/MINIMAL-BRIDGE-PLAN.md). The bridge
  * only forwards, so this page is the persona host: it keeps the
  * owner's approvals of what runs on their computer and what they lend, stands instances of personas on the stage and
  * relays what one player's persona borrows from the other.
@@ -138,7 +138,7 @@ export interface RunningRecipe {
   digest: string;
 }
 
-/** The hosted agent's conversations (W3). Each instance of a persona has one. */
+/** The hosted agent's conversations. Each instance of a persona has one. */
 export interface PersonaStage {
   /**
    * Stands up an instance and gives the `key` of its conversation. With `front`, the player is taken to it.
@@ -171,7 +171,7 @@ export interface PersonaStage {
   retune?(convo: string, pick: { model?: string | undefined; effort?: string | undefined }): Promise<boolean>;
 }
 
-/** What this player's computer makes and calls, for its own personas and the friend's (W2, W5). */
+/** What this player's computer makes and calls, for its own personas and the friend's. */
 export interface PersonaLender {
   speak(offer: string, voice: string | undefined, text: string): Promise<{ audio_b64: string; mime: string }>;
   /** Rejects with the reason when the tool fails. */

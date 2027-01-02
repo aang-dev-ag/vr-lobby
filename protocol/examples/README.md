@@ -18,8 +18,7 @@ Small scenes and games for the [agent world](../../docs/AGENT-WORLD.md), as data
 
 ## Running one
 
-No program plays an example into a room any more (`vr-lobby-bridge run-example` was removed with that bridge on
-2026-12-30). An agent in the room can carry out the steps with its tools, as the guide shows. In a room, building
+No program plays an example into a room. An agent in the room can carry out the steps with its tools, as the guide shows. In a room, building
 an example twice gives `exists`: clear the world first. That does not end the rule sets of 07, 08 and 09; loading
 them again replaces them.
 

@@ -56,7 +56,7 @@ The bridge plays a line only when all of it is made, so these are the delays hea
 | Memory, settled (peak) | 3.6 GB (9.0 GB) | 3.1 GB (5.7 GB) |
 
 - Transcribed back, the words were right, and excited and sad lines were heard as such by
-  [`kitten-stt`](../kitten-stt/README.md). That is a machine's opinion: listen for yourself.
+  a speech-to-text program (`kitten-stt`, not in this repository). That is a machine's opinion: listen for yourself.
 - **Accents are weak.** Neither has a setting for one. Chatterbox kept a Welsh speaker's accent from a
   reference clip and lost a Scottish speaker's.
 - Others tried: Fish Audio S2 Pro (slower than speech, 13 GB, research license), Ming-3.0 0.5B

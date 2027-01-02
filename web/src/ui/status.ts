@@ -3,7 +3,7 @@ import type { Tone } from './theme.ts';
 /**
  * The one vocabulary for what somebody or something is doing: a drawn icon, a word and a tone. An
  * activity is a string, not a closed set: a newer program's activity that is not known here still shows,
- * in its own words and with a plain icon (docs/COMMON-UI.md §5.2).
+ * in its own words and with a plain icon (docs/UI-COMPONENTS.md, "Rules of the library").
  */
 
 export type StatusIcon = 'mic' | 'dots' | 'eye' | 'search' | 'pencil' | 'play' | 'down' | 'sound' | 'alert' | 'check' | 'cross' | 'link' | 'muted' | 'keys' | 'dot';

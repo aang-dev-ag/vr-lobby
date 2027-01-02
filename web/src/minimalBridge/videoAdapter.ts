@@ -1,5 +1,5 @@
 /**
- * Watching and controlling a screen through the Minimal Bridge (docs/MINIMAL-BRIDGE-PLAN.md §4.3 W6). The
+ * Watching and controlling a screen through the Minimal Bridge (docs/MINIMAL-BRIDGE-PLAN.md). The
  * bridge only says which computers it has and whether each may be controlled; how the picture is asked
  * for is kept in this browser. It gives the page the same `BridgeVideoState` as `screen/bridgeVideo.ts`.
  * One connection for each source that is watched.
