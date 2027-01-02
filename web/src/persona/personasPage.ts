@@ -22,6 +22,12 @@ export interface PersonasPageDeps {
   setPick(pick: TalkPick): void;
   target(): AgentRef | null;
   setTarget(target: AgentRef | null): void;
+  /** It stayed in another room than the players are in. */
+  isElsewhere(key: string): boolean;
+  /** Calls it from there. */
+  bring(key: string): void;
+  /** An instance that was put away is asked back: into the room the players are in. */
+  comesBack(instance: string): void;
   /** Takes the body of one that connected by itself out of the room. */
   dismiss(key: string): void;
   personas(): {
@@ -54,6 +60,8 @@ export function createPersonasPage(deps: PersonasPageDeps) {
     deps.setTarget(next ? { id: next.id, name: next.name } : null);
   };
 
+  const where = (t: Talkable): { elsewhere?: true } => (deps.isElsewhere(t.key) ? { elsewhere: true } : {});
+
   /** The personas' own list, with what each one in the room is doing, and those that connected by themselves. */
   const roster = (): Roster => {
     const listed = deps.personas().roster();
@@ -61,11 +69,11 @@ export function createPersonasPage(deps: PersonasPageDeps) {
     const talking = deps.pick() === 'puppet' ? null : deps.talkKey();
     const instances = listed.instances.map((i): RosterInstance => {
       const t = i.state === 'room' ? talkable.find((x) => x.convo === i.id) : undefined;
-      return t ? { ...i, talk: t.key, talking: t.key === talking, status: STATUS[t.state] } : i;
+      return t ? { ...i, talk: t.key, talking: t.key === talking, status: STATUS[t.state], ...where(t) } : i;
     });
     const visitors = talkable
       .filter((t) => t.to !== undefined)
-      .map((t): RosterInstance => ({ id: t.key, name: t.name, persona: t.name, of: t.key, state: 'visitor', talk: t.key, talking: t.key === talking, ...(t.thread ? { thread: true as const } : {}) }));
+      .map((t): RosterInstance => ({ id: t.key, name: t.name, persona: t.name, of: t.key, state: 'visitor', talk: t.key, talking: t.key === talking, ...(t.thread ? { thread: true as const } : {}), ...where(t) }));
     return { ...listed, instances: [...instances, ...visitors] };
   };
 
@@ -75,6 +83,10 @@ export function createPersonasPage(deps: PersonasPageDeps) {
       const verb = colon < 0 ? value : value.slice(0, colon);
       const ids = colon < 0 ? [] : value.slice(colon + 1).split(',');
       if (verb === 'dismiss') return ids.forEach((id) => deps.dismiss(id));
+      if (verb === 'come') return ids.forEach((id) => deps.bring(id));
+      if (verb === 'back' || verb === 'on') {
+        for (const i of deps.personas().roster().instances) if (i.state === 'away' && ids.includes(verb === 'back' ? i.id : i.of)) deps.comesBack(i.id);
+      }
       if (verb !== 'talk') return deps.personas().press(verb as RosterVerb, ids);
       const key = ids[0]!;
       // The one talked to, pressed again: whoever is faced hears, as before.

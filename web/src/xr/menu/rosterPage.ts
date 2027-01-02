@@ -7,7 +7,7 @@ import { BODY_BOTTOM, BODY_Y, GAP, INNER_W, MENU_W, PAD, TITLE_H, button, cell, 
 import type { RosterUi } from './menuUi.ts';
 import { personaCard } from './personaCard.ts';
 import { picturesHint, unseenPictures } from './picturesList.ts';
-import { backTo, copiesOf, personaSwitch, standing, type Switch } from './rosterParts.ts';
+import { backTo, comeSwitch, copiesOf, personaSwitch, standing, type Switch } from './rosterParts.ts';
 import type { MenuState, MenuTarget, Roster, RosterInstance, RosterPersona } from './types.ts';
 import type { Widget } from './widgets.ts';
 
@@ -34,14 +34,14 @@ interface Line {
 
 /** What is done with one copy by itself. */
 function copyLine(i: RosterInstance, group: string): Line {
-  const about = i.state === 'room' ? `In the room${i.status ? ` · ${i.status}` : ''}` : i.state === 'away' ? (i.why?.replace(/\.$/, '') ?? (i.about ? `Away · “${i.about}”` : 'Away')) : 'In the room · shared with you';
+  const about = i.elsewhere ? 'In another room' : i.state === 'room' ? `In the room${i.status ? ` · ${i.status}` : ''}` : i.state === 'away' ? (i.why?.replace(/\.$/, '') ?? (i.about ? `Away · “${i.about}”` : 'Away')) : 'In the room · shared with you';
   const own = i.state === 'room' || i.state === 'away';
   return {
     group,
     name: i.talking ? `● ${i.name}` : i.name,
     about: i.older ? `${about} · older version` : about,
     press: own ? `roster:open:${i.id}` : null,
-    ...(own ? { toggle: i.state === 'room' ? { on: true, target: `roster:away:${i.id}` as const } : { on: false, target: `roster:back:${i.id}` as const } } : {}),
+    ...(own ? { toggle: comeSwitch(i) ?? (i.state === 'room' ? { on: true, target: `roster:away:${i.id}` as const } : { on: false, target: `roster:back:${i.id}` as const }) } : {}),
   };
 }
 
@@ -67,9 +67,9 @@ function linesOf(roster: Roster): Line[] {
     ...others.filter((i) => i.state === 'visitor').map((i): Line => ({
       group: 'Guests · came in by themselves',
       name: i.talking ? `● ${i.name}` : i.name,
-      about: i.thread ? 'A T3 Code thread · press to talk to it' : 'A program that connected · press to talk to it',
+      about: i.elsewhere ? 'In another room · press to talk to it' : i.thread ? 'A T3 Code thread · press to talk to it' : 'A program that connected · press to talk to it',
       press: i.talk === undefined ? null : `roster:talk:${i.talk}`,
-      toggle: { on: true, target: `roster:dismiss:${i.talk ?? i.id}` },
+      toggle: comeSwitch(i) ?? { on: true, target: `roster:dismiss:${i.talk ?? i.id}` },
     })),
     ...roster.personas.filter((p) => p.shared).map((p) => personaLine(p, `${whose}’s`)),
     ...others.filter((i) => i.state === 'theirs').map((i) => ({ ...copyLine(i, `${whose}’s`), about: i.thread ? 'Their T3 Code thread' : 'In the room · shared with you' })),

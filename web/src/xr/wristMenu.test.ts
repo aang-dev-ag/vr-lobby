@@ -291,6 +291,15 @@ describe('wrist menu layout', () => {
     expect(targets(layout('agent', own))).not.toContain('tab:clipboard');
   });
 
+  it('calls one that stayed in another room with its switch', () => {
+    const state = fullMenuState();
+    const instances = state.roster!.instances.map((i) => (i.of === 'scout' && i.state === 'room' ? { ...i, talk: 'c1', elsewhere: true as const } : i));
+    const there = { ...state, roster: { ...state.roster!, instances } };
+    expect(roster({}, there)).toContain('roster:come:c1');
+    expect(roster({}, there)).not.toContain('roster:off:scout');
+    expect(roster({ at: 'copies', of: 'scout' }, there)).toContain('roster:come:c1');
+  });
+
   it('has a row for each thing a persona is set to, and talks to its next copy', () => {
     const page = roster({ at: 'persona', of: 'scout' });
     expect(page).toEqual(expect.arrayContaining(['roster:off:scout', 'roster:talk:c2', 'roster:voice:scout', 'roster:character:scout', 'roster:brain:scout', 'roster:allowed:scout', 'roster:tools:scout', 'roster_ui:copies:scout', 'roster_ui:ask:scout', 'roster:add:scout']));

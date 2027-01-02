@@ -20,7 +20,12 @@ room, building out different things like different games or environments".
   an agent's own panel and shared screens. A screen that is shared goes on being captured; "Bring here" moves it to
   the room the players are in. Opening a window of settings again brings it too.
 - **The game table and the boards (What's new) are the lobby's** and stay there.
-- **What comes along:** the players, agents and their puppets, the backdrop, and what belongs to the player and not
+- **Agents stay in their room too** (the owner's decision, 2027-01-02): the one they first appeared in, or were called
+  to last. Their puppets, and those of games, are not in the room the players go to and stand where they stood when
+  they return. An agent that stayed behind is not heard and can do nothing in the players' room. Talking to it calls
+  it over, and so does its switch on the Personas page of the wrist menu, which says "In another room". Only an agent
+  that takes the players somewhere itself (`room_go`) comes along, since it is asked to do something there.
+- **What comes along:** the players, the backdrop, and what belongs to the player and not
   to a place: the wrist menu, captions, notices, and a question that waits for their answer (an approval).
 - A portal is an ordinary thing of the room: moved and turned by its gizmo, removed like anything else. An agent
   builds one with `world_build` (`Portal([x, y, z], "Arcade")`), lists rooms with `room_list` and takes the
@@ -45,6 +50,7 @@ A room that nobody is in exists only as what the two browsers keep of it.
 | Which room the page is in, for what is not a world entity | [`shared/roomNow.ts`](../web/src/shared/roomNow.ts) |
 | Windows of a room | `Windows` in [`ui/windows.ts`](../web/src/ui/windows.ts) (`has` and `here` are about this room, `holds` about all) |
 | Screens of a room | [`screen/localScreens.ts`](../web/src/screen/localScreens.ts), [`screen/forwardedScreens.ts`](../web/src/screen/forwardedScreens.ts) |
+| The room of each agent | [`agents/body/bodyRooms.ts`](../web/src/agents/body/bodyRooms.ts), used by `AgentBodies`; other puppets in [`puppets/roomPuppets.ts`](../web/src/world/puppets/roomPuppets.ts) |
 | On the wire | `world_room`, [protocol/world.md §8, Rooms](../protocol/world.md#rooms) |
 
 **Going** (`goTo` in `roomsGo.ts`), on the page of the player who stepped through: let go of what is held; keep and stop
@@ -85,4 +91,6 @@ the lobby's records of the new page.
 - Renaming or deleting a room; a room is emptied with `world_remove` (`all: true`) in it.
 - A backdrop per room, other than a plugin's own surroundings.
 - Players in different rooms at the same time.
+- Personas in different rooms can still start a conversation; only the one in the players' room is heard.
+- Puppets that are nobody's body are kept for their room only until the page is reloaded, as before.
 - A fade while the room changes.

@@ -5,7 +5,7 @@ import { chatOfAgent, HOSTED_AGENT_ID, sessionStateWord, type AgentRef } from '.
 import { agentGizmoKey, agentMovable, type AgentChoices } from './agentGizmo.ts';
 import { AgentTraces, type TracePiece } from '../agentTrace.ts';
 import type { PuppetView } from '../../world/puppets/puppetView.ts';
-import type { Puppets } from '../../world/puppets/puppets.ts';
+import { lookRotation, type Puppets } from '../../world/puppets/puppets.ts';
 import { calledTo, type AgentBodies, type Talkable } from './agentBodies.ts';
 import type { AgentLink } from '../agentLink.ts';
 import { BodyTouch } from './bodyTouch.ts';
@@ -65,7 +65,7 @@ export interface AgentWindowsOptions {
   on(): boolean;
   puppets: Pick<Puppets, 'get' | 'has' | 'moveTo' | 'lookAt' | 'setPose' | 'remove'>;
   view(): Pick<PuppetView, 'signPoint'>;
-  bodies(): Pick<AgentBodies, 'bodyOf' | 'keyOf' | 'entries' | 'recall' | 'dismiss'>;
+  bodies(): Pick<AgentBodies, 'bodyOf' | 'keyOf' | 'entries' | 'recall' | 'dismiss' | 'bring'>;
   /** Opens or puts away the menu of a gizmo (place/arranger.ts), by its key. */
   toggleMenu(key: string): void;
   talkable(): Talkable[];
@@ -346,6 +346,10 @@ export class AgentWindows {
    */
   callBody(agentKey: string, open = false): void {
     const key = agentKey || this.o.talkKey() || '';
+    if (this.bring(key)) {
+      if (open) this.reopen(key);
+      return;
+    }
     const puppet = this.o.bodies().bodyOf(key);
     // One that was taken out of the room is made again when it is called.
     if (puppet === undefined) return this.o.status(this.o.bodies().recall(key) ? 'Its puppet is back' : 'It has no puppet in the room yet');
@@ -355,10 +359,21 @@ export class AgentWindows {
     void puppets.moveTo(puppet, place, 1.5).then((moved) => {
       if (!moved.arrived || !puppets.has(puppet)) return;
       puppets.lookAt(puppet, face);
-      if (!open) return;
-      this.windows.close(key);
-      this.open(key);
+      if (open) this.reopen(key);
     }, () => undefined);
+  }
+
+  /** Its window comes to stand beside the body. */
+  private reopen(key: string): void {
+    this.windows.close(key);
+    this.open(key);
+  }
+
+  /** One that stayed in another room comes to stand before the player in this one. False: it is in no other room. */
+  bring(key: string): boolean {
+    const { place, face } = calledTo(this.o.scene.getListenerPose());
+    const rot = lookRotation([face[0] - place[0], 0, face[2] - place[2]]) ?? [0, 0, 0, 1];
+    return this.o.bodies().bring(key, { pos: place, rot });
   }
 
   /** The wrist menu's button for the agent that is talked to: here, with its conversation. */
@@ -366,7 +381,7 @@ export class AgentWindows {
     const key = this.o.talkKey() ?? this.o.talkable()[0]?.key;
     if (key === undefined) return this.o.status('Nobody is in the room');
     // One without a body still has its window.
-    if (this.o.bodies().bodyOf(key) !== undefined) return this.callBody(key, true);
+    if (this.o.bodies().bodyOf(key) !== undefined || this.bring(key)) return this.callBody(key, true);
     this.o.bodies().recall(key);
     this.open(key);
   }
