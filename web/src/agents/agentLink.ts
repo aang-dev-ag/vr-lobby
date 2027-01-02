@@ -207,7 +207,16 @@ export interface SpeechPrefsAccess {
   setWord(kind: 'stt' | 'tts', field: 'language' | 'model' | 'voice', value: string): void;
 }
 
+export interface PageBoot {
+  /** Unique token for one mount of the page (reload or live update), stable across `rebuildWorld` and reconnects. */
+  id: string;
+  kind: 'reload' | 'live_update';
+  build?: string;
+}
+
 export interface AgentLinkOptions {
+  /** Current page mount identity, used to fire `page_refresh` hooks once per reload or live update. */
+  pageBoot?: PageBoot;
   /** The page's config map, which the client of the bridge offers to agents. */
   settings?: AgentSettings;
   store: WorldStore;

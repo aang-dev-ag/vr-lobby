@@ -10,7 +10,7 @@ import type { McpIngressHost, McpSession, MinimalStorage } from '../../../minima
 import { createBehaviorStore, type BehaviorStore } from './behaviors.ts';
 import { openChatStore } from './chat.ts';
 import { openMemoryStore, type MemoryStore } from './memory.ts';
-import { openWakeStore, type WakeStore } from './wakes.ts';
+import { openWakeStore, type WakeBoot, type WakeStore } from './wakes.ts';
 import { HOSTED_INSTRUCTIONS, PULLING_INSTRUCTIONS } from './instructions.ts';
 import { openPictureStore, type PictureStore } from './pictures.ts';
 import { createMcpIngressHost, type McpIngressOptions } from './server.ts';
@@ -32,6 +32,7 @@ export interface RoomMcpOptions
   onChatMessage?: (message: ChatMessage) => void;
   onChatHistory?: (history: readonly ChatMessage[]) => void;
   onError?: (error: unknown) => void;
+  wakeBoot?: WakeBoot | undefined;
 }
 
 export interface RoomMcp {
@@ -65,7 +66,7 @@ export async function createRoomMcp(options: RoomMcpOptions): Promise<RoomMcp> {
   const pictures = await openPictureStore(shared);
   const behaviors = createBehaviorStore(storage, now, options.friendBehaviors, options.gamesFolder);
   const memory = await openMemoryStore(shared);
-  const wakes = await openWakeStore(shared);
+  const wakes = await openWakeStore({ ...shared, ...(options.wakeBoot ? { boot: options.wakeBoot } : {}) });
   const hub = createLobbyHub({
     chat,
     ...(now ? { now } : {}),

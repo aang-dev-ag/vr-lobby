@@ -28,9 +28,11 @@ export interface PersonaStageOptions {
   modeOf?: (convo: string) => string | null;
   /** Deletes an instance, or all of them (forget.ts). */
   forget?: (convo?: string) => void;
+  /** Called once a started instance is registered and state has been published. */
+  onReady?: (convo: string) => void;
 }
 
-export function createPersonaStage({ acp, heard, lost, modeOf, forget, greeting, history }: PersonaStageOptions): PersonaStage {
+export function createPersonaStage({ acp, heard, lost, modeOf, forget, greeting, history, onReady }: PersonaStageOptions): PersonaStage {
   return {
     async start({ persona, digest }, front, wish) {
       const { offer } = persona.agent;
@@ -78,6 +80,7 @@ export function createPersonaStage({ acp, heard, lost, modeOf, forget, greeting,
       if (source !== undefined) acp.adopt(source, { id: persona.id, version: digest, recipe: persona });
     },
     ...(forget ? { forget } : {}),
+    ...(onReady ? { ready: onReady } : {}),
   };
 }
 

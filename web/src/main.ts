@@ -7,6 +7,7 @@ import { createAudioZones } from './audio/audioZones.ts';
 import { zoneOutput } from './audio/zoneBus.ts';
 import {
   BUILD_ID,
+  createPageBoot,
   isHotLoading,
   shouldAutoUpdate,
   takeHandoff,
@@ -84,6 +85,7 @@ const FORWARDED_MOUSE_KEY = 'vr-lobby.forwardedMouse';
 const SCREENS_KEY = 'vr-lobby.screens';
 
 export function mountApp(handoff: AppHandoff | null = null): void {
+  const pageBoot = createPageBoot(handoff !== null);
   adoptOldSettings();
   useLobbyStorage(browserKeys);
   /** Listeners and timers to undo when this build hands over to a newer one. */
@@ -727,6 +729,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   /** What the link asks of the page for the agents. */
   function agentLinkOptions(): ReturnType<OwnAgentsDeps['linkOptions']> {
     return {
+      pageBoot,
       store: world.store,
       settings: settings.agents,
       getPlayers: players.describe,
