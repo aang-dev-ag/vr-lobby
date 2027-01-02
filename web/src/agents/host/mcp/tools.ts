@@ -17,6 +17,7 @@ import {
   MOVE_TIMEOUT_MS,
   OP_TIMEOUT_MS,
   PUT_TIMEOUT_MS,
+  SHARE_TIMEOUT_MS,
 } from './limits.ts';
 import { THREAD_ID_RE } from './guests.ts';
 import { HELP, type HelpTopic } from './help.ts';
@@ -25,7 +26,9 @@ import { encodeBase64, type PictureStore } from './pictures.ts';
 import type { Builtin, PageRun, RoomTool } from './schema.ts';
 import type { Caller, Delivery, LobbyHub, TaskChange } from './sessions.ts';
 import { containsLink, fileText } from './text.ts';
+import { fromBase64 } from '../../../shared/bytes.ts';
 import { isObject } from '../../../shared/json.ts';
+import { FILE_TOOLS } from './toolsFiles.ts';
 import { PICTURE_TOOLS } from './toolsPictures.ts';
 import { PUPPET_TOOLS } from './toolsPuppets.ts';
 import { RULES_TOOLS } from './toolsRules.ts';
@@ -35,7 +38,7 @@ import { WORLD_TOOLS } from './toolsWorld.ts';
 import { validate } from './validate.ts';
 import { playerName } from '../../../ui/guest.ts';
 
-export const ROOM_TOOLS: readonly RoomTool[] = [...TALK_TOOLS, ...WORLD_TOOLS, ...WINDOW_TOOLS, ...RULES_TOOLS, ...PICTURE_TOOLS, ...PUPPET_TOOLS];
+export const ROOM_TOOLS: readonly RoomTool[] = [...TALK_TOOLS, ...WORLD_TOOLS, ...WINDOW_TOOLS, ...RULES_TOOLS, ...PICTURE_TOOLS, ...FILE_TOOLS, ...PUPPET_TOOLS];
 
 /**
  * Not for an agent the page hosts: what the players say reaches it as a prompt, it is shown under the name it was
@@ -87,6 +90,8 @@ export interface RoomToolsOptions {
   pictures: PictureStore;
   /** A file of the bridge's computer, where its `file_read` is on. */
   readFile?: (session: McpSession, path: string) => Promise<Uint8Array>;
+  /** The same of any size that can be shared with the friend, read in pieces. */
+  readLarge?: (session: McpSession, path: string) => Promise<Blob>;
   /** Sends a picture to players and agents (photoShare.ts). */
   sharePhoto?: (from: Caller, to: string[], photo: { mime: string; data_b64: string; note?: string }) => Promise<unknown>;
   /** Says it in a voice, where there is one. */
@@ -250,17 +255,19 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
     return json({ id: hub.caller(call.session).id, name: called });
   };
 
-  /** The file at `path` on the bridge's computer. `instead`: what an agent does where none is read. */
-  const readFile = async (call: Call, path: string, instead: string): Promise<Uint8Array> => {
-    if (!options.readFile) throw invalid(`path is not taken here: ${instead}`);
+  /** A file of the bridge's computer, as `read` gives it. `instead`: what an agent does where none is read. */
+  const readPath = async <T>(call: Call, read: ((session: McpSession, path: string) => Promise<T>) | undefined, path: string, instead: string, ms: number): Promise<T> => {
+    if (!read) throw invalid(`path is not taken here: ${instead}`);
     if (call.session.bridge !== '') throw invalid(`path is not taken from an agent on another computer: ${instead}`);
     try {
-      return await within(options.readFile(call.session, path), PUT_TIMEOUT_MS, call.signal);
+      return await within(read(call.session, path), ms, call.signal);
     } catch (error) {
       if ((error as { code?: unknown }).code !== 'disabled') throw error;
       throw failure('disabled', `${(error as Error).message}: ${instead}`);
     }
   };
+
+  const readFile = (call: Call, path: string, instead: string): Promise<Uint8Array> => readPath(call, options.readFile, path, instead, PUT_TIMEOUT_MS);
 
   /** A script by its path. The page, or the store of behaviors, checks its length again. */
   const readScript = async (call: Call, path: string): Promise<string> => {
@@ -367,6 +374,26 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
     return json(await within(options.sharePhoto(call.caller, to, photo), PUT_TIMEOUT_MS, call.signal));
   };
 
+  const shareFile = async (call: Call): Promise<McpToolResult> => {
+    const path = str(call.args.path);
+    const text = str(call.args.text);
+    const picture = str(call.args.picture);
+    if ([path, text, picture].filter((given) => given !== undefined).length !== 1) throw invalid('give exactly one of path, text and picture');
+    let name = str(call.args.name) ?? path;
+    let blob: Blob;
+    if (path !== undefined) blob = await readPath(call, options.readLarge, path, 'send what is in it as text, if it is text', SHARE_TIMEOUT_MS);
+    else if (text !== undefined) blob = new Blob([text], { type: 'text/plain' });
+    else {
+      const { mime, data_b64 } = await ownPicture(call);
+      blob = new Blob([fromBase64(data_b64)], { type: mime });
+      name ??= `${picture}.${mime === 'image/jpeg' ? 'jpg' : mime.slice(mime.indexOf('/') + 1)}`;
+    }
+    const last = name?.trim().split(/[\\/]/).at(-1);
+    if (!last) throw invalid('give the file a name');
+    const about = str(call.args.about);
+    return json(await op(call, 'file_offer', { name: last, blob, agent: call.caller.name, ...(about ? { about } : {}) }, SHARE_TIMEOUT_MS));
+  };
+
   /** `rules_load`, where a behavior's name stands for its script and first variables, and a path for the file's text. */
   const loadRules = async (call: Call): Promise<McpToolResult> => {
     const { behavior, path, ...given } = call.args;
@@ -427,6 +454,7 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
     picture_get: getPicture,
     picture_frame: framePhoto,
     picture_send: sendPhoto,
+    file_share: shareFile,
     rules_load: loadRules,
     behavior_list: async (call) => {
       const name = str(call.args.name);

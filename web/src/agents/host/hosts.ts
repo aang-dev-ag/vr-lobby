@@ -43,6 +43,8 @@ import { createEndpointServers } from '../../minimalBridge/endpointServers.ts';
 import { createOfferCatalog } from '../../persona/host/offerCatalog.ts';
 import { createPersonaLender, createPersonaStage, offerId, personaOffers } from '../../persona/host/personaStage.ts';
 import { createPersonaHost, hasRoomTool, type MinimalPersonaHost } from '../../persona/host/personas.ts';
+import { MAX_FILE_BYTES } from '../../fileShare/messages.ts';
+import { readBlob } from '../../games/folder/bridgeFiles.ts';
 import { fromBase64 } from '../../shared/bytes.ts';
 import { createSpeechDsp, type SpeechDsp } from '../../speech/dsp.ts';
 import { createSpeechHost } from '../../speech/sttClient.ts';
@@ -288,6 +290,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       if (!file.ok) throw Object.assign(new Error(file.error ?? 'that file cannot be read'), { code: 'not_found' });
       return fromBase64(file.body_b64 ?? '');
     },
+    readLarge: (session, path) => readBlob(options.transportOf(session.bridge), path, MAX_FILE_BYTES),
     aloud: (text, caller) => aloud(text, { id: caller.id, name: caller.name }, caller.convo),
     voice: (caller, name) => voices.choose(caller, name),
     mayMove: async (caller, target) => {

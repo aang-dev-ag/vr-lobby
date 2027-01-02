@@ -8,6 +8,7 @@ export const ROOM_SERVER = 'vr-lobby';
  * the panel, which is what the agent is there for, and the page checks every argument. Not among them is
  * `asset_upload`, which reads a file of the player's and can show it to their friend, `picture_frame` and
  * `picture_send`, which show a picture that may have a screen or window in it that only the player sees,
+ * `file_share`, which gives the friend a file of the player's, `file_list`, which can take one back,
  * `behavior_save` and `behavior_remove`, which change what other agents load later, or the `puppet_*`
  * tools that act, which a woken agent could use on the players. A new tool is asked about until it is
  * listed here. `rules_load` with a `path` reads a file too, and is asked about (`readsFile`).

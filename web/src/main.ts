@@ -303,7 +303,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     shareChanged: (id) => {
       if (pinned.has(id)) pinned.repaint(id);
     },
-    panelOptions: (id) => settings.panelOptions(id),
+    settingsOptions: (id) => settings.screenOptions(id),
     helperConnects: () => helper.connects,
     syncHelper: helper.sync,
     status: status.say,
@@ -755,6 +755,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         ...createAssetOps(world.store, world.media.assets),
         ...agentWindows.logged(roomPuppets.ops, (args) => agentBodies.keyOf(roomPuppets.bodyOf(args) ?? '')),
         ...roomVoices.ops,
+        ...fileShare.ops,
         ...roomPuppets.bodyOps,
         ...roomUi.ops,
         ...talkPanels.ops,

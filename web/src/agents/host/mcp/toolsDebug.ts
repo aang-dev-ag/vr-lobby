@@ -22,7 +22,7 @@ const MAX_FORGOTTEN = 100;
 export const DEBUG_TOOL: McpToolDefinition = {
   name: 'debug_get',
   description:
-    'For a coding agent that looks into how the lobby page behaves: a snapshot (build, conversations, agents, bodies, puppets, entities that were found broken) and the latest events. Ids, names and states only; it changes nothing.',
+    'For a coding agent that looks into how the lobby page behaves: a snapshot (build, conversations, agents, bodies, puppets, entities that were found broken) and the latest events. Ids, names and states only.',
   inputSchema: {
     type: 'object',
     properties: {

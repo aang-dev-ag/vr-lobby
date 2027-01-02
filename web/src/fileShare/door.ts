@@ -1,4 +1,5 @@
 /** Sharing files (protocol/files.md), as the page holds it: all of it is fetched as the page starts, since the first download is full. */
+import type { AgentFile } from './agentOps.ts';
 import type { FileShareDoorPage, FileSharePart } from './page.ts';
 
 export function createFileShareDoor(page: FileShareDoorPage) {
@@ -15,6 +16,11 @@ export function createFileShareDoor(page: FileShareDoorPage) {
     part: null as FileSharePart | null,
     /** For features that share files of their own. */
     ready,
+    /** The page's ops for `file_share` and `file_list`. */
+    ops: {
+      file_offer: async (args: Record<string, unknown>) => (await ready).agentOps.file_offer(args as unknown as AgentFile),
+      file_offers: async (args: Record<string, unknown>) => (await ready).agentOps.file_offers(args),
+    },
     toggle: (): void => void ready.then((part) => part.toggle()),
     dispose(): void {
       disposed = true;
