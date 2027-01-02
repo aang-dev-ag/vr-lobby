@@ -101,11 +101,11 @@ All fields and ranges are in [protocol/world.md](../protocol/world.md#entity). T
 
 - Out-of-range input is refused with a message that says what to change, never clamped. An agent can act on
   a refusal; it would not notice a silent correction.
-- The limits exist against bugs and runaway agents, not against the friend. The largest are 256 entities
+- The limits exist against bugs and runaway agents, not against the friend. The largest are 15 000 entities
   per room and 16 KiB per message.
 - The friend's page checks what it receives as strictly as the agent's own page checks its agent, with two
-  exceptions, because each would leave the two worlds different: it holds up to 512 entities, as both
-  sides can reach 256 at the same moment, and it accepts a `body` without a `shape` (§4).
+  exceptions, because each would leave the two worlds different: it holds up to 30 000 entities, as both
+  sides can reach 15 000 at the same moment, and it accepts a `body` without a `shape` (§4).
 - Entities have two names: the `id`, which people and agents use, and the `nid`, a 16-bit number for the
   binary packets. Each side allocates `nid`s from its own half of the range, so they never clash.
   Generated `id`s are odd for the host and even for the guest for the same reason.

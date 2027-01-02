@@ -16,6 +16,7 @@
 import type * as Rapier from '@dimforge/rapier3d-compat';
 import type { QuatTuple, Vec3Tuple } from '../../protocol/packets.ts';
 import type { BodyPose, PhysicsBackend, PhysicsConfig, PhysicsContact, WorldBody, WorldShape } from '../types.ts';
+import { finite, NO_CONTACTS, numberParam, TELEPORT_M } from './backendShared.ts';
 
 type RapierModule = typeof Rapier;
 
@@ -24,8 +25,6 @@ const MAX_STEP_SEC = 1 / 90;
 const MIN_STEP_SEC = 1 / 2000;
 /** A slow frame is not made slower still: more time than these steps cover is dropped. */
 const MAX_STEPS = 4;
-/** A kinematic body that jumps further than this in one call was teleported, not swung. */
-const TELEPORT_M = 0.75;
 const TORUS_SEGMENTS = 12;
 const FLOOR_HALF_THICKNESS_M = 5;
 const FLOOR_HALF_SIZE_M = 500;
@@ -57,13 +56,6 @@ interface RapierBody {
   fromRot: QuatTuple;
   target: Vec3Tuple;
   targetRot: QuatTuple;
-}
-
-const NO_CONTACTS: PhysicsContact[] = [];
-
-function finite(v: Readonly<ArrayLike<number>>): boolean {
-  for (let i = 0; i < v.length; i++) if (!Number.isFinite(v[i])) return false;
-  return true;
 }
 
 class RapierBackend implements PhysicsBackend {
@@ -100,9 +92,7 @@ class RapierBackend implements PhysicsBackend {
     this.dirty = true;
     world.gravity = new rapier.Vector3(...config.gravity);
     this.timeScale = Math.max(0, config.time_scale ?? 1);
-    const iterations = config.params?.iterations;
-    world.numSolverIterations =
-      typeof iterations === 'number' && Number.isFinite(iterations) ? Math.max(1, Math.min(32, Math.round(iterations))) : 4;
+    world.numSolverIterations = Math.round(numberParam(config, 'iterations', 4, 1, 32));
     if (config.floor ?? true) {
       this.floorCollider ??= world.createCollider(
         rapier.ColliderDesc.cuboid(FLOOR_HALF_SIZE_M, FLOOR_HALF_THICKNESS_M, FLOOR_HALF_SIZE_M)

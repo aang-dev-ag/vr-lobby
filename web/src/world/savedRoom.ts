@@ -8,7 +8,7 @@ import { defineKind } from '../store/store.ts';
 import { validateEntitySpec, validatePhysicsConfig } from './messages.ts';
 import { LOBBY, keptKey, readKeptKey } from './rooms/roomIds.ts';
 import { isShell, noteShell } from './shell.ts';
-import { ROOM_ID_PATTERN, DEFAULT_PHYSICS, type EntitySpec, type PhysicsConfig, type WorldChange, type WorldEntity, type WorldStore } from './types.ts';
+import { ROOM_ID_PATTERN, DEFAULT_PHYSICS, WORLD_MAX_ENTITIES, type EntitySpec, type PhysicsConfig, type WorldChange, type WorldEntity, type WorldStore } from './types.ts';
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -37,8 +37,8 @@ export function readCurrentRoom(keys: Pick<Storage, 'getItem'> | undefined): str
     return LOBBY;
   }
 }
-/** Removed things remembered, so that the friend's copy does not bring them back. */
-export const MAX_REMOVED = 1024;
+/** Removed things remembered, so that the friend's copy does not bring them back: a full room that is cleared, and some. */
+export const MAX_REMOVED = WORLD_MAX_ENTITIES + 1024;
 /** How often the places of moving things are written down. */
 const POSES_EVERY_MS = 10_000;
 /** Nothing has moved for this long: what was carried has been put down, and where it stands is written down. */
@@ -63,6 +63,9 @@ export class RoomKeeper {
   private readonly saved: Collection<SavedThing>;
   private world: WorldStore | null = null;
   private off: (() => void) | null = null;
+  /** The keys of what was removed, the oldest first: counted at each removal, and a cleared room is thousands of those. */
+  private readonly goneKeys = new Set<string>();
+  private readonly offSaved: () => void;
   /** While true the world is not ours to save: the friend's, before the two copies were compared. */
   private held = false;
   /** Ids in conflict that are not saved from the live room (`differ`). */
@@ -96,6 +99,12 @@ export class RoomKeeper {
     private readonly keys?: Pick<Storage, 'getItem' | 'setItem'>,
   ) {
     this.saved = store.opened(savedRoomKind);
+    for (const [key, { gone }] of this.saved.all()) if (gone) this.goneKeys.add(key);
+    // The comparison with the friend's copy and other tabs write here too.
+    this.offSaved = this.saved.subscribe((key) => {
+      if (this.saved.get(key)?.gone) this.goneKeys.add(key);
+      else this.goneKeys.delete(key);
+    });
     this.room = readCurrentRoom(keys);
   }
 
@@ -311,6 +320,7 @@ export class RoomKeeper {
 
   dispose(): void {
     this.off?.();
+    this.offSaved();
     this.world = null;
   }
 
@@ -379,7 +389,9 @@ export class RoomKeeper {
     const before = this.saved.get(this.key(id));
     if (!before || before.gone) return;
     this.saved.put(this.key(id), { born: before.born, gone: true });
-    const gone = this.saved.all().filter(([, thing]) => thing.gone);
-    for (const [old] of gone.slice(0, Math.max(0, gone.length - MAX_REMOVED))) this.saved.remove(old);
+    for (const old of this.goneKeys) {
+      if (this.goneKeys.size <= MAX_REMOVED) break;
+      this.saved.remove(old);
+    }
   }
 }

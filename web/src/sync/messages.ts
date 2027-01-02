@@ -29,14 +29,14 @@ const hello = z.object({
   /** Understands `audio_zone.mute_mic` inside saved room entities. */
   audio_zones_mic: maybe(onlyTrue),
 });
-/** What the sender holds of `kind`, by its id. One that cannot be read is null, and left as it is here. */
-const state = z.object({ t: z.literal('state'), kind: text, entries: z.record(text, z.catch(z.nullable(entry), null)) });
+/** What the sender holds of `kind`, by its id. `more`: too much for one message, and the next goes on with it. One that cannot be read is null, and left as it is here. */
+const state = z.object({ t: z.literal('state'), kind: text, more: maybe(onlyTrue), entries: z.record(text, z.catch(z.nullable(entry), null)) });
 
 /** By the names they have in protocol/sync-messages.schema.json. A message that is not here is dropped. */
 export const SYNC_SCHEMAS = { SyncHello: hello, SyncState: state };
 export const SYNC_PARTS = { SyncEntry: entry };
 
-export type SyncMessage = z.infer<typeof hello> | { t: 'state'; kind: string; entries: Record<string, Entry | null> };
+export type SyncMessage = z.infer<typeof hello> | { t: 'state'; kind: string; more?: true; entries: Record<string, Entry | null> };
 
 const syncMessage = z.discriminatedUnion('t', [hello, state]);
 

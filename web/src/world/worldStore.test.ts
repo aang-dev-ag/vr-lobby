@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  WORLD_FEW_ENTITIES_HELD,
   WORLD_MAX_ENTITIES,
   WORLD_MAX_ENTITIES_HELD,
   WORLD_MAX_REV,
@@ -342,7 +343,7 @@ describe('joining', () => {
     host.store.spawn({});
     host.store.peerOpened();
     expect(host.out).toEqual([
-      { type: 'world_hello', v: 1, peer_id: 0, engines: ['none', 'simple'], entities: 1, audio_zones: true, audio_zones_mic: true },
+      { type: 'world_hello', v: 1, peer_id: 0, engines: ['none', 'simple'], entities: 1, many: true, audio_zones: true, audio_zones_mic: true },
     ]);
     expect(peerEngines(host.store)).toBeNull();
   });
@@ -966,5 +967,34 @@ describe('audio_zone compatibility', () => {
     h2.store.spawn({ id: 'booth', shape: sphere, audio_zone: { profile: 'cathedral', gain: 0.6, mute_mic: true } });
     deliver(h2, g2);
     expect(g2.store.get('booth')?.audio_zone).toEqual({ profile: 'cathedral', gain: 0.6, mute_mic: true });
+  });
+});
+
+describe('a room of thousands', () => {
+  const MANY = WORLD_FEW_ENTITIES_HELD + 100;
+  const fill = (side: Side, count: number): void => {
+    for (let i = 0; i < count; i++) side.store.spawn({});
+  };
+
+  it('is given whole to a friend who comes later', () => {
+    const [host, guest] = [makeSide(0), makeSide(1)];
+    fill(host, MANY);
+    connect(host, guest);
+    expect(guest.store.size).toBe(MANY);
+    expectSame(host, guest);
+  });
+
+  it('tells a page from before only what it takes, in the hello and in the join', () => {
+    const host = makeSide(0);
+    fill(host, MANY);
+    host.store.peerOpened();
+    expect(host.out.splice(0)).toMatchObject([{ type: 'world_hello', entities: WORLD_FEW_ENTITIES_HELD }]);
+    host.store.handleMessage({ type: 'world_hello', v: 1, peer_id: 1, engines: ['simple'], entities: 0 });
+    expect(host.out[0]).toMatchObject({ type: 'world_join', entities: WORLD_FEW_ENTITIES_HELD });
+    expect(host.out.filter((m) => m.type === 'world_spawn')).toHaveLength(WORLD_FEW_ENTITIES_HELD);
+    // What is done from then on goes to it as ever.
+    host.out.length = 0;
+    host.store.remove('entity-1');
+    expect(host.out).toMatchObject([{ type: 'world_remove', id: 'entity-1' }]);
   });
 });

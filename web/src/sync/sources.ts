@@ -6,7 +6,7 @@
 import { PLACEMENT_KEY_PATTERN, type PlacementItem } from '../protocol/controlMessages.ts';
 import { readEntry } from '../persona/messages.ts';
 import { ASSISTANT_ID } from '../persona/instances.ts';
-import type { Store } from '../store/store.ts';
+import type { Collection, Store } from '../store/store.ts';
 import { defineKind } from '../store/store.ts';
 import { validateEntitySpec, validatePhysicsConfig } from '../world/messages.ts';
 import { LOBBY, readKeptKey, roomNameOf } from '../world/rooms/roomIds.ts';
@@ -18,6 +18,8 @@ import { same, type Fields, type Item } from './ledger.ts';
 export interface Source {
   kind: string;
   read(): { items: Map<string, Item>; removed: Map<string, string> };
+  /** The same of one thing: the thing, the `born` of one that was removed, or null. Most changes are of one among thousands. */
+  readOne(id: string): Item | string | null;
   /**
    * Takes what the comparison arrived at; null removes it. `picked`: a player of this page chose it.
    * `together`: the two are in the room, and it is news of what one page saved, not found by comparing on meeting.
@@ -25,8 +27,8 @@ export interface Source {
   write(id: string, item: Item | null, picked: boolean, together?: boolean): void;
   /** What a conflict window calls it. */
   label(id: string, fields: Fields): string;
-  /** Changes made here or by the friend's live messages. */
-  subscribe(listener: () => void): () => void;
+  /** Changes made here or by the friend's live messages, each with the id of the thing. */
+  subscribe(listener: (id: string) => void): () => void;
   /**
    * Whether these fields are those of no thing at all: what is left of one that lost them. The comparison
    * then counts it as removed, on both sides, instead of handing it on.
@@ -53,15 +55,31 @@ export interface SourcePage {
   now?: () => number;
 }
 
+/** Both ways of reading, from how one kept value reads. */
+function reading<T>(kept: Collection<T>, readOf: (id: string, value: T) => Item | string | null): Pick<Source, 'read' | 'readOne'> {
+  return {
+    read() {
+      const items = new Map<string, Item>();
+      const removed = new Map<string, string>();
+      for (const [id, value] of kept.all()) {
+        const found = readOf(id, value);
+        if (typeof found === 'string') removed.set(id, found);
+        else if (found) items.set(id, found);
+      }
+      return { items, removed };
+    },
+    readOne(id) {
+      const value = kept.get(id);
+      return value === undefined ? null : readOf(id, value);
+    },
+  };
+}
+
 function placementSource({ store, placed, now = Date.now }: SourcePage): Source {
   const kept = store.opened(defineKind<PlacementItem>({ name: 'placement' }));
   return {
     kind: 'placement',
-    read() {
-      const items = new Map<string, Item>();
-      for (const [key, { pos, yaw, from }] of kept.all()) items.set(key, { born: '', fields: { pos, yaw, ...(from ? { from } : {}) } });
-      return { items, removed: new Map() };
-    },
+    ...reading(kept, (_key, { pos, yaw, from }) => ({ born: '', fields: { pos, yaw, ...(from ? { from } : {}) } })),
     write(key, item) {
       if (!item || !PLACEMENT_KEY_PATTERN.test(key)) return;
       const { pos, yaw, from } = item.fields as Partial<PlacementItem>;
@@ -81,15 +99,10 @@ function personaSource({ store, personas }: SourcePage): Source {
   const kept = store.opened(defineKind<KeptPersona>({ name: 'persona' }));
   return {
     kind: 'persona',
-    read() {
-      const items = new Map<string, Item>();
-      const removed = new Map<string, string>();
-      for (const [id, { id: _, rev: _rev, deleted, ...fields }] of kept.all()) {
-        if (deleted) removed.set(id, '');
-        else items.set(id, { born: '', fields });
-      }
-      return { items, removed };
-    },
+    ...reading(kept, (_key, value) => {
+      const { id: _, rev: _rev, deleted, ...fields } = value;
+      return deleted ? '' : { born: '', fields };
+    }),
     write(id, item) {
       const before = kept.get(id);
       const rev = (before?.rev ?? 0) + 1;
@@ -130,19 +143,13 @@ function roomSource({ store, isHost, world, current = () => LOBBY }: SourcePage)
   };
   return {
     kind: 'room',
-    read() {
-      const items = new Map<string, Item>();
-      const removed = new Map<string, string>();
-      for (const [id, thing] of kept.all()) {
-        if (thing.gone) removed.set(id, thing.born);
-        else if (thing.physics) items.set(id, { born: '', fields: { ...thing.physics } });
-        else if (thing.entity) {
-          const { id: _, pos, rot, ...rest } = thing.entity;
-          items.set(id, { born: thing.born, fields: moving(thing.entity) ? rest : { pos, rot, ...rest } });
-        }
-      }
-      return { items, removed };
-    },
+    ...reading(kept, (_key, thing) => {
+      if (thing.gone) return thing.born;
+      if (thing.physics) return { born: '', fields: { ...thing.physics } };
+      if (!thing.entity) return null;
+      const { id: _, pos, rot, ...rest } = thing.entity;
+      return { born: thing.born, fields: moving(thing.entity) ? rest : { pos, rot, ...rest } };
+    }),
     write(key, item, picked, together) {
       const before = kept.get(key);
       const { room, id } = readKeptKey(key);

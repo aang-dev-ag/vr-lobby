@@ -18,6 +18,7 @@
 import type * as Box3D from 'box3d.js';
 import type { QuatTuple, Vec3Tuple } from '../../protocol/packets.ts';
 import type { BodyPose, PhysicsBackend, PhysicsConfig, PhysicsContact, WorldBody, WorldShape } from '../types.ts';
+import { finite, NO_CONTACTS, numberParam, TELEPORT_M } from './backendShared.ts';
 
 type Module = Box3D.Box3DModule;
 
@@ -25,8 +26,6 @@ const MAX_STEP_SEC = 1 / 90;
 /** Shorter steps (deep slow motion) are saved up until they amount to this. */
 const MIN_STEP_SEC = 1 / 2000;
 const MAX_STEPS = 8;
-/** A kinematic body that jumps further than this in one call was teleported, not swung. */
-const TELEPORT_M = 0.75;
 const TORUS_SEGMENTS = 12;
 const HULL_SIDES = 16;
 const FLOOR_HALF_THICKNESS_M = 5;
@@ -69,17 +68,7 @@ interface Entry {
   muteSteps: number;
 }
 
-const NO_CONTACTS: PhysicsContact[] = [];
 const ZERO: Vec3Tuple = [0, 0, 0];
-
-function finite(v: Readonly<ArrayLike<number>>): boolean {
-  for (let i = 0; i < v.length; i++) if (!Number.isFinite(v[i])) return false;
-  return true;
-}
-
-function clampParam(value: unknown, min: number, max: number, fallback: number): number {
-  return typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
-}
 
 const shapeKeyOf = (shape: Box3D.b3ShapeId): string => `${shape.index1}:${shape.generation}`;
 
@@ -121,8 +110,8 @@ class Box3dBackend implements PhysicsBackend {
     const { b3 } = this;
     b3.b3World_SetGravity(this.world, [...config.gravity]);
     this.timeScale = Math.max(0, config.time_scale ?? 1);
-    this.substeps = Math.round(clampParam(config.params?.substeps, 1, 16, 4));
-    const rolling = clampParam(config.params?.rolling_resistance, 0, 1, 0);
+    this.substeps = Math.round(numberParam(config, 'substeps', 4, 1, 16));
+    const rolling = numberParam(config, 'rolling_resistance', 0, 0, 1);
     if (rolling !== this.rollingResistance) {
       this.rollingResistance = rolling;
       for (const entry of this.byId.values()) {

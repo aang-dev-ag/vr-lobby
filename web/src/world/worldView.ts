@@ -5,6 +5,7 @@ import type { GraphicsProfile } from '../scene/graphicsProfile.ts';
 import { LAYERS } from '../ui/layers.ts';
 import { Tag } from '../ui/tag.ts';
 import type { AssetVisuals, ModelInstance } from './assets/assetVisuals.ts';
+import { AimSpheres, type SphereMember } from './aimSpheres.ts';
 import { rayToShape, shapeHalfExtents } from './shapeMath.ts';
 import { WorldInstances, type InstanceMember } from './worldInstances.ts';
 import type { WorldEntity, WorldLabel, WorldShape, WorldStore } from './types.ts';
@@ -26,7 +27,7 @@ export interface WorldPick {
   distance: number;
 }
 
-interface Item {
+interface Item extends SphereMember {
   entity: WorldEntity;
   /** Carries the entity's pose; what `objectFor` returns. Out of the scene while there is nothing in it to draw. */
   object: THREE.Group;
@@ -39,8 +40,6 @@ interface Item {
   label: Tag | null;
   /** What the label was last placed for: the pose and the viewer. */
   faced: number[];
-  /** Radius round its position outside which a ray cannot hit it. */
-  aimRadius: number;
   hover: number;
   /** Shown in place of `mesh` once it is loaded. */
   model: ModelInstance | null;
@@ -121,6 +120,8 @@ export class WorldView {
   /** Lit up, fading, or about to be: the only ones `update` steps. */
   private readonly activeHover = new Set<Item>();
   private readonly instances: WorldInstances;
+  /** The sphere round each item's position outside which a ray cannot hit it. */
+  private readonly spheres = new AimSpheres<Item>();
   private readonly geometries = new Map<string, { geometry: THREE.BufferGeometry; users: number }>();
   private highlighted: ReadonlySet<string> = new Set();
   private readonly unsubscribe: () => void;
@@ -211,6 +212,7 @@ export class WorldView {
     const { position: p, quaternion: q } = item.object;
     if (p.x === pos[0] && p.y === pos[1] && p.z === pos[2] && q.x === rot[0] && q.y === rot[1] && q.z === rot[2] && q.w === rot[3]) return;
     p.set(pos[0], pos[1], pos[2]);
+    this.spheres.move(item, pos[0], pos[1], pos[2]);
     q.set(rot[0], rot[1], rot[2], rot[3]);
     this.instances.move(item.instance);
     this.rev++;
@@ -225,14 +227,8 @@ export class WorldView {
     origin.toArray(this.origin);
     direction.toArray(this.direction);
     let best = Infinity;
-    for (const { entity, object, aimRadius } of this.items.values()) {
+    for (const { entity, object } of this.spheres.along(this.origin, this.direction)) {
       if (!entity.shape || ((entity.body?.sensor || entity.audio_zone) && !entity.grabbable)) continue;
-      // Most are nowhere near the ray: leave those out by the sphere round them.
-      const x = object.position.x - origin.x;
-      const y = object.position.y - origin.y;
-      const z = object.position.z - origin.z;
-      const along = x * direction.x + y * direction.y + z * direction.z;
-      if (along < -aimRadius || x * x + y * y + z * z - along * along > aimRadius * aimRadius) continue;
       object.position.toArray(this.pos);
       object.quaternion.toArray(this.rot);
       const d = rayToShape(
@@ -250,6 +246,11 @@ export class WorldView {
       this.picked.distance = d;
     }
     return best < Infinity ? this.picked : null;
+  }
+
+  /** The grabbable entities that may have their surface within `reach` of the point, and some a little further off. */
+  *grabbableNear(point: Readonly<Vec3Tuple>, reach: number): IterableIterator<WorldEntity> {
+    for (const { entity } of this.spheres.near(point, reach)) if (entity.grabbable && entity.shape) yield entity;
   }
 
   /** Entities to light up softly (aimed at, or in reach). The set is read every frame, not copied. */
@@ -339,7 +340,7 @@ export class WorldView {
       emissive: new THREE.Color(0),
       label: null,
       faced: new Array<number>(10).fill(NaN),
-      aimRadius: 0,
+      slot: 0,
       hover: 0,
       model: null,
       modelAsset: '',
@@ -349,6 +350,7 @@ export class WorldView {
       releaseTexture: null,
     };
     this.items.set(entity.id, item);
+    this.spheres.add(item);
     this.rev++;
     this.setPose(entity.id, entity.pos, entity.rot);
     this.buildMesh(item);
@@ -366,6 +368,7 @@ export class WorldView {
     this.group.remove(item.object);
     this.activeHover.delete(item);
     this.items.delete(id);
+    this.spheres.remove(item);
     this.rev++;
   }
 
@@ -401,11 +404,13 @@ export class WorldView {
 
   private measure(item: Item): void {
     const { shape, scale = 1, grabbable } = item.entity;
-    if (!shape) return;
+    if (!shape) return this.spheres.resize(item, -1);
     const least = grabbable ? MIN_AIM_HALF_M : 0;
     const [x, y, z] = shapeHalfExtents(shape, scale, this.half);
-    item.aimRadius =
-      shape.kind === 'sphere' ? Math.max(x, least) : Math.hypot(Math.max(x, least), Math.max(y, least), Math.max(z, least));
+    this.spheres.resize(
+      item,
+      shape.kind === 'sphere' ? Math.max(x, least) : Math.hypot(Math.max(x, least), Math.max(y, least), Math.max(z, least)),
+    );
   }
 
   /** Draws the shape as its material, model and highlight ask for: in a batch, or by a mesh of its own. */

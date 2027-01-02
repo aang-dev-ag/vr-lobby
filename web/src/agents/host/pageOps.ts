@@ -9,6 +9,7 @@ import { gizmoNote } from '../../world/sets.ts';
 import type { RulesLoadArgs } from '../../world/rules/types.ts';
 import { WorldError, type EntityPatch, type EntitySpec, type PhysicsConfig } from '../../world/types.ts';
 import type { RoomPage } from './mcp/tools.ts';
+import { lookAtEntities } from './worldLook.ts';
 import { isObject } from '../../shared/json.ts';
 
 type Rules = NonNullable<AgentLinkOptions['rules']>;
@@ -143,7 +144,7 @@ export function createPageOps(opts: PageOpsOptions): PageOpsRunner {
       case 'get':
         return {
           local_peer_id: store.localPeerId,
-          entities: [...store.entities()],
+          ...lookAtEntities(store.entities(), args),
           physics: store.physics,
           engines: opts.listEngines(),
           players: opts.getPlayers(),

@@ -25,7 +25,11 @@ const entities = wholeWithin(0, WORLD_MAX_ENTITIES_HELD);
 // --- The world itself.
 
 export const WORLD_SCHEMAS = {
-  WorldMsgHello: z.object({ type: z.literal('world_hello'), v: z.literal(WORLD_VERSION, `must be ${WORLD_VERSION}`), peer_id: side, engines, entities, audio_zones: maybe(onlyTrue), audio_zones_mic: maybe(onlyTrue) }),
+  /**
+   * `entities` is never said to be more than 512, which is what a page that does not know `many` takes: only whether
+   * there are any counts. `many`: a `world_join` of more than that may come.
+   */
+  WorldMsgHello: z.object({ type: z.literal('world_hello'), v: z.literal(WORLD_VERSION, `must be ${WORLD_VERSION}`), peer_id: side, engines, entities, many: maybe(onlyTrue), audio_zones: maybe(onlyTrue), audio_zones_mic: maybe(onlyTrue) }),
   /** After the hellos, from the side whose world stays: replace yours with the `entities` spawns that follow. */
   WorldMsgJoin: z.object({ type: z.literal('world_join'), rev, physics: physicsConfig, entities }),
   /** A player cleared the world: remove every entity spawned before this. Physics stay. */

@@ -207,7 +207,7 @@ describe('isWorldMessage', () => {
     { type: 'world_hello', v: 2, peer_id: 0, engines: [], entities: 0 },
     { type: 'world_hello', v: 1, peer_id: 2, engines: [], entities: 0 },
     { type: 'world_hello', v: 1, peer_id: 0, engines: 'simple', entities: 0 },
-    { type: 'world_hello', v: 1, peer_id: 0, engines: [], entities: 513 },
+    { type: 'world_hello', v: 1, peer_id: 0, engines: [], entities: types.WORLD_MAX_ENTITIES_HELD + 1 },
     { type: 'world_join', rev: 1, physics: PHYSICS },
     { type: 'world_join', rev: 1, entities: 0 },
     { type: 'world_reset' },

@@ -63,6 +63,10 @@
         "kind": {
           "type": "string"
         },
+        "more": {
+          "type": "boolean",
+          "const": true
+        },
         "entries": {
           "type": "object",
           "propertyNames": {

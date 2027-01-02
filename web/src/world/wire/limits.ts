@@ -7,12 +7,17 @@ export const WORLD_CHANNEL = 'world';
 export const WORLD_STATE_CHANNEL = 'world-state';
 
 /** A side that holds this many cannot spawn more. */
-export const WORLD_MAX_ENTITIES = 256;
+export const WORLD_MAX_ENTITIES = 15_000;
 /**
  * Both sides may reach the limit at the same moment, so a receiver holds twice as many before it
  * drops a spawn: dropping it earlier would leave the two sides with different worlds.
  */
 export const WORLD_MAX_ENTITIES_HELD = 2 * WORLD_MAX_ENTITIES;
+/**
+ * As many a page holds that does not say `many` in its hello (every one until 2027-01-02). It refuses a hello or a
+ * join that says more, and drops the spawns after these.
+ */
+export const WORLD_FEW_ENTITIES_HELD = 512;
 export const WORLD_MAX_MESSAGE_BYTES = 16_384;
 /** Entity ids and tags. */
 export const WORLD_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,47}$/;

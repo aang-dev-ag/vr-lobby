@@ -392,6 +392,63 @@ for (const other of builds) {
   }
 }
 
+/** A database per role, as two browsers have: tabs of one origin would share the one, and the guest would have the host's room from there. */
+function ownDatabase() {
+  const role = new URLSearchParams(location.search).get('role') ?? 'solo';
+  const open = IDBFactory.prototype.open;
+  IDBFactory.prototype.open = function (name, ...rest) {
+    return open.call(this, `${name}-${role}`, ...rest);
+  };
+  window.BroadcastChannel = class extends window.BroadcastChannel {
+    constructor(name) {
+      super(name === 'vr-lobby.store' ? `${name}-${role}` : name);
+    }
+  };
+}
+
+/** As many things as a room holds (WORLD_MAX_ENTITIES), and as a build before 2027-01-02 takes of them (WORLD_FEW_ENTITIES_HELD). */
+const FULL = 15_000;
+const FEW = 512;
+const size = (page) => page.evaluate(() => window.__vrLobbyDiag().worldStore.size);
+/** Null once the page has so many things; otherwise how many it has, after `seconds`. */
+async function has(page, who, count, seconds = 40) {
+  let now = -1;
+  for (const end = Date.now() + seconds * 1000; Date.now() < end; await page.waitForTimeout(250)) if ((now = await size(page)) === count) return null;
+  return `the ${who} has ${now} things, not ${count}`;
+}
+const colorOf = (page, id) => page.evaluate((of) => window.__vrLobbyDiag().worldStore.get(of)?.material?.color, id);
+
+for (const guest of builds) {
+  await scenario(`a full room, guest ${guest} joins`, async (open, context) => {
+    await context.addInitScript(ownDatabase);
+    const host = await open('new', 'host');
+    await host.evaluate((count) => {
+      const store = window.__vrLobbyDiag().worldStore;
+      for (let i = 0; i < count; i++) {
+        store.spawn({ id: `full-${i}`, pos: [(i % 123) * 0.4 - 25, 0.1, Math.floor(i / 123) * 0.4 - 25], shape: { kind: 'box', size: [0.2, 0.2, 0.2] }, body: { type: 'fixed' }, tags: ['g-full'] });
+      }
+    }, FULL);
+    const from = Date.now();
+    const joined = await open(guest, 'guest');
+    const expected = guest === 'new' ? FULL : FEW;
+    let problem = (await has(joined, 'guest', expected)) ?? (await together([host, joined]));
+    if (problem !== null) return problem;
+    console.log(`     there after ${((Date.now() - from) / 1000).toFixed(1)} s`);
+    await host.evaluate(() => window.__vrLobbyDiag().worldStore.update('full-3', { material: { color: '#00ff00' } }));
+    await host.waitForTimeout(3000);
+    if ((await colorOf(joined, 'full-3')) !== '#00ff00') return 'a change did not reach the guest';
+    if (guest !== 'new') return has(host, 'host', FULL, 1);
+    // Both keep it: the host has it back after a reload, and so has the guest.
+    await host.reload();
+    await host.waitForFunction(() => typeof window.__vrLobbyDiag === 'function');
+    problem = (await has(host, 'host', FULL)) ?? (await together([host, joined])) ?? (await has(joined, 'guest', FULL, 5));
+    if (problem !== null) return problem;
+    await host.evaluate(() => window.__vrLobbyDiag().worldStore.clear());
+    await host.waitForTimeout(4000);
+    return (await has(joined, 'guest', 0, 10)) ?? has(host, 'host', 0, 1);
+  });
+}
+
 for (const host of builds) {
   for (const guest of builds) {
     await scenario(`host ${host}, guest ${guest}`, async (open) => together([await open(host, 'host'), await open(guest, 'guest')]));

@@ -44,8 +44,8 @@
     "smallestThreeMaxQuantized": 1023,
     "world": {
       "version": 1,
-      "maxEntities": 256,
-      "maxEntitiesHeld": 512,
+      "maxEntities": 15000,
+      "maxEntitiesHeld": 30000,
       "maxTombstones": 512,
       "maxMessageBytes": 16384,
       "quatTolerance": 0.1,

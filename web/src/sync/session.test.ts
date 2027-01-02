@@ -1,6 +1,7 @@
 /** Two pages, each with its own store and world, wired to each other as the data channels would. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { createJoiner } from '../protocol/chunks.ts';
 import { memoryBackend } from '../store/db.ts';
 import { createStore, defineKind, type Store } from '../store/store.ts';
 import { RoomKeeper, savedRoomKind } from '../world/savedRoom.ts';
@@ -610,5 +611,48 @@ describe('what a page writes down while it sets itself up', () => {
     expect(roomState?.entries?.booth?.fields?.audio_zone?.value).toEqual({ profile: 'muffled', gain: 0 });
     expect(store.opened(savedRoomKind).get('booth')?.entity?.audio_zone).toEqual({ profile: 'muffled', gain: 0, mute_mic: true });
     session.close();
+  });
+});
+
+describe('a room of thousands', () => {
+  const MANY = 5000;
+  const filled = async (): Promise<Store> => {
+    const store = await makeStore();
+    const page = load(store, 0, () => {});
+    for (let i = 0; i < MANY; i++) page.world.spawn({ id: `e${i}`, shape: { kind: 'box', size: [1, 1, 1] } });
+    return store;
+  };
+
+  it('goes over in more than one message, and is one comparison', async () => {
+    const [a, b] = [await filled(), await makeStore()];
+    const states: Array<{ more?: true; count: number }> = [];
+    let taken = 0;
+    const joiner = createJoiner();
+    const host = createSession({
+      sources: createSources({ store: a, isHost: () => true, world: () => load(a, 0, () => {}).world, placed: () => {}, personas: () => {} }),
+      ledger: a.opened(ledgerKind),
+      replica: 'a',
+      send: (chunk) => {
+        const message = joiner.take(chunk) as { t: string; kind?: string; more?: true; entries: object } | null;
+        if (message?.t === 'state' && message.kind === 'room') states.push({ ...(message.more ? { more: true } : {}), count: Object.keys(message.entries).length });
+        guest.receive(structuredClone(chunk));
+      },
+    });
+    const there = load(b, 1, () => {});
+    const guest: Session = createSession({
+      sources: createSources({ store: b, isHost: () => false, world: () => there.world, placed: () => {}, personas: () => {} }),
+      ledger: b.opened(ledgerKind),
+      replica: 'b',
+      send: () => {},
+      onTaken: (kind) => {
+        if (kind === 'room') taken++;
+      },
+    });
+    host.receive({ type: 'sync', id: 1, part: 0, parts: 1, data: JSON.stringify({ t: 'hello', v: 1, kinds: ['room'] }) });
+    expect(states).toEqual([{ more: true, count: 4096 }, { count: MANY - 4096 }]);
+    expect(taken).toBe(1);
+    expect(b.opened(savedRoomKind).all()).toHaveLength(MANY);
+    host.close();
+    guest.close();
   });
 });

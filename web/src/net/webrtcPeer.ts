@@ -1,4 +1,5 @@
 import { netLimit } from './limits.ts';
+import { Outbox } from './outbox.ts';
 import type { createTelemetry, PeerTelemetry, PoseCounts } from './telemetry.ts';
 import { stereoScreenSound } from './stereoSdp.ts';
 import { ScreenChannel, type FriendScreen, type ScreenHandoff, type SharedScreen } from './screenChannel.ts';
@@ -51,6 +52,9 @@ export interface WebRTCPeerCallbacks {
   onAssetsDrained?: () => void;
 }
 
+/** The world's channel asks for more when this little of what it was given is left. */
+const WORLD_LOW_WATER_BYTES = 1024 * 1024;
+
 /**
  * Live connection state passed from one build's WebRTCPeer to the next during a live update.
  * Only platform objects and plain data: nothing here depends on a particular build's classes.
@@ -59,6 +63,8 @@ export interface PeerHandoff {
   pc: RTCPeerConnection | null;
   avatarDc: RTCDataChannel | null;
   controlDc: RTCDataChannel | null;
+  /** What did not fit into the two channels yet. */
+  waiting?: { control: string[]; world: string[] };
   /** Absent from a handoff made by a build that predates the world. */
   worldDc?: RTCDataChannel | null;
   worldStateDc?: RTCDataChannel | null;
@@ -144,7 +150,9 @@ export class WebRTCPeer {
   private avatarDc: RTCDataChannel | null = null;
   private controlDc: RTCDataChannel | null = null;
   private controlWaiting: Array<() => void> = [];
+  private readonly controlOut = new Outbox(() => this.controlDc);
   private worldDc: RTCDataChannel | null = null;
+  private readonly worldOut = new Outbox(() => this.worldDc);
   private worldStateDc: RTCDataChannel | null = null;
   /** `onWorldOpen` was reported and `onWorldClose` has not followed yet. */
   private worldOpen = false;
@@ -212,6 +220,7 @@ export class WebRTCPeer {
       pc: this.pc,
       avatarDc: this.avatarDc,
       controlDc: this.controlDc,
+      waiting: { control: this.controlOut.take(), world: this.worldOut.take() },
       worldDc: this.worldDc,
       worldStateDc: this.worldStateDc,
       worldAssetsDc: this.worldAssetsDc,
@@ -263,6 +272,8 @@ export class WebRTCPeer {
     if (h.avatarDc) this.bindAvatarChannel(h.avatarDc);
     if (h.controlDc) this.bindControlChannel(h.controlDc);
     if (h.worldDc) this.bindWorldChannel(h.worldDc);
+    this.controlOut.adopt(h.waiting?.control);
+    this.worldOut.adopt(h.waiting?.world);
     if (h.worldStateDc) this.bindWorldStateChannel(h.worldStateDc);
     if (h.worldAssetsDc) this.bindWorldAssetsChannel(h.worldAssetsDc);
     this.filesDc = h.filesDc ?? null;
@@ -615,6 +626,7 @@ export class WebRTCPeer {
     this.controlDc = dc;
     dc.bufferedAmountLowThreshold = CONTROL_LOW_WATER_BYTES;
     dc.onbufferedamountlow = () => {
+      this.controlOut.drained();
       for (const resolve of this.controlWaiting.splice(0)) resolve();
     };
     dc.onopen = () => {
@@ -668,6 +680,8 @@ export class WebRTCPeer {
   private bindWorldChannel(dc: RTCDataChannel): void {
     this.reportWorldClosed();
     this.worldDc = dc;
+    dc.bufferedAmountLowThreshold = WORLD_LOW_WATER_BYTES;
+    dc.onbufferedamountlow = () => this.worldOut.drained();
     dc.onopen = () => {
       if (this.worldDc === dc) this.reportWorldOpen();
     };
@@ -802,19 +816,13 @@ export class WebRTCPeer {
   }
 
   sendControl(msg: ControlMessage): void {
-    const dc = this.controlDc;
-    if (!dc || dc.readyState !== 'open') return;
-    try {
-      dc.send(JSON.stringify(msg));
-    } catch {
-      // ignore send failure during teardown
-    }
+    if (this.controlDc?.readyState === 'open') this.controlOut.send(JSON.stringify(msg));
   }
 
   /** Bytes of control messages that are waiting to leave; null when the channel cannot take any. */
   get controlQueued(): number | null {
     const dc = this.controlDc;
-    return dc?.readyState === 'open' ? dc.bufferedAmount : null;
+    return dc?.readyState === 'open' ? this.controlOut.queued : null;
   }
 
   /** Resolves when the control channel's queue has drained to CONTROL_LOW_WATER_BYTES. */
@@ -823,18 +831,12 @@ export class WebRTCPeer {
   }
 
   sendWorld(msg: WorldMessage): void {
-    const dc = this.worldDc;
-    if (!dc || dc.readyState !== 'open') return;
-    try {
-      dc.send(JSON.stringify(msg));
-    } catch {
-      // ignore send failure during teardown
-    }
+    if (this.worldDc?.readyState === 'open') this.worldOut.send(JSON.stringify(msg));
   }
 
   /** Bytes of messages about the world that are waiting to leave. */
   get worldQueued(): number {
-    return this.worldDc?.bufferedAmount ?? 0;
+    return this.worldOut.queued;
   }
 
   /** Sends one packet made by the world's state codec. */
@@ -897,6 +899,8 @@ export class WebRTCPeer {
     this.worldStateDc = null;
     this.worldAssetsDc = null;
     this.filesDc = null;
+    this.controlOut.take();
+    this.worldOut.take();
   }
 
   close(): void {
