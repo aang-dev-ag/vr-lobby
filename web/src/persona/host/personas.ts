@@ -19,9 +19,9 @@ import { normalizePersonaColor } from '../colors.ts';
 import type { BridgeMessage, Grant, PageMessage, Person, Prompt } from '../../world/linkFrames.ts';
 import type { Photo } from '../../photos/channel.ts';
 import type { McpToolDefinition, McpToolResult, MinimalStorage, PersonaCallbacks, PersonaHost, StoredApproval } from '../../minimalBridge/contracts.ts';
-import { COMEBACK_WAIT_MS } from '../../minimalBridge/acp/comeback.ts';
-import type { MemoryStore } from '../../minimalBridge/mcp/memory.ts';
-import { createMoveGate, type MoveGate } from '../../minimalBridge/moveGate.ts';
+import { COMEBACK_WAIT_MS } from '../../agents/host/acp/comeback.ts';
+import type { MemoryStore } from '../../agents/host/mcp/memory.ts';
+import { createMoveGate, type MoveGate } from '../../agents/host/moveGate.ts';
 import { MAX_SPOKEN_CHARS, utf16Prefix } from '../../speech/spokenText.ts';
 import type { PlayerSide } from '../../ui/guest.ts';
 

@@ -2,7 +2,7 @@
 
 > **Where it stands (2026-12-30).** This is the research and plan of 2026-12-27, kept for its reasons. What it
 > planned was first built in a bridge (the Node `tools/lobby-bridge/`, then the Rust `bridge/`; both are removed).
-> Now the page is the host: `web/src/minimalBridge/acp/` runs the agent over ACP through the
+> Now the page is the host: `web/src/agents/host/acp/` runs the agent over ACP through the
 > [Minimal Bridge](MINIMAL-BRIDGE-PLAN.md), which only starts the program and forwards its lines, and
 > `web/src/agentUi/host/` keeps the panel, which the agent writes with `panel_*` tools instead of files.
 > So "the bridge" below, as ACP host and as host of the panel, is now the page. The handoff to Claude Desktop is
@@ -45,7 +45,7 @@ Known gaps:
 
 - No real agent has used the room's tools, asked a permission or written a widget. Whether a real one asks for every MCP tool is unknown.
 - Windows: the launch of `.cmd` files and `taskkill` are unit-tested on Linux only.
-- Setting the mode was tried with the scripted agent only. For the real ones the modes are known from `session/new` (Claude, OpenCode) or from their source (Codex, Qwen Code); Copilot's and Cursor's are not known. What the page does with them: `web/src/minimalBridge/acp/modes.ts`.
+- Setting the mode was tried with the scripted agent only. For the real ones the modes are known from `session/new` (Claude, OpenCode) or from their source (Codex, Qwen Code); Copilot's and Cursor's are not known. What the page does with them: `web/src/agents/host/acp/modes.ts`.
 - Pi asks for no permission at all, and has no mode in which it would.
 - Codex in `read-only` may be asked about every edit, also of `ui/` if it says more about it than the classifier knows. How that feels is unknown.
 - Permissions are chosen on the panel, which the `panel` button on the agent's window opens, or under Bridge ▸ Configure.

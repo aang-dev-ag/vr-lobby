@@ -66,8 +66,8 @@ Say to your agent: "Read docs/TOOL-NAMES.md in the lobby's repository and bring 
 - A name is the thing and then what is done with it: `world_spawn`, `picture_take`, `agent_set_name`. Look for the tool
   that does it already before you add one.
 - A description says what an agent has to know **before** it calls. Every conversation pays for it, so the manual goes
-  into `help_read` ([help.ts](../web/src/minimalBridge/mcp/help.ts)) and the size is held by
+  into `help_read` ([help.ts](../web/src/agents/host/mcp/help.ts)) and the size is held by
   [tool-budgets.json](../web/tool-budgets.json).
 - A schema holds the types, choices and ranges that help to write the call. The page checks the rest.
-- A new name needs a line in [oldNames.ts](../web/src/minimalBridge/mcp/oldNames.ts) and in the table above. Take out
+- A new name needs a line in [oldNames.ts](../web/src/agents/host/mcp/oldNames.ts) and in the table above. Take out
   those that are there from the change before.

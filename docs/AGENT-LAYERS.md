@@ -45,16 +45,16 @@ What follows from it (Minimal Bridge code):
   "Provider", "source", "offer" and "executable" name the same ACP program. A puppet is "actor" in code and wire.
 - **Voice has three owners:** the player's preference, a persona's recipe, and a per-*puppet* map
   (`puppet_voices`). The last is dead code: nothing passes `voices` to the room's MCP server
-  ([hosts.ts](../web/src/minimalBridge/hosts.ts)), so `puppet_voice` is never offered and the map is never written.
+  ([hosts.ts](../web/src/agents/host/hosts.ts)), so `puppet_voice` is never offered and the map is never written.
 - **Name has no owner.** A persona's conversation takes the persona's name, but a later `title` from its agent replaces
-  it ([slots.ts](../web/src/minimalBridge/acp/slots.ts), `case 'title'`), which renames the body. Not reproduced.
+  it ([slots.ts](../web/src/agents/host/acp/slots.ts), `case 'title'`), which renames the body. Not reproduced.
 - **A persona does not stay itself.** Its conversation is not saved, and a body's place is remembered by conversation
   id ([agentBodies.ts](../web/src/world/agentBodies.ts), `home`), so each start is a stranger in a new spot. The legacy
   bridge kept both, and gave each persona a workspace; here all share the program's folder.
 - **A persona can pick very little:** only the model you already use for your current agent, the one voice you set
   up, and no MCP tools ([personaStage.ts](../web/src/persona/host/personaStage.ts)).
-- **Instructions are written twice:** the MCP server's ([instructions.ts](../web/src/minimalBridge/mcp/instructions.ts))
-  and the first prompt's ([prompts.ts](../web/src/minimalBridge/acp/prompts.ts)) repeat each other.
+- **Instructions are written twice:** the MCP server's ([instructions.ts](../web/src/agents/host/mcp/instructions.ts))
+  and the first prompt's ([prompts.ts](../web/src/agents/host/acp/prompts.ts)) repeat each other.
 - **Changing your agent** closes every conversation and body that is not a persona's.
 
 ## 3. The layers
@@ -158,7 +158,7 @@ Before step 5 any agent could move or remove any of its player's puppets, bodies
 Puppets are not world objects: `world_update` does not reach them. So this sits on the `puppet_*` tools and
 `world.puppet`, not on the tools that change the room.
 
-As built: the question is [moveGate.ts](../web/src/minimalBridge/moveGate.ts), whose body a puppet is
+As built: the question is [moveGate.ts](../web/src/agents/host/moveGate.ts), whose body a puppet is
 [agentBodies.ts](../web/src/world/agentBodies.ts). A tool call waits for the answer. A script cannot: its move fails
 while the question stands, and one that goes on trying gets through on a yes. After a no it is not asked again for a
 minute. The question keeps agents out of each other's way: a player moves any of their page's bodies, and so does a copy of the friend's shared script.
@@ -182,7 +182,7 @@ first. The player chooses what the successor brings along:
 History is what was said, not the agent's thoughts and tool calls. It is **read, not replayed**: loading the old
 conversation itself would bring the old character and instructions with it, and would not work after a change of agent.
 The successor gets a copy of the last 100 lines, so it has them whatever becomes of the old one
-([chat.ts](../web/src/minimalBridge/mcp/chat.ts)). All lines of one agent program still share one limit of 1000.
+([chat.ts](../web/src/agents/host/mcp/chat.ts)). All lines of one agent program still share one limit of 1000.
 
 As built: the mark is on the bodies of your own instances only, and the choice is made in a window that
 **Refresh** in the persona editor opens. Where the successor cannot be made, the old one stands again.
@@ -201,12 +201,12 @@ Each instance has notes of its own, which it keeps with tools: `memory_list`, `m
 - **Put away keeps it; deleting the instance deletes it.** Guests have none: they end when they disconnect, and their
   own program may have a memory.
 
-As built ([memory.ts](../web/src/minimalBridge/mcp/memory.ts),
-[toolsMemory.ts](../web/src/minimalBridge/mcp/toolsMemory.ts)): at most 40 notes of 4000 characters each, and
+As built ([memory.ts](../web/src/agents/host/mcp/memory.ts),
+[toolsMemory.ts](../web/src/agents/host/mcp/toolsMemory.ts)): at most 40 notes of 4000 characters each, and
 `history_read` for one that was refreshed with its history. The owner reads and deletes notes under **What they
 remember** in the Personas window. An instance is
 deleted for good under its persona's **In the room** tab or on its own screen, and **Clean up ▸ Start from scratch**
-deletes every instance and conversation ([forget.ts](../web/src/minimalBridge/forget.ts)). What was built in the room,
+deletes every instance and conversation ([forget.ts](../web/src/agents/host/forget.ts)). What was built in the room,
 saved behaviors, approvals, the player's settings for agents and the agent programs' own transcripts stay.
 
 ## 7. Two players
@@ -226,16 +226,16 @@ Each step ships alone. New product code goes in `web/`, per [AGENTS.md](../AGENT
 
 | Step | What | Protocol |
 |---|---|---|
-| 1 | **Done 2026-12-29.** A persona keeps its name; `puppet_voice` and `puppet_voices` are gone; one room manual ([instructions.ts](../web/src/minimalBridge/mcp/instructions.ts)) | none |
+| 1 | **Done 2026-12-29.** A persona keeps its name; `puppet_voice` and `puppet_voices` are gone; one room manual ([instructions.ts](../web/src/agents/host/mcp/instructions.ts)) | none |
 | 2 | **Done 2026-12-29.** **Character** in the persona editor, as presets and free text that are written into `instructions` ([character.ts](../web/src/persona/character.ts)) | none |
-| 3 | **Done 2026-12-29.** Every conversation's id is its own for good, and says which persona it is an instance of ([records.ts](../web/src/minimalBridge/acp/records.ts); none named: one from before every conversation had a persona). Persona conversations are saved and taken up again; place, lines, panel and pictures go by instance | none |
-| 4 | **Done 2026-12-29.** A conversation in the room is an instance of a persona, and several of one persona can stand. Instances are numbered ("Scout 2") and keep their names whatever the conversation is called; one limit of 8 counts them all; changing your agent closes nothing ([slots.ts](../web/src/minimalBridge/acp/slots.ts), [instances.ts](../web/src/persona/instances.ts)). An instance is named by hand on its page | none |
-| 5 | **Done 2026-12-29.** The gate of §5, for tools and for rule sets ([moveGate.ts](../web/src/minimalBridge/moveGate.ts)) | none |
-| 6 | **Done 2026-12-29.** §6: memory tools; outdated mark and refresh, bringing memory and history ([memory.ts](../web/src/minimalBridge/mcp/memory.ts), [slots.ts](../web/src/minimalBridge/acp/slots.ts)) | none |
+| 3 | **Done 2026-12-29.** Every conversation's id is its own for good, and says which persona it is an instance of ([records.ts](../web/src/agents/host/acp/records.ts); none named: one from before every conversation had a persona). Persona conversations are saved and taken up again; place, lines, panel and pictures go by instance | none |
+| 4 | **Done 2026-12-29.** A conversation in the room is an instance of a persona, and several of one persona can stand. Instances are numbered ("Scout 2") and keep their names whatever the conversation is called; one limit of 8 counts them all; changing your agent closes nothing ([slots.ts](../web/src/agents/host/acp/slots.ts), [instances.ts](../web/src/persona/instances.ts)). An instance is named by hand on its page | none |
+| 5 | **Done 2026-12-29.** The gate of §5, for tools and for rule sets ([moveGate.ts](../web/src/agents/host/moveGate.ts)) | none |
+| 6 | **Done 2026-12-29.** §6: memory tools; outdated mark and refresh, bringing memory and history ([memory.ts](../web/src/agents/host/mcp/memory.ts), [slots.ts](../web/src/agents/host/acp/slots.ts)) | none |
 | 7 | **Done 2026-12-29.** Persona editor offers every agent's models/efforts, multiple voice sources, and opted-in HTTP MCP tools; effort; body colour; auto-approve moved into owner approvals with N-1 downgrade for v1 peers and legacy bridges ([offerCatalog.ts](../web/src/persona/host/offerCatalog.ts), [mcpClient.ts](../web/src/minimalBridge/mcpClient.ts), [colors.ts](../web/src/persona/colors.ts), [peer.ts](../web/src/persona/peer.ts), [personas.ts](../web/src/persona/host/personas.ts)) | persona protocol 2 (v1 compatible) |
 
 Step 7 uses persona protocol 2 because v1 readers drop unknown fields ([messages.ts](../web/src/persona/messages.ts)), which
 would produce different digests between players ([versioning](../protocol/README.md#versioning)). Connections negotiate
 down to `min(local, peer)` (`1` with a v1 page, stripping `agent.effort`, `color`, and `offers.agents[].efforts`).
 `slots.ts` was split with
-[slotLifecycle.ts](../web/src/minimalBridge/acp/slotLifecycle.ts) to stay comfortably under the file length limit.
+[slotLifecycle.ts](../web/src/agents/host/acp/slotLifecycle.ts) to stay comfortably under the file length limit.

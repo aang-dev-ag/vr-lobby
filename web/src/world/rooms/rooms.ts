@@ -40,7 +40,7 @@ export function createRooms(page: RoomsHost) {
       return true;
     },
     update: (nowMs: number): void => core?.update(nowMs),
-    /** What an agent can do about rooms (minimalBridge/mcp/toolsWorld.ts): list them, and take both players to one. */
+    /** What an agent can do about rooms (agents/host/mcp/toolsWorld.ts): list them, and take both players to one. */
     ops: {
       room_list: (): Promise<{ current: string; rooms: RoomInfo[] }> => ready().then((c) => c.ops.room_list()),
       room_go: (args: { room?: unknown }): Promise<{ room: RoomInfo }> => ready().then((c) => c.ops.room_go(args)),

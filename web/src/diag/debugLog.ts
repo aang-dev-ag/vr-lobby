@@ -1,6 +1,6 @@
 /**
  * What happened in this page that explains a surprise afterwards ("two puppets came, one went"), for a coding
- * agent on the player's computer (`debug_get`, minimalBridge/mcp/toolsDebug.ts). In memory only, so it starts
+ * agent on the player's computer (`debug_get`, agents/host/mcp/toolsDebug.ts). In memory only, so it starts
  * anew with every load. Recorded on changes only, never once a frame.
  *
  * An event holds ids, names of agents and puppets, and reasons: never what was said, written or kept, and no

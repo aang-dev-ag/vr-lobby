@@ -7,7 +7,7 @@ it says otherwise, a point was read from the code.
   `bridge/` (protocol v2, 2026-12-30). Do not rely on them or recreate them. Points below that are dated 2026-12-27
   or 2026-12-28 and speak of "the bridge" were seen with the Rust one; where the page does the same thing now, the
   point names the file.
-- **Minimal Bridge:** `web/src/minimalBridge/` is the single source of truth for tool
+- **Agents:** `web/src/agents/host/` is the single source of truth for tool
   schemas, agent UI, chat and behaviors (nothing is repeated in Rust), and the handoff to Claude Desktop is gone. See
   [minimal-bridge.md](minimal-bridge.md).
 - **Two things are called "agent".** In `web/src/main.ts`, `agent*` identifiers mean the desktop helper
@@ -16,9 +16,9 @@ it says otherwise, a point was read from the code.
 
   | Defined in | Repeated in | Compared by |
   |---|---|---|
-  | Limits of entities, assets and screenshots, `web/src/world/types.ts`, `scene/captureTypes.ts` | The tool schemas, `web/src/minimalBridge/mcp/tools*.ts` (most import them) | `minimalBridge/mcp/schema.test.ts` |
+  | Limits of entities, assets and screenshots, `web/src/world/types.ts`, `scene/captureTypes.ts` | The tool schemas, `web/src/agents/host/mcp/tools*.ts` (most import them) | `agents/host/mcp/schema.test.ts` |
   | The world's constants, `web/src/world/wire/limits.ts`, and its binary packets | `protocol/schema.json` | `messages.test.ts` |
-  | Limits of rule sets, `web/src/world/rules/types.ts` | `web/src/minimalBridge/mcp/toolsRules.ts`, in the schema and in prose | Only that its four examples load, by `examples.test.ts` |
+  | Limits of rule sets, `web/src/world/rules/types.ts` | `web/src/agents/host/mcp/toolsRules.ts`, in the schema and in prose | Only that its four examples load, by `examples.test.ts` |
   | Bridge protocol, `minimal-bridge/crates/minimal-bridge-proto` | `web/src/minimalBridge/wire.ts` (generated: `export_schema`) | `export_schema --check` in CI, `tsc` |
   | Panel format, its limits and `formatValue`, `web/src/agentUi/host/validator.ts` (strict) | `web/src/agentUi/types.ts` (tolerant) | `protocol/agent-ui-vectors.json`, loaded by the tests of both |
 - **A world message or a part of an entity is one schema in `web/src/world/wire/`** (2027-01-01): type, check, error text and
@@ -67,7 +67,7 @@ it says otherwise, a point was read from the code.
     everybody. After touching it, look for `modelLoader-*.js` in the build output.
   - WebGL ignores `flipY` for an `ImageBitmap`; it has to be turned over when it is made.
 - **Agent sessions and the conversation (added 2026-12-27)**, design in `docs/AGENT-WORLD.md` §9:
-  - The page owns both (`web/src/minimalBridge/mcp/sessions.ts`, `chat.ts`): ids (`a1`, …), names, who took a
+  - The page owns both (`web/src/agents/host/mcp/sessions.ts`, `chat.ts`): ids (`a1`, …), names, who took a
     request, and the chat log, which is kept in the browser.
   - An agent that ends without closing its MCP session stays in the list for 5 minutes (`silent` after 1). Seen in a
     headless run: two agents called "Builder", one of them dead from the run before. When scripting a test, take the
@@ -84,7 +84,7 @@ it says otherwise, a point was read from the code.
   fast-forwarded by hand. In a new worktree, compare `git log -1` with the branch before the first edit (reported by the
   integrating session).
 - **Saved games (2026-12-27).** `rules_load` with `save` goes through `savedGames.ts`, not straight to the host: `main.ts`
-  hands the agent link a wrapper. The MCP tool schema is in `web/src/minimalBridge/mcp/toolsRules.ts`. The game's source
+  hands the agent link a wrapper. The MCP tool schema is in `web/src/agents/host/mcp/toolsRules.ts`. The game's source
   and assets live under the key `vr-lobby.saved-games.v1`, which `store/kept.ts` keeps in the page's database, a record
   per game (it was `localStorage`, about 5 MB per origin, hence the 3 million character limit, which was left as it is).
   A saved game starts in an empty room: the set must spawn everything itself and tag it.
@@ -109,21 +109,21 @@ it says otherwise, a point was read from the code.
   a machine placed 1 m in front of a seat stands in the room's game table (top at 0.92 m), so build above that;
   seen in headless Chromium, not on a headset, and a hand on the button was only played by the unit test.
   Since the same day a game as files brings sounds, pictures and models with `assets` in `game.json`
-  (`minimalBridge/games/gameFile.ts`; kept in the browser with the game, in base64, as the scripts are). The script
+  (`games/folder/gameFile.ts`; kept in the browser with the game, in base64, as the scripts are). The script
   names each by its hash, which `shippedGames.test.ts` compares with the files; a page older than this ignores
   `assets`, so a script should build without its sounds when a spawn with one is refused.
 - **The hosted agent (ACP) and its panel (2026-12-27)**, design and what is decided: `docs/ACP-AGENT-UI.md`.
   - `/mcp` takes loopback connections with a loopback `Host` (`protocol/minimal-bridge-v1.md`). The hosted agent's own
     session is told from others by `?tag=` in the address it is given. Only that session has `panel_*` panel tools
     (`web/src/agentUi/host/tools.ts`).
-  - The permission classifier fails closed (`web/src/minimalBridge/acp/permissions.ts`): unknown fields in a
+  - The permission classifier fails closed (`web/src/agents/host/acp/permissions.ts`): unknown fields in a
     tool call's `rawInput` cause the player to be asked.
   - Killing the agent's process group is not over when its leader has exited: descendants that ignore SIGTERM live on in it.
   - See-through panels draw with render orders 18–21 (the agent's panel 18), the wrist menu with 22, lasers with 23. Read from the code
     on 2026-12-27; the menu lay over the panel in a headless run.
   - A permission question ignores presses that begin within 400 ms of its appearing or of the panel or drawer opening on it
     (`agentUi/askGuard.ts`). An automated press has to wait. The page gives options ids of its own (`o1`, …) and questions `p1`, …
-    (`web/src/minimalBridge/acp/permissions.ts`, `session.ts`).
+    (`web/src/agents/host/acp/permissions.ts`, `session.ts`).
   - The question must never be cut silently: it may carry 8 lines of 200 characters, and the end of a command is what matters.
     `agentUi/panelContent.ts` wraps all of it; only beyond 32 lines is the middle left out, with a line that says so.
   - Layout remembers sizes and text widths per pass (`ui/flex.ts`): a `row` measures each child twice, which without it doubles at every level. The worst
@@ -132,7 +132,7 @@ it says otherwise, a point was read from the code.
     the panel (2026-12-27, seen in headless Chromium with an emulated headset).
   - **Testing the Claude adapter can spend a real account's quota.** With an empty `HOME`, a clean environment and no proxy it still found the
     account of the container it ran in and answered (seen 2026-12-27). Run it only where that is wanted.
-  - **Permission modes (2026-12-27).** The page keeps a hosted agent in a mode that asks (`web/src/minimalBridge/acp/modes.ts`),
+  - **Permission modes (2026-12-27).** The page keeps a hosted agent in a mode that asks (`web/src/agents/host/acp/modes.ts`),
     and gives it up if it cannot. What agents call their modes says little: OpenCode's `build` allows everything unless configured,
     Codex's default `agent` has a reviewer decide, Pi's "modes" are levels of thinking and it never asks. Claude's adapter tells the mode
     twice, as `modes` and as a config option, and reports a change only through the option.
@@ -143,7 +143,7 @@ it says otherwise, a point was read from the code.
     lands on it.
   - OpenCode without an account offers free hosted models and takes prompts (from its `session/new` answer, 2026-12-27).
   - **Isolation:** the page sets an agent's variables and private folders when it starts it
-    (`web/src/minimalBridge/acp/launch.ts`, with `page_env` in `config.toml`; `minimal-bridge/README.md`). On Windows
+    (`web/src/agents/host/acp/launch.ts`, with `page_env` in `config.toml`; `minimal-bridge/README.md`). On Windows
     `symlink_file` fails with `ERROR_PRIVILEGE_NOT_HELD (1314)` when Developer Mode is off (seen 2026-12-28).
 - **Shared scripts (2026-12-27).** `rules_load` with `shared: true` makes the friend's page run a copy of a script
   (`rules/sharedScript.ts`, the `copies` map in `rulesHost.ts`, `world_script` and `world_script_end` in `protocol/world.md`
@@ -170,7 +170,7 @@ it says otherwise, a point was read from the code.
 
 - **One Claude Code conversation in two programs does not sync, 2026-12-27** (two `claude-agent-acp` processes on one session id, in a scratch folder): each keeps its own copy in memory, neither saw the other's turns, and a third that loaded it afterwards had one side's turns only (the other's were not in what it recalled). So the chooser lists the bridge's workspace only, though `session/list` without `cwd` returns every local session, the desktop app's included. Offering those would need a fork per client, or the user's word that the app does not have it open. Not tried against the desktop app itself. The list on the VR panel was seen in `preview.html` (samples `conversation-list`, `conversation-named`), not in a headset.
 
-- **Several conversations at once, 2026-12-27** (legacy bridge; the page's `web/src/minimalBridge/acp/slots.ts` has the slots now, up to 8): it kept up to 4 "slots", each an ACP host process with its own session and queue; one is in front and gets the page's frames, the others only change their row's `state` in `sessions` and make the lobby say "… is done" / "… asks for permission". Run with the real Claude adapter from a scripted page: one conversation waited on a permission question while another answered from its own memory, and the question was answered after switching to it. Not tried: the page's list in a browser, a headset, four at once, memory use (each slot is an `npx` adapter plus a Claude process), two slots editing `ui/` in the same moment. There is no idle timeout yet: a slot lives until it is the one evicted or the bridge stops (docs/VR-SESSION-MANAGER.md §3 is not built).
+- **Several conversations at once, 2026-12-27** (legacy bridge; the page's `web/src/agents/host/acp/slots.ts` has the slots now, up to 8): it kept up to 4 "slots", each an ACP host process with its own session and queue; one is in front and gets the page's frames, the others only change their row's `state` in `sessions` and make the lobby say "… is done" / "… asks for permission". Run with the real Claude adapter from a scripted page: one conversation waited on a permission question while another answered from its own memory, and the question was answered after switching to it. Not tried: the page's list in a browser, a headset, four at once, memory use (each slot is an `npx` adapter plus a Claude process), two slots editing `ui/` in the same moment. There is no idle timeout yet: a slot lives until it is the one evicted or the bridge stops (docs/VR-SESSION-MANAGER.md §3 is not built).
 
 - **Conversation windows in VR, 2026-12-27**: `web/src/world/chatWindow.ts` replaced `chatPanel.ts`: one window per open conversation (`sessions.open`, lines by `convo`), every message whole, scrolled with the stick, moved by its bar, pressed to talk to it (`session_open` with `key`). They and the agent's panel share the scene's one panel pointer through `scene/panelStack.ts`. Tried with a mouse in `src/world/chatWindowPreview.html` (draw, scroll, drag, select) and with unit tests; not in a headset, and not against a live bridge in a browser. Windows are local to the player: nothing of them is sent to the friend. A caption is still cut at 500 characters and the line under the agent's name on its panel is one line; the whole answer is in the window.
 
@@ -202,7 +202,7 @@ it says otherwise, a point was read from the code.
 ## The agents' tools (2027-01-01)
 
 - Names are the thing and then what is done with it (`picture_take`, `agent_set_name`). The old ones are mapped in
-  `web/src/minimalBridge/mcp/oldNames.ts`; the table and the rules for a change are in
+  `web/src/agents/host/mcp/oldNames.ts`; the table and the rules for a change are in
   [docs/TOOL-NAMES.md](../../docs/TOOL-NAMES.md). The page's own ops (`window_help`, `ui_screenshot`, `photo_frame`,
   `puppet_volume`) kept their names: panels that players saved call ops, not tools.
 - All tools together went from 89,000 to about 25,000 characters. What was cut is in `help_read` (`mcp/help.ts`), not

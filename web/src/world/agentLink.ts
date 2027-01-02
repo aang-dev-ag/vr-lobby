@@ -27,7 +27,7 @@ import type { KeyboardInput } from '../screen/forwardedScreens.ts';
  * What the page's link to the player's bridge is: the local program through which the player's own AI
  * agent acts in the room. The link carries out the agent's ops on the `WorldStore`, passes on what the
  * player says and what happens in the world, and opens what else the bridge offers: speech and video.
- * The client behind it is src/minimalBridge/, loaded by bridgeLink.ts.
+ * The client behind it is src/agents/host/, loaded by bridgeLink.ts.
  *
  * Nothing contacts localhost until `connect` is called: from an HTTPS page that makes Chrome ask
  * for local network access, which only a player who turned the agent on should see.
@@ -331,7 +331,7 @@ export interface AgentLink {
   readonly canFetchLinks: boolean;
   /**
    * Whether a rule script of `caller`'s may move the body `target` now; a false answer has the player asked
-   * (minimalBridge/moveGate.ts). Without it nothing is held back.
+   * (agents/host/moveGate.ts). Without it nothing is held back.
    */
   mayMove?(caller: OpCaller, target: { id: string; name: string }): boolean;
   fetchLink(url: string, allowLocal: boolean): Promise<LinkFetchResult>;

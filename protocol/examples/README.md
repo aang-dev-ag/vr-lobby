@@ -39,7 +39,7 @@ them again replaces them.
 |---|---|
 | `title` | What the example is |
 | `steps` | Carried out in order, each after the one before has succeeded |
-| `op`, `args` | An op of the page (`web/src/minimalBridge/pageOps.ts`) and its arguments, `rules_load` included |
+| `op`, `args` | An op of the page (`web/src/agents/host/pageOps.ts`) and its arguments, `rules_load` included |
 | `args.file` | For `asset_put` only, in place of `data_b64`: a file next to the example |
 | `wait_s` | Optional: seconds to wait before the step |
 

@@ -180,7 +180,7 @@ new until they open it, kept in their browser with their own pictures; a persona
 is woken (at most 6 wakes a minute, against loops). Both come with the "Pictures of the room" tools of a persona.
 The owner is asked each time, as a picture may have a screen or window in it that only they see.
 The parts are in [web/src/photos/](../web/src/photos/channel.ts) and
-[photoShare.ts](../web/src/minimalBridge/photoShare.ts).
+[photoShare.ts](../web/src/agents/host/photoShare.ts).
 
 The **Personas** window (wrist menu → Personas → **Edit**, or the AI Agent section of the page) is built from the
 [reusable components](UI-COMPONENTS.md). Text is typed with a keyboard or dictated: press a field, then type, or hold
@@ -249,14 +249,14 @@ Personas window lists it too); it stands in the room and asks what to change.
     window's or a script's text, a press, a rule set's wake, a timer, a watched thread, another agent and whatever
     arrives over a connection do not carry it, and do not pass where it is looked at
     ([summon.ts](../web/src/persona/host/assistant/summon.ts), asked from `takeRequest` in
-    [hosts.ts](../web/src/minimalBridge/hosts.ts)).
+    [hosts.ts](../web/src/agents/host/hosts.ts)).
   - After a reload, the words wait for those that stood in the room and go to the one that was in front; no second
-    Assistant is called while they come back ([comeback.ts](../web/src/minimalBridge/acp/comeback.ts)).
+    Assistant is called while they come back ([comeback.ts](../web/src/agents/host/acp/comeback.ts)).
   - One that stood there and could not come back by itself (an update of the page changed its words, so it waits
     for its owner's yes, shown as "Needs your OK") is the one that comes when it is then called or allowed: the same
     conversation, never a second Assistant beside it. For any persona, an instance started in place of ones that
     could not come back leaves those put away (`keptRecord` and `putAwayInstead` in
-    [slotLifecycle.ts](../web/src/minimalBridge/acp/slotLifecycle.ts)). Two that an earlier page left marked as
+    [slotLifecycle.ts](../web/src/agents/host/acp/slotLifecycle.ts)). Two that an earlier page left marked as
     standing under one number are told apart from ones the owner added, which have a number each: the earlier is
     put away when the page loads, and nothing is deleted (`leftovers` in comeback.ts).
   - Where it cannot come (the bridge offers no agent, it could not be started), the words are listed as not

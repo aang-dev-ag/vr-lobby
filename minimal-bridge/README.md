@@ -227,7 +227,7 @@ peer connection, and they can open files, turn pages and press **Update**.
 ## Agent setup is the page's
 
 With `page_env = true` on an executable, the lobby page sets the agent's variables and private folders when it starts
-it ([launch.ts](../web/src/minimalBridge/acp/launch.ts)): isolation and permission rules for Claude Code and OpenCode.
+it ([launch.ts](../web/src/agents/host/acp/launch.ts)): isolation and permission rules for Claude Code and OpenCode.
 An entry then needs only `id`, `kind`, `command`, `cwd` and `clean_env`. Whatever `env` or `env_paths` the entry still
 sets wins over the page. Anyone who controls the page then decides what that agent may do on this computer.
 

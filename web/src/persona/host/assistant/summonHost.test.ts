@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { settle } from '../../../minimalBridge/settle.testhelper.ts';
+import { settle } from '../../../agents/host/settle.testhelper.ts';
 import { ASSISTANT_ID, type StartWish, type StateMessage } from '../../instances.ts';
 import type { BridgeMessage } from '../../../world/linkFrames.ts';
 import type { Persona } from '../../messages.ts';
-import { COMEBACK_WAIT_MS } from '../../../minimalBridge/acp/comeback.ts';
+import { COMEBACK_WAIT_MS } from '../../../agents/host/acp/comeback.ts';
 import type { MinimalStorage } from '../../../minimalBridge/contracts.ts';
 import { createPersonaHost, type PersonaStage, type Summoned } from '../personas.ts';
 import { ASSISTANT_INSTRUCTIONS, assistantPersona } from './template.ts';

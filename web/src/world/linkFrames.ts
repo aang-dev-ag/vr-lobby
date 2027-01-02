@@ -1,4 +1,4 @@
-// What the page's agent link (agentLink.ts) and its client (src/minimalBridge/) say to each other and
+// What the page's agent link (agentLink.ts) and its client (src/agents/host/) say to each other and
 // keep: requests, conversations, personas, voices, video sources.
 
 import type { LendCall, Lent, Offers, Persona } from '../persona/messages.ts';

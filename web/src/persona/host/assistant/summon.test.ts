@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { PlayerMessage } from '../../../minimalBridge/mcp/sessions.ts';
+import type { PlayerMessage } from '../../../agents/host/mcp/sessions.ts';
 import type { Summoned } from '../personas.ts';
 import { CALLING, SUMMON_WAIT_MS, callsAssistant, createSummoner } from './summon.ts';
 
@@ -149,14 +149,14 @@ describe('the one way in', () => {
     // The mark is made in one place, which only those two send through (main.ts).
     expect(uses('asOwnWords(')).toEqual({ 'world/requestPicture.ts': 1 });
     expect(uses('requestPicture.send(')).toEqual({ 'main.ts': 2 });
-    expect(uses('ownWords()')).toEqual({ 'minimalBridge/adapter.ts': 1 });
+    expect(uses('ownWords()')).toEqual({ 'agents/host/adapter.ts': 1 });
     // It is not part of anything that is sent on: not to the friend's page, the bridge or an agent.
     expect(uses('.own ===')).toEqual({ 'persona/host/assistant/summon.ts': 1 });
   });
 
   it('is asked only where the page takes a request of its own player', () => {
-    expect(uses('.takes(')).toEqual({ 'minimalBridge/hosts.ts': 1 });
-    expect(uses('.summon(')).toEqual({ 'minimalBridge/hosts.ts': 1, 'persona/host/assistant/summon.ts': 1 });
+    expect(uses('.takes(')).toEqual({ 'agents/host/hosts.ts': 1 });
+    expect(uses('.summon(')).toEqual({ 'agents/host/hosts.ts': 1, 'persona/host/assistant/summon.ts': 1 });
     expect(uses('summoned: true')).toEqual({ 'persona/host/personas.ts': 1 });
   });
 });

@@ -2,9 +2,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { InstanceState, StateMessage } from '../../instances.ts';
 import type { BridgeMessage, PageMessage } from '../../../world/linkFrames.ts';
-import { FakeBridge, memoryStorage } from '../../../minimalBridge/acp/fake.testhelper.ts';
-import type { AcpRecord } from '../../../minimalBridge/acp/records.ts';
-import { PREFS_KEY, createAcpHost, type MinimalAcpHost } from '../../../minimalBridge/acp/slots.ts';
+import { FakeBridge, memoryStorage } from '../../../agents/host/acp/fake.testhelper.ts';
+import type { AcpRecord } from '../../../agents/host/acp/records.ts';
+import { PREFS_KEY, createAcpHost, type MinimalAcpHost } from '../../../agents/host/acp/slots.ts';
 import { createPersonaHost } from '../personas.ts';
 import { createPersonaStage } from '../personaStage.ts';
 import { assistantPersona } from './template.ts';

@@ -1,7 +1,7 @@
 /**
  * The permission modes an agent offers, as the player chooses among them: what each one does, in a few
  * plain words, and which of them need a confirmation. The modes themselves come from the agent
- * (minimalBridge/acp/modes.ts); only what is said about a known one is written here.
+ * (agents/host/acp/modes.ts); only what is said about a known one is written here.
  */
 
 /** Without case and punctuation: `auto-edit`, `autoEdit` and `auto_edit` are one. */

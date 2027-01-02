@@ -49,7 +49,7 @@ export const GUPPI_CHARACTER = {
 } as const;
 
 /**
- * Task doctrine layered on top of the room manual (`minimalBridge/mcp/instructions.ts`).
+ * Task doctrine layered on top of the room manual (`agents/host/mcp/instructions.ts`).
  * Keep free of square-bracketed words so `tools/voice-tts/server.py` never strips example
  * text as a TTS directive tag.
  */

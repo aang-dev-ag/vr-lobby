@@ -2,7 +2,7 @@
 
 > **Which bridge (2026-12-30).** The only bridge is the [Minimal Bridge](MINIMAL-BRIDGE-PLAN.md), which only
 > forwards. The MCP server with its tools, the queues, the chat, the agent's panel and the behaviors are the page's
-> (`web/src/minimalBridge/`). §9, §10 and §12 say so. Elsewhere, where this design of 2026-12-27 has "the bridge"
+> (`web/src/agents/host/`). §9, §10 and §12 say so. Elsewhere, where this design of 2026-12-27 has "the bridge"
 > keep or decide something, read the page's part behind the bridge.
 
 *Status 2026-12-27: phases 1 to 5 (§13) are built; saving a whole game (phase 6) is not. **None of it has run on a
@@ -32,7 +32,7 @@ players are in it. A game is assembled live, as data, and never needs a commit o
 | Part | Lives in | Job |
 |---|---|---|
 | **World** | `web/src/world/`, `protocol/world.md` | A replicated set of entities, with pluggable physics, models, pictures and sounds, on three data channels |
-| **Lobby bridge** | `minimal-bridge/`, `web/src/minimalBridge/` | A local program that takes the agent's MCP calls and passes them to the player's own page over a WebSocket; the MCP server itself is in the page |
+| **Lobby bridge** | `minimal-bridge/`, `web/src/agents/host/` | A local program that takes the agent's MCP calls and passes them to the player's own page over a WebSocket; the MCP server itself is in the page |
 | **Rule sets** | `web/src/world/rules/` | Rules and scripts of an agent that run in its player's page |
 | **Page controls** | `web/index.html`, `web/src/main.ts` | Turn the agent on, type or speak requests, show its answers, stop its rules |
 
@@ -295,7 +295,7 @@ that carry the game's tag. This is the one way a set outlives a reload, and it t
 starts by itself. The save is checked before the set is loaded and written only after it loaded, so a set that does
 not run is not kept. Saved games are local to the player whose agent saved them.
 
-**Games as files** (`web/src/minimalBridge/games/`, behind the door `web/src/world/gamesFolder.ts`). A folder `games` that
+**Games as files** (`web/src/games/folder/`, behind the door `web/src/world/gamesFolder.ts`). A folder `games` that
 the bridge may read is listed with the saved games; format and rules: [the guide](AGENT-WORLD-GUIDE.md#the-games-folder).
 The page reads it with the bridge's `fs.list` and `fs.read`, checks it with the limits of `rules_load` and
 `behavior_save`, and keeps the texts in IndexedDB (`mb.games`), so that a game is there without the bridge too.
@@ -344,15 +344,15 @@ headset's included, have not been tested.
 
 A program on the player's PC. It exists because a web page cannot be called from outside and an MCP
 client cannot reach into one. It holds **no world state** and knows no tool: every call is passed to the page, whose
-MCP server (`web/src/minimalBridge/mcp/`) applies it
+MCP server (`web/src/agents/host/mcp/`) applies it
 through the same `WorldStore` calls a scene interaction uses. One validator therefore has the final say.
 
 | Side | Form | Authoritative description |
 |---|---|---|
-| Agent | MCP over Streamable HTTP (`/mcp`) or stdio (`mcp-stdio`) | [Tools](AGENT-WORLD-GUIDE.md#tools); definitions in `web/src/minimalBridge/mcp/tools*.ts` |
+| Agent | MCP over Streamable HTTP (`/mcp`) or stdio (`mcp-stdio`) | [Tools](AGENT-WORLD-GUIDE.md#tools); definitions in `web/src/agents/host/mcp/tools*.ts` |
 | Page | WebSocket (`/minimal/v1`) | [protocol/minimal-bridge-v1.md](../protocol/minimal-bridge-v1.md); definitions in `minimal-bridge/crates/minimal-bridge-proto` |
 
-- The MCP tools map onto the page's ops (`web/src/minimalBridge/pageOps.ts`). There is no plain HTTP way in any
+- The MCP tools map onto the page's ops (`web/src/agents/host/pageOps.ts`). There is no plain HTTP way in any
   more: it went with the earlier bridges.
 - **Uploading by path makes the bridge read a file.** Without it an agent would have to write a model out as base64,
   token by token. It works only where that bridge's `config.toml` turns `[features.file_read]` on, for files within
@@ -384,7 +384,7 @@ was gone after eight seconds: the player could neither choose nor read back.
   what they type and what they say alike. The list is still behind the wrist menu's button. "Any agent" stays the
   list's default. A request for one agent is kept for it; if that agent leaves
   first, the request is marked as not delivered rather than handed to an agent the player did not choose.
-- **The page keeps the conversation** (`web/src/minimalBridge/mcp/chat.ts`): what was asked, of whom, which agent received it, and what each agent said, in
+- **The page keeps the conversation** (`web/src/agents/host/mcp/chat.ts`): what was asked, of whom, which agent received it, and what each agent said, in
   the browser's storage, so that it outlives a reload. The page shows it in the drawer; in VR each agent's puppet opens its own as a window in the room.
 - What a rule set says is a caption only, not part of the conversation: it is not an answer from an agent.
 - The friend sees a conversation's window too, unless its player switches it to private (2026-12-30).

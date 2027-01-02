@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { HELP } from '../../minimalBridge/mcp/help.ts';
+import { HELP } from '../../agents/host/mcp/help.ts';
 import * as types from '../types.ts';
 import { createWorldStore } from '../worldStore.ts';
 import { createAssetCache, memoryStorage } from './assetCache.ts';

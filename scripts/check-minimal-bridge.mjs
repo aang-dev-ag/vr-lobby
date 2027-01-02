@@ -50,7 +50,7 @@ const HINT_ALLOW = 'No #[allow(...)] here: fix the lint, or use #[expect(lint, r
 const HINT_HYGIENE = 'Remove skipped tests (#[ignore]), debug and placeholder macros, and non-test .unwrap() calls.';
 const HINT_UNSAFE = 'Keep the proto crate free of unsafe code, and precede every production unsafe block with a SAFETY: comment.';
 const HINT_SCOPE =
-  'Minimal Bridge only forwards what a browser cannot do (docs/MINIMAL-BRIDGE-PLAN.md): product logic, data and assets belong in web/src/minimalBridge/.';
+  'Minimal Bridge only forwards what a browser cannot do (docs/MINIMAL-BRIDGE-PLAN.md): product logic, data and assets belong in the page, web/src/.';
 const HINT_CONFIG = 'Do not weaken minimal-bridge/Cargo.toml or deny.toml; fix the underlying lint, license or dependency issue.';
 
 const IGNORE_ATTR_RE = /#\[\s*ignore\b|#\[\s*cfg_attr\([^\]]*\bignore\b/;

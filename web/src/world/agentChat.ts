@@ -1,6 +1,6 @@
 /**
  * The conversation between the player and their agents, and the list of agents to choose from. Both
- * are kept by the page's agent link (minimalBridge/mcp/chat.ts and sessions.ts).
+ * are kept by the page's agent link (agents/host/mcp/chat.ts and sessions.ts).
  * Here: their shapes, and putting them into words for the page and for the panel in VR.
  */
 

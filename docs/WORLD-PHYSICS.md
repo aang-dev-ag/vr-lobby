@@ -360,4 +360,4 @@ A room then uses it with:
 To ship an engine, put it in `web/src/world/physics/`, register it in
 [`registry.ts`](../web/src/world/physics/registry.ts), and add it to the tests in
 [`physics.test.ts`](../web/src/world/physics/physics.test.ts) that every simulating engine has to pass. Then add it to the
-tables above and to the description of `engine` in `web/src/minimalBridge/mcp/toolsWorld.ts`, which tells agents what there is.
+tables above and to the description of `engine` in `web/src/agents/host/mcp/toolsWorld.ts`, which tells agents what there is.
