@@ -384,7 +384,7 @@ describe('box3d backend', () => {
 
   it('steps once a frame in a crowd and more finely otherwise, and a throw still hits what is in its way', async () => {
     const b = await createPhysicsBackend({ engine: 'box3d', gravity: [0, 0, 0], floor: false });
-    const spy = vi.spyOn((b as unknown as { b3: { b3World_Step(): void } }).b3, 'b3World_Step');
+    const spy = vi.spyOn((b as unknown as { native: { room_step(): void } }).native, 'room_step');
     const steps = (): number => {
       spy.mockClear();
       b.step(DT);

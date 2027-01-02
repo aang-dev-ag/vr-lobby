@@ -1,20 +1,18 @@
 /**
- * Box3D (Erin Catto's 3D engine, C compiled to WebAssembly by `box3d.js`) behind the
- * `PhysicsBackend` interface. It is what a room has unless another engine is chosen. The engine is at
- * 0.1 and the binding is a community one. It is imported when a room asks for it and lives in its own chunk.
+ * Box3D (Erin Catto's 3D engine, C compiled to WebAssembly) behind the `PhysicsBackend` interface. It is
+ * what a room has unless another engine is chosen. The page builds it itself, newer than its latest
+ * release and with only what is used here (`box3d/README.md`). It is loaded when a room asks for it.
  *
  * Shapes: box, sphere and capsule map one to one; a cylinder and a cone are convex hulls with
  * `HULL_SIDES` sides, so they roll in small steps; a torus is a ring of `TORUS_SEGMENTS` capsules.
  * A body may so have several shapes, and touches are counted per pair of bodies, not of shapes.
  *
  * Bounce combines as in the other engines (the bouncier body decides). Friction does not: Box3D
- * takes the geometric mean of the two, and the binding has no way to change that. `FLOOR_FRICTION` is
- * chosen so that a body of the usual friction slides on the floor as in the other engines.
+ * takes the geometric mean of the two. `FLOOR_FRICTION` is chosen so that a body of the usual friction
+ * slides on the floor as in the other engines.
  *
- * Calls into WebAssembly are what a room full of things costs here, so a body that sleeps is not asked
- * again where it is until the engine says that it moved, and no loop of a step runs over every body.
- *
- * Where a body is comes with the engine's move events, which are read without a call each.
+ * Where bodies are is read from the engine's memory: each step writes there what every awake body does,
+ * so neither reading a moving body nor a sleeping one is a call, and no loop of a step runs over every body.
  *
  * Steps are the frame's time divided evenly into parts of at most 1/90 s, as with Rapier. While more
  * than `CROWD` bodies move, the parts may be longer, so that a headset's frame is one step and not
@@ -23,12 +21,10 @@
  * `params`: `substeps` (1..16, default 4), the solver's sub-steps per step; `rolling_resistance`
  * (0..1, default 0.0015), which brings rolling things to rest.
  */
-import type * as Box3D from 'box3d.js';
 import type { QuatTuple, Vec3Tuple } from '../../protocol/packets.ts';
 import type { BodyPose, PhysicsBackend, PhysicsConfig, PhysicsContact, WorldBody, WorldShape } from '../types.ts';
 import { finite, NO_CONTACTS, numberParam, TELEPORT_M } from './backendShared.ts';
-
-type Module = Box3D.Box3DModule;
+import { BODY_TYPE, EVENT, EVENT_INTS, FELL_ASLEEP, loadNative, MOVED, STATE_FLOATS, type Native, type Room } from './box3d/native.ts';
 
 const MAX_STEP_SEC = 1 / 90;
 /** So many bodies awake are a crowd. Fewer cost little, and keep the finer steps. */
@@ -53,30 +49,24 @@ const ROLLING_RESISTANCE = 0.0015;
 /** World steps after a body changed type during which its old touches are not reported again. */
 const MUTE_STEPS = 3;
 
-let loading: Promise<Module> | null = null;
+let loading: Promise<Native> | null = null;
 
-function loadBox3d(): Promise<Module> {
-  loading ??= import('box3d.js')
-    .then((module) => module.default())
-    .catch((err: unknown) => {
-      loading = null; // A failed download may work next time.
-      throw err;
-    });
+function loadBox3d(): Promise<Native> {
+  loading ??= loadNative().catch((err: unknown) => {
+    loading = null; // A failed download may work next time.
+    throw err;
+  });
   return loading;
 }
 
 interface Entry {
   id: string;
+  /** Its number in the engine, which no two living bodies share. */
+  slot: number;
   type: WorldBody['type'];
-  body: Box3D.b3BodyId;
-  shapes: Box3D.b3ShapeId[];
-  hull: Box3D.b3HullData | null;
   /** What the shapes were built from; a change needs new ones. */
   shapeKey: string;
-  sensor: boolean;
   hasTarget: boolean;
-  /** A kinematic body that was given a velocity to reach its target, and has to be stopped. */
-  moving: boolean;
   from: Vec3Tuple;
   fromRot: QuatTuple;
   target: Vec3Tuple;
@@ -86,101 +76,59 @@ interface Entry {
   muteSteps: number;
   /** The bodies it touches now, each with how many pairs of their shapes do. */
   touches: Map<Entry, number>;
-  /** Where it lies while it sleeps; null once it may have moved. */
-  rest: BodyPose | null;
-  /** Where the step `seenAt` left it. Anything that touches the body since sets `seenAt` to -1. */
-  seen: Pick<BodyPose, 'pos' | 'rot' | 'sleeping'>;
-  seenAt: number;
+  /** The step after which the page last changed it: until the next one, the step's flags say nothing about it. */
+  changedAt: number;
   bullet: boolean;
 }
 
 const ZERO: Vec3Tuple = [0, 0, 0];
 
-const copyPose = (from: BodyPose): BodyPose => ({
-  pos: [...from.pos],
-  rot: [...from.rot],
-  linvel: [...from.linvel],
-  angvel: [...from.angvel],
-  sleeping: from.sleeping,
-});
-
-const shapeKeyOf = (shape: Box3D.b3ShapeId): string => `${shape.index1}:${shape.generation}`;
-
 class Box3dBackend implements PhysicsBackend {
   readonly engine = 'box3d';
 
-  private readonly b3: Module;
-  private readonly world: Box3D.b3WorldId;
-  private readonly events: Box3D.EventsBuffer;
-  private readonly touch: Box3D.ContactTouchEvent;
-  private readonly sense: Box3D.SensorTouchEvent;
-  private readonly move: Box3D.BodyMoveEvent;
+  private readonly native: Native;
+  private readonly room: Room;
   private readonly byId = new Map<string, Entry>();
-  /** By the index of the body, which no two living bodies share. */
-  private readonly byBody = new Map<number, Entry>();
-  private readonly byShape = new Map<string, Entry>();
+  private readonly bySlot: (Entry | undefined)[] = [];
+  private readonly freeSlots: number[] = [];
   /** The kinematic bodies that are on their way, or have to be stopped. */
   private readonly driven = new Set<Entry>();
   private readonly mutedOnes = new Set<Entry>();
-  private floor: Box3D.b3BodyId | null = null;
   private contacts: PhysicsContact[] = [];
   private timeScale = 1;
   private substeps = 4;
   private rollingResistance = ROLLING_RESISTANCE;
   private pendingSec = 0;
   private stepCount = 0;
-  private readonly vec: Vec3Tuple = [0, 0, 0];
+  /** The engine's memory. Views on it die when it grows, which any call that adds something can make it do. */
+  private floats = new Float32Array(0);
+  private flags = new Uint8Array(0);
+  private stateAt = 0;
+  private flagsAt = 0;
   private readonly quat: QuatTuple = [0, 0, 0, 1];
-  private readonly transform: Box3D.b3Transform = { position: [0, 0, 0], quaternion: [0, 0, 0, 1] };
 
-  constructor(b3: Module, config: PhysicsConfig) {
-    this.b3 = b3;
-    const def = b3.b3DefaultWorldDef();
-    def.gravity = [0, 0, 0];
-    def.restitutionThreshold = RESTITUTION_THRESHOLD;
-    this.world = b3.b3CreateWorld(def);
-    this.events = b3.createEventsBuffer();
-    this.touch = b3.createContactTouchEvent();
-    this.sense = b3.createSensorTouchEvent();
-    this.move = b3.createBodyMoveEvent();
+  constructor(native: Native, config: PhysicsConfig) {
+    this.native = native;
+    this.room = native.room_create(RESTITUTION_THRESHOLD);
     this.configure(config);
   }
 
   configure(config: PhysicsConfig): void {
-    const { b3 } = this;
-    b3.b3World_SetGravity(this.world, [...config.gravity]);
+    const { native, room } = this;
+    native.room_gravity(room, ...config.gravity);
     this.timeScale = Math.max(0, config.time_scale ?? 1);
     this.substeps = Math.round(numberParam(config, 'substeps', 4, 1, 16));
     const rolling = numberParam(config, 'rolling_resistance', ROLLING_RESISTANCE, 0, 1);
     if (rolling !== this.rollingResistance) {
       this.rollingResistance = rolling;
-      for (const entry of this.byId.values()) {
-        for (const shape of entry.shapes) {
-          const material = b3.b3Shape_GetSurfaceMaterial(shape);
-          material.rollingResistance = rolling;
-          b3.b3Shape_SetSurfaceMaterial(shape, material);
-        }
-      }
+      for (const { slot } of this.byId.values()) native.body_rolling(room, slot, rolling);
     }
-    if (config.floor ?? true) {
-      if (!this.floor) {
-        const bodyDef = b3.b3DefaultBodyDef();
-        bodyDef.position = [0, -FLOOR_HALF_THICKNESS_M, 0];
-        this.floor = b3.b3CreateBody(this.world, bodyDef);
-        const shapeDef = b3.b3DefaultShapeDef();
-        shapeDef.baseMaterial.friction = FLOOR_FRICTION;
-        shapeDef.baseMaterial.restitution = 0;
-        b3.b3CreateBoxShape(this.floor, shapeDef, FLOOR_HALF_SIZE_M, FLOOR_HALF_THICKNESS_M, FLOOR_HALF_SIZE_M);
-      }
-    } else if (this.floor) {
-      b3.b3DestroyBody(this.floor);
-      this.floor = null;
-    }
+    native.room_floor(room, Number(config.floor ?? true), FLOOR_HALF_SIZE_M, FLOOR_HALF_THICKNESS_M, FLOOR_FRICTION);
     for (const entry of this.byId.values()) if (entry.type === 'dynamic') this.wake(entry);
   }
 
   addBody(id: string, spec: WorldBody, shape: WorldShape, scale: number, pose: BodyPose): void {
-    const { b3 } = this;
+    const { native, room } = this;
     const sensor = spec.sensor ?? false;
     const shapeKey = `${shape.kind}:${shape.size.join(',')}:${scale}:${sensor}`;
     let entry = this.byId.get(id);
@@ -195,30 +143,18 @@ class Box3dBackend implements PhysicsBackend {
         entry.muted = new Set([...entry.touches.keys()].map((other) => other.id));
         entry.muteSteps = MUTE_STEPS;
         this.mutedOnes.add(entry);
-        b3.b3Body_SetType(entry.body, this.bodyType(spec.type));
+        native.body_type(room, entry.slot, BODY_TYPE[spec.type]);
       }
       entry.type = spec.type;
       entry.hasTarget = false;
-      entry.moving = false;
-      entry.rest = null;
-      entry.seenAt = -1;
       this.driven.delete(entry);
     } else {
-      const bodyDef = b3.b3DefaultBodyDef();
-      bodyDef.type = this.bodyType(spec.type);
-      bodyDef.position = [...pose.pos];
-      bodyDef.rotation = [...pose.rot];
-      const body = b3.b3CreateBody(this.world, bodyDef);
       entry = {
         id,
+        slot: this.freeSlots.pop() ?? this.bySlot.length,
         type: spec.type,
-        body,
-        shapes: [],
-        hull: null,
         shapeKey,
-        sensor,
         hasTarget: false,
-        moving: false,
         from: [0, 0, 0],
         fromRot: [0, 0, 0, 1],
         target: [0, 0, 0],
@@ -226,70 +162,61 @@ class Box3dBackend implements PhysicsBackend {
         muted: null,
         muteSteps: 0,
         touches: new Map(),
-        rest: null,
-        seen: { pos: [0, 0, 0], rot: [0, 0, 0, 1], sleeping: false },
-        seenAt: -1,
+        changedAt: -1,
         bullet: false,
       };
-      this.createShapes(entry, shape, scale);
+      native.body_create(room, entry.slot, BODY_TYPE[spec.type], ...pose.pos, ...pose.rot);
+      this.createShapes(entry.slot, shape, scale, Number(sensor));
+      native.body_rolling(room, entry.slot, this.rollingResistance);
       this.byId.set(id, entry);
-      this.byBody.set(body.index1, entry);
-      for (const made of entry.shapes) this.byShape.set(shapeKeyOf(made), entry);
+      this.bySlot[entry.slot] = entry;
     }
-    const { body } = entry;
-    for (const made of entry.shapes) {
-      b3.b3Shape_SetRestitution(made, spec.restitution ?? 0.3);
-      b3.b3Shape_SetFriction(made, spec.friction ?? 0.6);
+    const { slot } = entry;
+    native.body_matter(
+      room, slot, Math.max(1e-6, spec.mass ?? 1), spec.friction ?? 0.6, spec.restitution ?? 0.3,
+      spec.linear_damping ?? 0.05, spec.angular_damping ?? 0.05, spec.gravity_scale ?? 1,
+    );
+    native.body_place(room, slot, ...pose.pos, ...pose.rot);
+    if (spec.type === 'dynamic') {
+      native.body_velocity(room, slot, ...pose.linvel, ...pose.angvel);
+      this.noteSpeed(entry, pose.linvel);
+      const asleep = pose.sleeping && !pose.linvel.some(Boolean) && !pose.angvel.some(Boolean);
+      native.body_wake(room, slot, Number(!asleep));
+    } else {
+      native.body_velocity(room, slot, ...ZERO, ...ZERO);
     }
-    this.setMass(entry, Math.max(1e-6, spec.mass ?? 1));
-    b3.b3Body_SetLinearDamping(body, spec.linear_damping ?? 0.05);
-    b3.b3Body_SetAngularDamping(body, spec.angular_damping ?? 0.05);
-    b3.b3Body_SetGravityScale(body, spec.gravity_scale ?? 1);
-    b3.b3Body_SetTransform(body, this.toVec(pose.pos), this.toQuat(pose.rot));
-    if (spec.type !== 'dynamic') {
-      b3.b3Body_SetLinearVelocity(body, ZERO);
-      b3.b3Body_SetAngularVelocity(body, ZERO);
-      return;
-    }
-    b3.b3Body_SetLinearVelocity(body, this.toVec(pose.linvel));
-    this.noteSpeed(entry, pose.linvel);
-    b3.b3Body_SetAngularVelocity(body, this.toVec(pose.angvel));
-    const asleep = pose.sleeping && !pose.linvel.some(Boolean) && !pose.angvel.some(Boolean);
-    b3.b3Body_SetAwake(body, !asleep);
+    this.changed(entry);
   }
 
   removeBody(id: string): void {
     const entry = this.byId.get(id);
     if (!entry) return;
     this.byId.delete(id);
-    this.byBody.delete(entry.body.index1);
+    this.bySlot[entry.slot] = undefined;
+    this.freeSlots.push(entry.slot);
     this.driven.delete(entry);
     this.mutedOnes.delete(entry);
-    for (const shape of entry.shapes) this.byShape.delete(shapeKeyOf(shape));
     for (const other of entry.touches.keys()) other.touches.delete(entry);
-    this.b3.b3DestroyBody(entry.body);
-    if (entry.hull) this.b3.b3DestroyHull(entry.hull);
+    this.native.body_destroy(this.room, entry.slot);
   }
 
   setPose(id: string, pos: Readonly<Vec3Tuple>, rot: Readonly<QuatTuple>): void {
     const entry = this.byId.get(id);
     if (!entry || !finite(pos) || !finite(rot)) return;
-    const { b3 } = this;
-    const { body } = entry;
     if (entry.type === 'kinematic') {
-      const at = b3.b3Body_GetPosition(this.vec, body);
-      const far = Math.max(Math.abs(pos[0] - at[0]), Math.abs(pos[1] - at[1]), Math.abs(pos[2] - at[2]));
+      const at = this.readNow(entry);
+      const { floats } = this;
+      const far = Math.max(Math.abs(pos[0] - floats[at]!), Math.abs(pos[1] - floats[at + 1]!), Math.abs(pos[2] - floats[at + 2]!));
       if (far <= TELEPORT_M && this.timeScale > 0) {
-        for (let i = 0; i < 3; i++) entry.target[i] = pos[i];
-        for (let i = 0; i < 4; i++) entry.targetRot[i] = rot[i];
+        for (let i = 0; i < 3; i++) entry.target[i] = pos[i]!;
+        for (let i = 0; i < 4; i++) entry.targetRot[i] = rot[i]!;
         entry.hasTarget = true;
         this.driven.add(entry);
         return;
       }
       entry.hasTarget = false;
     }
-    b3.b3Body_SetTransform(body, this.toVec(pos), this.toQuat(rot));
-    entry.seenAt = -1;
+    this.native.body_place(this.room, entry.slot, ...pos, ...rot);
     if (entry.type === 'dynamic') this.wake(entry);
   }
 
@@ -297,49 +224,47 @@ class Box3dBackend implements PhysicsBackend {
   setVelocity(id: string, linvel: Readonly<Vec3Tuple>, angvel: Readonly<Vec3Tuple>): void {
     const entry = this.byId.get(id);
     if (!entry || entry.type !== 'dynamic' || !finite(linvel) || !finite(angvel)) return;
-    this.b3.b3Body_SetLinearVelocity(entry.body, this.toVec(linvel));
+    this.native.body_velocity(this.room, entry.slot, ...linvel, ...angvel);
     this.noteSpeed(entry, linvel);
-    this.b3.b3Body_SetAngularVelocity(entry.body, this.toVec(angvel));
     this.wake(entry);
   }
 
   applyImpulse(id: string, impulse: Readonly<Vec3Tuple>): void {
     const entry = this.byId.get(id);
-    if (entry?.type === 'dynamic' && finite(impulse)) {
-      entry.rest = null;
-      entry.seenAt = -1;
-      this.b3.b3Body_ApplyLinearImpulseToCenter(entry.body, this.toVec(impulse), true);
-    }
+    if (entry?.type !== 'dynamic' || !finite(impulse)) return;
+    this.native.body_impulse(this.room, entry.slot, ...impulse);
+    this.changed(entry);
   }
 
   step(dtSec: number): void {
     if (!(dtSec > 0)) return;
     this.pendingSec = Math.min(this.pendingSec + dtSec * this.timeScale, MAX_STEPS * MAX_STEP_SEC);
     if (this.pendingSec < MIN_STEP_SEC) return;
-    const { b3 } = this;
-    const longest = b3.b3World_GetAwakeBodyCount(this.world) > CROWD ? CROWD_STEP_SEC : MAX_STEP_SEC;
+    const { native, room } = this;
+    const longest = native.room_awake(room) > CROWD ? CROWD_STEP_SEC : MAX_STEP_SEC;
     const steps = Math.max(1, Math.ceil(this.pendingSec / longest - 1e-6));
     const h = this.pendingSec / steps;
     this.pendingSec = 0;
     for (const entry of this.driven) {
       if (!entry.hasTarget) {
         // Nobody moved it this frame: it stays where the last target put it.
-        b3.b3Body_SetLinearVelocity(entry.body, ZERO);
-        b3.b3Body_SetAngularVelocity(entry.body, ZERO);
-        entry.moving = false;
+        native.body_velocity(room, entry.slot, ...ZERO, ...ZERO);
         this.driven.delete(entry);
         continue;
       }
-      const at = b3.b3Body_GetPosition(this.vec, entry.body);
-      for (let i = 0; i < 3; i++) entry.from[i] = at[i];
-      const r = b3.b3Body_GetRotation(this.quat, entry.body);
-      const same = r[0] * entry.targetRot[0] + r[1] * entry.targetRot[1] + r[2] * entry.targetRot[2] + r[3] * entry.targetRot[3];
+      const at = this.readNow(entry);
+      const { floats } = this;
+      const { from, fromRot, targetRot } = entry;
+      for (let i = 0; i < 3; i++) from[i] = floats[at + i]!;
+      let same = 0;
+      for (let i = 0; i < 4; i++) same += floats[at + 3 + i]! * targetRot[i]!;
       const sign = same < 0 ? -1 : 1;
-      for (let i = 0; i < 4; i++) entry.fromRot[i] = r[i] * sign;
+      for (let i = 0; i < 4; i++) fromRot[i] = floats[at + 3 + i]! * sign;
     }
     for (let i = 1; i <= steps; i++) {
       this.driveKinematics(i / steps, h);
-      b3.b3World_Step(this.world, h, this.substeps);
+      native.room_step(room, h, this.substeps);
+      this.stepCount++;
       this.readEvents();
     }
     for (const entry of this.driven) entry.hasTarget = false;
@@ -348,34 +273,23 @@ class Box3dBackend implements PhysicsBackend {
   readBody(id: string, out: BodyPose): boolean {
     const entry = this.byId.get(id);
     if (!entry) return false;
-    const { b3 } = this;
-    const { body, rest } = entry;
-    const seen = entry.seenAt === this.stepCount ? entry.seen : null;
-    if (rest) {
-      for (let i = 0; i < 3; i++) {
-        out.pos[i] = rest.pos[i];
-        out.linvel[i] = rest.linvel[i];
-        out.angvel[i] = rest.angvel[i];
-      }
-      for (let i = 0; i < 4; i++) out.rot[i] = rest.rot[i];
-      out.sleeping = true;
-      return true;
-    }
-    if (entry.hasTarget) {
-      for (let i = 0; i < 3; i++) out.pos[i] = entry.target[i];
-      for (let i = 0; i < 4; i++) out.rot[i] = entry.targetRot[i];
-    } else if (seen) {
-      for (let i = 0; i < 3; i++) out.pos[i] = seen.pos[i];
-      for (let i = 0; i < 4; i++) out.rot[i] = seen.rot[i];
-    } else {
-      b3.b3Body_GetPosition(out.pos, body);
-      b3.b3Body_GetRotation(out.rot, body);
-    }
-    b3.b3Body_GetLinearVelocity(out.linvel, body);
-    b3.b3Body_GetAngularVelocity(out.angvel, body);
-    if (entry.type === 'dynamic') out.sleeping = seen ? seen.sleeping : !b3.b3Body_IsAwake(body);
-    else out.sleeping = !entry.hasTarget;
-    if (out.sleeping && entry.type === 'dynamic') entry.rest = copyPose(out);
+    const { slot } = entry;
+    const dynamic = entry.type === 'dynamic';
+    // A step writes down every body that was awake in it, so what it left out sleeps where it was.
+    const known = dynamic && entry.changedAt !== this.stepCount;
+    if (!known) this.readNow(entry);
+    else if (this.floats.buffer !== this.native.memory.buffer) this.look();
+    const { floats } = this;
+    let at = (this.stateAt >> 2) + slot * STATE_FLOATS;
+    for (let i = 0; i < 3; i++) out.pos[i] = entry.hasTarget ? entry.target[i]! : floats[at + i]!;
+    at += 3;
+    for (let i = 0; i < 4; i++) out.rot[i] = entry.hasTarget ? entry.targetRot[i]! : floats[at + i]!;
+    at += 4;
+    for (let i = 0; i < 3; i++) out.linvel[i] = floats[at + i]!;
+    at += 3;
+    for (let i = 0; i < 3; i++) out.angvel[i] = floats[at + i]!;
+    if (known) out.sleeping = (this.flags[this.flagsAt + slot]! & (MOVED | FELL_ASLEEP)) !== MOVED;
+    else out.sleeping = dynamic ? this.native.body_is_awake(this.room, slot) === 0 : !entry.hasTarget;
     return true;
   }
 
@@ -387,49 +301,50 @@ class Box3dBackend implements PhysicsBackend {
   }
 
   dispose(): void {
-    const { b3 } = this;
-    b3.destroyEventsBuffer(this.events);
-    b3.b3DestroyWorld(this.world);
-    for (const entry of this.byId.values()) if (entry.hull) b3.b3DestroyHull(entry.hull);
+    this.native.room_destroy(this.room);
     this.byId.clear();
-    this.byBody.clear();
-    this.byShape.clear();
+    this.bySlot.length = 0;
+    this.freeSlots.length = 0;
     this.driven.clear();
     this.mutedOnes.clear();
     this.contacts = [];
-    this.floor = null;
+  }
+
+  /** Finds the room's arrays again: they move when there are more bodies, and with the memory when that grows. */
+  private look(): void {
+    const { native, room } = this;
+    this.stateAt = native.room_state(room);
+    this.flagsAt = native.room_flags(room);
+    const { buffer } = native.memory;
+    if (this.floats.buffer === buffer) return;
+    this.floats = new Float32Array(buffer);
+    this.flags = new Uint8Array(buffer);
+  }
+
+  /** Has the engine write down what the body does now. Returns where in `floats`. */
+  private readNow(entry: Entry): number {
+    this.native.body_read(this.room, entry.slot);
+    this.look();
+    return (this.stateAt >> 2) + entry.slot * STATE_FLOATS;
+  }
+
+  /** The page changed the body. What it does now is written down, as a body that sleeps is in no step. */
+  private changed(entry: Entry): void {
+    entry.changedAt = this.stepCount;
+    this.readNow(entry);
   }
 
   private readEvents(): void {
-    const { b3, events, touch, sense, move } = this;
-    b3.getEvents(events, this.world);
-    this.stepCount++;
-    // Every body that was awake in this step is among these.
-    for (let i = 0, n = b3.getNumBodyMoveEvents(events); i < n; i++) {
-      const moved = this.byBody.get(b3.getBodyMoveEventAt(move, events, i).bodyId.index1);
-      if (!moved) continue;
-      moved.rest = null;
-      moved.seenAt = this.stepCount;
-      for (let k = 0; k < 3; k++) moved.seen.pos[k] = move.position[k];
-      for (let k = 0; k < 4; k++) moved.seen.rot[k] = move.rotation[k];
-      moved.seen.sleeping = move.fellAsleep;
-    }
-    // Ends first: a pair that parts and meets again within one step stays one touch.
-    for (let i = 0, n = b3.getNumContactEndEvents(events); i < n; i++) {
-      b3.getContactEndEventAt(touch, events, i);
-      this.onTouch(touch.shapeIdA, touch.shapeIdB, false, false);
-    }
-    for (let i = 0, n = b3.getNumSensorEndEvents(events); i < n; i++) {
-      b3.getSensorEndEventAt(sense, events, i);
-      this.onTouch(sense.sensorShapeId, sense.visitorShapeId, false, true);
-    }
-    for (let i = 0, n = b3.getNumContactBeginEvents(events); i < n; i++) {
-      b3.getContactBeginEventAt(touch, events, i);
-      this.onTouch(touch.shapeIdA, touch.shapeIdB, true, false);
-    }
-    for (let i = 0, n = b3.getNumSensorBeginEvents(events); i < n; i++) {
-      b3.getSensorBeginEventAt(sense, events, i);
-      this.onTouch(sense.sensorShapeId, sense.visitorShapeId, true, true);
+    const { native, room } = this;
+    this.look();
+    const count = native.room_event_count(room);
+    if (count > 0) {
+      const events = new Int32Array(native.memory.buffer, native.room_events(room), count * EVENT_INTS);
+      for (let i = 0; i < events.length; i += EVENT_INTS) {
+        const a = this.bySlot[events[i + 1]!];
+        const b = this.bySlot[events[i + 2]!];
+        if (a && b) this.onTouch(a, b, events[i]!);
+      }
     }
     for (const entry of this.mutedOnes) {
       if (--entry.muteSteps > 0) continue;
@@ -438,12 +353,10 @@ class Box3dBackend implements PhysicsBackend {
     }
   }
 
-  private onTouch(shapeA: Box3D.b3ShapeId, shapeB: Box3D.b3ShapeId, began: boolean, sensor: boolean): void {
-    const a = this.byShape.get(shapeKeyOf(shapeA));
-    const b = this.byShape.get(shapeKeyOf(shapeB));
-    if (!a || !b || a === b) return; // The floor, or a body removed since.
+  private onTouch(a: Entry, b: Entry, kind: number): void {
+    const sensor = kind === EVENT.sensorBegin || kind === EVENT.sensorEnd;
     const count = a.touches.get(b) ?? 0;
-    if (began) {
+    if (kind === EVENT.contactBegin || kind === EVENT.sensorBegin) {
       a.touches.set(b, count + 1);
       b.touches.set(a, count + 1);
       if (count > 0) return;
@@ -463,78 +376,38 @@ class Box3dBackend implements PhysicsBackend {
     const bullet = Math.hypot(linvel[0], linvel[1], linvel[2]) >= BULLET_MPS;
     if (bullet === entry.bullet) return;
     entry.bullet = bullet;
-    this.b3.b3Body_SetBullet(entry.body, bullet);
+    this.native.body_bullet(this.room, entry.slot, Number(bullet));
   }
 
   private wake(entry: Entry): void {
-    entry.rest = null;
-    entry.seenAt = -1;
-    this.b3.b3Body_SetAwake(entry.body, true);
+    this.native.body_wake(this.room, entry.slot, 1);
+    this.changed(entry);
   }
 
   private driveKinematics(t: number, h: number): void {
     const s = 1 - t;
-    const { transform } = this;
-    for (const entry of this.driven) {
-      if (!entry.hasTarget) continue;
-      const { from, fromRot, target, targetRot } = entry;
-      for (let i = 0; i < 3; i++) transform.position[i] = from[i] * s + target[i] * t;
-      const q = transform.quaternion;
-      for (let i = 0; i < 4; i++) q[i] = fromRot[i] * s + targetRot[i] * t;
+    const q = this.quat;
+    for (const { slot, hasTarget, from, fromRot, target, targetRot } of this.driven) {
+      if (!hasTarget) continue;
+      for (let i = 0; i < 4; i++) q[i] = fromRot[i]! * s + targetRot[i]! * t;
       const len = Math.hypot(q[0], q[1], q[2], q[3]) || 1;
-      for (let i = 0; i < 4; i++) q[i] /= len;
-      this.b3.b3Body_SetTargetTransform(entry.body, transform, h, true);
-      entry.moving = true;
+      this.native.body_target(
+        this.room, slot,
+        from[0] * s + target[0] * t, from[1] * s + target[1] * t, from[2] * s + target[2] * t,
+        q[0] / len, q[1] / len, q[2] / len, q[3] / len, h,
+      );
     }
   }
 
-  /** Gives the body the mass asked for, whatever its shapes weigh, by way of their density. */
-  private setMass(entry: Entry, mass: number): void {
-    const { b3 } = this;
-    let now = 0;
-    for (const shape of entry.shapes) now += b3.b3Shape_ComputeMassData(shape).mass;
-    if (!(now > 0)) return;
-    const last = entry.shapes.length - 1;
-    entry.shapes.forEach((shape, i) => {
-      b3.b3Shape_SetDensity(shape, (b3.b3Shape_GetDensity(shape) * mass) / now, i === last);
-    });
-  }
-
-  private toVec(v: Readonly<Vec3Tuple>): Vec3Tuple {
-    this.vec[0] = v[0];
-    this.vec[1] = v[1];
-    this.vec[2] = v[2];
-    return this.vec;
-  }
-
-  private toQuat(q: Readonly<QuatTuple>): QuatTuple {
-    this.quat[0] = q[0];
-    this.quat[1] = q[1];
-    this.quat[2] = q[2];
-    this.quat[3] = q[3];
-    return this.quat;
-  }
-
-  private bodyType(type: WorldBody['type']): Box3D.b3BodyType {
-    const types = this.b3.b3BodyType;
-    if (type === 'dynamic') return types.b3_dynamicBody;
-    return type === 'fixed' ? types.b3_staticBody : types.b3_kinematicBody;
-  }
-
-  private createShapes(entry: Entry, shape: WorldShape, scale: number): void {
-    const { b3 } = this;
-    const { body, shapes } = entry;
-    const def = b3.b3DefaultShapeDef();
-    def.isSensor = entry.sensor;
-    def.enableSensorEvents = true;
-    def.enableContactEvents = true;
-    def.baseMaterial.rollingResistance = this.rollingResistance;
+  private createShapes(slot: number, shape: WorldShape, scale: number, sensor: number): void {
+    const { native, room } = this;
     const [a = 0.1, b = a, c = a] = shape.size.map((v) => v * scale);
-    const sphere = (): void => void shapes.push(b3.b3CreateSphereShape(body, def, { center: [0, 0, 0], radius: a }));
     const hull = (points: number[]): void => {
-      entry.hull = b3.b3CreateHull(new Float32Array(points));
-      if (entry.hull) shapes.push(b3.b3CreateHullShape(body, def, entry.hull));
-      else shapes.push(b3.b3CreateBoxShape(body, def, a, b / 2, a)); // Too thin for a hull.
+      const at = native.malloc(points.length * 4);
+      new Float32Array(native.memory.buffer, at, points.length).set(points);
+      const made = native.shape_hull(room, slot, sensor, at, points.length / 3);
+      native.free(at);
+      if (!made) native.shape_box(room, slot, sensor, a, b / 2, a); // Too thin for a hull.
     };
     const ring = (y: number, points: number[] = []): number[] => {
       for (let i = 0; i < HULL_SIDES; i++) {
@@ -545,10 +418,10 @@ class Box3dBackend implements PhysicsBackend {
     };
     switch (shape.kind) {
       case 'box':
-        shapes.push(b3.b3CreateBoxShape(body, def, a / 2, b / 2, c / 2));
+        native.shape_box(room, slot, sensor, a / 2, b / 2, c / 2);
         break;
       case 'sphere':
-        sphere();
+        native.shape_sphere(room, slot, sensor, a);
         break;
       case 'cylinder':
         hull(ring(b / 2, ring(-b / 2)));
@@ -559,8 +432,8 @@ class Box3dBackend implements PhysicsBackend {
       case 'capsule': {
         // Without a straight part it is a ball.
         const half = b / 2 - a;
-        if (half > 0) shapes.push(b3.b3CreateCapsuleShape(body, def, { center1: [0, -half, 0], center2: [0, half, 0], radius: a }));
-        else sphere();
+        if (half > 0) native.shape_capsule(room, slot, sensor, 0, -half, 0, 0, half, 0, a);
+        else native.shape_sphere(room, slot, sensor, a);
         break;
       }
       case 'torus': {
@@ -568,13 +441,7 @@ class Box3dBackend implements PhysicsBackend {
         for (let i = 0; i < TORUS_SEGMENTS; i++) {
           const from = step * i;
           const to = from + step;
-          shapes.push(
-            b3.b3CreateCapsuleShape(body, def, {
-              center1: [a * Math.cos(from), 0, a * Math.sin(from)],
-              center2: [a * Math.cos(to), 0, a * Math.sin(to)],
-              radius: b,
-            }),
-          );
+          native.shape_capsule(room, slot, sensor, a * Math.cos(from), 0, a * Math.sin(from), a * Math.cos(to), 0, a * Math.sin(to), b);
         }
         break;
       }
