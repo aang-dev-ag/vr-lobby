@@ -34,6 +34,22 @@ export interface GeometryPool {
 const FIRST_CAPACITY = 16;
 const matrix = new THREE.Matrix4();
 
+/**
+ * Says that the numbers of one instance changed. Only the stretch from the first to the last one changed since the last
+ * frame goes to the GPU, or one moving ball among thousands of blocks would send all of them again in every frame.
+ */
+function changed(attribute: THREE.InstancedBufferAttribute, index: number): void {
+  attribute.needsUpdate = true;
+  const from = index * attribute.itemSize;
+  const to = from + attribute.itemSize;
+  // three.js empties the list once they are there.
+  const range = attribute.updateRanges[0];
+  if (!range) return attribute.addUpdateRange(from, attribute.itemSize);
+  const end = Math.max(range.start + range.count, to);
+  range.start = Math.min(range.start, from);
+  range.count = end - range.start;
+}
+
 export class WorldInstances {
   private readonly batches = new Map<string, InstanceBatch>();
   private readonly parent: THREE.Object3D;
@@ -65,7 +81,7 @@ export class WorldInstances {
     const { batch } = member;
     if (!batch) return;
     batch.mesh.setMatrixAt(member.index, matrix.compose(member.position, member.quaternion, member.scale));
-    batch.mesh.instanceMatrix.needsUpdate = true;
+    changed(batch.mesh.instanceMatrix, member.index);
   }
 
   remove(member: InstanceMember): void {
@@ -87,7 +103,7 @@ export class WorldInstances {
   private paint(member: InstanceMember): void {
     const { mesh } = member.batch!;
     mesh.setColorAt(member.index, member.color);
-    mesh.instanceColor!.needsUpdate = true;
+    changed(mesh.instanceColor!, member.index);
   }
 
   private create(key: string, shape: WorldShape, metalness: number, roughness: number): InstanceBatch {

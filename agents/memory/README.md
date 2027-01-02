@@ -6,6 +6,7 @@ to rediscover; it does not replace [NOTES.md](../../NOTES.md) (project history) 
 | Note | Read it when |
 |---|---|
 | [project-state.md](project-state.md) | Starting any task: what exists, what does not, what is unverified |
+| [full-room.md](full-room.md) | Touching what runs per entity (per frame, per change, on joining), or the limit of entities in a room |
 | [steam-frame-visuals.md](steam-frame-visuals.md) | Touching rendering in `web/`, or wanting what was measured on a Steam Frame |
 | [performance-gate.md](performance-gate.md) | Adding or changing `web/` rendering, VR loops, canvases, shaders, or checking `>72 FPS` budgets |
 | [screen-share-cost.md](screen-share-cost.md) | A shared screen slows the viewer down, or touching video quality |

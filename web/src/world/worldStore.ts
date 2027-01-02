@@ -24,6 +24,7 @@ import { nidRange } from './wire/entity.ts';
 import { isBesideWorld } from './wire/messages.ts';
 import {
   DEFAULT_PHYSICS,
+  WORLD_FEW_ENTITIES_HELD,
   WORLD_BOUNDS_M,
   WORLD_MAX_ENTITIES,
   WORLD_MAX_ENTITIES_HELD,
@@ -350,10 +351,13 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
     const [spawnRev] = tick();
     startOver([rev, localPeerId]);
     ownSeqs.clear();
-    outbox.push({ type: 'world_join', rev, physics: structuredClone(physics), entities: byId.size });
+    // A page from before holds only so many: it gets the first of them, and the rest when it was reloaded.
+    const count = link.peer.many ? byId.size : Math.min(byId.size, WORLD_FEW_ENTITIES_HELD);
+    outbox.push({ type: 'world_join', rev, physics: structuredClone(physics), entities: count });
+    let sent = 0;
     for (const entity of byId.values()) {
       stamps.set(entity.id, { spawn: [spawnRev, entity.creator], keys: {} });
-      outbox.push({ type: 'world_spawn', rev: spawnRev, entity: structuredClone(entity) });
+      if (sent++ < count) outbox.push({ type: 'world_spawn', rev: spawnRev, entity: structuredClone(entity) });
     }
     for (const input of opts.joinEvents?.() ?? []) {
       try {
@@ -676,13 +680,14 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
 
     peerOpened() {
       if (link.sent !== null) return;
-      link.sent = byId.size;
+      link.sent = Math.min(byId.size, WORLD_FEW_ENTITIES_HELD);
       outbox.push({
         type: 'world_hello',
         v: WORLD_VERSION,
         peer_id: localPeerId,
         engines: opts.engines(),
-        entities: byId.size,
+        entities: link.sent,
+        many: true,
         audio_zones: true,
         audio_zones_mic: true,
       });

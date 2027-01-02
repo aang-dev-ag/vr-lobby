@@ -1,5 +1,6 @@
 import type { QuatTuple, Vec3Tuple } from '../../protocol/packets.ts';
-import type { BodyPose, PhysicsBackend, PhysicsContact } from '../types.ts';
+import type { BodyPose, PhysicsBackend } from '../types.ts';
+import { NO_CONTACTS } from './backendShared.ts';
 
 export function copyBodyPose(from: Readonly<BodyPose>, to: BodyPose): void {
   for (let i = 0; i < 3; i++) {
@@ -14,8 +15,6 @@ export function copyBodyPose(from: Readonly<BodyPose>, to: BodyPose): void {
 export function makeBodyPose(): BodyPose {
   return { pos: [0, 0, 0], rot: [0, 0, 0, 1], linvel: [0, 0, 0], angvel: [0, 0, 0], sleeping: false };
 }
-
-const NO_CONTACTS: PhysicsContact[] = [];
 
 /**
  * No simulation: bodies stay where they are put, for board games and static scenes. Velocities are

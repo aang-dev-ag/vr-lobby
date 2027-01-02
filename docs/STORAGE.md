@@ -222,7 +222,7 @@ sources, the exchange, the conflict window), `web/src/world/savedRoom.ts` (the r
 ## 9. Not done
 
 - What a set spawned (`made`) is not kept, over a reload as over a live update: a game is cleared away by its tag.
-- Saved rooms that together pass the 256-entity limit: the extra ones are left out with a console warning. Players
+- Saved rooms that together pass the 15 000-entity limit: the extra ones are left out with a console warning. Players
   are not asked which.
 - No storage window inside VR; export, import and the switches are on the flat page. The conflict window is in VR.
 - Removing the old `localStorage` keys and databases.

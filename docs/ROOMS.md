@@ -30,7 +30,7 @@ room, building out different things like different games or environments".
 - A portal is an ordinary thing of the room: moved and turned by its gizmo, removed like anything else. An agent
   builds one with `world_build` (`Portal([x, y, z], "Arcade")`), lists rooms with `room_list` and takes the
   players somewhere with `room_go`.
-- At most 32 rooms, each with up to 256 entities as the lobby always had: limits against a full storage.
+- At most 32 rooms, each with up to 15 000 entities: limits against a full storage.
 
 ## How it works
 

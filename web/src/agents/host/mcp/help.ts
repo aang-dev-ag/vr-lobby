@@ -6,7 +6,7 @@
 
 import { RULE_OPERATORS } from '../../../world/rules/tableRules.ts';
 import { RULES_MAX_ACTIONS, RULES_MAX_CONDITIONS, RULES_MAX_RULES, RULES_MAX_TIMER_S, RULES_MIN_TIMER_S } from '../../../world/rules/types.ts';
-import { WORLD_BOUNDS_M, WORLD_MAX_SCALE, WORLD_MAX_SIZE_M, WORLD_MAX_TAGS, WORLD_MIN_SCALE, WORLD_MIN_SIZE_M } from '../../../world/types.ts';
+import { WORLD_BOUNDS_M, WORLD_MAX_ENTITIES, WORLD_MAX_SCALE, WORLD_MAX_SIZE_M, WORLD_MAX_TAGS, WORLD_MIN_SCALE, WORLD_MIN_SIZE_M } from '../../../world/types.ts';
 
 const THINGS = `An entity, as world_spawn takes it and world_update changes it. Metres, +Y up, floor at y = 0. Example, a ball to throw:
 {"id":"ball","pos":[0,1.2,1.1],"shape":{"kind":"sphere","size":[0.08]},"material":{"color":"#ff4444"},"body":{"type":"dynamic","mass":0.3,"restitution":0.8},"grabbable":true}
@@ -21,6 +21,7 @@ sound {asset, volume, loop, autoplay, ref_distance}: heard from where the entity
 audio_zone {profile, gain, priority, targets, fade_s, lowpass_hz, wet, mute_mic}: per-listener sound region covering the entity's shape (required). profile: "normal" (default), "muffled", "reverb", "cathedral", "underwater", "echo", "radio", "bright". gain: 0 (mute) to 2 (default 1). priority: -1000 to 1000 (higher wins; ties go to smaller volume, then id). targets: subset of "all" (default), "voice", "agents", "screens", "world". fade_s: 0.02 to 5 (0.15). lowpass_hz: 100 to 20000 overrides cutoff. wet: 0 to 1 overrides reverb/echo mix. mute_mic: true mutes the player's outgoing mic to others while inside (push-to-talk to your own agent still works).
 In world_update also linvel (m/s, launches or stops a body) and angvel (rad/s). Neither is stored.
 GIZMOS: players move scenery (no body or a fixed one, not grabbable) by a gizmo above it. Things that belong together (a game, a stall, a board and its pieces) must ALL carry one tag "g-<name>", such as "g-chess": they then have one gizmo between them and none of their own. What is grabbable or moved by physics never has its own.
+MANY THINGS: a room holds ${WORLD_MAX_ENTITIES} entities. What stands still is cheap, above all plain boxes, which are drawn together. Costly, and best kept to a few hundred: bodies that move at the same time, labels, see-through or glowing or textured things, models, and balls and cylinders by the thousand. Leave body out of what nothing has to bump into.
 PHYSICS (world_set_physics): "none": nothing moves by itself, for board games and scenery. "simple": gravity, a floor, bounce, sphere and box contacts, for a ball and a few blocks. "rapier": full rigid bodies, for stacks and many contacts. "box3d": the same on trial, lighter and quicker to load, only if world_get lists it. Gravity is [0, -9.81, 0] on Earth. time_scale 0.3 is slow motion, 0 freezes. params: up to 16 settings of the engine's own.
 FILES (asset_upload): at most 4 MiB each, 64 files or 48 MiB in the room; those no entity uses make way for new ones. Models: one self-contained glTF 2.0 .glb without Draco, meshopt or KTX2, at most 200000 triangles and 16 textures. Pictures PNG, JPEG, WebP; sounds MP3, OGG, WAV up to 300 s.`;
 

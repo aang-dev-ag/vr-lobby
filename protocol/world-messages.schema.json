@@ -122,7 +122,11 @@
         "entities": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 512
+          "maximum": 30000
+        },
+        "many": {
+          "type": "boolean",
+          "const": true
         },
         "audio_zones": {
           "type": "boolean",
@@ -168,7 +172,7 @@
         "entities": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 512
+          "maximum": 30000
         }
       },
       "required": [

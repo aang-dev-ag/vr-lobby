@@ -25,7 +25,7 @@ agent or its own rules; everything else arrives as a message.
 
 | `type` | Fields | Meaning |
 |---|---|---|
-| `world_hello` | `v` (`1`), `peer_id`, `engines` (≤ 32 names), `entities` (count), optionally `audio_zones` (`true`), `audio_zones_mic` (`true`) | First message on the channel, from both sides, once (§4). `audio_zones` says this side accepts `audio_zone` on entities and patches; `audio_zones_mic` says it also accepts `audio_zone.mute_mic` |
+| `world_hello` | `v` (`1`), `peer_id`, `engines` (≤ 32 names), `entities` (count, at most 512), optionally `many` (`true`: takes a `world_join` of more than 512, §2), `audio_zones` (`true`), `audio_zones_mic` (`true`) | First message on the channel, from both sides, once (§4). `audio_zones` says this side accepts `audio_zone` on entities and patches; `audio_zones_mic` says it also accepts `audio_zone.mute_mic` |
 | `world_join` | `rev`, `physics`, `entities` (count) | From the side whose world stays: its physics, and how many `world_spawn`s follow (§4) |
 | `world_spawn` | `rev`, `entity` | Add an entity |
 | `world_update` | `rev`, `id`, `nid`, `patch` | Change an entity. Each key replaces that component whole; `null` removes it; an absent key leaves it alone |
@@ -174,8 +174,13 @@ The `shape` stays the collider of an entity with a `model`, and is what is shown
 never comes. A sound without `loop` that is part of a world being joined is not played: it belongs to a moment that
 has passed.
 
-A room holds **256** entities: a side that has that many must not spawn more. As both sides can reach the
-limit at the same moment, a receiver accepts up to 512 and drops a `world_spawn` only beyond that.
+A room holds **15 000** entities (256 until 2027-01-02): a side that has that many must not spawn more. As both sides can reach the
+limit at the same moment, a receiver accepts up to 30 000 and drops a `world_spawn` only beyond that.
+
+A side from before 2027-01-02 holds 512, and refuses a hello or a join that says more. So the hello never says more
+than 512 in `entities`, where only "none" and "some" matter, and a side that takes more says `many: true` in it. To one that does not,
+`world_join` says at most 512 and only as many spawns follow: it shows that part of the room, and has the rest when its page was
+renewed and the two meet again.
 
 ### Physics
 

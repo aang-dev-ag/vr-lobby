@@ -15,6 +15,8 @@ import type { Source } from './sources.ts';
 export const SYNC_PROTOCOL = 1;
 const MAX_ENTRIES = 4096;
 const SEND_AFTER_MS = 500;
+/** As much of one message, which holds at most MAX_MESSAGE_CHARS with all that is around it; the rest goes in another. */
+const MAX_STATE_CHARS = MAX_MESSAGE_CHARS / 2;
 
 export interface SyncChunk extends Chunk {
   type: 'sync';
@@ -69,7 +71,10 @@ export function createSession(opts: SessionOptions) {
   const incoming = createJoiner();
   /** What the friend was last sent or said of each entry, so that only news goes. */
   const theirs = new Map<string, string>();
-  const changedKinds = new Set<string>();
+  /** By kind, the ids of what was changed here and is yet to be looked at. */
+  const changed = new Map<string, Set<string>>();
+  /** The keys in the ledger with something for a player to pick. */
+  const disputed = new Set(opts.ledger.all().flatMap(([k, entry]) => (conflicts(entry).length > 0 ? [k] : [])));
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** While taking the friend's things in, the writes are not this player's changes. */
   let taking = false;
@@ -110,17 +115,39 @@ export function createSession(opts: SessionOptions) {
     return out;
   };
 
+  const note = (kind: string, id: string): void => {
+    const ids = changed.get(kind);
+    if (ids) ids.add(id);
+    else changed.set(kind, new Set([id]));
+  };
+
+  /** In as many messages as it takes. A page from before takes each as news of its own. */
   const sendState = (kind: string, entries: Array<[string, Entry]>): void => {
-    const sent = entries.map(([id, entry]): [string, Entry] => [id, wireEntry(kind, entry)]);
-    for (const [id, entry] of sent) theirs.set(key(kind, id), canonical(entry));
-    send({ t: 'state', kind, entries: Object.fromEntries(sent) });
+    let part: Array<[string, Entry]> = [];
+    let chars = 0;
+    for (const [id, entry] of entries) {
+      const sent = wireEntry(kind, entry);
+      const told = canonical(sent);
+      theirs.set(key(kind, id), told);
+      if (part.length >= MAX_ENTRIES || (part.length > 0 && chars + told.length > MAX_STATE_CHARS)) {
+        send({ t: 'state', kind, more: true, entries: Object.fromEntries(part) });
+        part = [];
+        chars = 0;
+      }
+      part.push([id, sent]);
+      chars += told.length;
+    }
+    send({ t: 'state', kind, entries: Object.fromEntries(part) });
   };
 
   const entriesOf = (kind: string): Array<[string, Entry]> =>
     opts.ledger.all().flatMap(([k, entry]): Array<[string, Entry]> => (k.startsWith(`${kind}/`) ? [[k.slice(kind.length + 1), entry]] : []));
 
   const keep = (kind: string, id: string, entry: Entry): void => {
-    if (!same(opts.ledger.get(key(kind, id)), entry)) opts.ledger.put(key(kind, id), entry);
+    const k = key(kind, id);
+    if (!same(opts.ledger.get(k), entry)) opts.ledger.put(k, entry);
+    if (conflicts(entry).length > 0) disputed.add(k);
+    else disputed.delete(k);
   };
 
   /**
@@ -134,40 +161,52 @@ export function createSession(opts: SessionOptions) {
     return bury(entry, entry.born);
   };
 
-  /** Writes down what was done here since last time. */
+  /** Writes down what was done here to one thing since last time; `found` is what its source has of it. */
+  const refreshOne = (source: Source, id: string, found: Item | string | null): void => {
+    const before = opts.ledger.get(key(source.kind, id));
+    if (typeof found === 'string') return keep(source.kind, id, bury(before, found));
+    if (!found) {
+      // What is neither here nor removed here is in the ledger alone: from the friend, or from before.
+      if (before) keep(source.kind, id, sound(source, id, before));
+      return;
+    }
+    // Here, though that very one is known as removed, or as there with nothing left of it, which the friend
+    // may know as removed: it was brought back by hand, and is a thing of its own.
+    const lost = before && before.born === found.born && (removed(before) || source.hollow?.(id, valuesOf(before)) === true);
+    const item = lost && !source.hollow?.(id, found.fields) ? (source.reborn?.(id) ?? found) : found;
+    keep(source.kind, id, sound(source, id, observe(before, item, opts.replica)));
+  };
+
+  /** The same for everything of the kind, as when the two meet. */
   const refresh = (source: Source): void => {
     const { items, removed: gone } = source.read();
-    for (const [id, found] of items) {
-      const before = opts.ledger.get(key(source.kind, id));
-      // Here, though that very one is known as removed, or as there with nothing left of it, which the friend
-      // may know as removed: it was brought back by hand, and is a thing of its own.
-      const lost = before && before.born === found.born && (removed(before) || source.hollow?.(id, valuesOf(before)) === true);
-      const item = lost && !source.hollow?.(id, found.fields) ? (source.reborn?.(id) ?? found) : found;
-      keep(source.kind, id, sound(source, id, observe(before, item, opts.replica)));
-    }
-    for (const [id, born] of gone) keep(source.kind, id, bury(opts.ledger.get(key(source.kind, id)), born));
-    // What is neither here nor removed here is in the ledger alone: from the friend, or from before.
-    for (const [id, entry] of entriesOf(source.kind)) if (!items.has(id) && !gone.has(id)) keep(source.kind, id, sound(source, id, entry));
+    for (const [id, found] of items) refreshOne(source, id, found);
+    for (const [id, born] of gone) refreshOne(source, id, born);
+    for (const [id] of entriesOf(source.kind)) if (!items.has(id) && !gone.has(id)) refreshOne(source, id, null);
   };
 
   const all = (): Conflict[] =>
     opts.sources.flatMap((source) =>
-      entriesOf(source.kind).flatMap(([id, entry]) =>
-        conflicts(entry).map((field) => ({
+      [...disputed].flatMap((k) => {
+        if (!k.startsWith(`${source.kind}/`)) return [];
+        const id = k.slice(source.kind.length + 1);
+        const entry = opts.ledger.get(k)!;
+        return conflicts(entry).map((field) => ({
           kind: source.kind,
           id,
           field,
           label: source.label(id, valuesOf(entry)),
           mine: entry.fields[field]!.value,
           theirs: entry.fields[field]!.other!.value,
-        })),
-      ),
+        }));
+      }),
     );
 
   /** Gives a source what the ledger now says, where that differs from what it has. */
-  const put = (source: Source, id: string, entry: Entry, items: Map<string, Item>, picked: boolean, together = false): void => {
+  const put = (source: Source, id: string, entry: Entry, picked: boolean, together = false): void => {
     const next = itemOf(entry);
-    const now = items.get(id) ?? null;
+    const found = source.readOne(id);
+    const now = typeof found === 'string' ? null : found;
     if (next === null ? now === null && !picked : now !== null && now.born === next.born && same(now.fields, next.fields)) return;
     taking = true;
     try {
@@ -177,26 +216,29 @@ export function createSession(opts: SessionOptions) {
     }
   };
 
-  const take = (source: Source, heard: Record<string, Entry | null>): void => {
+  const take = (source: Source, heard: Record<string, Entry | null>, more: boolean): void => {
     const live = opts.stands && (together || compared.has(source.kind));
     const stands = live ? (opts.stands!() ? 'mine' : 'theirs') : undefined;
-    compared.add(source.kind);
-    refresh(source);
-    const { items } = source.read();
+    if (!more) compared.add(source.kind);
     const answer: Array<[string, Entry]> = [];
     for (const [id, remote] of Object.entries(heard).slice(0, MAX_ENTRIES)) {
       if (!remote) continue;
+      refreshOne(source, id, source.readOne(id));
       const before = opts.ledger.get(key(source.kind, id));
       const next = sound(source, id, merge(before, remote, stands));
       keep(source.kind, id, next);
-      put(source, id, next, items, false, stands !== undefined);
+      put(source, id, next, false, stands !== undefined);
       const told = canonical(bare(remote));
       theirs.set(key(source.kind, id), told);
       // Only when something was learnt here that they may lack; else the two would answer for ever.
       const nextWire = canonical(wireEntry(source.kind, next));
-      if (nextWire !== told && (!before || nextWire !== canonical(wireEntry(source.kind, before)))) answer.push([id, next]);
+      if (nextWire === told) continue;
+      if (!before || nextWire !== canonical(wireEntry(source.kind, before))) answer.push([id, next]);
+      // Goes with what is next changed here.
+      else note(source.kind, id);
     }
     if (answer.length > 0) sendState(source.kind, answer);
+    if (more) return;
     opts.onTaken?.(source.kind);
     opts.onConflicts?.(all());
   };
@@ -237,27 +279,33 @@ export function createSession(opts: SessionOptions) {
       }
     } else {
       const source = sources.get(message.kind);
-      if (source) take(source, message.entries);
+      if (source) take(source, message.entries, message.more === true);
     }
   };
 
   /** Sends what changed here since the friend last heard of it. */
   const flush = (): void => {
     timer = undefined;
-    for (const kind of changedKinds) {
+    for (const [kind, ids] of [...changed]) {
+      changed.delete(kind);
       const source = sources.get(kind)!;
-      refresh(source);
-      const news = entriesOf(kind).filter(([id, e]) => theirs.get(key(kind, id)) !== canonical(wireEntry(kind, e)));
+      const news: Array<[string, Entry]> = [];
+      for (const id of ids) {
+        refreshOne(source, id, source.readOne(id));
+        const entry = opts.ledger.get(key(kind, id));
+        if (entry && theirs.get(key(kind, id)) !== canonical(wireEntry(kind, entry))) news.push([id, entry]);
+      }
       if (news.length > 0) sendState(kind, news);
     }
-    changedKinds.clear();
     opts.onConflicts?.(all());
   };
 
   const offs = opts.sources.map((source) =>
-    source.subscribe(() => {
-      if (taking || !open) return;
-      changedKinds.add(source.kind);
+    source.subscribe((id) => {
+      if (!open) return;
+      // What taking the friend's things in wrote is looked at with the next change made here.
+      note(source.kind, id);
+      if (taking) return;
       timer ??= setTimeout(flush, SEND_AFTER_MS);
     }),
   );
@@ -288,7 +336,7 @@ export function createSession(opts: SessionOptions) {
         if (!source || !before) continue;
         const next = pick(before, field, side, opts.replica);
         keep(kind, id, next);
-        put(source, id, next, source.read().items, true);
+        put(source, id, next, true);
         sent.set(kind, [...(sent.get(kind) ?? []).filter(([other]) => other !== id), [id, next]]);
       }
       for (const [kind, entries] of sent) sendState(kind, entries);

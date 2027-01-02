@@ -4,6 +4,7 @@
  */
 import { WORLD_MAX_GRAVITY } from '../../../world/types.ts';
 import { BODY_TYPES, SHAPE_KINDS, SHAPE_SIZES } from '../../../world/wire/entity.ts';
+import { MAX_LOOK_ENTITIES } from '../worldLook.ts';
 import { DEFAULT_EVENTS, MAX_EVENTS } from './limits.ts';
 import { ASSET_MIMES, CHANGES, LOOKS, TAKES_AWAY, choice, flag, id, list, number, object, point, text } from './schema.ts';
 import type { RoomTool } from './schema.ts';
@@ -33,10 +34,10 @@ export const WORLD_TOOLS: readonly RoomTool[] = [
   {
     name: 'world_get',
     title: 'Look at the room',
-    description: 'Every entity, the physics and its engines, where the players\' heads and hands are now, and the puppets. Call it before you build. local_peer_id is your player.',
+    description: `Entities (at most ${MAX_LOOK_ENTITIES}; more: left), physics and its engines, the players' heads and hands, puppets. local_peer_id is your player.`,
     annotations: LOOKS,
-    inputSchema: object({}),
-    run: { page: 'get', args: 'none' },
+    inputSchema: object({ tag: text(), near: list(number(), 'Nearest first'), skip: number() }),
+    run: { page: 'get' },
   },
   {
     name: 'world_build',
@@ -49,7 +50,7 @@ export const WORLD_TOOLS: readonly RoomTool[] = [
   {
     name: 'world_spawn',
     title: 'Add an entity',
-    description: 'Adds one entity world_build lacks. Metres, +Y up, floor y=0. Fields: help_read "things".',
+    description: 'Adds one entity world_build lacks. Fields: help_read "things".',
     annotations: CHANGES,
     inputSchema: object({ id: id('a-z, 0-9, - and _'), ...ENTITY }),
     run: { page: 'spawn', under: 'spec' },
@@ -57,7 +58,7 @@ export const WORLD_TOOLS: readonly RoomTool[] = [
   {
     name: 'world_update',
     title: 'Change an entity',
-    description: 'Changes one entity: moves, recolours or launches it. Returns it as it then is.',
+    description: 'Moves, recolours or launches one entity. Returns it as it then is.',
     annotations: CHANGES,
     inputSchema: object({ id: id(), patch: PATCH }, ['id', 'patch']),
     run: { page: 'update' },
@@ -65,7 +66,7 @@ export const WORLD_TOOLS: readonly RoomTool[] = [
   {
     name: 'world_remove',
     title: 'Remove entities',
-    description: 'Removes one entity, or with all: true everything in the room, the players\' things too: only when a player asks for that. There is no undo.',
+    description: 'Removes one entity, or with all: true everything in the room, the players\' things too: only when a player asks for that. No undo.',
     annotations: TAKES_AWAY,
     inputSchema: object({ id: id(), all: flag() }),
     run: { builtin: 'world_remove' },
@@ -90,7 +91,7 @@ export const WORLD_TOOLS: readonly RoomTool[] = [
   {
     name: 'world_play_sound',
     title: 'Play or stop a sound',
-    description: 'Plays the sound of an entity from its beginning, for both players, or stops it.',
+    description: 'Plays the sound of an entity from its start, for both players, or stops it.',
     annotations: CHANGES,
     inputSchema: object({ id: id(), stop: flag() }, ['id']),
     run: { page: 'play_sound' },
@@ -98,7 +99,7 @@ export const WORLD_TOOLS: readonly RoomTool[] = [
   {
     name: 'world_get_events',
     title: 'What happened',
-    description: 'What happened in the room since the last call, oldest first, and forgets it: contacts, enter and leave of sensors, grab, release, presses of EventButtons. source: "agent", "local" (your owner) or "friend". Agents share these. To react at once, load rules instead of polling.',
+    description: 'What happened in the room since the last call, oldest first, and forgets it: contacts, enter and leave of sensors, grab, release, presses of EventButtons. source: "agent", "local" (your owner) or "friend". Agents share these.',
     annotations: CHANGES,
     inputSchema: object({ max: { type: 'integer', minimum: 1, maximum: MAX_EVENTS, default: DEFAULT_EVENTS } }),
     run: { builtin: 'world_get_events' },

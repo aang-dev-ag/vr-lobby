@@ -128,7 +128,7 @@ interface Hold {
 export interface WorldInteractOptions {
   store: Pick<WorldStore, 'get' | 'entities' | 'emit' | 'localPeerId'>;
   runtime: Pick<WorldRuntime, 'grab' | 'moveHeld' | 'release' | 'isHeld'>;
-  view: Pick<WorldView, 'pick' | 'objectFor' | 'setHighlighted'>;
+  view: Pick<WorldView, 'pick' | 'grabbableNear' | 'objectFor' | 'setHighlighted'>;
   /** The player took this into a hand: whatever else held it on this side (a puppet) no longer does. */
   onGrab?: (id: string) => void;
 }
@@ -372,9 +372,8 @@ export class WorldInteract implements SceneInteractable {
     hand.pos.toArray(this.point);
     let best: WorldEntity | null = null;
     let bestDist = REACH_M;
-    for (const entity of this.store.entities()) {
-      if (!entity.grabbable || !entity.shape) continue;
-      const d = distanceToShape(this.point, entity.shape, entity.scale ?? 1, entity.pos, entity.rot);
+    for (const entity of this.view.grabbableNear(this.point, REACH_M)) {
+      const d = distanceToShape(this.point, entity.shape!, entity.scale ?? 1, entity.pos, entity.rot);
       if (d >= bestDist) continue;
       bestDist = d;
       best = entity;

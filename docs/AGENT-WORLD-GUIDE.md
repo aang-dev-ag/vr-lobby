@@ -330,6 +330,9 @@ So:
 }
 ```
 
+At most 500 entities come at once: in a bigger room `matching` says how many there are and `more` how many come after these.
+`skip` leaves out as many at the start, `tag` gives only those with that tag, and `near` begins with the nearest to a point.
+
 A hand is `null` while it is not tracked, as always outside VR; `remote` is `null` until the friend is there.
 
 `players.connection` says why: `state` is `together`, `joining` or `alone`; while joining, `joining_for_s` and `stuck_at` say how
@@ -347,7 +350,7 @@ Until 2027-01 some had other names: [TOOL-NAMES.md](TOOL-NAMES.md).
 | `world_spawn` | `spawn` | `{"shape":{"kind":"sphere","size":[0.08]}}` |
 | `world_update` | `update` | `{"id":"ball","patch":{"linvel":[0,3,0]}}` |
 | `world_remove` | `remove`, `clear` | `{"id":"ball"}`; `{"all":true}` removes **everything**, the friend's things too |
-| `world_get` | `get` | `{}` |
+| `world_get` | `get` | `{}`, or `{"tag":"g-chess","near":[0,1,1],"skip":500}` |
 | `room_list` | `room_list` | `{}`: the rooms the players have, and which they are in ([ROOMS.md](ROOMS.md)) |
 | `room_go` | `room_go` | `{"room":"Arcade"}`: takes both players there; a new name makes a new room |
 | `world_set_physics` | `set_physics` | `{"engine":"simple","gravity":[0,-9.81,0]}` |
@@ -1197,7 +1200,7 @@ change.
 | Code | Meaning | What to do |
 |---|---|---|
 | `invalid` | A field is missing, unknown or out of range, the engine is not there, a script does not start, or a file is not what it should be | Correct what the message names |
-| `limit` | A limit is reached: 256 entities, 16 KiB per message, 4 MiB per file, 64 files or 48 MiB, 16 rule sets, 3 pictures a second | The message says which |
+| `limit` | A limit is reached: 15 000 entities, 16 KiB per message, 4 MiB per file, 64 files or 48 MiB, 16 rule sets, 3 pictures a second | The message says which |
 | `exists` | The id is taken | Update that entity, or choose another id. Not for a script that starts over and spawns what it made before: it is given that thing |
 | `not_found` | No entity, asset, rule set or file of that name | `world_get`, `asset_list` or `rules_list`. A player may have removed the entity |
 | `no_page` | No lobby page is connected | Ask the player to turn the agent on, then try again |
@@ -1212,7 +1215,7 @@ instead of a code.
 
 ### Limits, and what is not possible
 
-The room holds 256 entities, together with the friend's. Positions are within 30 m of the origin; a dynamic body that
+The room holds 15 000 entities, together with the friend's. What stands still is cheap, above all plain opaque boxes, which are drawn together; keep to a few hundred what moves at the same time, and labels, models and see-through or textured things. Positions are within 30 m of the origin; a dynamic body that
 leaves that space or falls below −5 m is put back near the middle. The rest is in
 [protocol/world.md](../protocol/world.md#entity).
 

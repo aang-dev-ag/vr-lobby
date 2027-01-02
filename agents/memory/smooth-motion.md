@@ -23,7 +23,7 @@ the largest change of a thing's shown velocity from one frame to the next, for a
   hung 10 cm too low on the other page.
 - **`init()` of `rapier3d-compat` twice in one process makes two worlds share memory**, and bodies then move twice as fast. The page
   calls it once. A test that loads two copies of `rapierBackend.ts` (to try N against N-1) does not; use `simple` or `box3d` there.
-- `simpleBackend.ts` and `main.ts` are at or near their line limits.
+- `main.ts` is at or near its line limit. The simple engine is in several files (`physics/simple*.ts`) since 2027-01-02.
 - Unverified: real networks, a headset, and the saved game `rgolf` itself, which is not in the repository.
 - `DrivePath` goes on by a part's speed while a script's answer is late, but never by the way from where the part waited: that
   way can be long and lasts 10 ms, and parts were shown up to 4 m off for a moment after a reload (fixed 2027-01-01, seen in
