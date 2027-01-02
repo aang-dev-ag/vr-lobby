@@ -5,13 +5,14 @@ import { createStore } from '../store/store.ts';
 import { portalTarget } from '../world/rooms/roomIds.ts';
 import { createWorldStore } from '../world/worldStore.ts';
 import type { PluginContext, PluginEnvironment, PluginModule } from './api.ts';
-import { hashOf } from './code.ts';
+import { createFileStore, memoryShelf } from '../files/store.ts';
+import type { PickedFile } from './bundle.ts';
 import { createGuard } from './guard.ts';
 import { createPluginsHost, type HostParts } from './host.ts';
 import { pluginKind } from './kept.ts';
+import type { OfferState, PluginOffer, PluginSharing } from './sharing.ts';
 
-const TV = 'https://example.org/tv.js';
-const GOLF = 'https://example.org/golf.js';
+const file = (text: string, path = 'tv.js'): PickedFile[] => [{ path, blob: new Blob([text]) }];
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 0));
 };
@@ -20,9 +21,24 @@ const box = () => {
   return { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
 };
 
-/** A lobby with the files of `web` at their addresses; what a file's text runs to is in `modules`. */
-async function lobby(given: Partial<HostParts> = {}) {
-  const web = new Map<string, string>();
+/** The sharing of files as plugins see it, with the friend's side done by hand. */
+function fakeSharing() {
+  const offers = new Map<string, PluginOffer>();
+  const states = new Map<string, OfferState>();
+  let changed = (): void => undefined;
+  let receiver: Parameters<PluginSharing['receiver']>[1] | null = null;
+  const sharing: PluginSharing = {
+    offer: (offer) => (offers.set(offer.key, offer), states.set(offer.key, { state: 'offered' }), changed()),
+    withdraw: (_, key) => void offers.delete(key),
+    stateOf: (_, key) => states.get(key) ?? null,
+    subscribe: (fn) => ((changed = fn), () => undefined),
+    receiver: (_, given) => (receiver = given),
+  };
+  return { sharing, offers, say: (key: string, state: OfferState) => (states.set(key, state), changed()), friend: () => receiver! };
+}
+
+/** A lobby; what a script's text runs to is in `modules`. */
+async function lobby(given: Partial<HostParts> = {}, sharing?: PluginSharing) {
   const modules = new Map<string, unknown>();
   let room = 'lobby';
   const world = createWorldStore({ localPeerId: 0, engines: () => ['simple'], send: () => {} });
@@ -30,23 +46,16 @@ async function lobby(given: Partial<HostParts> = {}) {
   const surroundings = new THREE.Group();
   scene.add(surroundings);
   const said: string[] = [];
-  const store = createStore(memoryBackend());
-  const copies = new Map<string, string>();
   const parts = {
-    kept: await store.collection(pluginKind),
+    kept: await createStore(memoryBackend()).collection(pluginKind),
     keys: box(),
     guard: createGuard(box()),
-    copies: { get: async (hash: string) => copies.get(hash) ?? null, put: async (hash: string, text: string) => void copies.set(hash, text), only: async () => {} },
-    fetched: async (url: string) => {
-      const text = web.get(url);
-      if (text === undefined) throw new Error('the address does not answer');
-      return { text, hash: await hashOf(text) };
-    },
-    run: async (text: string) => ({ default: modules.get(text) }),
+    files: createFileStore(memoryShelf()),
+    run: async (_files: unknown, main: Blob) => ({ default: modules.get(await main.text()) }),
     ...given,
   } as Required<HostParts>;
   const page = {
-    session: { connected: false, localPeerId: 0, remotePeerId: 1, isHost: true, localName: 'A', friendName: 'B', send: () => {}, say: () => {} },
+    session: { connected: false, localPeerId: 0, remotePeerId: 1, isHost: true, localName: 'A', friendName: 'Bo', send: () => {}, say: () => {} },
     stage: { scene, surroundings, getListenerPose: () => ({ pos: new THREE.Vector3(0, 1.6, 0), forward: new THREE.Vector3(0, 0, -1) }) },
     rooms: () => ({ current: () => room, ops: { room_go: async ({ room: to }: { room: string }) => void (room = to.toLowerCase().replace(/ /g, '-')) } }) as never,
     world: () => world,
@@ -55,7 +64,8 @@ async function lobby(given: Partial<HostParts> = {}) {
     say: (text: string) => void said.push(text),
     changed: vi.fn(),
     screensChanged: vi.fn(),
-    asks: vi.fn(),
+    arrived: vi.fn(),
+    ...(sharing ? { sharing: Promise.resolve(sharing) } : {}),
   };
   const host = await createPluginsHost(page, parts);
   const cards = () => host.view().plugins;
@@ -64,7 +74,7 @@ async function lobby(given: Partial<HostParts> = {}) {
     await settle();
     host.frame(0.014, performance.now());
   };
-  return { host, parts, page, web, modules, world, scene, surroundings, said, cards, frame, enter: (id: string) => (room = id) };
+  return { host, parts, page, modules, world, scene, surroundings, said, cards, frame, enter: (id: string) => (room = id) };
 }
 
 const plugin = (id: string, more: Partial<PluginModule> = {}): PluginModule => ({ apiVersion: 1, id, name: id.toUpperCase(), activate() {}, ...more });
@@ -80,114 +90,110 @@ beforeEach(() => void vi.spyOn(console, 'error').mockImplementation(() => {}));
 afterEach(() => vi.restoreAllMocks());
 
 describe('the list', () => {
-  it('runs what is added, and the same file until somebody presses Update', async () => {
+  it('runs what is added, and a newer file of it in its place', async () => {
     const l = await lobby();
     const stopped = vi.fn();
-    l.web.set(TV, 'v1');
     l.modules.set('v1', plugin('tv', { name: 'One', deactivate: stopped }));
     l.modules.set('v2', plugin('tv', { name: 'Two' }));
-    expect(await l.host.add('example.org/tv.js')).toBe(true);
+    expect(await l.host.add(file('v1'))).toBe(true);
     await settle();
-    expect(l.cards()).toMatchObject([{ url: TV, name: 'One', state: 'on' }]);
-
-    l.web.set(TV, 'v2');
+    expect(l.cards()).toMatchObject([{ id: 'tv', name: 'One', state: 'on', share: null, files: 1 }]);
+    const [old] = l.parts.kept.get('tv')!.files;
+    await l.host.add([...file('v2'), { path: 'sky.png', blob: new Blob(['sky']) }]);
     await settle();
-    expect(l.cards()[0]!.name).toBe('One');
-    await l.host.update(TV);
-    await settle();
-    expect(l.cards()[0]!.name).toBe('Two');
+    expect(l.cards()).toMatchObject([{ id: 'tv', name: 'Two', state: 'on', files: 2 }]);
     expect(stopped).toHaveBeenCalledTimes(1);
-    await l.host.update(TV);
-    expect(l.host.view().note).toMatch(/newest/);
-  });
+    expect(await l.parts.files.has(old!.hash)).toBe(false);
+    await l.host.add([...file('v2'), { path: 'sky.png', blob: new Blob(['sky']) }]);
+    expect(l.host.view().note).toMatch(/already/);
 
-  it('asks before it runs what the friend added or updated', async () => {
-    const l = await lobby();
-    l.web.set(TV, 'v1');
-    l.modules.set('v1', plugin('tv', { name: 'One' }));
-    l.modules.set('v2', plugin('tv', { name: 'Two' }));
-    const run = vi.spyOn(l.modules, 'get');
-    l.parts.kept.put(TV, { born: 'x', hash: await hashOf('v1') });
+    const [now] = l.parts.kept.get('tv')!.files;
+    l.host.remove('tv');
     await settle();
-    expect(l.page.asks).toHaveBeenCalledTimes(1);
-    expect(l.cards()).toMatchObject([{ state: 'asking', asks: 'new', name: 'tv.js' }]);
-    expect(run).not.toHaveBeenCalled();
-    l.host.setOn(TV, true);
-    await settle();
-    expect(l.cards()).toMatchObject([{ state: 'on', asks: null, name: 'One' }]);
-
-    // An update waits too, and the file that was allowed goes on.
-    l.web.set(TV, 'v2');
-    l.parts.kept.put(TV, { born: 'x', hash: await hashOf('v2') });
-    await settle();
-    expect(l.page.asks).toHaveBeenCalledTimes(2);
-    expect(l.cards()).toMatchObject([{ state: 'on', asks: 'update', name: 'One' }]);
-    l.host.setOn(TV, true);
-    await settle();
-    expect(l.cards()).toMatchObject([{ state: 'on', asks: null, name: 'Two' }]);
-
-    l.parts.kept.put(TV, { born: 'x', hash: await hashOf('v2'), gone: true });
     expect(l.cards()).toEqual([]);
-  });
-
-  it('does not run, nor ask again about, what the player refused', async () => {
-    const l = await lobby();
-    l.web.set(TV, 'v1');
-    l.modules.set('v1', plugin('tv'));
-    l.parts.kept.put(TV, { born: 'x', hash: await hashOf('v1') });
-    l.host.setOn(TV, false);
-    l.parts.kept.put(TV, { born: 'x', hash: await hashOf('v2') });
-    await settle();
-    expect(l.page.asks).toHaveBeenCalledTimes(1);
-    expect(l.cards()).toMatchObject([{ state: 'off', asks: null }]);
-  });
-
-  it('leaves a removed one behind for the friend to hear of, but not one on this computer', async () => {
-    const l = await lobby();
-    const local = 'http://localhost:8080/tv.js';
-    for (const url of [TV, local]) l.web.set(url, url);
-    l.modules.set(TV, plugin('tv'));
-    l.modules.set(local, plugin('draft'));
-    await l.host.add(TV);
-    await l.host.add(local);
-    l.host.remove(TV);
-    l.host.remove(local);
-    expect(l.parts.kept.all()).toMatchObject([[TV, { gone: true }]]);
-    expect(await l.host.add(TV)).toBe(true);
-    await settle();
-    expect(l.cards()).toMatchObject([{ state: 'on' }]);
+    expect(await l.parts.files.has(now!.hash)).toBe(false);
   });
 
   it('says why one does not load, and the others run all the same', async () => {
     const l = await lobby();
-    l.web.set(TV, 'bad');
-    l.web.set(GOLF, 'good');
-    l.modules.set('bad', plugin('tv', { activate: () => Promise.reject(new Error('no television')) }));
+    let fail = true;
+    l.modules.set('bad', plugin('tv', { activate: () => (fail ? Promise.reject(new Error('no television')) : undefined) }));
     l.modules.set('good', plugin('golf'));
-    await l.host.add(TV);
-    await l.host.add(GOLF);
+    await l.host.add(file('bad'));
+    await l.host.add(file('good'));
     await settle();
     expect(l.cards()).toMatchObject([{ state: 'failed', problem: 'no television' }, { state: 'on' }]);
-    expect(await l.host.add('https://example.org/none.js')).toBe(false);
-    expect(l.host.view().note).toMatch(/does not answer/);
+    fail = false;
+    l.host.retry('tv');
+    await settle();
+    expect(l.cards()[0]).toMatchObject({ state: 'on', problem: '' });
+    expect(await l.host.add(file('none'))).toBe(false);
+    expect(l.host.view().note).toMatch(/no default export/);
   });
 
   it('leaves off what hung the page before, until it is switched on by hand', async () => {
     const storage = box();
-    createGuard(storage).begin(TV);
-    const kept = await createStore(memoryBackend()).collection(pluginKind);
-    kept.put(TV, { born: 'x', hash: await hashOf('v1') });
-    const l = await lobby({ guard: createGuard(storage), kept });
-    l.web.set(TV, 'v1');
+    const first = await lobby();
+    first.modules.set('v1', plugin('tv'));
+    await first.host.add(file('v1'));
+    createGuard(storage).begin('tv');
+    const l = await lobby({ guard: createGuard(storage), kept: first.parts.kept, files: first.parts.files });
     l.modules.set('v1', plugin('tv'));
     await settle();
     expect(l.cards()[0]!.state).toBe('hung');
-    l.host.setOn(TV, true);
+    l.host.setOn('tv', true);
     await settle();
     expect(l.cards()[0]!.state).toBe('on');
-    l.host.setOn(TV, false);
+    l.host.setOn('tv', false);
     expect(l.cards()[0]!.state).toBe('off');
-    expect(JSON.parse(l.parts.keys.getItem('vr-lobby.plugins.off')!)).toEqual([TV]);
+    expect(JSON.parse(l.parts.keys.getItem('vr-lobby.plugins.off')!)).toEqual(['tv']);
+  });
+});
+
+describe('sharing with the friend', () => {
+  it('offers what the player shares, and from then on each newer file of it', async () => {
+    const { sharing, offers, say } = fakeSharing();
+    const l = await lobby({}, sharing);
+    l.modules.set('v1', plugin('tv'));
+    l.modules.set('v2', plugin('tv'));
+    await l.host.add(file('v1'));
+    await settle();
+    expect(offers.size).toBe(0);
+    expect(l.cards()[0]).toMatchObject({ share: 'first', friend: '' });
+    l.host.share('tv');
+    expect(offers.get('tv')).toMatchObject({ kind: 'plugin', key: 'tv', name: 'TV', files: [{ path: 'tv.js', size: 2 }] });
+    expect(l.cards()[0]).toMatchObject({ share: 'again', friend: 'Bo is asked when you are together' });
+    say('tv', { state: 'downloading', received: 1, total: 2 });
+    expect(l.cards()[0]!.friend).toBe('Bo is getting it: 50%');
+    const before = offers.get('tv')!.files[0]!.hash;
+    await l.host.add(file('v2'));
+    expect(offers.get('tv')!.files[0]!.hash).not.toBe(before);
+    expect(l.host.view().note).toMatch(/Bo is asked/);
+    l.host.remove('tv');
+    expect(offers.size).toBe(0);
+  });
+
+  it('asks with what it means, and runs what arrives after a yes', async () => {
+    const { sharing, friend } = fakeSharing();
+    const l = await lobby({}, sharing);
+    await settle();
+    l.modules.set('v1', plugin('tv'));
+    const hash = await l.parts.files.put(new Blob(['v1']));
+    const offer: PluginOffer = { kind: 'plugin', key: 'tv', name: 'TV', about: 'A room', files: [{ path: 'tv.js', hash, size: 2 }] };
+    expect(friend().question(offer)).toMatch(/^Bo shares the plugin "TV".*bridge.*run it\?$/);
+    await friend().received(offer);
+    await settle();
+    expect(l.page.arrived).toHaveBeenCalledTimes(1);
+    expect(l.cards()).toMatchObject([{ id: 'tv', about: 'A room', state: 'on', from: 'Bo' }]);
+    expect(friend().question(offer)).toMatch(/takes the place/);
+
+    await friend().received({ ...offer, key: 'Not An Id' });
+    await friend().received({ ...offer, key: 'other', files: [{ path: '../tv.js', hash, size: 2 }] });
+    expect(l.cards()).toHaveLength(1);
+    // One that gives itself another name than it came with does not run.
+    await friend().received({ ...offer, key: 'golf' });
+    await settle();
+    expect(l.cards()[1]).toMatchObject({ state: 'failed', problem: expect.stringContaining('"tv"') });
   });
 });
 
@@ -196,7 +202,6 @@ describe('the rooms', () => {
     const l = await lobby();
     const unmount = vi.fn();
     const freed = vi.fn();
-    l.web.set(TV, 'v1');
     l.modules.set(
       'v1',
       withRoom('tv', 'TV Room', {
@@ -209,7 +214,7 @@ describe('the rooms', () => {
         interactable: { aim: () => 2, press: () => true },
       }),
     );
-    await l.host.add(TV);
+    await l.host.add(file('v1'));
     await settle();
     await l.frame();
     expect(l.surroundings.visible).toBe(true);
@@ -236,9 +241,8 @@ describe('the rooms', () => {
     const update = vi.fn(() => {
       throw new Error('frame');
     });
-    l.web.set(TV, 'v1');
     l.modules.set('v1', withRoom('tv', 'TV Room', { mount: () => (fail ? Promise.reject(new Error('no sofa')) : Promise.resolve()), update }));
-    await l.host.add(TV);
+    await l.host.add(file('v1'));
     await settle();
     l.enter('tv-room');
     await l.frame();
@@ -254,9 +258,9 @@ describe('the rooms', () => {
     expect(l.surroundings.visible).toBe(false);
     expect(update).toHaveBeenCalledTimes(1);
 
-    l.host.setOn(TV, false);
+    l.host.setOn('tv', false);
     expect(l.surroundings.visible).toBe(true);
-    l.host.setOn(TV, true);
+    l.host.setOn('tv', true);
     await settle();
     await l.frame();
     expect(l.surroundings.visible).toBe(false);
@@ -265,9 +269,8 @@ describe('the rooms', () => {
   it('get a portal, one of each in a room', async () => {
     const l = await lobby();
     let ctx: PluginContext | null = null;
-    l.web.set(TV, 'v1');
     l.modules.set('v1', withRoom('tv', 'TV Room', { mount() {} }, (given) => (ctx = given)));
-    await l.host.add(TV);
+    await l.host.add(file('v1'));
     await settle();
     expect(ctx!.rooms.spawnPortal('tv-room').ok).toBe(true);
     const portals = (): number => [...l.world.entities()].filter((e) => portalTarget(e) === 'tv-room').length;
@@ -279,7 +282,7 @@ describe('the rooms', () => {
     expect(() => ctx!.rooms.spawnPortal('golf')).toThrow();
     await l.host.go('tv-room');
     expect(ctx!.rooms.current()).toBe('tv-room');
-    l.host.remove(TV);
+    l.host.remove('tv');
     expect(() => ctx!.rooms.register({ name: 'Late', environment: { mount() {} } })).toThrow(/not loaded/);
   });
 });

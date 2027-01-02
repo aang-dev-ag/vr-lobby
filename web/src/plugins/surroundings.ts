@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import type { SceneInteractable } from '../scene/types.ts';
 import type { PluginEnvironmentContext, PluginInteractable, PointerSource } from './api.ts';
+import type { OpenFiles } from './code.ts';
 import type { PluginRoom } from './model.ts';
 
 export interface SurroundingsPage {
@@ -52,8 +53,8 @@ export function createSurroundings(page: SurroundingsPage) {
   /** Milliseconds `update` takes of a frame, evened out. */
   let cost = 0;
 
-  const contextFor = (room: PluginRoom, root: THREE.Group, url: string): PluginEnvironmentContext => {
-    const asset = (path: string): string => new URL(path, url).href;
+  const contextFor = (room: PluginRoom, root: THREE.Group, files: OpenFiles): PluginEnvironmentContext => {
+    const { asset } = files;
     return {
       THREE,
       root,
@@ -70,7 +71,10 @@ export function createSurroundings(page: SurroundingsPage) {
       },
       async loadGLB(path) {
         const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
-        return (await new GLTFLoader().loadAsync(asset(path))).scene;
+        // A .gltf names its buffers and pictures by where they lie beside it.
+        const manager = new THREE.LoadingManager();
+        manager.setURLModifier(files.resolve);
+        return (await new GLTFLoader(manager).setResourcePath(files.beside(path)).loadAsync(asset(path))).scene;
       },
     };
   };
@@ -144,8 +148,8 @@ export function createSurroundings(page: SurroundingsPage) {
     get costMs(): number {
       return cost;
     },
-    /** Resolves when they stand, or when it is settled that they do not. `url`: of the plugin's file. */
-    async enter(room: PluginRoom, url: string): Promise<void> {
+    /** Resolves when they stand, or when it is settled that they do not. */
+    async enter(room: PluginRoom, files: OpenFiles): Promise<void> {
       clear();
       const root = new THREE.Group();
       root.name = `plugin-room:${room.id}`;
@@ -156,7 +160,7 @@ export function createSurroundings(page: SurroundingsPage) {
       now = standing;
       page.scene.add(root);
       try {
-        await room.spec.environment.mount(contextFor(room, root, url));
+        await room.spec.environment.mount(contextFor(room, root, files));
       } catch (err) {
         if (now !== standing) return;
         clear();

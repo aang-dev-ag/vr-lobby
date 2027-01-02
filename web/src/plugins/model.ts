@@ -1,53 +1,13 @@
-/** Addresses, and what a plugin's file and its rooms have to be. Pure: nothing is fetched or run here. */
+/** What a plugin's script and its rooms have to be. Pure: nothing is run here. */
 import { isObject } from '../shared/json.ts';
 import { LOBBY, cleanRoomName, roomIdOf } from '../world/rooms/roomIds.ts';
 import { PLUGIN_API_VERSION, type PluginModule, type PluginRoomSpec } from './api.ts';
 
 export const MAX_PLUGINS = 24;
 export const MAX_PLUGIN_ROOMS = 64;
-export const MAX_ADDRESS_CHARS = 2000;
 const MAX_NAME_CHARS = 60;
-const PLUGIN_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+export const PLUGIN_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 export const DEFAULT_PORTAL_AT: readonly [number, number, number] = [2.6, 0, 0.8];
-
-/** An address on the computer this page runs on, which means another computer on the friend's. */
-export function isLocalAddress(url: string): boolean {
-  const { hostname } = new URL(url);
-  return hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(hostname);
-}
-
-/** GitHub's page about a file is not the file, and is what a player copies. */
-function fileOnGitHub(url: URL): URL {
-  const [, owner, repo, kind, ...rest] = url.pathname.split('/');
-  if (url.hostname !== 'github.com' || (kind !== 'blob' && kind !== 'raw') || rest.length < 2) return url;
-  return new URL(`https://raw.githubusercontent.com/${owner}/${repo}/${rest.join('/')}`);
-}
-
-/** The one way an address is written down. Throws with words for the player. */
-export function readAddress(typed: string): string {
-  const text = typed.trim();
-  if (text === '') throw new Error('Type or paste the address of a plugin first.');
-  let url: URL;
-  try {
-    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`);
-  } catch {
-    throw new Error('That is not a web address.');
-  }
-  url = fileOnGitHub(url);
-  url.hash = '';
-  if (url.username || url.password) throw new Error('An address with a name or password in it would be shown to your friend.');
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLocalAddress(url.href))) {
-    throw new Error('The address has to start with https:// (http:// only for this computer).');
-  }
-  if (url.href.length > MAX_ADDRESS_CHARS) throw new Error('That address is too long.');
-  return url.href;
-}
-
-/** What a plugin is called until it has said so itself. */
-export function fileNameOf(url: string): string {
-  const { pathname, hostname } = new URL(url);
-  return pathname.split('/').filter((part) => part !== '').at(-1) ?? hostname;
-}
 
 const line = (value: unknown, max: number): string => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 

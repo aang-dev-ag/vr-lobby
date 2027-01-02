@@ -4,7 +4,7 @@
  */
 import { browserKeys } from './kept.ts';
 
-export const SHARED_KINDS = ['room', 'placement', 'persona', 'plugin'] as const;
+export const SHARED_KINDS = ['room', 'placement', 'persona'] as const;
 export type SharedKind = (typeof SHARED_KINDS)[number];
 
 const key = (kind: SharedKind): string => `vr-lobby.share.${kind}`;

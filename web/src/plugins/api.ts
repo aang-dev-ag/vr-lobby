@@ -6,7 +6,7 @@ import type * as THREE from 'three';
 
 export const PLUGIN_API_VERSION = 1;
 
-/** The default export of a plugin's file. */
+/** The default export of a plugin's script. */
 export interface PluginModule {
   apiVersion: 1;
   /** `^[a-z0-9][a-z0-9_-]{0,39}$`, unique among the plugins of a lobby. */
@@ -21,8 +21,13 @@ export interface PluginModule {
 
 export interface PluginContext {
   readonly plugin: { readonly id: string; readonly name: string };
-  /** The address of the plugin's file: what lies beside it is found from there. */
+  /**
+   * Of the plugin's script. What lies beside it is found with `asset`, or from the script itself with
+   * `new URL('./x', ctx.url).href`; nothing else can read this address.
+   */
   readonly url: string;
+  /** The address of a file by its path from the script, for `fetch`, `src` and the like. Throws where there is none. */
+  asset(path: string): string;
   /** The page's own three.js: a plugin brings none. */
   readonly THREE: typeof THREE;
   readonly rooms: PluginRooms;
@@ -98,7 +103,7 @@ export interface PluginEnvironmentContext {
   readonly room: { readonly id: string; readonly name: string };
   /** This player's head: copies, to keep. */
   head(): { position: THREE.Vector3; forward: THREE.Vector3 };
-  /** The address of a file beside the plugin's. */
+  /** As `ctx.asset`. */
   asset(path: string): string;
   loadTexture(path: string): Promise<THREE.Texture>;
   loadGLB(path: string): Promise<THREE.Group>;
