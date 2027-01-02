@@ -1,10 +1,12 @@
 /**
- * Persistent per-instance scheduled wake-ups, kept in IndexedDB (the `wakes` store). An instance arms
- * one-shot or repeating reminders with `wake_schedule`; an injected clock drives the single next
+ * Persistent per-instance scheduled wake-ups and event hooks, kept in IndexedDB (the `wakes` store). An instance arms
+ * one-shot or repeating reminders or `page_refresh` hooks with `wake_schedule`; an injected clock drives the single next
  * wakeup timer and coalesces missed repeating ticks into at most one overdue wake on resume/reload.
  */
 import { WORLD_ID_PATTERN, WorldError } from '../../../world/types.ts';
-import type { MinimalStorage, StoredWake } from '../../../minimalBridge/contracts.ts';
+import type { MinimalStorage, StoredWake, WakeEvent } from '../../../minimalBridge/contracts.ts';
+
+export const WAKE_EVENTS: readonly WakeEvent[] = ['page_refresh'];
 
 export const MAX_WAKES_PER_INSTANCE = 8;
 export const MAX_TOTAL_WAKES = 32;
@@ -34,14 +36,32 @@ export interface FiredWake {
   overdueMs?: number;
 }
 
-export interface ScheduleWakeInput {
-  convo: string;
-  name: string;
-  after_s: number;
-  every_s?: number;
-  reason?: string;
-  text: string;
+export interface WakeBoot {
+  id: string;
+  build?: string;
 }
+
+export type ScheduleWakeInput =
+  | {
+      convo: string;
+      name: string;
+      after_s: number;
+      every_s?: number;
+      on?: undefined;
+      repeat?: undefined;
+      reason?: string;
+      text: string;
+    }
+  | {
+      convo: string;
+      name: string;
+      on: WakeEvent;
+      repeat?: boolean;
+      after_s?: undefined;
+      every_s?: undefined;
+      reason?: string;
+      text: string;
+    };
 
 export interface WakeStore {
   now(): number;
@@ -50,6 +70,8 @@ export interface WakeStore {
   schedule(input: ScheduleWakeInput): StoredWake;
   cancel(convo: string, name: string): boolean;
   cancelAll(convo: string): number;
+  /** Fires and consumes/re-stamps event hooks for `convo` registered before the current boot. */
+  fireEvent(event: WakeEvent, convo: string): StoredWake[];
   /** Moves armed wakes from `from` to `to`, re-keying them under `to`. */
   carry(from: string, to: string): number;
   /** Drops every armed wake belonging to a closed or replaced conversation. */
@@ -63,25 +85,44 @@ export interface WakeStore {
 
 export interface WakeStoreOptions {
   storage: MinimalStorage;
+  boot?: WakeBoot;
   clock?: WakeClock;
   now?: () => number;
   onFire?: (fired: FiredWake) => void;
   onError?: (error: unknown) => void;
 }
 
-const byDueThenName = (a: StoredWake, b: StoredWake): number => a.due_ms - b.due_ms || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+const randomBootId = (): string => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
+const byDueThenName = (a: StoredWake, b: StoredWake): number => {
+  const aDue = a.due_ms ?? Number.POSITIVE_INFINITY;
+  const bDue = b.due_ms ?? Number.POSITIVE_INFINITY;
+  if (aDue !== bDue) return aDue - bDue;
+  return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+};
 
 const wakeId = (convo: string, name: string): string => `${convo}:${name}`;
+
+const isWakeEvent = (value: unknown): value is WakeEvent => typeof value === 'string' && WAKE_EVENTS.includes(value as WakeEvent);
+
+function isValidEventWake(raw: StoredWake): boolean {
+  if (!isWakeEvent(raw.on) || raw.due_ms !== undefined || raw.every_s !== undefined) return false;
+  if (raw.repeat !== undefined && typeof raw.repeat !== 'boolean') return false;
+  if (raw.boot !== undefined && typeof raw.boot !== 'string') return false;
+  if (raw.build !== undefined && typeof raw.build !== 'string') return false;
+  return true;
+}
+
+function isValidTimedWake(raw: StoredWake): boolean {
+  if (raw.repeat !== undefined || typeof raw.due_ms !== 'number' || !Number.isFinite(raw.due_ms)) return false;
+  return raw.every_s === undefined || (typeof raw.every_s === 'number' && Number.isFinite(raw.every_s) && raw.every_s >= MIN_WAKE_EVERY_S && raw.every_s <= MAX_WAKE_EVERY_S);
+}
 
 function isValidStoredWake(raw: StoredWake): boolean {
   if (!raw || typeof raw.id !== 'string' || typeof raw.convo !== 'string' || !raw.convo) return false;
   if (typeof raw.name !== 'string' || !WORLD_ID_PATTERN.test(raw.name)) return false;
   if (typeof raw.text !== 'string' || !raw.text.trim()) return false;
-  if (typeof raw.due_ms !== 'number' || !Number.isFinite(raw.due_ms)) return false;
-  if (raw.every_s !== undefined && (typeof raw.every_s !== 'number' || !Number.isFinite(raw.every_s) || raw.every_s < MIN_WAKE_EVERY_S || raw.every_s > MAX_WAKE_EVERY_S)) {
-    return false;
-  }
-  return true;
+  return raw.on !== undefined ? isValidEventWake(raw) : isValidTimedWake(raw);
 }
 
 function checkName(name: string): string {
@@ -100,29 +141,67 @@ function checkReason(raw: string | undefined, fallback: string): string {
   return trimmed;
 }
 
-function checkSchedule(input: ScheduleWakeInput): { name: string; reason: string; text: string; every_s?: number } {
-  if (!input.convo) throw new WorldError('invalid', 'a wake requires a conversation key');
-  const name = checkName(input.name);
-  if (!Number.isFinite(input.after_s) || input.after_s < MIN_WAKE_AFTER_S || input.after_s > MAX_WAKE_AFTER_S) {
+type CheckedSchedule = {
+  name: string;
+  reason: string;
+  text: string;
+  after_s?: number;
+  every_s?: number;
+  on?: WakeEvent;
+  repeat?: boolean;
+};
+
+function checkEventSchedule(input: { on: unknown; every_s?: unknown; repeat?: unknown }): { on: WakeEvent; repeat?: boolean } {
+  if (!isWakeEvent(input.on)) {
+    throw new WorldError('invalid', `on must be one of: ${WAKE_EVENTS.join(', ')}`);
+  }
+  if (input.every_s !== undefined) {
+    throw new WorldError('invalid', 'every_s only applies with after_s; use repeat with on');
+  }
+  if (input.repeat !== undefined && typeof input.repeat !== 'boolean') {
+    throw new WorldError('invalid', 'repeat must be a boolean');
+  }
+  return { on: input.on, ...(input.repeat ? { repeat: true } : {}) };
+}
+
+function checkTimedSchedule(input: { after_s: unknown; every_s?: unknown; repeat?: unknown }): { after_s: number; every_s?: number } {
+  if (input.repeat !== undefined) {
+    throw new WorldError('invalid', 'repeat only applies with on; use every_s with after_s');
+  }
+  if (typeof input.after_s !== 'number' || !Number.isFinite(input.after_s) || input.after_s < MIN_WAKE_AFTER_S || input.after_s > MAX_WAKE_AFTER_S) {
     throw new WorldError('invalid', `after_s must be between ${MIN_WAKE_AFTER_S} and ${MAX_WAKE_AFTER_S}`);
   }
   if (
     input.every_s !== undefined &&
-    (!Number.isFinite(input.every_s) || input.every_s < MIN_WAKE_EVERY_S || input.every_s > MAX_WAKE_EVERY_S)
+    (typeof input.every_s !== 'number' || !Number.isFinite(input.every_s) || input.every_s < MIN_WAKE_EVERY_S || input.every_s > MAX_WAKE_EVERY_S)
   ) {
     throw new WorldError('invalid', `every_s must be between ${MIN_WAKE_EVERY_S} and ${MAX_WAKE_EVERY_S}`);
   }
+  return { after_s: input.after_s, ...(input.every_s !== undefined ? { every_s: input.every_s } : {}) };
+}
+
+function checkSchedule(input: ScheduleWakeInput): CheckedSchedule {
+  if (!input.convo) throw new WorldError('invalid', 'a wake requires a conversation key');
+  const name = checkName(input.name);
   const text = input.text.trim();
   if (!text) throw new WorldError('invalid', 'a wake needs non-empty text');
   if (text.length > MAX_WAKE_TEXT_CHARS) {
     throw new WorldError('limit', `wake text is at most ${MAX_WAKE_TEXT_CHARS} characters`);
   }
   const reason = checkReason(input.reason, name);
-  return { name, reason, text, ...(input.every_s !== undefined ? { every_s: input.every_s } : {}) };
+  const hasAfter = input.after_s !== undefined;
+  const hasOn = input.on !== undefined;
+  if (hasAfter === hasOn) {
+    throw new WorldError('invalid', 'give either after_s or on, not both');
+  }
+  return hasOn
+    ? { name, reason, text, ...checkEventSchedule(input) }
+    : { name, reason, text, ...checkTimedSchedule(input) };
 }
 
 export async function openWakeStore(options: WakeStoreOptions): Promise<WakeStore> {
   const { storage, onError } = options;
+  const currentBoot: WakeBoot = options.boot ?? { id: randomBootId() };
   const clock: WakeClock = options.clock ?? (options.now ? { ...systemWakeClock, now: options.now } : systemWakeClock);
   const byId = new Map<string, StoredWake>();
   for (const stored of await storage.list('wakes')) {
@@ -181,7 +260,8 @@ export async function openWakeStore(options: WakeStoreOptions): Promise<WakeStor
     clearTimer();
     if (!running || byId.size === 0) return;
     let earliest = Infinity;
-    for (const wake of byId.values()) if (wake.due_ms < earliest) earliest = wake.due_ms;
+    for (const wake of byId.values()) if (wake.due_ms !== undefined && wake.due_ms < earliest) earliest = wake.due_ms;
+    if (!Number.isFinite(earliest)) return;
     const delay = Math.min(Math.max(0, earliest - clock.now()), MAX_TIMEOUT_MS);
     timer = clock.setTimeout(tick, delay);
   }
@@ -204,7 +284,7 @@ export async function openWakeStore(options: WakeStoreOptions): Promise<WakeStor
     if (!running) return;
     const nowMs = clock.now();
     const due = [...byId.values()]
-      .filter((wake) => wake.due_ms <= nowMs)
+      .filter((wake): wake is StoredWake & { due_ms: number } => wake.due_ms !== undefined && wake.due_ms <= nowMs)
       .sort((a, b) => a.due_ms - b.due_ms || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
     const fired: FiredWake[] = [];
@@ -256,16 +336,30 @@ export async function openWakeStore(options: WakeStoreOptions): Promise<WakeStor
         }
       }
       const created_ms = clock.now();
-      const wake: StoredWake = {
-        id,
-        convo: input.convo,
-        name: checked.name,
-        reason: checked.reason,
-        text: checked.text,
-        due_ms: Math.round(created_ms + input.after_s * 1000),
-        created_ms,
-        ...(checked.every_s !== undefined ? { every_s: checked.every_s } : {}),
-      };
+      const wake: StoredWake =
+        checked.on !== undefined
+          ? {
+              id,
+              convo: input.convo,
+              name: checked.name,
+              reason: checked.reason,
+              text: checked.text,
+              on: checked.on,
+              ...(checked.repeat ? { repeat: true } : {}),
+              boot: currentBoot.id,
+              ...(currentBoot.build !== undefined ? { build: currentBoot.build } : {}),
+              created_ms,
+            }
+          : {
+              id,
+              convo: input.convo,
+              name: checked.name,
+              reason: checked.reason,
+              text: checked.text,
+              due_ms: Math.round(created_ms + checked.after_s! * 1000),
+              created_ms,
+              ...(checked.every_s !== undefined ? { every_s: checked.every_s } : {}),
+            };
       byId.set(id, wake);
       queuePut(wake);
       notify();
@@ -283,6 +377,31 @@ export async function openWakeStore(options: WakeStoreOptions): Promise<WakeStor
     },
 
     cancelAll: removeConvo,
+
+    fireEvent(event, convo) {
+      const matched = [...byId.values()]
+        .filter((wake) => wake.convo === convo && wake.on === event && wake.boot !== currentBoot.id)
+        .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+      if (matched.length === 0) return [];
+      const fired = matched.map((wake) => structuredClone(wake));
+      for (const wake of matched) {
+        if (wake.repeat === true) {
+          const { build: _oldBuild, ...rest } = wake;
+          const next: StoredWake = {
+            ...rest,
+            boot: currentBoot.id,
+            ...(currentBoot.build !== undefined ? { build: currentBoot.build } : {}),
+          };
+          byId.set(next.id, next);
+          queuePut(next);
+        } else {
+          byId.delete(wake.id);
+          queueDelete(wake.id);
+        }
+      }
+      notify();
+      return fired;
+    },
 
     carry(from, to) {
       if (from === to) return 0;

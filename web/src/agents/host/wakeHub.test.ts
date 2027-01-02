@@ -17,14 +17,16 @@ describe('createProactiveWakeHub', () => {
     expect(hub.fire('c1', { source: 'schedule', name: 'check', text: '  check in  ', overdueMs: 2500 })).toBe(true);
     expect(hub.fire('c1', { source: 'timer', name: 'tea', text: 'tea is ready' })).toBe(true);
     expect(hub.fire('c1', { source: 'external', name: 'hook', text: 'ping' })).toBe(true);
+    expect(hub.fire('c1', { source: 'hook', event: 'page_refresh', name: 'after-reload', text: 'recheck', detail: 'The page reloaded (build b1).' })).toBe(true);
 
     expect(delivered).toEqual([
       { convo: 'c1', source: 'schedule', name: 'check', text: 'check in', overdueMs: 2500 },
       { convo: 'c1', source: 'timer', name: 'tea', text: 'tea is ready' },
       { convo: 'c1', source: 'external', name: 'hook', text: 'ping' },
+      { convo: 'c1', source: 'hook', event: 'page_refresh', name: 'after-reload', text: 'recheck', detail: 'The page reloaded (build b1).' },
     ]);
     expect(delivered[1]).not.toHaveProperty('overdueMs');
-    expect(hub.stats()).toEqual({ delivered: 3, dropped: 0, lastDropped: null });
+    expect(hub.stats()).toEqual({ delivered: 4, dropped: 0, lastDropped: null });
     expect(hub.droppedLog()).toEqual([]);
   });
 
