@@ -15,7 +15,9 @@ Design: [docs/SCREEN-AUDIO-ARCHITECTURE.md](../../docs/SCREEN-AUDIO-ARCHITECTURE
   Chrome and that the lobby is then truly absent. If a player reports an echo with "Both PCs are heard at once"
   showing, look there first. Linux Chromium has no such capture, so `web/scripts/check-screen-sound.mjs` uses a
   stand-in graph.
-- The picker cannot open inside VR: the capture is started on the page before entering, and a reload ends it.
+- The picker never shows inside VR: the capture is started on the page before entering, and a reload ends it. From a
+  screen's gizmo (`soundSwitch.ts`) it is asked for in VR too; Chrome then opens it on the PC's own screen (from
+  Chromium's source, 2027-01-02, not tried in a headset).
 - The owner's wish that is still open: hearing their **own** PC from the screen in the room. That needs the PC
   not to play its sound itself, which was tried (`mute_host_audio`) and removed on 2026-12-31 after it left a
   player with no sound.

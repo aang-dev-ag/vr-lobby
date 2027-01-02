@@ -193,6 +193,13 @@ down.
   browser's picker opens; the player picks a screen and ticks "Also share system audio". The picture of that
   capture is small, slow and never shown. Or with a window: "Share Steam Window" asks for the sound too while
   there is no such capture yet. The picker cannot be shown in VR, so it is started before.
+- **From the screen itself** (since 2027-01-02): the gizmo of each of the player's own screens has **Share sound**
+  under who sees it ([`soundSwitch.ts`](../web/src/screen/soundSwitch.ts)). It is the switch of Settings > Sound,
+  and **Pick a window or tab…** under it opens the picker for the sound alone: what is picked takes the place of
+  what was. A tab gives only its own sound; a window or a screen gives what the whole PC plays. In VR the switch
+  turns the bridge's sound on where there is one. The picker then opens on the PC's own screen, so it is chosen
+  from there, or with the pointer on that screen where the room shows it with mouse control. That Chrome lets it
+  open from a press in VR is read from its source (an XR `select` counts as a user's press), not tried in a headset.
 - **It is the PC's sound**, in place of what the bridge sends of that PC, and goes with the first screen of the
   PC that the friend sees (a window before a panel of the wrist menu; not another computer's screen, which has
   its own). The sharer goes on hearing their PC from the PC itself; the page never plays it again.

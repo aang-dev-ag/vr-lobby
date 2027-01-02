@@ -7,6 +7,7 @@ import { facing, type Placement } from '../screen/layout.ts';
 import { openSpot } from '../scene/openSpot.ts';
 import { panelScreenId, panelWidth, type PanelSource } from '../screen/pinnedPanels.ts';
 import { createSharing, type SharingDeps } from '../screen/sharing.ts';
+import { soundSwitch } from '../screen/soundSwitch.ts';
 import { serviceCatalog } from '../services/catalog.ts';
 import { services } from '../services/store.ts';
 import type { ThingOption } from '../ui/thingOption.ts';
@@ -74,7 +75,8 @@ export function makeSettings(page: SettingsPage) {
   };
 
   // Put onto the page itself: some of what it gives is looked up anew each time, which a copy would not do.
-  const registry = createPageSettings(Object.assign(page, { sharing: createSharing(page.shares) }), () => edit(null), page.changed);
+  const sharing = createSharing(page.shares);
+  const registry = createPageSettings(Object.assign(page, { sharing }), () => edit(null), page.changed);
   const door = createConfigDoor({
     stage: page.stage,
     registry,
@@ -120,8 +122,11 @@ export function makeSettings(page: SettingsPage) {
         },
       };
     },
-    /** What the gizmo of the whole menu offers, once it is pulled off the wrist. */
-    panelOptions: (id: string): readonly ThingOption[] => (id === panelScreenId('menu') ? menuOptions({ edit: (profile) => edit({ edit: profile }), changed }) : []),
+    /** What the gizmo of a screen offers: this PC's sound, or for the whole menu, pulled off the wrist, how it is arranged. */
+    screenOptions(id: string): readonly ThingOption[] {
+      if (id === panelScreenId('menu')) return menuOptions({ edit: (profile) => edit({ edit: profile }), changed });
+      return id.startsWith(panelScreenId('')) ? [] : soundSwitch(sharing.sound);
+    },
     /** The field of the editor that is typed into. */
     editorTyping: () => editor?.typing() ?? null,
     blur(): void {

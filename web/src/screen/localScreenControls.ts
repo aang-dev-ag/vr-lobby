@@ -62,8 +62,8 @@ export interface LocalScreenControlsOptions {
   soundChanged?: () => void;
   /** The bridge, as far as screens go. */
   bridge: Omit<ForwardedScreensOptions, 'onChoose' | 'onMouseChange'>;
-  /** What a panel of the wrist menu has in its gizmo's menu besides what every screen has. */
-  panelOptions?: (id: string) => readonly ThingOption[];
+  /** What the settings add to the gizmo's menu of a screen, right under who sees it: this PC's sound, or the wrist menu's own. */
+  settingsOptions?: (id: string) => readonly ThingOption[];
   /** What else the friend is to see: elements of the room their player shares (ui/share.ts), and the screens of a plugin (plugins/screens.ts). */
   elements: () => readonly SharedScreen[];
   /** Why clicks need the helper to be set up first; false when it has not been. */
@@ -89,6 +89,10 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
   let lastPlacementTxMs = 0;
   let resume = [...opts.resume];
   let picking = false;
+  /** The browser's picker is open for this PC's sound alone. */
+  let pickingSound = false;
+  /** Why the last pick brought no sound; empty once one did. */
+  let soundProblem = '';
   /** Screens' sound (audio/screenSounds.ts), loaded when there is first some. */
   let sounds: ScreenSounds | null = null;
   let soundsLoading = false;
@@ -270,10 +274,12 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
   }
 
   /** What the player is told of a sound the browser has just begun to capture. */
-  const soundNote = (sound: CapturedSound): string =>
-    sound.clean
+  const soundNote = (sound: CapturedSound): string => {
+    if (sound.tab) return 'Your friend hears that tab, and nothing else of this PC.';
+    return sound.clean
       ? 'Your friend hears what this PC plays, without the lobby in it.'
       : 'Your friend hears what this PC plays. This browser cannot leave the lobby out of it, so one PC is heard at a time.';
+  };
 
   /** Puts our screens in the room, shares them, and brings the page's controls in line. */
   function render(): void {
@@ -341,7 +347,7 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
       press: () => settled(id, opts.scene.screens.tilt(id, up)),
     });
     const sound = sounds?.hears('local', id) ? soundLevels.options(`screen:${id}`) : [];
-    return [...(opts.panelOptions?.(id) ?? []), ...sound, tilt(true), tilt(false), { kind: 'button', id: 'close', label: 'Close', style: 'danger', press: () => control(id, 'close') }];
+    return [...(opts.settingsOptions?.(id) ?? []), ...sound, tilt(true), tilt(false), { kind: 'button', id: 'close', label: 'Close', style: 'danger', press: () => control(id, 'close') }];
   }
 
   const moving = new Map<string, Movable>();
@@ -383,6 +389,8 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
         if (placement) placed(id, placement, false);
       },
       drop: () => settled(id, opts.scene.screens.placementOf('local', id)),
+      // How an earlier pick went is old news.
+      opened: () => void (soundProblem = ''),
       options: () => optionsOf(id),
     };
   }
@@ -462,8 +470,36 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
     return { name: screen.label || 'Your screen', target, note: target ? '' : pasteShareNote(screen) };
   }
 
+  /**
+   * Opens the browser's picker for this PC's sound alone. What is picked takes the place of what was; a pick called
+   * off leaves that as it is. Synchronous up to the picker, so it keeps the click that asked for it.
+   */
+  async function pickPcSound(first: 'monitor' | 'window' = 'window'): Promise<void> {
+    if (pickingSound) return;
+    pickingSound = true;
+    soundProblem = '';
+    try {
+      bindSink();
+      const capture = await startPcSoundCapture(() => opts.sink.pcSoundEnded?.(), first);
+      opts.sink.pcSound?.stop();
+      opts.sink.pcSound = capture;
+      takeSound = true;
+      applySounds();
+      renderList();
+      // It is heard from a screen: without one the friend sees, it waits.
+      opts.status(screens.shared.length > 0 ? soundNote(capture) : `${soundNote(capture)} It is heard once you show them a screen.`);
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err);
+      soundProblem = (err as { name?: string } | null)?.name === 'NotAllowedError' ? 'Nothing was picked' : `Not shared: ${why}`;
+      opts.status(`This PC’s sound is not shared: ${why}`);
+    } finally {
+      pickingSound = false;
+    }
+  }
+
   const controls = {
     forwarded,
+    pickPcSound,
     render,
     renderBridgeButtons,
     share,
@@ -547,6 +583,11 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
       return captured() !== null;
     },
 
+    /** How picking a sound goes: the picker is open, or why the last pick brought none; null when all is well. */
+    get pcSoundPick(): string | null {
+      return pickingSound ? 'Pick it in the list on your PC’s screen' : soundProblem || null;
+    },
+
     /** Ends every such capture; the windows stay. */
     stopPcSound(): void {
       opts.sink.pcSound?.stop();
@@ -571,18 +612,7 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
         opts.status('This PC’s sound is no longer shared.');
         return;
       }
-      try {
-        bindSink();
-        const capture = await startPcSoundCapture(() => opts.sink.pcSoundEnded?.());
-        opts.sink.pcSound = capture;
-        takeSound = true;
-        applySounds();
-        renderList();
-        // It is heard from a screen: without one the friend sees, it waits.
-        opts.status(screens.shared.length > 0 ? soundNote(capture) : `${soundNote(capture)} It is heard once you show them a screen.`);
-      } catch (err) {
-        opts.status(`This PC’s sound is not shared: ${err instanceof Error ? err.message : String(err)}`);
-      }
+      await pickPcSound('monitor');
     },
 
     /** Every frame: what a screen plays is heard from where it stands. */

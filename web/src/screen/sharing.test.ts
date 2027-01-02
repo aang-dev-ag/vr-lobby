@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { LocalScreen } from './localScreens.ts';
 import { bridgeScreenId } from './localScreens.ts';
 import { createSharing } from './sharing.ts';
+import { soundSwitch } from './soundSwitch.ts';
 
 /** A PC whose bridge has `sources`, and in whose room `captured` windows stand. */
 function pc({ sources = ['d1', 'd2'], captured = [] as string[], last = '', vr = true, bridge = 'off' as string | null } = {}) {
@@ -10,7 +11,7 @@ function pc({ sources = ['d1', 'd2'], captured = [] as string[], last = '', vr =
   const wanted = new Set<string>();
   let windows = captured.map((id) => ({ id, label: id }) as LocalScreen);
   let kept = last;
-  const now = { bridge, captured: false, waits: false, away: [] as string[] };
+  const now = { bridge, captured: false, waits: false, away: [] as string[], picking: null as string | null };
   const isShared = (id: string): boolean => shared.get(id) ?? true;
   const flip = (id: string): void => {
     shared.set(id, !isShared(id));
@@ -34,6 +35,8 @@ function pc({ sources = ['d1', 'd2'], captured = [] as string[], last = '', vr =
       captured: () => now.captured,
       stop: () => (now.captured = false),
       start: () => (vr ? null : () => (now.captured = true)),
+      pick: () => log.push('pick'),
+      pickLine: () => now.picking,
       bridge: () => now.bridge,
       setBridge: (value) => (now.bridge = value),
       waits: () => now.waits,
@@ -132,5 +135,40 @@ describe('the switch that shares the sound', () => {
     const { sharing, log } = pc({ bridge: null });
     sharing.sound.set(true);
     expect(log).toEqual(['setup']);
+  });
+});
+
+describe('the sound in the gizmo of a screen', () => {
+  const press = (sharing: ReturnType<typeof pc>['sharing'], to: boolean): void => {
+    const toggle = soundSwitch(sharing.sound)[0]!;
+    if (toggle.kind === 'toggle') toggle.set?.(to);
+  };
+
+  it('opens the list of windows and tabs when nothing else sends the sound, also in VR', () => {
+    const { sharing, log } = pc({ bridge: null });
+    press(sharing, true);
+    expect(log).toEqual(['pick']);
+  });
+
+  it('turns the sound of the bridge on and off in VR, with the list one press away', () => {
+    const { sharing, log, now } = pc({ bridge: 'on' });
+    press(sharing, false);
+    expect(now.bridge).toBe('off');
+    press(sharing, true);
+    expect(now.bridge).toBe('on');
+    expect(log).toEqual(['take']);
+    const button = soundSwitch(sharing.sound).at(-1)!;
+    if (button.kind === 'button') button.press?.();
+    expect(log).toEqual(['take', 'pick']);
+  });
+
+  it('stops what was picked, and says how picking goes', () => {
+    const { sharing, now } = pc({ bridge: null });
+    now.captured = true;
+    expect(soundSwitch(sharing.sound)[0]).toMatchObject({ label: 'Share sound', value: true });
+    press(sharing, false);
+    expect(now.captured).toBe(false);
+    now.picking = 'Pick it in the list';
+    expect(soundSwitch(sharing.sound)[1]).toMatchObject({ kind: 'note', label: 'Pick it in the list' });
   });
 });
