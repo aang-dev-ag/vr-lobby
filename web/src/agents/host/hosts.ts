@@ -5,7 +5,7 @@
  */
 import type { AgentInfo, AgentRef, ChatMessage } from '../agentChat.ts';
 import { HOSTED_AGENT_ID } from '../agentChat.ts';
-import type { AgentLinkOptions, PageOps, PlayerRequest, IdeasSource } from '../agentLink.ts';
+import type { AgentLinkOptions, PageBoot, PageOps, PlayerRequest, IdeasSource } from '../agentLink.ts';
 import type { OpCaller } from '../body/agentBodies.ts';
 import { createSettingsTools, isSettingsTool } from '../../persona/host/assistant/settingsTools.ts';
 import type { AgentSettings } from '../../settings/agentAccess.ts';
@@ -135,8 +135,17 @@ const warn = (what: string) => (error: unknown): void => console.warn(`[vr-lobby
 
 const VOICES_MUTED = 'Not heard: persona voices are muted. Turn on Hear personas speak on the wrist menu.';
 
+const randomBootId = (): string => `boot-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
+function refreshDetail(boot: PageBoot, prevBuild?: string): string {
+  const action = boot.kind === 'live_update' ? 'The page applied a live update' : 'The page reloaded';
+  if (prevBuild && boot.build && prevBuild !== boot.build) return `${action} (build ${prevBuild} -> ${boot.build}).`;
+  return boot.build ? `${action} (build ${boot.build}).` : `${action}.`;
+}
+
 export async function createHosts(options: HostsOptions): Promise<Hosts> {
   const { page, ops, primary, storage, prefs } = options;
+  const pageBoot: PageBoot = page.pageBoot ?? { id: randomBootId(), kind: 'reload' };
   const dsp = options.onLinkDsp ?? createSpeechDsp();
   const federated = createFederatedTransport(options.federation);
   /** What the agent of a conversation said for itself in its turn, as `wordsOf` has it. */
@@ -146,6 +155,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
   let personas: MinimalPersonaHost | null = null;
   let acp: MinimalAcpHost | null = null;
   let wakeHub: ProactiveWakeHub | null = null;
+  let stoodOnBoot: Set<string> | null = null;
   let front: string | null = null;
   let command: RunCommand = () => null;
   const recorder = createDebugRecorder();
@@ -157,6 +167,16 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       text: wake.text,
       ...(overdueMs !== undefined ? { overdueMs } : {}),
     });
+  };
+
+  const deliverPageRefreshHooks = (convo: string): void => {
+    if (!acp?.sessions?.open.some((o) => o.key === convo)) return;
+    const fired = mcp.wakes.fireEvent('page_refresh', convo);
+    if (fired.length === 0) return;
+    const prevBuild = fired.map((w) => w.build).find((b) => b !== undefined && b !== pageBoot.build) ?? fired.find((w) => w.build !== undefined)?.build;
+    const name = fired.length > 1 ? `${fired.length}-page_refresh-hooks` : fired[0]!.name;
+    const text = fired.length > 1 ? fired.map((w) => `${w.name}: ${w.text}`).join('\n') : fired[0]!.text;
+    wakeHub?.fire(convo, { source: 'hook', event: 'page_refresh', name, text, detail: refreshDetail(pageBoot, prevBuild) });
   };
 
   const t3 = createHttpMcpClient(federated);
@@ -228,6 +248,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
 
   const mcp = await createRoomMcp({
     storage,
+    wakeBoot: { id: pageBoot.id, ...(pageBoot.build !== undefined ? { build: pageBoot.build } : {}) },
     friendBehaviors: page.friendBehaviors,
     gamesFolder: page.gamesFolder,
     page: ops,
@@ -379,6 +400,9 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
         options.onHostedChange();
       },
       onProviders: (providers) => {
+        if (stoodOnBoot === null && providers.providers.length > 0 && acp) {
+          stoodOnBoot = new Set(acp.putAway().filter((p) => p.live === true).map((p) => p.instance));
+        }
         if (providers.active !== null) chat.switchBucket(providers.active);
         page.onProviders?.(providers);
         personas?.refresh();
@@ -391,6 +415,9 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
         if (sessions && sessions.open.length > 0) {
           mcp.wakes.start(deliverScheduledWake);
           threads.start();
+          if (options.plainConversation) {
+            for (const o of sessions.open) if (o.state !== 'starting' && o.state !== 'error') deliverPageRefreshHooks(o.key);
+          }
         } else {
           mcp.wakes.stop();
           threads.stop();
@@ -446,6 +473,8 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       const wakeNote = wakeContextNote({
         kind: wake.source,
         name: wake.name,
+        ...(wake.event !== undefined ? { event: wake.event } : {}),
+        ...(wake.detail !== undefined ? { detail: wake.detail } : {}),
         ...(wake.overdueMs !== undefined ? { overdueMs: wake.overdueMs } : {}),
       });
       const { player } = wake;
@@ -455,6 +484,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
         ...(wake.source === 'timer' ? { panel: true as const } : {}),
         ...(wake.source === 'external' ? { event: 'T3 Code' } : {}),
         ...(wake.source === 'photo' ? { event: 'Photo' } : {}),
+        ...(wake.source === 'hook' ? { event: wake.event === 'page_refresh' ? 'Page refresh' : 'Hook' } : {}),
         agent: hostedRef(convo),
         convo,
       });
@@ -597,6 +627,9 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
             { acp: hosted, mcp, threads, watching: () => (prefs().thread_watches ?? []).map((w) => w.convo), agentUi, wakeHub },
             convo,
           ),
+        onReady: (convo) => {
+          if (stoodOnBoot?.delete(convo)) deliverPageRefreshHooks(convo);
+        },
       }),
       modesOf: (offer) => {
         const source = hosted.providers.providers.find((p) => offerId(p.id) === offer)?.id;

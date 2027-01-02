@@ -131,15 +131,24 @@ export interface StoredTalk {
   ended?: true;
 }
 
-/** A scheduled wake-up for one hosted conversation, keyed by `${convo}:${name}` in the `wakes` store. */
+/** An event that can trigger a persistent wake hook. */
+export type WakeEvent = 'page_refresh';
+
+/** A scheduled wake-up or event hook for one hosted conversation, keyed by `${convo}:${name}` in the `wakes` store. */
 export interface StoredWake {
   id: string;
   convo: string;
   name: string;
   reason: string;
   text: string;
-  due_ms: number;
+  due_ms?: number;
   every_s?: number;
+  on?: WakeEvent;
+  repeat?: boolean;
+  /** Page boot id where this event hook was registered or last fired. */
+  boot?: string;
+  /** Build id where this event hook was registered or last fired. */
+  build?: string;
   created_ms: number;
 }
 

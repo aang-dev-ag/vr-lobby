@@ -10,6 +10,14 @@ declare const __BUILD_ID__: string;
 
 export const BUILD_ID: string = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev';
 
+export function createPageBoot(liveUpdate: boolean): { id: string; kind: 'reload' | 'live_update'; build: string } {
+  return {
+    id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+    kind: liveUpdate ? 'live_update' : 'reload',
+    build: BUILD_ID,
+  };
+}
+
 /** Bump only if the shape of the handoff object changes incompatibly. */
 export const HANDOFF_CONTRACT = 1;
 

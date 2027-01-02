@@ -202,4 +202,127 @@ describe('openWakeStore', () => {
     await store.flush();
     expect(await storage.list('wakes')).toEqual([]);
   });
+
+  it('registers one-shot page_refresh hooks without arming a timer and fires once on the next boot', async () => {
+    const storage = createMemoryMinimalStorage();
+    const clock = new FakeWakeClock();
+    const boot1 = await openWakeStore({ storage, clock, boot: { id: 'boot-1', build: 'b1' } });
+    boot1.start();
+
+    const hook = boot1.schedule({ convo: 'c1', name: 'after-reload', on: 'page_refresh', reason: 'check state', text: 'Inspect board' });
+    expect(hook).toMatchObject({ id: 'c1:after-reload', on: 'page_refresh', boot: 'boot-1', build: 'b1', reason: 'check state', text: 'Inspect board' });
+    expect(hook).not.toHaveProperty('due_ms');
+    expect(hook).not.toHaveProperty('repeat');
+    expect(clock.pending).toBe(0);
+    // Does not fire in the boot that registered it.
+    expect(boot1.fireEvent('page_refresh', 'c1')).toEqual([]);
+    await boot1.flush();
+    boot1.stop();
+
+    const boot2 = await openWakeStore({ storage, clock, boot: { id: 'boot-2', build: 'b2' } });
+    const fired = boot2.fireEvent('page_refresh', 'c1');
+    expect(fired).toHaveLength(1);
+    expect(fired[0]).toMatchObject({ name: 'after-reload', on: 'page_refresh', boot: 'boot-1', build: 'b1', text: 'Inspect board' });
+    expect(boot2.list('c1')).toEqual([]);
+    expect(boot2.fireEvent('page_refresh', 'c1')).toEqual([]);
+    await boot2.flush();
+    expect(await storage.list('wakes')).toEqual([]);
+    boot2.stop();
+  });
+
+  it('re-stamps repeating page_refresh hooks per boot and avoids double-firing within the same boot', async () => {
+    const storage = createMemoryMinimalStorage();
+    const clock = new FakeWakeClock();
+    const boot1 = await openWakeStore({ storage, clock, boot: { id: 'boot-1', build: 'b1' } });
+    const hook = boot1.schedule({ convo: 'c1', name: 'always', on: 'page_refresh', repeat: true, text: 'Re-read notes' });
+    expect(hook.repeat).toBe(true);
+    await boot1.flush();
+    boot1.stop();
+
+    // New boot 2 fires once with previous build b1 and re-stamps to boot-2 / b2.
+    const boot2 = await openWakeStore({ storage, clock, boot: { id: 'boot-2', build: 'b2' } });
+    const first = boot2.fireEvent('page_refresh', 'c1');
+    expect(first).toHaveLength(1);
+    expect(first[0]?.build).toBe('b1');
+    expect(boot2.list('c1')[0]).toMatchObject({ name: 'always', repeat: true, boot: 'boot-2', build: 'b2' });
+    await boot2.flush();
+    boot2.stop();
+
+    // Reopening in the SAME boot-2 (e.g. rebuildWorld) must not double-fire.
+    const boot2Again = await openWakeStore({ storage, clock, boot: { id: 'boot-2', build: 'b2' } });
+    expect(boot2Again.fireEvent('page_refresh', 'c1')).toEqual([]);
+    boot2Again.stop();
+
+    // Boot 3 without build clears previous build stamp when re-stamping.
+    const boot3 = await openWakeStore({ storage, clock, boot: { id: 'boot-3' } });
+    const second = boot3.fireEvent('page_refresh', 'c1');
+    expect(second).toHaveLength(1);
+    expect(second[0]?.build).toBe('b2');
+    expect(boot3.list('c1')[0]).toMatchObject({ name: 'always', repeat: true, boot: 'boot-3' });
+    expect(boot3.list('c1')[0]).not.toHaveProperty('build');
+    boot3.stop();
+  });
+
+  it('supports replacing timed <-> event hooks, carry, dropConvo, caps, and validation errors', async () => {
+    const storage = createMemoryMinimalStorage();
+    const clock = new FakeWakeClock();
+    const store = await openWakeStore({ storage, clock, boot: { id: 'boot-1', build: 'b1' } });
+    store.start();
+
+    // Invalid combinations.
+    expect(() => store.schedule({ convo: 'c1', name: 'x', text: 'hi' } as never)).toThrow(/either after_s or on/);
+    expect(() => store.schedule({ convo: 'c1', name: 'x', after_s: 10, on: 'page_refresh', text: 'hi' } as never)).toThrow(/either after_s or on/);
+    expect(() => store.schedule({ convo: 'c1', name: 'x', on: 'page_refresh', every_s: 30, text: 'hi' } as never)).toThrow(/every_s/);
+    expect(() => store.schedule({ convo: 'c1', name: 'x', after_s: 10, repeat: true, text: 'hi' } as never)).toThrow(/repeat/);
+    expect(() => store.schedule({ convo: 'c1', name: 'x', on: 'other' as never, text: 'hi' })).toThrow(/on must be one of/);
+    expect(() => store.schedule({ convo: 'c1', name: 'x', on: 'page_refresh', repeat: 'yes' as never, text: 'hi' })).toThrow(/boolean/);
+
+    // Timed -> event replacement cancels the obsolete timer.
+    store.schedule({ convo: 'c1', name: 'slot', after_s: 30, text: 'timed' });
+    expect(clock.pending).toBe(1);
+    store.schedule({ convo: 'c1', name: 'slot', on: 'page_refresh', text: 'event' });
+    expect(clock.pending).toBe(0);
+    expect(store.list('c1')[0]).toMatchObject({ name: 'slot', on: 'page_refresh', text: 'event' });
+
+    // Event -> timed replacement arms the timer and drops event fields.
+    store.schedule({ convo: 'c1', name: 'slot', after_s: 30, text: 'timed again' });
+    expect(clock.pending).toBe(1);
+    expect(store.list('c1')[0]).not.toHaveProperty('on');
+    expect(store.list('c1')[0]).not.toHaveProperty('boot');
+
+    // Sorting puts timed wakes before event hooks without NaN, then by name.
+    store.schedule({ convo: 'c1', name: 'zeta', on: 'page_refresh', text: 'z' });
+    store.schedule({ convo: 'c1', name: 'alpha', on: 'page_refresh', text: 'a' });
+    expect(store.list('c1').map((w) => w.name)).toEqual(['slot', 'alpha', 'zeta']);
+
+    // Carry preserves event hooks under the new convo.
+    expect(store.carry('c1', 'c2')).toBe(3);
+    expect(store.list('c2').map((w) => w.name)).toEqual(['slot', 'alpha', 'zeta']);
+    expect(store.cancel('c2', 'zeta')).toBe(true);
+    expect(store.dropConvo('c2')).toBe(2);
+    expect(store.all()).toEqual([]);
+
+    // Shared per-instance cap applies across timed wakes and hooks.
+    for (let i = 0; i < MAX_WAKES_PER_INSTANCE; i++) {
+      if (i % 2 === 0) store.schedule({ convo: 'c1', name: `w${i}`, after_s: 30, text: 't' });
+      else store.schedule({ convo: 'c1', name: `w${i}`, on: 'page_refresh', text: 'e' });
+    }
+    expect(() => store.schedule({ convo: 'c1', name: 'overflow', on: 'page_refresh', text: 'no' })).toThrow(/per instance/);
+
+    // Invalid persisted event wake is ignored on load.
+    await storage.put('wakes', 'c9:bad', {
+      id: 'c9:bad',
+      convo: 'c9',
+      name: 'bad',
+      reason: 'bad',
+      text: 'bad',
+      on: 'page_refresh',
+      due_ms: 123,
+      created_ms: 0,
+    });
+    const reloaded = await openWakeStore({ storage, clock, boot: { id: 'boot-2' } });
+    expect(reloaded.list('c9')).toEqual([]);
+    reloaded.stop();
+    store.stop();
+  });
 });

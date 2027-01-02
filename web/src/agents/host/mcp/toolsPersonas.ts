@@ -12,12 +12,12 @@ const spoken = (description?: string) => ({ ...text(description), maxLength: MAX
 export const PERSONA_TOOLS: McpToolDefinition[] = [
   {
     name: 'conversation_start',
-    description: 'Begins a conversation with another persona; gives its id. No arguments: who is there. walk: go up to it first. text: as in conversation_say.',
+    description: 'Begins a talk with another persona; gives its id. No arguments: who is there. walk: go to it first. text: first line.',
     inputSchema: object({ with: text(), walk: flag(), text: spoken() }),
   },
   {
     name: 'conversation_say',
-    description: 'Says text aloud when it is your turn, waits for the answer and gives it. {waiting: true}: call again without text. end: your last line.',
+    description: 'Says text aloud on your turn and waits for the answer. {waiting: true}: call again, no text. end: your last line.',
     inputSchema: object({ conversation: text(), text: spoken(), end: flag() }, ['conversation']),
   },
 ];
