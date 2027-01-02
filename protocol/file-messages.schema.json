@@ -1,0 +1,310 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vr-lobby.local/protocol/file-messages.schema.json",
+  "title": "VR Lobby messages about shared files",
+  "description": "What the two pages say on the data channel `files` (protocol/files.md). Generated from web/src/fileShare/messages.ts by `pnpm protocol:schema`.",
+  "$defs": {
+    "FileMessage": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/FilesHello"
+        },
+        {
+          "$ref": "#/$defs/FilesHave"
+        },
+        {
+          "$ref": "#/$defs/FilesOffer"
+        },
+        {
+          "$ref": "#/$defs/FilesWithdraw"
+        },
+        {
+          "$ref": "#/$defs/FilesAnswer"
+        },
+        {
+          "$ref": "#/$defs/FilesNeed"
+        },
+        {
+          "$ref": "#/$defs/FilesAck"
+        },
+        {
+          "$ref": "#/$defs/FilesNone"
+        },
+        {
+          "$ref": "#/$defs/FilesDone"
+        },
+        {
+          "$ref": "#/$defs/FilesFailed"
+        }
+      ]
+    },
+    "FilesHello": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "hello"
+        },
+        "v": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "answer": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "t",
+        "v"
+      ]
+    },
+    "FilesHave": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "have"
+        },
+        "ids": {
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[\\w-]{1,64}$"
+          }
+        }
+      },
+      "required": [
+        "t",
+        "ids"
+      ]
+    },
+    "FilesOffer": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "offer"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[\\w-]{1,64}$"
+        },
+        "kind": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "key": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "about": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "files": {
+          "minItems": 1,
+          "maxItems": 500,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "hash": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 524288000
+              }
+            },
+            "required": [
+              "path",
+              "hash",
+              "size"
+            ]
+          }
+        }
+      },
+      "required": [
+        "t",
+        "id",
+        "kind",
+        "key",
+        "name",
+        "files"
+      ]
+    },
+    "FilesWithdraw": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "withdraw"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[\\w-]{1,64}$"
+        }
+      },
+      "required": [
+        "t",
+        "id"
+      ]
+    },
+    "FilesAnswer": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "answer"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[\\w-]{1,64}$"
+        },
+        "yes": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "t",
+        "id",
+        "yes"
+      ]
+    },
+    "FilesNeed": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "need"
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[\\w-]{1,64}$"
+        },
+        "hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "t",
+        "n",
+        "id",
+        "hash",
+        "offset"
+      ]
+    },
+    "FilesAck": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "ack"
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "got": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "t",
+        "n",
+        "offset",
+        "got"
+      ]
+    },
+    "FilesNone": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "none"
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "t",
+        "n"
+      ]
+    },
+    "FilesDone": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "done"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[\\w-]{1,64}$"
+        }
+      },
+      "required": [
+        "t",
+        "id"
+      ]
+    },
+    "FilesFailed": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "const": "failed"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[\\w-]{1,64}$"
+        },
+        "problem": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "required": [
+        "t",
+        "id",
+        "problem"
+      ]
+    }
+  }
+}

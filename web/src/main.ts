@@ -42,6 +42,7 @@ import { adoptOldSettings, bootKept, browserKeys } from './store/kept.ts';
 import { DiagnosticsMonitor } from './diag/monitor.ts';
 import { DeferredChangeBoard } from './changes/deferredBoard.ts';
 import { createRoomPlacements } from './place/room.ts';
+import { createFileShareDoor } from './fileShare/door.ts';
 import { createPlugins } from './plugins/door.ts';
 import { createScreenLink } from './screen/screenLink.ts';
 import { createAskAgents } from './agents/talk/askAgents.ts';
@@ -635,14 +636,14 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     announce: { settings: () => ({ on: comfort.settings.announce === 'on', volume: Number(comfort.settings.announceVolume) / 100 }), audio: () => (voice.paused ? null : voiceEngine.audioContext), caption: (text) => captions.show(text) },
   }, () => room.apply());
   lobbyScene.screens.elements = screenLink.shared;
-  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, ...readers.panels, puppetView, ...(lobbyScene.surroundings.visible ? changes.panels() : []), ...(plugins.part?.panels() ?? []), roomUi.panel, personas.panel, voicePicker.panel, keeping.panel, settings.panel], questions.question, (panel) => {
+  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, ...readers.panels, puppetView, ...(lobbyScene.surroundings.visible ? changes.panels() : []), ...(plugins.part?.panels() ?? []), ...(fileShare.part?.panels() ?? []), roomUi.panel, personas.panel, voicePicker.panel, keeping.panel, settings.panel], questions.question, (panel) => {
     if (panel !== personas.panel) personas.blur();
     if (panel !== settings.panel) settings.blur();
     if (panel !== voicePicker.panel) voicePicker.blur();
   });
   if (aiPanel.flatCanvas) element('ai-panel').replaceChildren(aiPanel.flatCanvas);
   cleanups.push(aiPanel.bindFlatPointer());
-  ownMovables = () => [...screenControls.movables(), ...roomUi.movables(), ...readers.movables(), ...personas.movables(), ...voicePicker.movables(), ...keeping.movables(), ...settings.movables(), ...(plugins.part?.movables() ?? []), ...roomVoices.movables(), ...chatPanel.movables(), ...aiPanel.movables(), ...agentWindows.movables()];
+  ownMovables = () => [...screenControls.movables(), ...roomUi.movables(), ...readers.movables(), ...personas.movables(), ...voicePicker.movables(), ...keeping.movables(), ...settings.movables(), ...(plugins.part?.movables() ?? []), ...(fileShare.part?.movables() ?? []), ...roomVoices.movables(), ...chatPanel.movables(), ...aiPanel.movables(), ...agentWindows.movables()];
 
   btnAiPanel.onclick = hosted.toggle;
 
@@ -663,6 +664,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     handoff && { rules: handoff.state.rules },
   );
   const { rooms } = ruleSets;
+  const fileShare = createFileShareDoor({ session, stage: lobbyScene, peer: () => link.peer, say: captions.show });
+  cleanups.push(() => fileShare.dispose());
+  element<HTMLButtonElement>('btn-files').onclick = fileShare.toggle;
   // Places from the players' own files, each with its own surroundings (docs/PLUGINS.md).
   const plugins = createPlugins({
     session,
@@ -677,6 +681,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       if (lobbyScene.surroundings.visible) room.apply();
     },
     screensChanged: () => screenControls.share(),
+    sharing: fileShare.ready.then((part) => part.files),
   });
   cleanups.push(() => plugins.dispose());
   element<HTMLButtonElement>('btn-plugins').onclick = plugins.toggle;
@@ -859,6 +864,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     settings.update(lobbyScene.getListenerPose().pos, nowMs);
     keeping.update(worldMs, lobbyScene.getListenerPose().pos);
     plugins.part?.update(dtSec, worldMs);
+    fileShare.part?.update();
     // The first frames of a session move the player to their seat.
     hosted.showAsk(lobbyScene.inVR && lobbyScene.xrFramesRendered > 5);
     aiPanel.update(worldMs);
@@ -980,6 +986,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     personasPage,
     pictures,
     plugins,
+    fileShare,
     roomPuppets,
     room,
     roomUi,

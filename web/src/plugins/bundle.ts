@@ -33,7 +33,7 @@ const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 const isNoise = (path: string): boolean => path.split('/').some((part) => part.startsWith('.') || part === 'node_modules' || part === '__MACOSX');
 
 /** A path that stays where the plugin is, as every one from the friend's page has to be. */
-export const isPath = (path: string): boolean => path.length <= 300 && path.split('/').every((part) => part !== '' && part !== '.' && part !== '..') && !path.includes('\\');
+export const isPath = (path: string): boolean => path.length <= 200 && path.split('/').every((part) => part !== '' && part !== '.' && part !== '..') && !/[\\:\0]/.test(path);
 
 /**
  * The plugin's script: the one named `…plugin.js`, or else the only one. Of several the one that lies highest, since a

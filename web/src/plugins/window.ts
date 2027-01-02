@@ -19,7 +19,7 @@ export function createPluginsWindow(scene: THREE.Scene, head: () => { pos: THREE
   const actions: PluginsActions = {
     addFile: () => pickFiles(false, (files) => void host.add(files)),
     addFolder: () => pickFiles(true, (files) => void host.add(files)),
-    share: (id) => host.share(id),
+    share: (id) => void host.share(id),
     retry: (id) => host.retry(id),
     setOn: (id, on) => host.setOn(id, on),
     askRemove(id) {

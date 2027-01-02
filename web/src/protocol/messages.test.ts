@@ -16,7 +16,7 @@ const SIGNALING: Record<keyof typeof SIGNALING_SCHEMAS, object> = {
   SignalingBye: { type: 'bye', reason: 'left' },
 };
 const CONTROL: Record<keyof typeof CONTROL_SCHEMAS, object> = {
-  ControlPeerInfo: { type: 'peer_info', peer_id: 1, display_name: 'Ann', platform: 'steam-frame', seat_index: 1, version: 2, screen_sound: true },
+  ControlPeerInfo: { type: 'peer_info', peer_id: 1, display_name: 'Ann', platform: 'steam-frame', seat_index: 1, version: 2, screen_sound: true, files: true },
   ControlLayoutChange: { type: 'layout_change', layout: 'co-watch' },
   ControlBackdropChange: { type: 'backdrop_change', backdrop: 'aurora' },
   ControlFireworks: { type: 'fireworks', on: true, at_ms: 1500 },

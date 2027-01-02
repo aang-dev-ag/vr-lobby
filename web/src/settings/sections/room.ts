@@ -49,6 +49,7 @@ export function roomSettings(page: RoomAccess): Setting[] {
     },
     { ...at('room.fireworks', 'Look', 'Fireworks show', 'firework new year eve celebrate celebration party rockets sky show finale midnight happy', 'Five minutes in the sky ahead, for both of you'), kind: 'toggle', get: page.fireworks, set: page.setFireworks },
     { ...at('room.plugins', 'Plugins', 'Plugins', 'addon add-on mod extension extra new rooms places install file zip folder share tv', 'New places for your lobby, from files on your computer'), kind: 'action', button: () => 'Open', run: () => page.el('btn-plugins').click() },
+    { ...at('room.files', 'Shared with your friend', 'Share a file', 'send files picture document video music upload download transfer give drop attach', 'Your friend is asked whether to download it'), kind: 'action', button: () => 'Open', run: () => page.el('btn-files').click() },
     ...SHARED_KINDS.map(
       (kind): Setting => ({
         ...at(`share.${kind}`, 'Shared with your friend', SHARED[kind][0], SHARED[kind][1], 'Combined with their copy when you meet'),

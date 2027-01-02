@@ -157,6 +157,21 @@ async function expect(step, want) {
   if (shots) for (const role of ['host', 'guest']) await pages[role].screenshot({ path: join(shots, `${step.replace(/\W+/g, '-')}-${role}.png`) });
 }
 const host = (role, run, arg) => pages[role].evaluate(`(${run})(window.__vrLobbyDiag().roomCheck.plugins.part.host, ${JSON.stringify(arg ?? null)})`);
+/** The player's yes to what the friend offers, as the Share files window gives it. */
+async function accept(role) {
+  const waiting = () => {
+    const { files } = window.__vrLobbyDiag().roomCheck.fileShare.part;
+    return files.list().find((share) => share.direction === 'in' && share.kind === 'plugin' && share.state === 'offered');
+  };
+  await pages[role].waitForFunction(waiting, null, { timeout: 20_000 });
+  const question = await pages[role].evaluate(`(() => {
+    const { files } = window.__vrLobbyDiag().roomCheck.fileShare.part;
+    const share = (${waiting})();
+    void files.accept(share.id);
+    return files.question(share);
+  })()`);
+  console.log(`     ${role} is asked: ${question}`);
+}
 const LOBBY = { room: 'lobby', shown: false, screens: 0 };
 const DECK = { room: 'moon-deck', shown: true, screens: { host: 1, guest: 0 } };
 

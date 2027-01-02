@@ -331,28 +331,23 @@ export async function createPluginsHost(page: PluginsPage, parts: HostParts = {}
     await keepFiles();
   };
 
-  const offer = (id: string): void => {
+  const offer = async (id: string): Promise<void> => {
     const { name, about, files } = kept.get(id)!;
-    sharing!.offer({ kind: PLUGIN_OFFER, key: id, name, about, files });
+    await sharing!.offer({ kind: PLUGIN_OFFER, key: id, name, about, files });
   };
   const question = ({ key, name }: PluginOffer): string => {
     const mine = kept.get(key);
     const first = mine ? `${friend()} has another version of the plugin "${mine.name}". It takes the place of the one you have.` : `${friend()} shares the plugin "${name}" with you.`;
     return `${first[0]!.toUpperCase()}${first.slice(1)} It can do all that your lobby can, also on this computer through your bridge. Download it and run it?`;
   };
-  /** The player said yes to it, and its files are here. */
+  /** The player said yes to it, and its files are here. Throws with words for both players. */
   const received = async ({ key, name, about, files: given }: PluginOffer): Promise<void> => {
-    try {
-      const files = readFiles(given);
-      if (!PLUGIN_ID.test(key) || !files) throw new Error('what arrived is no plugin');
-      roomFor(key);
-      await put(key, { name, about, main: findMain(files.map(({ path }) => path)), files, hash: await hashOfFiles(files), shared: true, from: session.friendName });
-      note = `${name} is here.`;
-      page.arrived();
-    } catch (err) {
-      note = `${name} could not be added: ${words(err)}`;
-      page.say(note);
-    }
+    const files = readFiles(given);
+    if (!PLUGIN_ID.test(key) || !files) throw new Error('what arrived is no plugin');
+    roomFor(key);
+    await put(key, { name, about, main: findMain(files.map(({ path }) => path)), files, hash: await hashOfFiles(files), shared: true, from: session.friendName });
+    note = `${name} is here.`;
+    page.arrived();
     tell();
   };
 
@@ -373,6 +368,9 @@ export async function createPluginsHost(page: PluginsPage, parts: HostParts = {}
     return sent ? SENT.done() : '';
   };
 
+  /** The friend has yet to answer, or is getting it. */
+  const underWay = (id: string): boolean => ['offered', 'downloading'].includes(sharing?.stateOf(PLUGIN_OFFER, id)?.state ?? '');
+
   const viewOf = ([id, { name, about, hash, files, from, shared }]: [string, KeptPlugin]): PluginView => {
     const plugin = running.get(id);
     const inside = surroundings.room && plugin?.rooms.get(surroundings.room.id) === surroundings.room;
@@ -387,7 +385,7 @@ export async function createPluginsHost(page: PluginsPage, parts: HostParts = {}
       files: files.length,
       from: from ?? '',
       friend: friends && friends[0]!.toUpperCase() + friends.slice(1),
-      share: sharing === null || exchange.theirHash(id) === hash ? null : shared ? 'again' : 'first',
+      share: sharing === null || exchange.theirHash(id) === hash || underWay(id) ? null : shared ? 'again' : 'first',
       slowMs: inside && surroundings.costMs > SLOW_MS ? Math.round(surroundings.costMs) : 0,
       rooms: [...(plugin?.rooms.values() ?? [])].map((room) => ({ id: room.id, name: room.name, description: room.description, here: page.rooms().current() === room.id })),
     };
@@ -400,14 +398,13 @@ export async function createPluginsHost(page: PluginsPage, parts: HostParts = {}
 
   const unsubscribe = kept.subscribe(reconcile);
   void keepFiles();
-  let unshare = (): void => undefined;
-  void page.sharing?.then((part) => {
+  const unshare: Array<() => void> = [];
+  page.sharing?.then((part) => {
     if (disposed) return;
     sharing = part;
-    unshare = part.subscribe(tell);
-    part.receiver(PLUGIN_OFFER, { question, received });
+    unshare.push(part.subscribe(tell), part.receiver(PLUGIN_OFFER, { question, received }));
     tell();
-  });
+  }, (err: unknown) => console.warn('[plugins] cannot be shared:', err));
   reconcile();
 
   return {
@@ -436,18 +433,18 @@ export async function createPluginsHost(page: PluginsPage, parts: HostParts = {}
         await put(id, { name, about: aboutPlugin(module), main: all.main, files, hash, ...(before?.shared ? { shared: true as const } : {}) });
         if (!before) return `${name} is added.`;
         if (!before.shared || !sharing) return `${name} took the place of the one you had.`;
-        offer(id);
+        await offer(id);
         return `${name} took the place of the one you had, and ${friend()} is asked whether they want it too.`;
       }),
     /** Offers it to the friend, now or when the two are next together, and every newer version after it. */
-    share(id: string): void {
-      const plugin = kept.get(id);
-      if (!plugin || !sharing) return;
-      if (!plugin.shared) kept.put(id, { ...plugin, shared: true });
-      offer(id);
-      note = '';
-      tell();
-    },
+    share: (id: string): Promise<boolean> =>
+      pressed('', async () => {
+        const plugin = kept.get(id);
+        if (!plugin || !sharing) return '';
+        if (!plugin.shared) kept.put(id, { ...plugin, shared: true });
+        await offer(id);
+        return '';
+      }),
     /** Tries again what failed. */
     retry: again,
     /** From this player's list; the friend keeps theirs. */
@@ -517,7 +514,7 @@ export async function createPluginsHost(page: PluginsPage, parts: HostParts = {}
     dispose(): void {
       disposed = true;
       unsubscribe();
-      unshare();
+      for (const stop of unshare) stop();
       for (const plugin of [...running.values()]) stop(plugin);
       guard.clear();
       listeners.clear();

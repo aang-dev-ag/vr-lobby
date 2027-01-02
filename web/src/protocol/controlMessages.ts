@@ -19,6 +19,8 @@ const peerInfo = z.object({
   version: maybe(z.number()),
   /** The sender can take the sound of a shared screen (`screens[].sound_mid`). */
   screen_sound: maybe(z.boolean()),
+  /** The sender takes the data channel `files` (fileShare/). */
+  files: maybe(z.boolean()),
 });
 
 /** Deprecated: there is one seating, 'co-watch'. Kept for peers built before that. */

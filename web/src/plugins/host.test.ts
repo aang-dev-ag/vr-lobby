@@ -27,14 +27,21 @@ function fakeSharing() {
   const states = new Map<string, OfferState>();
   let changed = (): void => undefined;
   let receiver: Parameters<PluginSharing['receiver']>[1] | null = null;
+  const say = (key: string, state: Partial<OfferState>): void => {
+    states.set(key, { state: 'offered', problem: '', received: 0, total: 1, ...state });
+    changed();
+  };
   const sharing: PluginSharing = {
-    offer: (offer) => (offers.set(offer.key, offer), states.set(offer.key, { state: 'offered' }), changed()),
+    async offer(offer) {
+      offers.set(offer.key, offer);
+      say(offer.key, { state: 'offered' });
+    },
     withdraw: (_, key) => void offers.delete(key),
     stateOf: (_, key) => states.get(key) ?? null,
     subscribe: (fn) => ((changed = fn), () => undefined),
-    receiver: (_, given) => (receiver = given),
+    receiver: (_, given) => ((receiver = given), () => undefined),
   };
-  return { sharing, offers, say: (key: string, state: OfferState) => (states.set(key, state), changed()), friend: () => receiver! };
+  return { sharing, offers, say, friend: () => receiver! };
 }
 
 /** A lobby; what a script's text runs to is in `modules`. */
@@ -160,9 +167,11 @@ describe('sharing with the friend', () => {
     await settle();
     expect(offers.size).toBe(0);
     expect(l.cards()[0]).toMatchObject({ share: 'first', friend: '' });
-    l.host.share('tv');
+    await l.host.share('tv');
     expect(offers.get('tv')).toMatchObject({ kind: 'plugin', key: 'tv', name: 'TV', files: [{ path: 'tv.js', size: 2 }] });
-    expect(l.cards()[0]).toMatchObject({ share: 'again', friend: 'Bo is asked when you are together' });
+    expect(l.cards()[0]).toMatchObject({ share: null, friend: 'Bo is asked when you are together' });
+    say('tv', { state: 'declined' });
+    expect(l.cards()[0]).toMatchObject({ share: 'again', friend: 'Bo said no to it' });
     say('tv', { state: 'downloading', received: 1, total: 2 });
     expect(l.cards()[0]!.friend).toBe('Bo is getting it: 50%');
     const before = offers.get('tv')!.files[0]!.hash;
@@ -187,8 +196,8 @@ describe('sharing with the friend', () => {
     expect(l.cards()).toMatchObject([{ id: 'tv', about: 'A room', state: 'on', from: 'Bo' }]);
     expect(friend().question(offer)).toMatch(/takes the place/);
 
-    await friend().received({ ...offer, key: 'Not An Id' });
-    await friend().received({ ...offer, key: 'other', files: [{ path: '../tv.js', hash, size: 2 }] });
+    await expect(friend().received({ ...offer, key: 'Not An Id' })).rejects.toThrow(/no plugin/);
+    await expect(friend().received({ ...offer, key: 'other', files: [{ path: '../tv.js', hash, size: 2 }] })).rejects.toThrow(/no plugin/);
     expect(l.cards()).toHaveLength(1);
     // One that gives itself another name than it came with does not run.
     await friend().received({ ...offer, key: 'golf' });
