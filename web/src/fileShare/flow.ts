@@ -41,7 +41,9 @@ export function createFlow(): Flow {
 
   const judge = (): void => {
     if (round.quickest - Math.min(quickest, quickestBefore) > QUEUED_MS) {
-      finding = false;
+      // One part alone waits for no queue of ours: this is how quick the path, or a busy page, is now.
+      finding = size === CHUNK_BYTES;
+      if (finding) quickest = quickestBefore = round.quickest;
       size = Math.max(CHUNK_BYTES, size * 0.7);
     } else {
       size = Math.min(MAX_BYTES, size + (finding ? size : Math.max(CHUNK_BYTES / 2, size / 8)));
