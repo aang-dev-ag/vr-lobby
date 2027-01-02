@@ -31,6 +31,8 @@ import { aboutWakes, createWakeTools, isWakeTool } from './mcp/toolsWakes.ts';
 import type { FiredWake } from './mcp/wakes.ts';
 import type { PlayerMessage, Wake } from './mcp/sessions.ts';
 import { pictureOwner } from './mcp/tools.ts';
+import { createPersonaTalk } from './personaTalk.ts';
+import { createPersonaTools } from './mcp/toolsPersonas.ts';
 import { createPhotoShare } from './photoShare.ts';
 import { moverOf, type Mover, type MoveTarget } from './moveGate.ts';
 import type { PageOpsRunner } from './pageOps.ts';
@@ -285,6 +287,14 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
   // All of it is read late: the agent host and the wakes are made below.
   const photos = createPhotoShare({ acp: () => hosted, pictures: () => mcp.pictures, wakes: () => activeWakeHub, page: ops });
 
+  const talk = createPersonaTalk({
+    acp: () => hosted,
+    chat,
+    page: ops,
+    aloud,
+    spoke: (convo, text) => void said.set(convo, [...(said.get(convo) ?? []), wordsOf(text)]),
+  });
+
   const hostedRef = (convo: string): AgentRef => acp?.agentOf(convo) ?? { id: HOSTED_AGENT_ID, name: 'Persona' };
 
   /**
@@ -389,12 +399,14 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       if (phase === 'begin') {
         personas?.setTurnBy(convo, player);
         photos.turn(convo, player);
+        talk.turn(convo, player);
         said.delete(convo);
         agentUi.beginTurn(convo);
       } else {
         greeting.delete(convo);
         personas?.setTurnBy(convo);
         photos.turn(convo);
+        talk.turn(convo);
         agentUi.endTurn(convo);
       }
     },
@@ -515,6 +527,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
   };
   mcp.host.addTools(createMemoryTools(mcp.memory, hostedInstance));
   mcp.host.addTools(createWakeTools(mcp.wakes, hostedInstance));
+  mcp.host.addTools(createPersonaTools(talk, (session) => (mayWatch(convoOf(session)) ? hostedInstance(session) : null)));
   mcp.host.addTools(createThreadTools(threads, (session) => (mayWatch(convoOf(session)) ? hostedInstance(session) : null)));
   // For a coding agent on the computer that looks into the page; no agent of the page's own is offered it.
   mcp.host.addTools(createDebugTool({ storage, acp: hosted, agents: () => mcp.hub.agents() }));
@@ -541,6 +554,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       // Whether the bridge is there is the adapter's to say.
       callbacks: { onPersona: page.onPersona },
       photo: (persona, photo) => photos.arrived(persona, photo),
+      told: (to, told) => talk.arrived(to, told),
       assistant: (roomTools) => {
         const agent = hosted.providers.active;
         return agent === null ? null : assistantPersona(assistantPick(agent, prefs(), offers().agents), roomTools);
@@ -557,7 +571,10 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       stage: createPersonaStage({
         acp: hosted,
         greeting: (convo) => greeting.add(convo),
-        heard: (convo, text, from) => chat.add({ from: 'player', text: from === undefined ? text : `${from}: ${text}`, agent: hostedRef(convo), convo }),
+        heard: (convo, text, from) => {
+          talk.attended();
+          return chat.add({ from: 'player', text: from === undefined ? text : `${from}: ${text}`, agent: hostedRef(convo), convo });
+        },
         lost: (line) => chat.amend(line, (m) => ({ ...m, undelivered: true })),
         modeOf: (convo) => personas?.modeOf(convo) ?? null,
         history: (convo) => chat.history().filter((m) => m.convo === convo && m.event === undefined).map((m) => ({ from: m.from, text: m.text })),
@@ -618,6 +635,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     const back = hosted.returning;
     if (back) return void back.then(() => takeRequest(request));
     // Only the owner's own voice commands the lobby.
+    talk.attended();
     const outcome = request.source === 'voice' && request.player !== 'friend' ? command(request.text) : null;
     if (outcome === null && summoner?.takes(request)) return;
     if (outcome === null) return mcp.hub.playerRequest(request satisfies PlayerRequest);

@@ -225,3 +225,11 @@ Unit tests only so far: not heard with a real voice engine, and not tried betwee
   (`speech/cutWav.ts`). An answer after several `chat_say` lines is spoken unless it repeats them (`repeats` in
   `hosts.ts`). Measured in two headless pages on one machine (`scripts/check-voices-together.mjs`): within 60 ms, with
   frames of 140 ms. Not on two computers, in a headset, or with a real voice server.
+
+## Personas that talk to each other (2027-01-02)
+
+`persona_say` (docs/PERSONAS.md §7). Traps: a persona's message bypasses the wake hub (its 6 a minute would cut a
+conversation off) and has a limit of its own, `MAX_UNATTENDED`. The listener gets the words when the speaker begins to
+speak, so its thinking overlaps the speech; the next speaker waits for silence in `persona_visit`, which is what keeps
+them from getting ahead of their voices. It therefore relies on `roomVoices.voiceOf`. A page that draws nothing moves
+nobody, so the walk is waited for 13 s at most. `visit.ts` is loaded on demand: the entry chunk is near its 200 KiB.

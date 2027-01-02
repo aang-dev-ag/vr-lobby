@@ -1,19 +1,22 @@
 /** What the Plugins window shows, built from the components of `src/ui/`. Pure: the host is behind the actions. */
-import { Badge, Card, Field, Label, Row, Text, Toggle, Window, type ButtonStyle, type FieldOptions, type UiContent, type UiElement } from '../ui/elements.ts';
+import { Badge, Card, Label, Row, Text, Toggle, Window, type ButtonStyle, type UiContent, type UiElement } from '../ui/elements.ts';
 
 export interface PluginView {
-  url: string;
+  id: string;
   name: string;
   about: string;
   /** `hung`: switched off by the page, since it hung in it. */
-  state: 'asking' | 'loading' | 'on' | 'failed' | 'off' | 'hung';
+  state: 'loading' | 'on' | 'failed' | 'off' | 'hung';
   problem: string;
-  /** The friend added it, or a newer file of it, and this player has not said yet whether that runs here. */
-  asks: 'new' | 'update' | null;
-  /** The friend's name. */
+  /** Of all its files, in bytes. */
+  size: number;
+  files: number;
+  /** The friend it came from; empty for one of this player's own. */
+  from: string;
+  /** How things stand with the friend, in words. */
   friend: string;
-  /** Its file is on this computer. */
-  local: boolean;
+  /** Whether it can be shared, and was before; null when the friend has the same, or nothing can be shared. */
+  share: 'first' | 'again' | null;
   /** So many ms of each frame go to the room the players are in; 0 when that is no trouble. */
   slowMs: number;
   rooms: Array<{ id: string; name: string; description: string; here: boolean }>;
@@ -22,22 +25,18 @@ export interface PluginView {
 export interface PluginsModel {
   note: string;
   plugins: PluginView[];
-  address: string;
-  typing: boolean;
-  selection: readonly [number, number] | null;
   /** The plugin whose removal is asked about. */
   removing: string | null;
 }
 
 export interface PluginsActions {
-  type: (selection?: readonly [number, number]) => void;
-  clear: () => void;
-  done: () => void;
-  add: () => void;
-  update: (url: string) => void;
-  setOn: (url: string, on: boolean) => void;
-  askRemove: (url: string | null) => void;
-  remove: (url: string) => void;
+  addFile: () => void;
+  addFolder: () => void;
+  share: (id: string) => void;
+  retry: (id: string) => void;
+  setOn: (id: string, on: boolean) => void;
+  askRemove: (id: string | null) => void;
+  remove: (id: string) => void;
   go: (room: string) => void;
   portal: (room: string) => void;
 }
@@ -45,16 +44,17 @@ export interface PluginsActions {
 const button = (label: string, key: string, press?: () => void, style: ButtonStyle = 'normal'): UiElement => ({ type: 'Button', label, style, key, ...(press ? { press } : {}) });
 
 const STATE: Record<Exclude<PluginView['state'], 'on'>, string> = {
-  asking: 'Waits for you',
   loading: 'Loading…',
   failed: 'Not loaded',
-  off: 'Off on your computer',
+  off: 'Off',
   hung: 'Switched off: the page stopped while this was starting',
 };
 
+const sizeOf = (bytes: number): string => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
+
 function card(plugin: PluginView, removing: boolean, actions: PluginsActions): UiElement {
-  const { url, state } = plugin;
-  const on = state !== 'off' && state !== 'hung' && state !== 'asking';
+  const { id, state } = plugin;
+  const on = state !== 'off' && state !== 'hung';
   const rooms = plugin.rooms.flatMap((room): UiElement[] => [
     Text(room.here ? `${room.name} (you are here)` : room.name, room.here ? 'good' : 'plain'),
     ...(room.description ? [Label(room.description)] : []),
@@ -64,54 +64,38 @@ function card(plugin: PluginView, removing: boolean, actions: PluginsActions): U
     ]),
   ]);
   const controls = removing
-    ? [
-        Text(plugin.local ? 'Remove it?' : 'Remove it, for both of you?', 'warn'),
-        Row([button('Remove', `remove:${url}`, () => actions.remove(url), 'danger'), button('Keep', `keep:${url}`, () => actions.askRemove(null))]),
-      ]
-    : [Row([button(plugin.state === 'failed' ? 'Try again' : plugin.local ? 'Load again' : 'Update', `update:${url}`, on ? () => actions.update(url) : undefined), button('Remove…', `ask:${url}`, () => actions.askRemove(url))])];
-  const question = plugin.asks
-    ? [
-        Text(
-          plugin.asks === 'new'
-            ? `${plugin.friend || 'Your friend'} added this. It can do all that your lobby can, also on this computer through your bridge. Run it here?`
-            : `${plugin.friend || 'Your friend'} updated this. Run the newer file here? Until then the one you have goes on.`,
-          'warn',
-        ),
-        Row([button('Run it', `allow:${url}`, () => actions.setOn(url, true), 'primary'), button(plugin.asks === 'new' ? 'Not on my computer' : 'Switch it off', `refuse:${url}`, () => actions.setOn(url, false))]),
-      ]
-    : [];
+    ? [Text('Remove it from your lobby?', 'warn'), Row([button('Remove', `remove:${id}`, () => actions.remove(id), 'danger'), button('Keep', `keep:${id}`, () => actions.askRemove(null))])]
+    : [
+        Row([
+          ...(state === 'failed' ? [button('Try again', `retry:${id}`, () => actions.retry(id))] : []),
+          ...(plugin.share ? [button(plugin.share === 'first' ? 'Share with your friend' : 'Offer it again', `share:${id}`, () => actions.share(id))] : []),
+          button('Remove…', `ask:${id}`, () => actions.askRemove(id)),
+        ]),
+      ];
   return Card(plugin.name, [
-    ...question,
     ...(plugin.about ? [Text(plugin.about)] : []),
     ...(state === 'on' ? [] : [Badge(STATE[state], state === 'loading' ? 'accent' : 'warn')]),
     ...(plugin.problem ? [Text(plugin.problem, 'bad')] : []),
     ...(plugin.slowMs > 0 ? [Text(`Its room takes ${plugin.slowMs} ms of each frame, which can make VR stutter.`, 'warn')] : []),
     ...rooms,
-    ...(plugin.asks ? [] : [{ ...Toggle('On, for you', on, (next) => actions.setOn(url, next)), key: `on:${url}` } as UiElement]),
+    ...(plugin.friend ? [Text(plugin.friend, 'accent')] : []),
+    { ...Toggle('On', on, (next) => actions.setOn(id, next)), key: `on:${id}` } as UiElement,
     ...controls,
-    Label(plugin.local ? `${url} (this computer: your friend does not get it)` : url),
+    Label([sizeOf(plugin.size), plugin.files === 1 ? '1 file' : `${plugin.files} files`, ...(plugin.from ? [`from ${plugin.from}`] : [])].join(' · ')),
   ]);
 }
 
 export function pluginsContent(model: PluginsModel, actions: PluginsActions): UiContent {
-  const { address, typing } = model;
-  const options: FieldOptions = {
-    key: 'address',
-    onSelect: (start, end) => actions.type([start, end]),
-    onClear: actions.clear,
-    onDone: actions.done,
-    ...(model.selection ? { selection: model.selection } : {}),
-  };
   return {
     ...Window('Plugins', [
       ...(model.plugins.length === 0
-        ? [Text('A plugin adds new places to your lobby, from a file at a web address. What you add, your friend can run too: their lobby asks them.')]
-        : model.plugins.map((plugin) => card(plugin, model.removing === plugin.url, actions))),
-      Label('A plugin runs in your lobby with all that the lobby can do. Add only those you trust.'),
+        ? [Text('A plugin adds new places to your lobby. It is a file on your computer: a .zip, a folder, or a single .js. What you share, your friend is asked about, and gets from you.')]
+        : model.plugins.map((plugin) => card(plugin, model.removing === plugin.id, actions))),
+      Label('To change a plugin, add its newer file. A plugin runs in your lobby with all that the lobby can do: add only those you trust.'),
     ]),
     header: [
-      Field('Address of a plugin', address, typing, () => actions.type(), options),
-      Row([button('Add plugin', 'add', address.trim() ? actions.add : undefined, 'primary')]),
+      Row([button('Add a file…', 'add-file', actions.addFile, 'primary'), button('Add a folder…', 'add-folder', actions.addFolder)]),
+      Label('You pick it on your computer’s screen, not in the headset.'),
       ...(model.note ? [Text(model.note)] : []),
     ],
   };

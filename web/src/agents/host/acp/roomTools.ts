@@ -24,6 +24,8 @@ export const UNASKED_ROOM_TOOLS: readonly string[] = [
   'asset_list',
   'world_play_sound',
   'chat_say',
+  // Walks its own body up to another persona and speaks; how long they go on is limited (personaTalk.ts).
+  'persona_say',
   // Its own voice and nothing else.
   'voice_set',
   'picture_take',

@@ -251,7 +251,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     controls: () => screenControls,
     pinned: () => pinned,
     field: () => settings.field ?? voicePicker.field ?? personas.field,
-    blurRoomField: () => (personas.blur(), voicePicker.blur(), plugins.part?.blur()),
+    blurRoomField: () => (personas.blur(), voicePicker.blur()),
     screenTouched: () => talk.dictation.screenTouched(),
   });
   const screenControls = createLocalScreenControls({
@@ -639,7 +639,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (panel !== personas.panel) personas.blur();
     if (panel !== settings.panel) settings.blur();
     if (panel !== voicePicker.panel) voicePicker.blur();
-    plugins.part?.blur(panel);
   });
   if (aiPanel.flatCanvas) element('ai-panel').replaceChildren(aiPanel.flatCanvas);
   cleanups.push(aiPanel.bindFlatPointer());
@@ -667,7 +666,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const fileShare = createFileShareDoor({ session, stage: lobbyScene, peer: () => link.peer, say: captions.show });
   cleanups.push(() => fileShare.dispose());
   element<HTMLButtonElement>('btn-files').onclick = fileShare.toggle;
-  // Places from elsewhere on the web, each with its own surroundings (docs/PLUGINS.md).
+  // Places from the players' own files, each with its own surroundings (docs/PLUGINS.md).
   const plugins = createPlugins({
     session,
     stage: lobbyScene,
@@ -681,6 +680,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       if (lobbyScene.surroundings.visible) room.apply();
     },
     screensChanged: () => screenControls.share(),
+    sharing: fileShare.ready.then((part) => part.files),
   });
   cleanups.push(() => plugins.dispose());
   element<HTMLButtonElement>('btn-plugins').onclick = plugins.toggle;
@@ -748,8 +748,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     keyboard: agent,
     pointed: screenLink.pointed,
     isPanel: (id) => pinned.has(id),
-    roomField: () => settings.typing() ?? voicePicker.typing() ?? plugins.part?.typing() ?? personas.typing(),
-    blurRoomField: () => (personas.blur(), voicePicker.blur(), settings.blur(), plugins.part?.blur()),
+    roomField: () => settings.typing() ?? voicePicker.typing() ?? personas.typing(),
+    blurRoomField: () => (personas.blur(), voicePicker.blur(), settings.blur()),
     remoteField: screenLink.remoteField,
     targetName: () => personasPage.targetText(),
     say: captions.show,

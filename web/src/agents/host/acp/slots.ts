@@ -15,7 +15,7 @@ import type { AcpCallbacks, AcpHost, MinimalBridgePrefs, MinimalStorage, Minimal
 import { ExecChannel, ExecRouter, openHttpChannel, openSocketChannel, type LineChannel } from './client.ts';
 import { agentSources, providersState, type AgentSource, type ConfigKind } from './options.ts';
 import { anyUnasked, chosenMode, ModeConfirm, modesOf, optionOf, pickerOf, withAllAsking, withChoice, withModes } from './modeChoice.ts';
-import { introductionOf, lobbyContext, withContext } from './prompts.ts';
+import { introductionOf, lobbyContext, withContext, type PromptAbout } from './prompts.ts';
 import { openSetup, playerInstructions, record, wire, type ActivityKind } from './setup.ts';
 import { defaultPrefs, updatePrefs } from '../../../minimalBridge/storage.ts';
 import { Records, type AcpRecord } from './records.ts';
@@ -83,7 +83,7 @@ export interface AcpHostOptions {
 export interface MinimalAcpHost extends AcpHost {
   /** The conversation whose agent has the MCP sessions of this `?tag=`. */
   convoOfMcpTag(tag: string): string | null;
-  prompt(text: string, about?: { rules?: string; convo?: string; notes?: readonly string[]; player?: PlayerSide }): boolean;
+  prompt(text: string, about?: PromptAbout): boolean;
   /** After a reload: resolves when the one that had the front is there again; null when none is waited for. */
   readonly returning: Promise<void> | null;
   /** Who a conversation is heard as; null when it is not open. */
@@ -660,14 +660,14 @@ class Host implements MinimalAcpHost {
     return false;
   }
 
-  prompt(text: string, about: { rules?: string; convo?: string; notes?: readonly string[]; player?: PlayerSide } = {}): boolean {
+  prompt(text: string, about: PromptAbout = {}): boolean {
     const said = text.trim().slice(0, MAX_REQUEST_CHARS);
     const slot = this.slot(about.convo ?? this.front);
     if (!said || !slot || this.disposed) return false;
     this.used ||= about.rules === undefined;
     this.log(slot, 'asked', about.rules === undefined ? said : `(rule set ${about.rules}) ${said}`);
     const { player } = about;
-    const context = lobbyContext({ rules: about.rules, notes: about.notes, player });
+    const context = lobbyContext(about);
     // What the player says themselves ends a pause; a rule set's wake does not.
     if (slot.paused && about.rules === undefined && slot.waiting.length === 0 && !isBusy(viewOf(slot).status) && !isDown(slot)) {
       slot.paused = false;

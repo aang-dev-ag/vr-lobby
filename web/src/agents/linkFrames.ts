@@ -3,6 +3,7 @@
 
 import type { LendCall, Lent, Offers, Persona } from '../persona/messages.ts';
 import type { Photo } from '../photos/channel.ts';
+import type { Told } from '../persona/friendTalk.ts';
 
 /**
  * What the player saw, sent along with what they typed or said.
@@ -108,7 +109,9 @@ export type PageMessage =
   | { "type": "persona.lend", req: string, persona: Persona, call: LendCall, }
   | { "type": "persona.borrowed", lent: Lent, }
   /** A photo the friend's page sent to a persona that runs here; it stays inside the page. */
-  | { "type": "persona.photo", persona_id: string, photo: Photo, };
+  | { "type": "persona.photo", persona_id: string, photo: Photo, }
+  /** What a persona of the friend's said to one that runs here; it stays inside the page too. */
+  | { "type": "persona.told", to: { id: string, instance?: string }, told: Told, };
 
 export type StreamState = "idle" | "starting" | "live" | "error";
 

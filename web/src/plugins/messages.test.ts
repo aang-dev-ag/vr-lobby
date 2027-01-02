@@ -7,13 +7,12 @@ it('the messages about plugins arrive as they were sent, without what only a new
     { t: 'here', plugin: 'tv', ask: true },
     { t: 'gone', plugin: 'tv' },
     { t: 'say', plugin: 'tv', data: { channel: 3 } },
-    { t: 'want', hash: 'ab' },
-    { t: 'code', hash: 'ab', text: 'export default {}' },
-    { t: 'code', hash: 'ab' },
+    { t: 'here', plugin: 'tv', hash: 'ab' },
   ]) {
     expect(readPluginMessage({ ...message, added_later: 1 })).toEqual(message);
   }
-  for (const other of [null, { t: 'later' }, { t: 'here' }, { t: 'code', text: 'x' }]) expect(readPluginMessage(other)).toBeNull();
+  // A build of 2027-01-01 asks for files with `want`.
+  for (const other of [null, { t: 'want', hash: 'ab' }, { t: 'here' }]) expect(readPluginMessage(other)).toBeNull();
 });
 
 it('protocol/plugin-messages.schema.json is what the page checks by', async () => {
