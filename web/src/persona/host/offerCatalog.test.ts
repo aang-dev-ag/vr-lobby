@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createOfferCatalog, MCP_RETRY_MS } from './offerCatalog.ts';
 import { offerId } from './personaStage.ts';
-import { toBase64 } from './bytes.ts';
-import { encodeWyoming } from '../speech/wyoming.ts';
-import { createMemoryMinimalStorage, defaultPrefs } from './storage.ts';
-import type { MinimalBridgePrefs } from './contracts.ts';
-import { createServiceStore, sharedOffers } from '../services/store.ts';
+import { toBase64 } from '../../minimalBridge/bytes.ts';
+import { encodeWyoming } from '../../speech/wyoming.ts';
+import { createMemoryMinimalStorage, defaultPrefs } from '../../minimalBridge/storage.ts';
+import type { MinimalBridgePrefs } from '../../minimalBridge/contracts.ts';
+import { createServiceStore, sharedOffers } from '../../services/store.ts';
 
 describe('createOfferCatalog', () => {
   it('persists models and efforts across agents and discovers HTTP and Wyoming voices plus MCP tools', async () => {

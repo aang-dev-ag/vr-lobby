@@ -1,6 +1,6 @@
 /**
  * Instances of a persona (docs/AGENT-LAYERS.md): what the page's own persona host
- * (minimalBridge/personas.ts) says and takes, on top of the `persona.*` frames.
+ * (persona/host/personas.ts) says and takes, on top of the `persona.*` frames.
  */
 import type { PermissionChoice } from '../agentUi/permissionModes.ts';
 import type { BridgeMessage, PageMessage } from '../world/linkFrames.ts';
@@ -13,7 +13,7 @@ export interface Bring {
 }
 
 /**
- * The default persona every player has, which changes settings for them (minimalBridge/assistant/). It is
+ * The default persona every player has, which changes settings for them (persona/host/assistant/). It is
  * the owner's alone: never stored with the shared personas, lent or talked to by the other player.
  */
 export const ASSISTANT_ID = 'player-assistant';

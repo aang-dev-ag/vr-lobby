@@ -41,7 +41,7 @@ An exhaustive audit of `bridge/crates/` measured **59,115 total lines** (**47,18
 | `src/hosted/`, `src/acp/` (except raw spawn/stdio), `assets/agents.json` | ~10,665 | 4-slot conversation manager, prompt engineering, 1,012-LOC permission classifier, 435-LOC mode heuristics, 8-agent catalog, OpenCode isolation, Claude Desktop handoff. | `web/src/minimalBridge/acp/` (Claude Desktop handoff deleted; Rust keeps raw `exec` only) |
 | `assets/tools.json`, `hub.rs`, `mcp/{defs,room}.rs`, `behaviors.rs`, `pictures.rs`, `queues.rs`, `run_example.rs` | ~6,000 | 47 hardcoded VR tool schemas, 1,000-line chat store, agent liveness timers, JS behavior CMS, loopback picture HTTP cache, example runner. | `web/src/minimalBridge/mcp/` (Rust keeps transparent `/mcp` + `mcp-stdio` JSON-RPC forwarder only) |
 | `crates/agent-ui/`, `src/ui/`, `mcp/ui_tools.rs`, `assets/seed/` | ~4,750 | Duplicates `web/src/agentUi/types.ts` schema/formatter in Rust; runs panel state store, 250 ms timers, and Keep/Undo snapshots. | `web/src/agentUi/host/` (single TS source of truth) |
-| `src/persona/`, `bridge-proto/src/persona.rs` | ~2,200 | Social multi-player Persona recipes, digest/approval store, friend chat & cross-player borrow relay, `[offers]` config hierarchy. | `web/src/minimalBridge/personas.ts` |
+| `src/persona/`, `bridge-proto/src/persona.rs` | ~2,200 | Social multi-player Persona recipes, digest/approval store, friend chat & cross-player borrow relay, `[offers]` config hierarchy. | `web/src/persona/host/personas.ts` |
 | `src/stt/` & `src/voice/` (domain/DSP layers) | ~3,575 | Unbounded audio buffers, 16→24 kHz resampling, silence-cut chunking, batch preview polling; Markdown stripping, sentence splitting, 15 chars/s pacing, puppet voices. | `web/src/speech/` (Workers + AudioWorklets; Rust keeps generic `http`/`ws`/`tcp`/`exec` only) |
 | `src/link.rs`, `src/link_html.rs` | ~1,739 | 795-LOC HTML-to-Markdown parser, readability extraction, `:line:col` slicing, data-URI encoding; also unconditionally enabled with no config toggle. | `web/src/minimalBridge/linkReader.ts` (opt-in raw `web_fetch` / `file_read` / `open_url` in Rust) |
 | `src/settings.rs`, `src/config_store.rs` | ~807 | Hardcoded VR settings UI copy/dropdowns and runtime `toml_edit` mutation of `config.toml`. | Browser IndexedDB preferences + read-only capability manifest from bridge |
@@ -117,9 +117,9 @@ vr-lobby/
 │   ├── acp/                            # client.ts, slots.ts, modes.ts, options.ts, permissions.ts, prompts.ts
 │   ├── linkReader.ts                   # Off-thread HTML-to-Markdown + line slicing + image validation
 │   ├── linkWorker.ts                   # Web Worker for HTML-to-Markdown parsing
-│   ├── personas.ts                     # Browser-owned persona approvals, slots & P2P borrow/lend
 │   └── videoAdapter.ts                 # Adapts minimal video.* + browser-stored stream settings to BridgeVideo
 ├── web/src/agentUi/host/               # On demand: validator.ts, composer.ts, runtime.ts, changes.ts, recipes.ts, tools.ts
+├── web/src/persona/host/               # On demand: browser-owned persona approvals, instances & P2P borrow/lend, the Assistant
 ├── web/src/speech/                     # Loaded on demand too: sttClient.ts, sttWorker.ts, wyoming.ts, ttsClient.ts, sentences.ts,
 │                                       # spokenText.ts, sources.ts, voiceTemplates.ts, voiceCommands.ts
 └── scripts/

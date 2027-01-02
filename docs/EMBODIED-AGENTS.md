@@ -521,7 +521,7 @@ cancellation is relied on for that.
 
 There is no `puppet_voice`: a voice is a persona's or the player's ([AGENT-LAYERS.md](AGENT-LAYERS.md)), and an agent
 may choose its own with `voice_set` for as long as the page lasts
-([`agentVoices.ts`](../web/src/minimalBridge/agentVoices.ts)). The legacy bridge, removed on 2026-12-30, gave a
+([`agentVoices.ts`](../web/src/persona/host/agentVoices.ts)). The legacy bridge, removed on 2026-12-30, gave a
 puppet a voice of its own (`puppet_voice`).
 
 **The player chose it too** (2026-12-29, with the legacy bridge; with the Minimal Bridge the window has no voices to

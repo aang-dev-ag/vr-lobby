@@ -1,6 +1,6 @@
 # Personas
 
-> **Who hosts them (2026-12-30).** The page is the persona host ([personas.ts](../web/src/minimalBridge/personas.ts)):
+> **Who hosts them (2026-12-30).** The page is the persona host ([personas.ts](../web/src/persona/host/personas.ts)):
 > it keeps the approvals, asks the owner, starts the agents through the owner's [Minimal Bridge](MINIMAL-BRIDGE-PLAN.md)
 > and relays what is lent. This text was first written for a bridge that did all of that itself (removed 2026-12-30).
 > Where §2, §3 and §5 say "the owner's bridge" approves, prompts, checks or runs, that is now the owner's page
@@ -29,7 +29,7 @@ ever leaves the owner's computer: only ids, names, model and voice names and too
 
 ### Declaring offers
 
-The page puts the offers together ([offerCatalog.ts](../web/src/minimalBridge/offerCatalog.ts)): the agents the
+The page puts the offers together ([offerCatalog.ts](../web/src/persona/host/offerCatalog.ts)): the agents the
 owner's bridge can start, with the models and efforts found for them; the voice sources; and the HTTP MCP endpoints of
 the bridge that the owner switched on. On the wrist menu, **Bridge ▸ Configure** has **Lend to their personas**, a
 switch for each further persona voice and one for each endpoint's MCP tools. What a program or an endpoint is stays in
@@ -146,7 +146,7 @@ knows no `voice-part` ignores the message, so the number stays.
 
 These were frames between the page and the removed bridge. They are now what the persona windows
 ([controller.ts](../web/src/persona/controller.ts)) and the persona host
-([personas.ts](../web/src/minimalBridge/personas.ts)) pass each other inside the page, with the types in
+([personas.ts](../web/src/persona/host/personas.ts)) pass each other inside the page, with the types in
 [linkFrames.ts](../web/src/world/linkFrames.ts). Nothing of it goes to the Minimal Bridge. The tables list the first
 ones; the code has more.
 
@@ -248,7 +248,7 @@ Personas window lists it too); it stands in the room and asks what to change.
     [requestPicture.ts](../web/src/world/requestPicture.ts)); the mark is not sent to anyone. The friend's words, a
     window's or a script's text, a press, a rule set's wake, a timer, a watched thread, another agent and whatever
     arrives over a connection do not carry it, and do not pass where it is looked at
-    ([summon.ts](../web/src/minimalBridge/assistant/summon.ts), asked from `takeRequest` in
+    ([summon.ts](../web/src/persona/host/assistant/summon.ts), asked from `takeRequest` in
     [hosts.ts](../web/src/minimalBridge/hosts.ts)).
   - After a reload, the words wait for those that stood in the room and go to the one that was in front; no second
     Assistant is called while they come back ([comeback.ts](../web/src/minimalBridge/acp/comeback.ts)).
@@ -266,13 +266,13 @@ Personas window lists it too); it stands in the room and asks what to change.
   wrist menu's Personas tab. There are its agent (the same choice as **Bridge ▸ Configure ▸ Agent**), a model and an
   effort of that agent, and **Permissions** (the modes that agent offers), which is asked about in the owner's window as for
   any persona and, where the Assistant was not allowed yet, allows it too. All four are its owner's alone to press
-  and are kept in their browser ([runsOn.ts](../web/src/minimalBridge/assistant/runsOn.ts)). The next Assistant
+  and are kept in their browser ([runsOn.ts](../web/src/persona/host/assistant/runsOn.ts)). The next Assistant
   starts on them; one in the room on the same agent takes a new model or effort at once where its agent can change
   them as it runs, and else when it next starts. Its model and effort are no part of what the owner allowed
-  (`versionOf` in [personas.ts](../web/src/minimalBridge/personas.ts)), as its voice is not: changing them does not
+  (`versionOf` in [personas.ts](../web/src/persona/host/personas.ts)), as its voice is not: changing them does not
   ask again. Another agent does.
 - The page's own settings it changes with `settings_get` and `settings_set`, which no other conversation has
-  ([settingsTools.ts](../web/src/minimalBridge/assistant/settingsTools.ts)). Which agent is used, its permissions, lending
+  ([settingsTools.ts](../web/src/persona/host/assistant/settingsTools.ts)). Which agent is used, its permissions, lending
   and other bridges stay the player's own presses, and speech to text is not turned off by talking.
 - Everything else, `config.toml` too, it hands to a coding agent through the T3 Code MCP server, which the agent it
   runs on has to be signed in to ([setup](../minimal-bridge/README.md)). The thread outlives a restart of the bridge.
@@ -299,7 +299,7 @@ Personas window lists it too); it stands in the room and asks what to change.
   kept in this browser, per agent, and taken up again at the next start. An agent that does not offer the chosen mode,
   refuses it or lands in another is put back to asking, and its panel says so. An old "on" becomes `auto` where the
   agent offers that, and asking where it does not.
-- Its instructions are [template.ts](../web/src/minimalBridge/assistant/template.ts), and only the page words them.
+- Its instructions are [template.ts](../web/src/persona/host/assistant/template.ts), and only the page words them.
 
 ## 8. Built in three stages
 

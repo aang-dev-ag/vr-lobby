@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { readOffers, readPersona } from '../persona/messages.ts';
-import type { MinimalAcpHost } from './acp/slots.ts';
+import { readOffers, readPersona } from '../messages.ts';
+import type { MinimalAcpHost } from '../../minimalBridge/acp/slots.ts';
 import { createPersonaStage, offerId, personaOffers } from './personaStage.ts';
-import { defaultPrefs } from './storage.ts';
+import { defaultPrefs } from '../../minimalBridge/storage.ts';
 
 /** As they are named where a second computer offers them (federatedTransport.ts). */
 const SOURCES = ['claude', 'mac-bridge/opencode', 'mac-bridge/antigravity', 'a-rather-long-bridge-name/antigravity'];

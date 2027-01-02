@@ -35,7 +35,7 @@ Everything below was **measured on an RTX 3090 desktop in headless Chromium 148 
   `THREE.WebGLRenderer` make its own canvas.
 - A Vite dev server reloads the page the first time it meets a new dependency (here `onnxruntime-web`), which
   looks like settings changing by themselves in a scripted test. Run the flow twice.
-- `src/minimalBridge/assistant/runsOn.test.ts` failed twice in full `pnpm test` runs while a GPU benchmark was
+- `src/persona/host/assistant/runsOn.test.ts` failed twice in full `pnpm test` runs while a GPU benchmark was
   running on the same PC (different tests each time), and passed alone and in three later full runs.
 
 ## Checking a change here

@@ -6,7 +6,7 @@ Found by auditing the files that set instructions for personas.
 
 ## Where persona instructions are set
 
-- `web/src/minimalBridge/assistant/template.ts` — `ASSISTANT_INSTRUCTIONS` for the default Assistant persona.
+- `web/src/persona/host/assistant/template.ts` — `ASSISTANT_INSTRUCTIONS` for the default Assistant persona.
 - `web/src/persona/guppiTemplate.ts` — GUPPI character and task instructions.
 - `docs/personas/guppi.md` — the copy-pasteable copy of GUPPI's instructions.
 - `web/src/persona/character.ts` — character presets merged into every persona's instructions.
@@ -26,12 +26,12 @@ Found by auditing the files that set instructions for personas.
    The persona introduction and `HOSTED_INSTRUCTIONS` list `world_*`, `window_*`, `rules_*`,
    `puppet_*`, `picture_*`, and the `panel_*` tools generically, but tools are filtered per persona
    by `room_tools` in `web/src/minimalBridge/hosts.ts:239-243` and
-   `web/src/minimalBridge/personas.ts:63-84`. A persona without a group is still told it has those
+   `web/src/persona/host/personas.ts:63-84`. A persona without a group is still told it has those
    tool families; for example, `PANEL` (`web/src/minimalBridge/mcp/instructions.ts:39-40`) says it
    can use `panel_*` even for personas whose `room_tools` omits `panel`.
 
 3. **Assistant instructions assume optional T3 Code tools and computer/file access.**
-   `web/src/minimalBridge/assistant/template.ts:24-44` says "You have the T3 Code tools", to call
+   `web/src/persona/host/assistant/template.ts:24-44` says "You have the T3 Code tools", to call
    `t3_thread_launch` / `t3_thread_read` / `t3_thread_send`, to have a thread edit `config.toml` and
    run `vr-lobby-minimal-bridge config check`, and to "find such things out on the computer". Those
    T3 tools only exist when the player optionally adds and signs the agent in to the `t3-code` MCP

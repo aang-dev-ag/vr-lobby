@@ -1,6 +1,6 @@
 /**
  * What the persona windows show of how the page's own agents are set up and what they did, and what they
- * change of it. The page's persona host (minimalBridge/personas.ts) provides it.
+ * change of it. The page's persona host (persona/host/personas.ts) provides it.
  */
 import type { Persona } from './messages.ts';
 

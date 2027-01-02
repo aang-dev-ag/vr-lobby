@@ -1,10 +1,10 @@
 /** After the page was loaded again there is one Assistant, the one that stood there: never a second, numbered one. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { InstanceState, StateMessage } from '../../persona/instances.ts';
-import type { BridgeMessage, PageMessage } from '../../world/linkFrames.ts';
-import { FakeBridge, memoryStorage } from '../acp/fake.testhelper.ts';
-import type { AcpRecord } from '../acp/records.ts';
-import { PREFS_KEY, createAcpHost, type MinimalAcpHost } from '../acp/slots.ts';
+import type { InstanceState, StateMessage } from '../../instances.ts';
+import type { BridgeMessage, PageMessage } from '../../../world/linkFrames.ts';
+import { FakeBridge, memoryStorage } from '../../../minimalBridge/acp/fake.testhelper.ts';
+import type { AcpRecord } from '../../../minimalBridge/acp/records.ts';
+import { PREFS_KEY, createAcpHost, type MinimalAcpHost } from '../../../minimalBridge/acp/slots.ts';
 import { createPersonaHost } from '../personas.ts';
 import { createPersonaStage } from '../personaStage.ts';
 import { assistantPersona } from './template.ts';

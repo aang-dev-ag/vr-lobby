@@ -4,14 +4,14 @@
  * - Multiple voice sources (`prefs.tts` + `prefs.voice_offers`) with Wyoming `describe` & HTTP `/voices` discovery.
  * - Opted-in HTTP MCP endpoints (`prefs.mcp_offers`) listed & invoked through `mcpClient.ts`.
  */
-import { type AgentOffer, isEffort, type McpOffer, type Offers, type ToolOffer } from '../persona/messages.ts';
-import type { MinimalBridgePrefs, MinimalStorage, MinimalTransport, TextToSpeechPrefs } from './contracts.ts';
-import { ttsSources } from '../speech/sources.ts';
-import { createHttpMcpClient, type HttpMcpClient } from './mcpClient.ts';
-import { fromBase64 } from './bytes.ts';
-import { WyomingDecoder, encodeWyoming } from '../speech/wyoming.ts';
-import { updatePrefs } from './storage.ts';
-import { offerId } from '../services/store.ts';
+import { type AgentOffer, isEffort, type McpOffer, type Offers, type ToolOffer } from '../messages.ts';
+import type { MinimalBridgePrefs, MinimalStorage, MinimalTransport, TextToSpeechPrefs } from '../../minimalBridge/contracts.ts';
+import { ttsSources } from '../../speech/sources.ts';
+import { createHttpMcpClient, type HttpMcpClient } from '../../minimalBridge/mcpClient.ts';
+import { fromBase64 } from '../../minimalBridge/bytes.ts';
+import { WyomingDecoder, encodeWyoming } from '../../speech/wyoming.ts';
+import { updatePrefs } from '../../minimalBridge/storage.ts';
+import { offerId } from '../../services/store.ts';
 
 export { offerId };
 

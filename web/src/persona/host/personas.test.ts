@@ -1,11 +1,11 @@
-import { permissionChoice } from '../agentUi/permissionModes.ts';
+import { permissionChoice } from '../../agentUi/permissionModes.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { BridgeMessage, PageMessage } from '../world/linkFrames.ts';
-import type { LendCall, Persona } from '../persona/messages.ts';
-import { settle } from './settle.testhelper.ts';
-import type { StartFrame, StartWish, StopFrame } from '../persona/instances.ts';
-import type { MinimalBridgePrefs, MinimalStorage } from './contracts.ts';
-import { createServiceStore } from '../services/store.ts';
+import type { BridgeMessage, PageMessage } from '../../world/linkFrames.ts';
+import type { LendCall, Persona } from '../messages.ts';
+import { settle } from '../../minimalBridge/settle.testhelper.ts';
+import type { StartFrame, StartWish, StopFrame } from '../instances.ts';
+import type { MinimalBridgePrefs, MinimalStorage } from '../../minimalBridge/contracts.ts';
+import { createServiceStore } from '../../services/store.ts';
 import { checkPersona, createPersonaHost, hasRoomTool, personaDigest, type PersonaHostOptions } from './personas.ts';
 
 const ME = 'me-key';

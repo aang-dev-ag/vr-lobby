@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { settle } from '../settle.testhelper.ts';
-import { ASSISTANT_ID, type StartWish, type StateMessage } from '../../persona/instances.ts';
-import type { BridgeMessage } from '../../world/linkFrames.ts';
-import type { Persona } from '../../persona/messages.ts';
-import { COMEBACK_WAIT_MS } from '../acp/comeback.ts';
-import type { MinimalStorage } from '../contracts.ts';
+import { settle } from '../../../minimalBridge/settle.testhelper.ts';
+import { ASSISTANT_ID, type StartWish, type StateMessage } from '../../instances.ts';
+import type { BridgeMessage } from '../../../world/linkFrames.ts';
+import type { Persona } from '../../messages.ts';
+import { COMEBACK_WAIT_MS } from '../../../minimalBridge/acp/comeback.ts';
+import type { MinimalStorage } from '../../../minimalBridge/contracts.ts';
 import { createPersonaHost, type PersonaStage, type Summoned } from '../personas.ts';
 import { ASSISTANT_INSTRUCTIONS, assistantPersona } from './template.ts';
 

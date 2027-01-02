@@ -8,22 +8,22 @@
  * the peer messages and the approval windows are built on. What it cannot do by itself (run an agent, make a voice,
  * call a tool) is handed in as `PersonaStage` and `PersonaLender`.
  */
-import { CLASSIFIER_MODE, confirmWords, permissionKind, type PermissionChoice } from '../agentUi/permissionModes.ts';
-import { ASSISTANT_ID } from '../persona/instances.ts';
-import type { AnswerFrame, ApprovalPromptExt, AssistantFrame, ModeGrant, DeleteFrame, ForgetFrame, MoveGrant, MoveQuestion, AdoptFrame, RenameFrame, PutAway, ResetFrame, SayFrame, SetPermissionsFrame, StartFrame, StartWish, StateMessage, StopFrame } from '../persona/instances.ts';
-import { type GuestLine, type GuestState, isEffort, type LendCall, type Lent, line, MAX_INSTRUCTIONS, MAX_NAME, type Offers, type Persona, type ToolGroup, type ToolOffer } from '../persona/messages.ts';
-import type { GuestFrame } from '../persona/guestInstances.ts';
+import { CLASSIFIER_MODE, confirmWords, permissionKind, type PermissionChoice } from '../../agentUi/permissionModes.ts';
+import { ASSISTANT_ID } from '../instances.ts';
+import type { AnswerFrame, ApprovalPromptExt, AssistantFrame, ModeGrant, DeleteFrame, ForgetFrame, MoveGrant, MoveQuestion, AdoptFrame, RenameFrame, PutAway, ResetFrame, SayFrame, SetPermissionsFrame, StartFrame, StartWish, StateMessage, StopFrame } from '../instances.ts';
+import { type GuestLine, type GuestState, isEffort, type LendCall, type Lent, line, MAX_INSTRUCTIONS, MAX_NAME, type Offers, type Persona, type ToolGroup, type ToolOffer } from '../messages.ts';
+import type { GuestFrame } from '../guestInstances.ts';
 import { createGuestInstances } from './guestInstances.ts';
-import { services, type ServiceStore } from '../services/store.ts';
-import { normalizePersonaColor } from '../persona/colors.ts';
-import type { BridgeMessage, Grant, PageMessage, Person, Prompt } from '../world/linkFrames.ts';
-import type { Photo } from '../photos/channel.ts';
-import type { McpToolDefinition, McpToolResult, MinimalStorage, PersonaCallbacks, PersonaHost, StoredApproval } from './contracts.ts';
-import { COMEBACK_WAIT_MS } from './acp/comeback.ts';
-import type { MemoryStore } from './mcp/memory.ts';
-import { createMoveGate, type MoveGate } from './moveGate.ts';
-import { MAX_SPOKEN_CHARS, utf16Prefix } from '../speech/spokenText.ts';
-import type { PlayerSide } from '../ui/guest.ts';
+import { services, type ServiceStore } from '../../services/store.ts';
+import { normalizePersonaColor } from '../colors.ts';
+import type { BridgeMessage, Grant, PageMessage, Person, Prompt } from '../../world/linkFrames.ts';
+import type { Photo } from '../../photos/channel.ts';
+import type { McpToolDefinition, McpToolResult, MinimalStorage, PersonaCallbacks, PersonaHost, StoredApproval } from '../../minimalBridge/contracts.ts';
+import { COMEBACK_WAIT_MS } from '../../minimalBridge/acp/comeback.ts';
+import type { MemoryStore } from '../../minimalBridge/mcp/memory.ts';
+import { createMoveGate, type MoveGate } from '../../minimalBridge/moveGate.ts';
+import { MAX_SPOKEN_CHARS, utf16Prefix } from '../../speech/spokenText.ts';
+import type { PlayerSide } from '../../ui/guest.ts';
 
 /** The person key of the owner themself, in an approval. */
 export const SELF = 'self';

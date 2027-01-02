@@ -1,12 +1,12 @@
 /** The whole way through the link: the owner's own words to an empty room call the Assistant, and nothing else does. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ASSISTANT_ID } from '../../persona/instances.ts';
-import { asGuest, asOwnWords } from '../../ui/guest.ts';
-import type { AgentLink, AgentLinkState } from '../../world/agentLink.ts';
-import { DEFAULT_PHYSICS, type WorldStore } from '../../world/types.ts';
-import { FakeBridge, MANIFEST, memoryStorage } from '../acp/fake.testhelper.ts';
-import { createMinimalAgentLink } from '../adapter.ts';
-import type { BridgeFrame, Manifest, PageFrame } from '../wire.ts';
+import { ASSISTANT_ID } from '../../instances.ts';
+import { asGuest, asOwnWords } from '../../../ui/guest.ts';
+import type { AgentLink, AgentLinkState } from '../../../world/agentLink.ts';
+import { DEFAULT_PHYSICS, type WorldStore } from '../../../world/types.ts';
+import { FakeBridge, MANIFEST, memoryStorage } from '../../../minimalBridge/acp/fake.testhelper.ts';
+import { createMinimalAgentLink } from '../../../minimalBridge/adapter.ts';
+import type { BridgeFrame, Manifest, PageFrame } from '../../../minimalBridge/wire.ts';
 import { CALLING } from './summon.ts';
 import { ASSISTANT_GREETING, ASSISTANT_INSTRUCTIONS } from './template.ts';
 

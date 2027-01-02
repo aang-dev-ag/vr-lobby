@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkPersona } from '../minimalBridge/personas.ts';
+import { checkPersona } from './host/personas.ts';
 import { MAX_OWN_CHARACTER, readInstructions, writeInstructions } from './character.ts';
 import {
   applyGuppiTemplate,

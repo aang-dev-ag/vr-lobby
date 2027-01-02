@@ -52,7 +52,7 @@ What follows from it (Minimal Bridge code):
   id ([agentBodies.ts](../web/src/world/agentBodies.ts), `home`), so each start is a stranger in a new spot. The legacy
   bridge kept both, and gave each persona a workspace; here all share the program's folder.
 - **A persona can pick very little:** only the model you already use for your current agent, the one voice you set
-  up, and no MCP tools ([personaStage.ts](../web/src/minimalBridge/personaStage.ts)).
+  up, and no MCP tools ([personaStage.ts](../web/src/persona/host/personaStage.ts)).
 - **Instructions are written twice:** the MCP server's ([instructions.ts](../web/src/minimalBridge/mcp/instructions.ts))
   and the first prompt's ([prompts.ts](../web/src/minimalBridge/acp/prompts.ts)) repeat each other.
 - **Changing your agent** closes every conversation and body that is not a persona's.
@@ -126,7 +126,7 @@ What follows from it (Minimal Bridge code):
 `puppet_voice` goes away: a voice is a persona's. `puppet_spawn` stays for props.
 
 One exception (user's decision, 2026-12-30): an agent may choose its own voice with `voice_set`
-([agentVoices.ts](../web/src/minimalBridge/agentVoices.ts)). The choice goes by instance (a guest's by its
+([agentVoices.ts](../web/src/persona/host/agentVoices.ts)). The choice goes by instance (a guest's by its
 session), takes the place of the persona's voice, changes no persona or approval, and is gone when the page reloads.
 A persona's voice borrowed from the friend cannot be swapped there, so the choice is made from the player's own.
 
@@ -232,7 +232,7 @@ Each step ships alone. New product code goes in `web/`, per [AGENTS.md](../AGENT
 | 4 | **Done 2026-12-29.** A conversation in the room is an instance of a persona, and several of one persona can stand. Instances are numbered ("Scout 2") and keep their names whatever the conversation is called; one limit of 8 counts them all; changing your agent closes nothing ([slots.ts](../web/src/minimalBridge/acp/slots.ts), [instances.ts](../web/src/persona/instances.ts)). An instance is named by hand on its page | none |
 | 5 | **Done 2026-12-29.** The gate of §5, for tools and for rule sets ([moveGate.ts](../web/src/minimalBridge/moveGate.ts)) | none |
 | 6 | **Done 2026-12-29.** §6: memory tools; outdated mark and refresh, bringing memory and history ([memory.ts](../web/src/minimalBridge/mcp/memory.ts), [slots.ts](../web/src/minimalBridge/acp/slots.ts)) | none |
-| 7 | **Done 2026-12-29.** Persona editor offers every agent's models/efforts, multiple voice sources, and opted-in HTTP MCP tools; effort; body colour; auto-approve moved into owner approvals with N-1 downgrade for v1 peers and legacy bridges ([offerCatalog.ts](../web/src/minimalBridge/offerCatalog.ts), [mcpClient.ts](../web/src/minimalBridge/mcpClient.ts), [colors.ts](../web/src/persona/colors.ts), [peer.ts](../web/src/persona/peer.ts), [personas.ts](../web/src/minimalBridge/personas.ts)) | persona protocol 2 (v1 compatible) |
+| 7 | **Done 2026-12-29.** Persona editor offers every agent's models/efforts, multiple voice sources, and opted-in HTTP MCP tools; effort; body colour; auto-approve moved into owner approvals with N-1 downgrade for v1 peers and legacy bridges ([offerCatalog.ts](../web/src/persona/host/offerCatalog.ts), [mcpClient.ts](../web/src/minimalBridge/mcpClient.ts), [colors.ts](../web/src/persona/colors.ts), [peer.ts](../web/src/persona/peer.ts), [personas.ts](../web/src/persona/host/personas.ts)) | persona protocol 2 (v1 compatible) |
 
 Step 7 uses persona protocol 2 because v1 readers drop unknown fields ([messages.ts](../web/src/persona/messages.ts)), which
 would produce different digests between players ([versioning](../protocol/README.md#versioning)). Connections negotiate
