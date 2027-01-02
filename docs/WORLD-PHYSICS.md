@@ -101,9 +101,9 @@ not headset numbers, and none exist; at 72 Hz, a headset's whole frame is 13.9 m
 
 ## `box3d`, the usual engine
 
-Added as a trial on 2026-12-31, and the usual engine since 2027-01-02, by the owner's decision: [Box3D](https://github.com/erincatto/box3d) 0.1.0, C compiled to
-WebAssembly by the community binding [`box3d.js`](https://github.com/isaac-mason/box3d.js) 0.1.1. The code is
-`box3dBackend.ts`. Only the page has it: with a peer that does not list it, the page that
+Added as a trial on 2026-12-31, and the usual engine since 2027-01-02, by the owner's decision: [Box3D](https://github.com/erincatto/box3d), C compiled to
+WebAssembly. Since later that day the page builds it itself from Box3D's main branch of 2026-12-15, newer than its one release,
+with only what is used here ([`physics/box3d/`](../web/src/world/physics/box3d/README.md)). The code is `box3dBackend.ts`. Only the page has it: with a peer that does not list it, the page that
 does simulates the room alone. A room saved with exactly the usual physics of before is given `box3d` once in each
 browser (`renewPhysics` in `savedRoom.ts`); one with settings of its own keeps its engine.
 
@@ -112,11 +112,11 @@ between two machines, or on a headset.*
 
 | | `box3d` |
 |---|---|
-| Loaded | When a room first asks for it: 838 kB of WebAssembly and 38 kB of script, about 340 kB gzipped. It needs no cross-origin isolation |
+| Loaded | When a room first asks for it: 560 kB of WebAssembly, about 215 kB gzipped. It needs no cross-origin isolation |
 | Steps | As `rapier`: the frame's time in equal parts of at most 1/90 s. While more than 100 bodies are awake, parts of at most 1/50 s, so that a frame at 60 Hz or faster is one step |
 | Shapes | `sphere`, `box`, `capsule` exact. `cylinder` and `cone` are convex hulls with 16 sides. `torus` is a ring of 12 capsules |
 | Bounce | The higher of the two, as in the other engines. Impacts slower than 0.2 m/s do not bounce |
-| Friction | **The geometric mean of the two, not the lower.** The binding does not expose Box3D's way to change that. The floor has friction 0.6, so a body with the default 0.6 slides as in the other engines; a slippery one slides less far (0.1 acts as 0.24), a rough one further |
+| Friction | **The geometric mean of the two, not the lower.** Box3D could be told otherwise; games were tuned with this. The floor has friction 0.6, so a body with the default 0.6 slides as in the other engines; a slippery one slides less far (0.1 acts as 0.24), a rough one further |
 | Fast bodies | Continuous against `fixed` bodies and the floor. A body given a speed of 4 m/s or more, as by a throw, is also continuous against `kinematic` and dynamic bodies, but not against another such body |
 | `params` | `substeps` (1–16, default 4): solver sub-steps per step. `rolling_resistance` (0–1, default 0.0015, with which a ball rolls about as far as in `simple`) |
 | Numbers | Single precision |
@@ -145,10 +145,31 @@ Later that day a crowd got its single step a frame, and poses came to be read fr
 | 500 | 2.5, 4.8 | 1.2, 2.5 |
 | 2000 | 10.6, 21 | 9.6, 11.5 |
 
-What else was tried, with the bare engine: fewer solver sub-steps saved nothing worth having and let piles sink deeper;
-SIMD is on already in the published build; its threaded build (`box3d.js/mt`) with 4 threads took the steps of 2000
-bodies from 13 to 6 ms, and with 2 threads those of 500 from 2.0 to 1.9. Threads need a cross-origin isolated page, which
-GitHub Pages cannot serve by itself.
+With Box3D built by the page, in the same pile after that, mean and 95th percentile: 100 bodies 0.2, 0.7; 500 bodies 0.85,
+1.8; 2000 bodies 5.3, 7.7.
+
+What else was tried, with the bare engine: fewer solver sub-steps saved nothing worth having and let piles sink deeper. The
+threaded build of `box3d.js` with 4 threads took the steps of 2000 bodies from 13 to 6 ms, and with 2 threads those of 500
+from 2.0 to 1.9. Threads need a cross-origin isolated page, which GitHub Pages cannot serve by itself.
+
+**Other engines**, in a pile of 0.1 m bodies that never sleep, one step a frame, mean ms (Node, same machine, 2027-01-02):
+
+| | 500 boxes | 2000 boxes | 2000 balls |
+|---|---|---|---|
+| Box3D, main of 2026-12-15 | 1.6 | 8 | 5.4 |
+| Box3D 0.1.0 | 2.7 | 12.5 | 7.8 |
+| Rapier 0.21, SIMD build | 3.3 | 16 | 20 |
+| PhysX (`physx-js-webidl` 2.9.1) | 5.3 | 41 | 9 |
+| Jolt (`jolt-physics` 1.1.2) | 6.4 | 42 | 19 |
+
+The box piles of PhysX and Jolt slumped while the others stood, so their box numbers are a rough comparison.
+
+**Physics on the graphics card** (looked into on 2027-01-02, not built; numbers are the projects' own). The room is drawn with
+WebGL, which has no compute shaders, and WebGPU in a headset session was behind a flag in Chrome when last researched. Poses would so be computed with WebGPU, read back a frame or
+more late, and sent to WebGL again. [three-avbd](https://github.com/sbobyn/three-avbd) (MIT, TypeScript) is the closest fit: on an Apple M4 Max about 1.5 to 3.4 ms a step
+for 1000 bodies and for 10 000 alike, so it gains only with thousands, and the time comes out of the card that draws the
+headset's picture. [Nexus](https://github.com/dimforge/nexus) (Rust, by Rapier's authors) calls itself under heavy development and missing many features. What ends first is the network: a moving body is
+19 bytes 30 times a second, so 2000 are about 9 Mbit/s and 10 000 about 46.
 
 These are not the numbers of the table under [Cost](#cost), which were measured in another way, and they are not
 headset numbers. A tower of 20 cubes stands in `rapier` and in `box3d` alike: both let it sink by 5 mm per cube, and

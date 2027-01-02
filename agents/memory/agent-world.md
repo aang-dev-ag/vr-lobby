@@ -184,12 +184,11 @@ it says otherwise, a point was read from the code.
   shared script succeed and open nothing, so that there is one of each in the room.
   Checked with unit tests and the brick-arch game's script run in Node; not on a headset.
 - **`box3d` is the usual engine since 2027-01-02 (page only, a trial since 2026-12-31)** (`box3dBackend.ts`, section in `docs/WORLD-PHYSICS.md`). Known
-  from vitest under Node and one load of the built chunk in headless Chromium, not from a room or a headset. Things the
-  binding `box3d.js` 0.1.1 does that its types do not say: `b3CreateHull` takes a flat `Float32Array` (an array of triples
-  gives `null`); `b3CreateCylinder` and `b3CreateCone` stand on `y = 0`, not around it; events are off on a shape unless `enableSensorEvents` and
-  `enableContactEvents` are set. Assumed from Box2D 3 and guarded against, not seen: `b3Body_SetType` makes the body's
-  contacts anew, so begin events come a second time, and a kinematic body keeps the velocity `b3Body_SetTargetTransform`
-  gave it until it is zeroed. No friction callback is exposed, so friction is the geometric mean.
+  from vitest under Node and one load of the built chunk in headless Chromium, not from a room or a headset. Things Box3D does
+  that its types do not say: events are off on a shape unless `enableSensorEvents` and `enableContactEvents` are set.
+  Assumed from Box2D 3 and guarded against, not seen: `b3Body_SetType` makes the body's contacts anew, so begin events
+  come a second time, and a kinematic body keeps the velocity `b3Body_SetTargetTransform` gave it until it is zeroed.
+  The page builds the engine itself (`physics/box3d/README.md`).
 
 ## The agents' tools (2027-01-01)
 

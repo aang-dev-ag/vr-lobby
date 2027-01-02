@@ -8,7 +8,7 @@ carry it in `protocol/schema.json`. Times below are from Node and headless Chrom
   that changed: a source's `subscribe` and `readOne` name them); clearing the room 15 s, now 0.1 (`RoomKeeper.goneKeys`);
   the simple engine compared each moving body with every other (`physics/bodyGrid.ts`). A moving instance sends only its
   stretch of the batch to the GPU (`changed` in `worldInstances.ts`). `fullRoom.test.ts` guards these.
-- **What is still dear:** bodies that move at the same time (`box3d`: 500 falling into a pile about 1.2 ms a frame, 2000 about 10 ms;
+- **What is still dear:** bodies that move at the same time (`box3d`: 500 falling into a pile about 0.9 ms a frame, 2000 about 5 ms;
   `simple` 42 and 338; until they come to rest), labels, models, see-through, glowing or textured things (a draw call each), round shapes by the
   thousand (up to 960 triangles each, drawn whether in view or not). `help_read` tells agents. There is no limit on these.
 - **Once per join** about a second of work for the comparison of a full room, and about 10 MB each way in all. What the
@@ -21,6 +21,8 @@ carry it in `protocol/schema.json`. Times below are from Node and headless Chrom
   the 1/90 s limit made two steps a frame; above 100 awake bodies it is now one. Longer steps let fast throws pass through
   held and loose things (they did before too, from 15 m/s), so a throw is marked as a bullet. Numbers and what
   did not help (sub-steps, threads): [docs/WORLD-PHYSICS.md](../../docs/WORLD-PHYSICS.md#box3d-the-usual-engine).
-- **Each call into WebAssembly counts at this size.** `box3dBackend.ts` keeps where a sleeping body lies and drops it on
-  the engine's move events, which name every body that was awake; asking all 15 000 took 14 ms a frame. Touches are kept
-  per body, since taking out a body used to look through all pairs of the room.
+- **Each call into WebAssembly counts at this size.** Every step of `box3d` writes what the awake bodies do to memory, where
+  `box3dBackend.ts` reads it; a body that no step wrote sleeps where it was. Touches are kept per body, since taking out a
+  body used to look through all pairs of the room.
+- **Other engines and physics on the graphics card** were measured or looked into and not taken:
+  [docs/WORLD-PHYSICS.md](../../docs/WORLD-PHYSICS.md#box3d-the-usual-engine).
