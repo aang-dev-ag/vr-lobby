@@ -85,6 +85,8 @@ export interface PeerHandoff {
   worldDc?: RTCDataChannel | null;
   worldStateDc?: RTCDataChannel | null;
   worldAssetsDc?: RTCDataChannel | null;
+  /** Absent from a handoff made by a build that shared no files. */
+  filesDc?: RTCDataChannel | null;
   voiceSender: RTCRtpSender | null;
   /** From a build that shared one screen. */
   screenSender?: RTCRtpSender | null;
@@ -176,6 +178,9 @@ export class WebRTCPeer {
   private worldAssetsDc: RTCDataChannel | null = null;
   /** The same for `onAssetsOpen` and `onAssetsClose`. */
   private assetsOpen = false;
+  /** For shared files (fileShare/), which bind it themselves; made once the friend's page says it takes them. */
+  filesDc: RTCDataChannel | null = null;
+  private friendTakesFiles = false;
   private voiceSender: RTCRtpSender | null = null;
   private pendingIce: RTCIceCandidateInit[] = [];
   private remoteDescSet = false;
@@ -248,6 +253,7 @@ export class WebRTCPeer {
       worldDc: this.worldDc,
       worldStateDc: this.worldStateDc,
       worldAssetsDc: this.worldAssetsDc,
+      filesDc: this.filesDc,
       voiceSender: this.voiceSender,
       localVoiceTrack: this.localVoiceTrack,
       screens: this.screens.detach(),
@@ -276,6 +282,7 @@ export class WebRTCPeer {
     this.worldStateDc = null;
     this.worldOpen = false;
     this.worldAssetsDc = null;
+    this.filesDc = null;
     this.assetsOpen = false;
     this.voiceSender = null;
     this.pendingIce = [];
@@ -302,6 +309,7 @@ export class WebRTCPeer {
     if (h.worldDc) this.bindWorldChannel(h.worldDc);
     if (h.worldStateDc) this.bindWorldStateChannel(h.worldStateDc);
     if (h.worldAssetsDc) this.bindWorldAssetsChannel(h.worldAssetsDc);
+    this.filesDc = h.filesDc ?? null;
   }
 
   /**
@@ -342,7 +350,7 @@ export class WebRTCPeer {
   /** Each data channel's state by its name, `none` for one that is not there: for the page's connection log. */
   channelStates(): Record<string, string> {
     const state = (dc: RTCDataChannel | null): string => dc?.readyState ?? 'none';
-    return { avatar: state(this.avatarDc), control: state(this.controlDc), world: state(this.worldDc), 'world-state': state(this.worldStateDc), 'world-assets': state(this.worldAssetsDc) };
+    return { avatar: state(this.avatarDc), control: state(this.controlDc), world: state(this.worldDc), 'world-state': state(this.worldStateDc), 'world-assets': state(this.worldAssetsDc), files: state(this.filesDc) };
   }
 
   setIceServers(servers: RTCIceServer[]): void {
@@ -612,6 +620,8 @@ export class WebRTCPeer {
         this.bindWorldStateChannel(ev.channel);
       } else if (ev.channel.label === WORLD_ASSETS_CHANNEL) {
         this.bindWorldAssetsChannel(ev.channel);
+      } else if (ev.channel.label === 'files') {
+        this.filesDc = ev.channel;
       }
     };
 
@@ -668,7 +678,11 @@ export class WebRTCPeer {
           if (parsed.type === 'peer_info') {
             const version = this.screens.setFriendVersion(parsed.version);
             const hears = this.screens.setFriendHears(parsed.screen_sound === true);
-            if (version || hears) this.sendPeerInfo();
+            const files = parsed.files === true && !this.friendTakesFiles;
+            if (files) this.friendTakesFiles = true;
+            if (version || hears || files) this.sendPeerInfo();
+            // Not before: a build without files would drop the channel, and be without one after its live update.
+            if (parsed.files && this.role === 'host' && /^clos|^$/.test(this.filesDc?.readyState ?? '')) this.filesDc = this.pc?.createDataChannel('files') ?? null;
           }
           if (this.screens.handle(parsed)) return;
           this.callbacks.onControlMessage?.(parsed);
@@ -688,6 +702,7 @@ export class WebRTCPeer {
       seat_index: this.role === 'host' ? 0 : 1,
       version: PROTOCOL_VERSION,
       screen_sound: true,
+      files: true,
     });
   }
 
@@ -1037,6 +1052,7 @@ export class WebRTCPeer {
     this.worldDc = null;
     this.worldStateDc = null;
     this.worldAssetsDc = null;
+    this.filesDc = null;
     this.pc = null;
     this.voiceSender = null;
     this.screens.close();

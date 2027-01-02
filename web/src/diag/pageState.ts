@@ -10,6 +10,7 @@ import type { PlayerAvatars } from '../app/playerAvatars.ts';
 import type { DeferredChangeBoard } from '../changes/deferredBoard.ts';
 import type { Games } from '../games/games.ts';
 import { BUILD_ID } from '../live/hotUpdate.ts';
+import type { FileShareDoor } from '../fileShare/door.ts';
 import type { Plugins } from '../plugins/door.ts';
 import type { createRoomPlacements } from '../place/room.ts';
 import type { DisplaySettings } from '../scene/displaySettings.ts';
@@ -50,6 +51,7 @@ export interface PageParts {
   monitor: DiagnosticsMonitor;
   personasPage: ReturnType<typeof createPersonasPage>;
   plugins: Plugins;
+  fileShare: FileShareDoor;
   pictures: ReturnType<typeof createAgentPictures>;
   roomPuppets: RoomPuppets;
   room: ReturnType<typeof createRoomPlacements>;
@@ -86,6 +88,7 @@ export function exposePageState(parts: PageParts): void {
     room,
     roomUi,
     plugins,
+    fileShare,
     ruleSets,
     screenLimits,
     stage,
@@ -166,7 +169,7 @@ export function exposePageState(parts: PageParts): void {
     /** The world itself, for reading and driving it from automated tests. */
     worldStore: world.store,
     /** Its games, rule sets and gizmo, and what is kept of it, for the same (scripts/check-room-cycles.mjs). */
-    roomCheck: { games: ruleSets.saved, rules: () => ruleSets.host, arranger: room.arranger, keeping: world.keeping, media: () => world.media, fireworks, rooms: ruleSets.rooms, plugins },
+    roomCheck: { games: ruleSets.saved, rules: () => ruleSets.host, arranger: room.arranger, keeping: world.keeping, media: () => world.media, fireworks, rooms: ruleSets.rooms, plugins, fileShare },
     /** Page coordinates of a cartridge (`owner:appId`) in the flatscreen view, for automated tests. */
     cartClientXY: (key: string) => {
       const cart = games.table.desk.snapshot.find((c) => c.key === key);
