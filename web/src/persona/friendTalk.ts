@@ -20,6 +20,8 @@ export interface Told {
   conversation?: string;
   /** It is the last line of it. */
   end?: true;
+  /** Who says it has nothing more to say. */
+  closing?: true;
 }
 
 export interface FriendTalk {

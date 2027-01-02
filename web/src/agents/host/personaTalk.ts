@@ -23,7 +23,7 @@ import type { TalkStore } from './talkStore.ts';
  * So much personas say to each other with no word from a player, so that two of them do not go on for ever at their
  * owner's cost. It starts anew when a player speaks to any of them, or when they were quiet for a while.
  */
-export const MAX_UNATTENDED = 30;
+export const MAX_UNATTENDED = 200;
 export const UNATTENDED_QUIET_MS = 10 * 60_000;
 /** From so many left on, they are told to come to an end. */
 const ENDING = 4;
@@ -55,7 +55,10 @@ interface Listener {
 interface Line {
   from: string;
   text: string;
+  /** The conversation is over with it. */
   end: boolean;
+  /** Who says it has nothing more to say, and the other may have. */
+  closing: boolean;
 }
 
 /** What a call of `conversation_say` comes back with. */
@@ -81,6 +84,8 @@ interface Talk {
   sides: [Side, Side];
   /** Whose line was the last. */
   last: Side | null;
+  /** Who has nothing more to say, by its last line. It is over when the other says so too: what is asked last is answered. */
+  leaving: Side | null;
   saidAtMs: number;
   over: boolean;
   /** It began on this page, whose player has the panel of it; the friend is shown that one. */
@@ -172,7 +177,7 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
 
   const begin = (id: string, one: Listener, other: Listener, ours: boolean): Talk => {
     const side = (l: Listener): Side => ({ ...l, unread: null, waiting: null, asked: false });
-    const talk: Talk = { id, sides: [side(one), side(other)], last: null, saidAtMs: now(), over: false, ours, saying: Promise.resolve() };
+    const talk: Talk = { id, sides: [side(one), side(other)], last: null, leaving: null, saidAtMs: now(), over: false, ours, saying: Promise.resolve() };
     talks.set(id, talk);
     return talk;
   };
@@ -195,7 +200,7 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
     side.unread = null;
     side.asked = true;
     const player = otherOf(talk, side).friend ? 'friend' : turnBy.get(otherOf(talk, side).convo ?? '');
-    const note = personaNote(line.from, { conversation: talk.id, over: talk.over, left: left() <= ENDING ? left() : undefined });
+    const note = personaNote(line.from, { conversation: talk.id, over: talk.over, closing: line.closing, left: left() <= ENDING ? left() : undefined });
     if (talk.over) talks.delete(talk.id);
     return acp().prompt(line.text, { convo: side.convo, notes: [note], woke: true, ...(player ? { player } : {}) });
   };
@@ -219,13 +224,13 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
   };
 
   /** Says it once the other is silent, and passes it on. */
-  const sayAloud = async (talk: Talk, side: Side, line: Line, signal: AbortSignal | undefined, before: Side | null): Promise<void> => {
+  const sayAloud = async (talk: Talk, side: Side, line: Line, signal: AbortSignal | undefined, before: Pick<Talk, 'last' | 'leaving'>): Promise<void> => {
     const convo = side.convo!;
     const other = otherOf(talk, side);
     await page.run('persona_listen', { convo, to: who(other) }).catch((error: unknown) => console.warn('[vr-lobby] a persona does not know whether the other is speaking', error));
     // Stopped before it was heard: it was not said, and it is still its turn.
     if (signal?.aborted) {
-      talk.last = before;
+      Object.assign(talk, before);
       return;
     }
     const agent = acp().agentOf(convo);
@@ -238,7 +243,7 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
     talk.saidAtMs = now();
     write(talk, line);
     if (line.end) talk.over = true;
-    const told: Told = { from: { id: instance.id, instance: convo, name: agent.name }, text: line.text, conversation: talk.id, ...(line.end ? { end: true as const } : {}) };
+    const told: Told = { from: { id: instance.id, instance: convo, name: agent.name }, text: line.text, conversation: talk.id, ...(line.end ? { end: true as const } : {}), ...(line.closing ? { closing: true as const } : {}) };
     const delivered = other.friend ? friendTalk()?.tell(other.friend, told) === true : give(talk, other, line);
     if (!delivered || line.end) {
       talk.over = false;
@@ -263,11 +268,14 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
       const said = { conversation, from: line.from, text: line.text };
       return talk.over
         ? { ...said, ended: true, next: `That was the last line of this conversation: ${SILENT_END}` }
-        : { ...said, next: `Your turn: answer with conversation_say; with end: true it is the last line.${ending()}` };
+        : { ...said, next: `Your turn: answer with conversation_say.${line.closing ? ` ${other} has nothing more to say: if something is open between you, go on with that, and otherwise say goodbye with end: true.` : ''}${ending()}` };
     }
+    const silent = why === 'silent' || now() - talk.saidAtMs >= NO_ANSWER_MS;
+    // It was done, and nothing came to that.
+    if (silent && why !== 'player' && talk.leaving === side) finish(talk);
     if (why === 'over' || talk.over) return { conversation, ended: true, next: `The conversation is over: ${SILENT_END}` };
     if (why === 'player') return { conversation, player_spoke: true, next: 'A player has something for you: end your turn now and write nothing, it is your next request. This conversation stays open.' };
-    if (why === 'silent' || now() - talk.saidAtMs >= NO_ANSWER_MS) return { conversation, answer: null, next: `${other} has not answered. If it still does, you get a turn with it: ${SILENT_END}` };
+    if (silent) return { conversation, answer: null, next: `${other} has not answered. If it still does, you get a turn with it: ${SILENT_END}` };
     return { conversation, waiting: true, next: `${other} has not answered yet: call conversation_say again with only the conversation, to go on waiting.` };
   };
 
@@ -314,16 +322,18 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
       throw new WorldError('limit', `you personas have said ${MAX_UNATTENDED} things to each other without a word from a player, which is the most. Stop here; you can go on once a player speaks to one of you`);
     }
     counted();
-    const before = talk.last;
+    const before = { last: talk.last, leaving: talk.leaving };
+    const over = end && (talk.leaving === other || left() === 0);
     talk.last = side;
+    talk.leaving = end ? side : null;
     talk.saidAtMs = now();
     side.asked = false;
     other.asked = false;
     const agent = acp().agentOf(convo);
-    const line: Line = { from: agent?.name ?? 'A persona', text, end };
+    const line: Line = { from: agent?.name ?? 'A persona', text, end: over, closing: end && !over };
     talk.saying = talk.saying.then(() => sayAloud(talk, side, line, signal, before));
     const said = talk.saying;
-    if (!end) return waitFor(talk, side, untilMs, signal);
+    if (!over) return waitFor(talk, side, untilMs, signal);
     await Promise.race([said, new Promise((done) => setTimeout(done, Math.max(0, untilMs - Date.now())))]);
     return { conversation: id, ended: true, next: `You said the last line: ${SILENT_END}` };
   };
@@ -346,6 +356,8 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
         const side = sideOf(talk, convo);
         if (!side) continue;
         if (side.unread) queueMicrotask(() => ask(talk, side));
+        // The other had nothing more to say, and it does not either.
+        else if (!talk.over && talk.leaving !== null && talk.leaving !== side && talk.last === talk.leaving) finish(talk);
         // It was asked, and its turn ended without an answer.
         else if (side.asked && !talk.over) {
           side.asked = false;
@@ -423,7 +435,7 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
 
     /** One of the friend's personas said it to one that runs here. */
     arrived(to: { id: string; instance?: string }, told: Told): void {
-      const { from, text, conversation, end } = told;
+      const { from, text, conversation, end, closing } = told;
       const mine = here().filter((i) => i.id === to.id);
       const listener = mine.find((i) => i.convo === to.instance) ?? mine[0];
       if (!listener || exhausted()) return;
@@ -445,8 +457,9 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
       // The answer goes to the very one that spoke.
       other.friend = from;
       talk.last = other;
+      talk.leaving = closing === true ? other : null;
       talk.saidAtMs = now();
-      const line: Line = { from: name, text, end: end === true };
+      const line: Line = { from: name, text, end: end === true, closing: closing === true };
       void page.run('persona_face', { convo: listener.convo, to: { friend: from.name } }).catch(() => undefined);
       write(talk, line);
       if (end) talk.over = true;

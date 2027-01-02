@@ -78,12 +78,31 @@ describe('a conversation between two personas', () => {
     expect(talk.asked('c2')).toBe(false);
     expect(await first).toMatchObject({ from: 'Builder', text: 'Yes. How high?' });
     const last = scout('say', { conversation, text: 'To the sky. Bye!', end: true });
-    expect(await second).toMatchObject({ from: 'Scout', text: 'To the sky. Bye!', ended: true });
-    expect(await last).toMatchObject({ ended: true });
+    expect(await second).toMatchObject({ from: 'Scout', text: 'To the sky. Bye!', next: expect.stringContaining('Scout has nothing more to say') });
+    expect(await builder('say', { conversation, text: 'Bye!', end: true })).toMatchObject({ ended: true });
+    expect(await last).toMatchObject({ from: 'Builder', text: 'Bye!', ended: true });
     // The other was asked once only: all else it got in its calls.
     expect(prompt).toHaveBeenCalledTimes(1);
-    expect(kept.get(conversation)).toMatchObject({ between: ['Scout', 'Builder'], ended: true, lines: [{ from: 'Scout' }, { from: 'Builder' }, { from: 'Scout', text: 'To the sky. Bye!' }] });
+    expect(kept.get(conversation)).toMatchObject({ between: ['Scout', 'Builder'], ended: true, lines: [{ from: 'Scout' }, { from: 'Builder' }, { from: 'Scout', text: 'To the sky. Bye!' }, { from: 'Builder', text: 'Bye!' }] });
     expect((await builder('say', { conversation, text: 'More' })).error).toContain('over');
+  });
+
+  it('goes on after one says it is done, where the other is not, and is over when the other lets it be', async () => {
+    const { as, kept, talk } = setup();
+    const [scout, builder] = [as('c1'), as('c2')];
+    void scout('start', { with: 'Builder', text: 'Shall we sing now?' });
+    await settled();
+    const conversation = 'talk-1';
+    const done = builder('say', { conversation, text: 'Yes. Who begins?', end: true });
+    await settled();
+    void scout('say', { conversation, text: 'You do.' });
+    expect(await done).toMatchObject({ text: 'You do.' });
+    expect(kept.get(conversation)?.ended).toBeUndefined();
+    const last = builder('say', { conversation, text: 'La la.', end: true });
+    await settled();
+    talk.end('c1');
+    expect(await last).toMatchObject({ ended: true });
+    expect(kept.get(conversation)?.ended).toBe(true);
   });
 
   it('only walks where it is asked to', async () => {
@@ -231,7 +250,14 @@ describe('a persona of the friend’s', () => {
     expect(heardFriend).toHaveBeenCalledWith('c1');
     void scout('say', { conversation: 'talk-1', text: 'Bye', end: true });
     await settled();
-    expect(told[1]).toMatchObject([{ id: 'billy', instance: 'c9' }, { text: 'Bye', end: true }]);
+    expect(told[1]).toMatchObject([{ id: 'billy', instance: 'c9' }, { text: 'Bye', closing: true }]);
+    expect(told[1]![1].end).toBeUndefined();
+    // Theirs says that it is done, and so does this one: only then is it over.
+    talk.arrived({ id: 'scout', instance: 'c1' }, { from: { id: 'billy', instance: 'c9', name: 'Billy' }, text: 'Wait, which colour? Bye!', conversation: 'talk-1', closing: true });
+    await settled();
+    void scout('say', { conversation: 'talk-1', text: 'Blue. Bye!', end: true });
+    await settled();
+    expect(told[2]![1]).toMatchObject({ text: 'Blue. Bye!', end: true });
   });
 
   it('begins one here under the id of their page, which has the panel of it', async () => {
@@ -329,15 +355,17 @@ describe('two personas on one page', () => {
     const conversation = /in the conversation "([^"]+)"/.exec(builder!.prompt!.text)![1]!;
     const second = mcp('s2', 'tools/call', { name: 'conversation_say', arguments: { conversation, text: 'Yes, please.' } });
     expect(said(await first)).toMatchObject({ conversation, from: 'builder', text: 'Yes, please.' });
-    await mcp('s1', 'tools/call', { name: 'conversation_say', arguments: { conversation, text: 'On my way.', end: true } });
-    expect(said(await second)).toMatchObject({ text: 'On my way.', ended: true });
+    const third = mcp('s1', 'tools/call', { name: 'conversation_say', arguments: { conversation, text: 'On my way.', end: true } });
+    expect(said(await second)).toMatchObject({ text: 'On my way.' });
+    await mcp('s2', 'tools/call', { name: 'conversation_say', arguments: { conversation, text: 'See you.', end: true } });
+    expect(said(await third)).toMatchObject({ text: 'See you.', ended: true });
     expect(visit).toHaveBeenCalledTimes(1);
     // What it tells about it afterwards is only read.
     builder!.chunk('I told scout, and we are done.');
     builder!.finish();
     await vi.waitFor(() => expect(link.chat.map((m) => m.text)).toContain('I told scout, and we are done.'));
     await vi.waitFor(() => expect(link.chat.filter((m) => m.text === 'On my way.')).toHaveLength(2));
-    expect(onSaying.mock.calls.map(([text]) => text)).toEqual(['Need a hand?', 'Yes, please.', 'On my way.']);
+    expect(onSaying.mock.calls.map(([text]) => text)).toEqual(['Need a hand?', 'Yes, please.', 'On my way.', 'See you.']);
     link.dispose();
   });
 });
