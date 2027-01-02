@@ -34,6 +34,10 @@ export type MenuNavTarget =
   | `own_sub:${number}`
   /** All settings, on a page of the menu itself. */
   | 'own_settings'
+  /** The options of a setting on a page of their own; with no key, back from it. */
+  | `own_choose:${string}`
+  /** The first of the two presses an action takes (`twice`). */
+  | `arm:${string}`
   | `diag_tab:${DiagTab}`
   | `clipboard_tab:${ClipboardTab}`
   | `picture_view:${string}`
@@ -61,6 +65,8 @@ export type MenuTarget =
   // Home: the big menu, the same with its search listening, and a change of one of its settings (`<key>=<value>`).
   | 'config'
   | 'config_search'
+  /** A tab of the settings, where all of them open. */
+  | `open:${string}`
   | `set:${string}`
   /** A number of the config map, held and pulled along: the menu makes `set:` of it. */
   | `slide:${string}`
@@ -106,7 +112,7 @@ export interface NumberRange {
 export type PartWidth = 'full' | 'half' | 'third';
 
 /** One thing on a menu of the player's own. `id`: for the menu editor. */
-export type OwnPart = { id: string; width: PartWidth } & (
+export type OwnPart = { id: string; width: PartWidth; tall?: true } & (
   | { kind: 'heading'; text: string }
   | { kind: 'space' }
   | { kind: 'mic' }
@@ -114,7 +120,9 @@ export type OwnPart = { id: string; width: PartWidth } & (
   /** All settings, or the search over them. */
   | { kind: 'settings' | 'find'; label: string }
   /** A page of the room's menu: whole where it is alone on a tab, else a button that opens it. */
-  | { kind: 'page'; page: Exclude<MenuPage, 'quick'>; label: string }
+  | { kind: 'page'; page: Exclude<MenuPage, 'quick'>; label: string; about?: string }
+  /** Opens a tab of the settings. `calls`: something there waits for the player. */
+  | { kind: 'open'; section: string; label: string; about: string; calls: boolean }
   | { kind: 'setting'; row: SettingRow }
   | { kind: 'list'; label: string; rows: readonly SettingRow[] }
   /** What it stands for is not there now, such as a screen that is off. Only the editor shows it. */
@@ -142,13 +150,15 @@ export interface OwnMenu {
 export type SettingRow =
   | { kind: 'heading'; text: string }
   | ({ key: string; label: string; note?: string } & (
-      | { kind: 'toggle'; on: boolean }
+      /** `says`: how it stands, in place of On and Off. */
+      | { kind: 'toggle'; on: boolean; says?: string }
       | { kind: 'choice'; value: string; options: ReadonlyArray<{ value: string; name: string }> }
       /** `down`, `up`: what it becomes a step further; null where it ends. */
       | { kind: 'number'; shown: string; down: string | null; up: string | null; range: NumberRange }
       /** `typing`: it is being typed or dictated into. */
       | { kind: 'text'; value: string; typing: boolean }
-      | { kind: 'action'; button: string }
+      /** `twice`: it takes a second press. */
+      | { kind: 'action'; button: string; twice?: true }
     ))
   /** `side`: short buttons at its right, each run by its key, as the arrows and the cross of a thing in a list. */
   | { kind: 'info'; label: string; value: string; side?: ReadonlyArray<{ key: string; label: string }> };
@@ -174,8 +184,9 @@ export interface SettingsMenu {
 export interface RosterInstance {
   id: string;
   name: string;
-  /** The persona it is made from. */
+  /** The persona it is made from: its name, and its id. */
   persona: string;
+  of: string;
   state: 'room' | 'away' | 'theirs' | 'visitor';
   /** What pressing its name talks to, where this player can choose it. */
   talk?: string;
@@ -190,16 +201,21 @@ export interface RosterInstance {
   thread?: true;
 }
 
+/** What can be changed of a persona, each on a tab of its window (persona/view/model.ts `Tab`). */
+export const PERSONA_PARTS = ['voice', 'character', 'brain', 'tools', 'allowed', 'room'] as const;
+export type PersonaPart = (typeof PERSONA_PARTS)[number];
+
 export interface RosterPersona {
   id: string;
   name: string;
-  about: string;
   /** The other player's, which runs on their computer. */
   shared: boolean;
   /** This player can add an instance of it. */
   add: boolean;
-  /** Not to be edited or deleted. */
+  /** Not to be deleted, and only what it runs on and may do is chosen. */
   fixed: boolean;
+  /** What it is set to, in a few words each. */
+  set: Readonly<Record<PersonaPart, string>>;
 }
 
 export interface Roster {
@@ -208,8 +224,6 @@ export interface Roster {
   friend: string | null;
   /** Instances are kept, so they can be deleted. */
   keeps: boolean;
-  /** This player's default assistant while none of its instances is in the room, to add it from. */
-  missing?: RosterPersona;
 }
 
 /** The screens the player's lobby bridge forwards, and the switch for the mouse on them. */

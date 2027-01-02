@@ -53,12 +53,15 @@ function perLine(options: ReadonlyArray<{ name: string }>): number {
   return options.length <= 4 && longest <= 12 ? options.length : 3;
 }
 
-/** A choice without room for its options side by side: pressed, it goes on to the next. */
+/** So many options are gone through press by press; more are on a page of their own. */
+const STEPPED = 3;
+
+/** A choice without room for its options side by side: pressed, it goes on to the next, or shows them all. */
 function nextChoice(setting: Extract<SettingRow, { kind: 'choice' }>, span: Span): Block[] {
   const { options } = setting;
   const now = options.findIndex((o) => o.value === setting.value);
   const next = options[(now + 1) % Math.max(1, options.length)];
-  return [{ h: ROW_H, at: (y) => [button({ ...span, y, h: ROW_H }, next ? `set:${setting.key}=${next.value}` : null, setting.label, { status: options[now]?.name ?? 'Press to choose', arrow: true })] }];
+  return [{ h: ROW_H, at: (y) => [button({ ...span, y, h: ROW_H }, options.length > STEPPED ? `own_choose:${setting.key}` : next ? `set:${setting.key}=${next.value}` : null, setting.label, { status: options[now]?.name ?? 'Press to choose', arrow: true })] }];
 }
 
 function choiceBlocks(setting: Extract<SettingRow, { kind: 'choice' }>, span: Span): Block[] {
@@ -104,14 +107,14 @@ function numberWidgets(setting: Extract<SettingRow, { kind: 'number' }>, r: Rect
   ];
 }
 
-/** A setting as it is laid out `span` across: the whole line where it is not said. */
-export function blocksOf(setting: SettingRow, span: Span = LINE): Block[] {
+/** A setting as it is laid out `span` across: the whole line where it is not said. `high`: how high a switch or a button is. */
+export function blocksOf(setting: SettingRow, span: Span = LINE, high = ROW_H): Block[] {
   const row = (y: number, h: number) => ({ ...span, y, h });
   switch (setting.kind) {
     case 'heading':
       return [{ h: HEADING_H, heading: true, at: (y) => [{ kind: 'text', style: 'heading', text: setting.text, rect: row(y, HEADING_H) }] }];
     case 'toggle':
-      return [{ h: ROW_H, at: (y) => [{ kind: 'toggle', rect: row(y, ROW_H), target: `set:${setting.key}=${setting.on ? 'off' : 'on'}`, label: setting.label, status: setting.note ?? (setting.on ? 'On' : 'Off'), on: setting.on }] }];
+      return [{ h: high, at: (y) => [{ kind: 'toggle', rect: row(y, high), target: `set:${setting.key}=${setting.on ? 'off' : 'on'}`, label: setting.label, status: setting.note ?? setting.says ?? (setting.on ? 'On' : 'Off'), on: setting.on }] }];
     case 'choice':
       return choiceBlocks(setting, span);
     case 'number':
@@ -120,7 +123,7 @@ export function blocksOf(setting: SettingRow, span: Span = LINE): Block[] {
       // Pressed, it is typed or dictated into; pressed again, what was typed is kept.
       return [{ h: ROW_H, at: (y) => [button(row(y, ROW_H), setting.typing ? 'cfg:done' : `cfg:edit:${setting.key}`, setting.label, { status: setting.typing ? `${setting.value}▍  hold Talk and say it, then press here` : setting.value || 'Press to write', tone: setting.typing ? 'on' : 'plain' })] }];
     case 'action':
-      return [{ h: ROW_H, at: (y) => [button(row(y, ROW_H), `set:${setting.key}=run`, setting.label, { status: setting.note ?? (setting.button === setting.label ? '' : setting.button), arrow: true })] }];
+      return [{ h: high, at: (y) => [button(row(y, high), setting.twice ? `arm:${setting.key}` : `set:${setting.key}=run`, setting.label, { status: setting.note ?? (setting.twice ? 'Press twice' : setting.button === setting.label ? '' : setting.button), arrow: true })] }];
     default: {
       const side = setting.side ?? [];
       const wide = span.w - side.length * (SIDE_W + GAP);

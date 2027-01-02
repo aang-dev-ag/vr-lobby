@@ -65,7 +65,7 @@ export function createPersonasPage(deps: PersonasPageDeps) {
     });
     const visitors = talkable
       .filter((t) => t.to !== undefined)
-      .map((t): RosterInstance => ({ id: t.key, name: t.name, persona: t.name, state: 'visitor', talk: t.key, talking: t.key === talking, ...(t.thread ? { thread: true as const } : {}) }));
+      .map((t): RosterInstance => ({ id: t.key, name: t.name, persona: t.name, of: t.key, state: 'visitor', talk: t.key, talking: t.key === talking, ...(t.thread ? { thread: true as const } : {}) }));
     return { ...listed, instances: [...instances, ...visitors] };
   };
 

@@ -48,6 +48,8 @@ export interface DiagView {
   problems: readonly Problem[];
   /** What the last press of a button on that page did. */
   note: string;
+  /** The way to the friend and how long it takes there and back; null without one. */
+  route: Pick<NetSample, 'path' | 'rttMs'> | null;
 }
 
 export const EMPTY_VIEW: DiagView = {
@@ -61,6 +63,7 @@ export const EMPTY_VIEW: DiagView = {
   history: [],
   problems: [],
   note: '',
+  route: null,
 };
 
 /** Everything about one second. */
@@ -299,6 +302,7 @@ export class Diagnostics {
       revision: this.view.revision + 1,
       summary,
       level,
+      route: net && { path: net.path, rttMs: net.rttMs },
       graphs: [
         { label: 'Frames per second', value: fps, points: [...this.history.fps] },
         { label: 'Round trip', value: ms(net?.rttMs ?? null), points: [...this.history.rtt] },

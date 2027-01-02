@@ -4,6 +4,8 @@
  */
 import { Button, Card, Column, Label, Slider, Text, Toggle, Window, type UiContent, type UiElement } from '../ui/elements.ts';
 import { servicesBody } from '../services/view.ts';
+import type { Guide, SetupAct } from './setupChecks.ts';
+import { guidePage, setupRows } from './setupView.ts';
 import { found, menuOf, type ConfigModel } from './menuModel.ts';
 import { readSetting, type Setting } from './registry.ts';
 import { SEARCH } from './search.ts';
@@ -23,8 +25,12 @@ export interface ConfigActions {
   select: (start: number, end: number) => void;
   clear: () => void;
   done: () => void;
-  /** Opens a service's page, or with null the list of them. */
-  service: (ref: string | null) => void;
+  /** Opens a page of the Setup tab: `guide:<Guide>`, or of its services (services/view.ts `open`); null goes back to its rows. */
+  service: (page: string | null) => void;
+  /** A button of the Setup tab. */
+  setup: (act: SetupAct) => void;
+  /** Shows a page of the web. */
+  read: (url: string) => void;
 }
 
 /** How wide a row's words are at the least, and its controls at their right, in canvas pixels. The narrowest window (configWindow.ts) still has room for the controls. */
@@ -146,20 +152,37 @@ function searchField(model: ConfigModel, actions: ConfigActions): UiElement {
   };
 }
 
+/** Groups of the Setup tab that its rows show in their own way. */
+const IN_ROWS = ['Bridge', 'Helper'];
+/** The rows whose button asks for the pairing link. */
+const PAIRS = ['pair', 'bridge'];
+
+function setupBody(model: ConfigModel, actions: ConfigActions, groups: ReadonlyArray<[string, Setting[]]>, row: (s: Setting) => UiElement): UiElement[] {
+  const { open } = model.services;
+  if (open?.startsWith('guide:')) return guidePage(open.slice('guide:'.length) as Guide, () => actions.service(null), actions.read);
+  if (open !== null) return servicesBody(model.services, model.settings, actions.service, row);
+  const pairing = model.editing?.key === 'pc.pairing' ? model.settings.find((s) => s.key === 'pc.pairing') : undefined;
+  // The field stands under the row that asked for it.
+  const at = pairing && model.setup?.groups.flatMap((g) => g.items).filter((i) => PAIRS.includes(i.id)).at(-1);
+  return [
+    ...(model.setup ? setupRows(model.setup, actions.setup, (item) => (pairing && item === at ? [row(pairing)] : [])) : []),
+    ...groups.filter(([group]) => !IN_ROWS.includes(group)).map(([group, settings]) => Card(group, settings.filter((s) => s !== pairing).map((s) => row(s)))),
+  ];
+}
+
 export function configContent(model: ConfigModel, actions: ConfigActions): UiContent {
   const beside = (s: Setting): Setting[] => model.settings.filter((other) => other.beside === s.key);
   const row = (s: Setting, where?: string): UiElement => line(s, beside(s), model, actions, where);
   const searching = model.query.trim() !== '';
   const menu = menuOf(model);
-  const cards = menu.shown.groups.map(([group, settings]) => Card(group, settings.map((s) => row(s))));
   // The sub-tabs of the tab, over its cards.
   const subs = searching || menu.shown.subs.length === 0 ? [] : [subTabs(menu.shown.subs, menu.shown.sub, actions)];
   const services = menu.tab === menu.services;
   const body = searching
     ? results(model, row)
-    : services && model.services.open !== null
-      ? servicesBody(model.services, model.settings, actions.service, row)
-      : [...cards, ...(services ? servicesBody(model.services, model.settings, actions.service, row) : [])];
+    : services
+      ? setupBody(model, actions, menu.shown.groups, row)
+      : menu.shown.groups.map(([group, settings]) => Card(group, settings.map((s) => row(s))));
   return {
     ...Window('Settings', [...subs, cardsOf(body)]),
     chips: menu.tabs.map(({ id, label }) => ({ id, label, on: !searching && id === menu.tab.id, press: () => actions.section(id) })),
@@ -179,5 +202,5 @@ export function configKey(model: ConfigModel): string {
     .map((s) => [s.key, s.group, s.label, s.help, s.kind === 'action' ? s.button() : readSetting(s), s.kind === 'choice' ? s.options().map((o) => [o.value, o.name, o.look?.picture !== undefined]) : null]);
   const tabs = menu.tabs.map((tab) => [tab.id, tab.label]);
   const groups = menu.shown.groups.map(([group, settings]) => [group, settings.map((s) => s.key)]);
-  return JSON.stringify([menu.tab.id, menu.shown.subs, menu.shown.sub, tabs, groups, model.query, model.editing, model.problem, model.note, shown, services ? model.services : null]);
+  return JSON.stringify([menu.tab.id, menu.shown.subs, menu.shown.sub, tabs, groups, model.query, model.editing, model.problem, model.note, shown, services ? [model.services, model.setup] : null]);
 }

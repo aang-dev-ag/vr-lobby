@@ -6,10 +6,9 @@ import type { HandPose, Handedness } from './hands.ts';
 import type { Aim, Grip } from '../ui/flatPanel.ts';
 import { Face, WristAnchor } from './wrist.ts';
 import { MENU_H, MENU_W } from './menu/cells.ts';
-import { navigateClipboard } from './menu/clipboardPage.ts';
-import { INITIAL_UI, layoutMenu, roomPage, viewRect, widgetAt, type MenuUi } from './menu/pages.ts';
+import { fetchBook, openBook } from './menu/book.ts';
+import { INITIAL_UI, ROSTER_UI, viewRect, widgetAt, type MenuUi } from './menu/menuUi.ts';
 import { valueAt } from './menu/slider.ts';
-import { navigateRoster, ROSTER_UI } from './menu/rosterPage.ts';
 import type { MenuPage, MenuState, MenuTarget, MenuView } from './menu/types.ts';
 import { paintWidgets, radiusOf, widgetKey, type Painters, type Widget } from './menu/widgets.ts';
 
@@ -41,7 +40,7 @@ const steadyKey = (w: Widget): string => widgetKey(w.kind === 'chip' ? { ...w, d
  * away again; the other hand points at something on it and pulls the trigger (or pinches).
  * The right wrist has the quick actions (quickMenu.ts).
  *
- * It shows one page at a time (menu/pages.ts). The same class draws the copies that stand in the
+ * It shows one page at a time (menu/pages.ts, which come as menu/book.ts). The same class draws the copies that stand in the
  * room: the whole menu, or one page of it, pulled off by its grip.
  *
  * Everything here is in the play-space rig's frame (the raw WebXR tracking frame), so walking
@@ -72,6 +71,7 @@ export class WristMenu {
     onPress: (target: MenuTarget) => void,
     worn = true,
   ) {
+    void fetchBook();
     this.worn = worn;
     this.painters = { diag: null };
     this.onPress = onPress;
@@ -160,6 +160,8 @@ export class WristMenu {
     this.ui.roster.picked = null;
     this.ui.roster.asked = null;
     this.ui.clipboardView = null;
+    this.ui.choosing = null;
+    this.ui.armed = null;
     this.laid = null;
     this.face.group.visible = false;
     this.syncHover();
@@ -239,19 +241,25 @@ export class WristMenu {
   private entered(): void {
     const { ui } = this;
     ui.settingsPage = 0;
+    ui.choosing = null;
     ui.roster = { ...ROSTER_UI };
     ui.clipboardView = null;
     ui.clipboardPage = 0;
     ui.pictureView = null;
     ui.picturePage = 0;
     // A photo that waits is what the page is opened for.
-    if (roomPage(ui, this.state) === 'clipboard' && this.state.pictures.some((p) => p.unseen)) ui.clipboardTab = 'pictures';
+    if (openBook()?.roomPage(ui, this.state) === 'clipboard' && this.state.pictures.some((p) => p.unseen)) ui.clipboardTab = 'pictures';
     this.loadDiag('menu');
   }
 
   /** What only changes what the menu shows stays inside it. */
   private act(target: MenuTarget): void {
+    // Of the two presses an action takes, the second has to come next.
+    const armed = this.ui.armed;
+    this.ui.armed = target.startsWith('arm:') ? target.slice('arm:'.length) : null;
     const own = this.navigate(target);
+    if (this.ui.armed !== armed) this.laid = null;
+    if (target.startsWith('open:')) this.laid = null;
     // A press that is passed on can end a question or the choosing, which shows at once too.
     if (own || target.startsWith('roster:')) this.laid = null;
     const opened = this.state.pictures.find((p) => p.unseen && target === `picture_view:${p.id}`);
@@ -275,6 +283,19 @@ export class WristMenu {
     } else if (kind === 'own_sub') {
       ui.ownSubs = { ...ui.ownSubs, [ui.ownTab]: Number(value) };
       this.entered();
+    } else if (kind === 'own_choose') {
+      ui.choosing = value === '' ? null : target.slice('own_choose:'.length);
+      ui.settingsPage = 0;
+    } else if (kind === 'arm') {
+      return true;
+    } else if (kind === 'open') {
+      // Setup is a window of its own.
+      if (value === 'setup') return false;
+      // Where every setting is in this menu, the page for it shows here.
+      ui.page = 'quick';
+      ui.ownSettings = Boolean(this.state.settings);
+      this.entered();
+      return false;
     } else if (target === 'own_settings') {
       ui.page = 'quick';
       ui.ownSettings = true;
@@ -293,21 +314,24 @@ export class WristMenu {
       if (value !== 'edit' && value !== 'done') ui.settingsPage = 0;
       return false;
     } else {
-      return navigateRoster(target, ui.roster, this.state) || navigateClipboard(target, ui, this.state);
+      const book = openBook();
+      return book !== null && (book.navigateRoster(target, ui.roster, this.state) || book.navigateClipboard(target, ui, this.state));
     }
     return true;
   }
 
   private widgets(view: MenuView): Widget[] {
+    const book = openBook();
+    if (!book) return [];
     if (this.laid?.view !== view) {
-      this.laid = { view, widgets: layoutMenu(view, this.ui, this.state, { worn: this.worn, diagReady: this.painters.diag !== null }) };
+      this.laid = { view, widgets: book.layoutMenu(view, this.ui, this.state, { worn: this.worn, diagReady: this.painters.diag !== null }) };
     }
     return this.laid.widgets;
   }
 
   /** The status page's drawing is fetched when the page is first shown; until then it has its tabs only. */
   private loadDiag(view: MenuView): void {
-    if (this.painters.diag || (view === 'menu' ? roomPage(this.ui, this.state) : view) !== 'status') return;
+    if (this.painters.diag || (view === 'menu' ? openBook()?.roomPage(this.ui, this.state) : view) !== 'status') return;
     void import('./diagDraw.ts').then(
       (module) => {
         this.painters.diag = module.drawDiagnosticsBody;

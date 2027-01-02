@@ -11,7 +11,9 @@ import { createLocalScreens } from '../screen/localScreens.ts';
 import { createPinnedPanels, type PanelSource } from '../screen/pinnedPanels.ts';
 import { createCrispScreenMaterial } from '../screen/virtualScreen.ts';
 import { jointsRelativeToWrist } from '../xr/hands.ts';
-import { INITIAL_UI, layoutMenu } from '../xr/menu/pages.ts';
+import { fetchBook } from '../xr/menu/book.ts';
+import { INITIAL_UI } from '../xr/menu/menuUi.ts';
+import { layoutMenu } from '../xr/menu/pages.ts';
 import { MENU_H, MENU_W } from '../xr/menu/cells.ts';
 import { fullMenuState } from '../xr/menu/menuState.testhelper.ts';
 import { TAB_PAGES, type MenuState, type MenuView } from '../xr/menu/types.ts';
@@ -335,7 +337,7 @@ describe('performance gate: zero idle churn invariants', () => {
     view.dispose();
   });
 
-  it('patches only the header pill when only diagnostics.summary changes', () => {
+  it('patches only the header pill when only diagnostics.summary changes', async () => {
     const clearRect = vi.fn();
     const noop = () => {};
     const grad = { addColorStop: noop };
@@ -365,6 +367,7 @@ describe('performance gate: zero idle churn invariants', () => {
       createElement: () => ({ width: 0, height: 0, getContext: () => ctx }),
     });
 
+    await fetchBook();
     const menu = new WristMenu(() => {});
     const base = fullMenuState();
     menu.setState({ ...base, diagnostics: { ...base.diagnostics, summary: '72 fps · all good' } });

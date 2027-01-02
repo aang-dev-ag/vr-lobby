@@ -15,6 +15,7 @@ import type { Fireworks } from '../scene/fireworks/door.ts';
 import type { LobbyScene } from '../scene/lobbyScene.ts';
 import type { createLocalScreenControls } from '../screen/localScreenControls.ts';
 import type { LocalScreens } from '../screen/localScreens.ts';
+import type { SharingDeps } from '../screen/sharing.ts';
 import type { createPcHelper } from '../screen/pcHelper.ts';
 import { createSettings } from '../settings/lazy.ts';
 import { readStored, writeStored } from '../storedSettings.ts';
@@ -27,6 +28,8 @@ import type { createWristPanels } from './wristPanels.ts';
 
 /** What the wrist menu's Settings page changes (xr/comfort.ts). */
 const COMFORT_KEY = 'vr-lobby.comfort';
+/** Which screens were shared last, for the one switch that shares them again. */
+const SHARED_KEY = 'vr-lobby.shared.last';
 
 export interface PlayerSettingsDeps {
   stage: LobbyScene;
@@ -37,6 +40,8 @@ export interface PlayerSettingsDeps {
   screens: LocalScreens;
   screenControls: ReturnType<typeof createLocalScreenControls>;
   say: (text: string) => void;
+  /** The friend is connected. */
+  friendHere(): boolean;
   /** Everything in the room with a gizmo. */
   movables(): readonly Movable[];
   displayChanged(settings: DisplaySettings): void;
@@ -59,7 +64,7 @@ export function createPlayerSettings(page: PlayerSettingsDeps) {
   const { stage, parts } = page;
   const comfort = comfortStore(readStored(COMFORT_KEY), (settings) => {
     stage.setComfort(settings);
-    page.voice.engine.setVolume(Number(settings.voice) / 100);
+    page.voice.engine.setVolume(settings.voice / 100);
     writeStored(COMFORT_KEY, JSON.stringify(settings));
   });
   const display = displaySettingsStore(readStored(DISPLAY_SETTINGS_KEY), stage.hardwareProfileId, (s) => {
@@ -67,6 +72,27 @@ export function createPlayerSettings(page: PlayerSettingsDeps) {
     page.displayChanged(s);
     writeStored(DISPLAY_SETTINGS_KEY, JSON.stringify(s));
   });
+
+  const controls = page.screenControls;
+  const SOUND = 'video.sound';
+  const sharing: SharingDeps = {
+    screens: page.screens,
+    sources: () => controls.forwarded.menu().sources,
+    toggleSource: (id) => controls.forwarded.toggleSource(id),
+    toggleShared: (id) => controls.control(id, 'share'),
+    last: { read: () => readStored(SHARED_KEY), write: (ids) => writeStored(SHARED_KEY, ids) },
+    sound: {
+      captured: () => controls.pcSoundCaptured,
+      stop: () => controls.stopPcSound(),
+      // The browser's picker does not show in VR.
+      start: () => (stage.inVR ? null : () => void controls.sharePcSound()),
+      bridge: () => parts().agents.link.bridgeConfig?.settings.find((s) => s.key === SOUND)?.value ?? null,
+      setBridge: (value) => void parts().agents.link.setBridgeSetting(SOUND, value),
+      waits: () => controls.pcSound?.take ?? false,
+      take: () => controls.takePcSound(),
+    },
+    setUp: () => settings.open('setup'),
+  };
 
   const settings = createSettings({
     stage,
@@ -104,6 +130,7 @@ export function createPlayerSettings(page: PlayerSettingsDeps) {
     forwarded: page.screenControls.forwarded,
     screens: page.screens,
     screenControls: page.screenControls,
+    shares: sharing,
     link: () => parts().agents.link,
     on: () => parts().agents.on,
     talkPick: () => parts().agents.pick,
@@ -112,6 +139,34 @@ export function createPlayerSettings(page: PlayerSettingsDeps) {
     openVoiceRecorder: () => parts().voicePicker.openRecorder(),
     paired: () => Boolean(parts().agents.pairing),
     helper: page.helper.upkeep,
+    setup: {
+      facts: () => {
+        const { agents, monitor } = parts();
+        const { client, upkeep, connects } = page.helper;
+        return {
+          bridge: { paired: Boolean(agents.pairing), on: agents.on, link: agents.link.state, told: agents.link.bridgeConfig !== null },
+          helper: { known: connects, ready: client.state === 'ready', outdated: client.outdated, ...upkeep.found },
+          mic: page.voice.state,
+          friend: { here: page.friendHere(), route: monitor.view.route },
+        };
+      },
+      act(act) {
+        const { agents } = parts();
+        if (act === 'bridge_on') agents.setOn(true);
+        // What is on is dialled again at once, instead of after its next pause.
+        else if (act === 'check') {
+          if (agents.link.state !== 'connected') agents.sync();
+        }
+        else if (act === 'helper') void page.helper.upkeep.update();
+        else if (act === 'mic_ask') void page.voice.ensureMic();
+        else if (act === 'mic_on') page.voice.press();
+      },
+      // In VR a tab of the browser is not seen.
+      read(url) {
+        if (stage.inVR) parts().readers.openOwnLink(url, url);
+        else window.open(url, '_blank', 'noopener');
+      },
+    },
   });
 
   return { comfort, display, settings };

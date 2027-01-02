@@ -19,7 +19,7 @@ export type { IconName, Rect };
 export type Tone = 'plain' | 'main' | 'on' | 'off';
 
 export type Widget = { rect: Rect; target?: MenuTarget } & (
-  | { kind: 'button'; label: string; status?: string; tone?: Tone; dim?: boolean; arrow?: boolean; center?: boolean; small?: boolean }
+  | { kind: 'button'; label: string; status?: string; value?: string; tone?: Tone; dim?: boolean; arrow?: boolean; center?: boolean; small?: boolean }
   | { kind: 'toggle'; label: string; status?: string; on: boolean }
   | { kind: 'choice'; label: string; selected: boolean }
   /** Held, its value follows the pointer across it (slider.ts). */
@@ -53,7 +53,7 @@ export function widgetKey(w: Widget): string {
   const at = `${w.kind},${w.rect.x},${w.rect.y},${w.rect.w},${w.rect.h}`;
   switch (w.kind) {
     case 'button':
-      return `${at},${w.label},${w.status ?? ''},${w.tone ?? ''},${w.dim ? 1 : 0}${w.arrow ? 1 : 0}`;
+      return `${at},${w.label},${w.status ?? ''},${w.value ?? ''},${w.tone ?? ''},${w.dim ? 1 : 0}${w.arrow ? 1 : 0}`;
     case 'toggle':
       return `${at},${w.label},${w.status ?? ''},${w.on ? 1 : 0}`;
     case 'choice':
@@ -94,6 +94,7 @@ function paintOne(ctx: CanvasRenderingContext2D, w: Widget, painters: Painters, 
         ...look,
         style: TONE_STYLE[w.tone ?? 'plain'],
         status: w.status || undefined,
+        value: w.value,
         dim: w.dim,
         arrow: w.arrow,
         align: w.center ? 'center' : 'left',

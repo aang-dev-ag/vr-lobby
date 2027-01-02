@@ -9,10 +9,10 @@ import type { Aim, Grip } from '../ui/flatPanel.ts';
 import { paintPanel } from '../ui/paint.ts';
 import { PALETTE, SPACE } from '../ui/theme.ts';
 import { dropAt, EDITOR_H, EDITOR_PANES, EDITOR_W, editorLayout, editorRect, editorTargetAt, type Drop, type EditorLayout, type EditorPane, type EditorView, type PaletteRow } from '../xr/menu/editorPage.ts';
-import type { MenuPage, MenuState, MenuTarget, PartWidth } from '../xr/menu/types.ts';
+import type { MenuState, MenuTarget, PartWidth } from '../xr/menu/types.ts';
 import { paintWidgets, widgetKey } from '../xr/menu/widgets.ts';
 import { Face } from '../xr/wrist.ts';
-import { DEFAULT_PROFILE, isList, isPart, item, PARTS, placesIn, PROFILE_LIMITS, type Place, type Profile } from './menuDocument.ts';
+import { DEFAULT_MENU, DEFAULT_PROFILE, isList, isPart, item, PARTS, placesIn, PROFILE_LIMITS, type Place, type Profile } from './menuDocument.ts';
 import { LISTS, profileView, useLabel } from './profileView.ts';
 import { named, placeable } from './menuLayout.ts';
 import { found, type ConfigModel } from './menuModel.ts';
@@ -72,7 +72,6 @@ export function createMenuEditor(page: MenuEditorPage) {
   /** Which of its sub tabs, where it has some. */
   let sub = 0;
   let tabPage = 0;
-  let defaultPage: MenuPage = 'quick';
   let selected: string | null = null;
   let asking: { kind: 'new' } | { kind: 'delete'; id: string } | { kind: 'menu' } | null = null;
   let section: string = MENU_PARTS;
@@ -133,13 +132,14 @@ export function createMenuEditor(page: MenuEditorPage) {
     if (inTab) return tabPane(profile, inTab, typed);
     const at = selected === null ? null : findItem(profile, selected);
     if (at) {
-      const { use, name, width } = at.item;
+      const { use, name, width, tall } = at.item;
       const setting = model.settings.find((s) => s.key === use);
       return {
         kind: 'item',
         name: name ?? useLabel(use, model.settings),
         typing: typed,
         width: isList(use) ? null : width,
+        tall: tall === true,
         zones: [...profile.tabs.map((t) => ({ id: t.id, label: t.name, on: at.zone !== 'dock' && tabWith(profile, at.zone.tab) === t })), { id: 'dock', label: 'Bottom bar', on: at.zone === 'dock' }],
         subs: (at.zone === 'dock' ? [] : (tabWith(profile, at.zone.tab)?.tabs ?? [])).map((s) => ({ id: s.id, label: s.name, on: sameZone(at.zone, { tab: s.id }) })),
         note: setting?.help ?? (isPart(use) || named(model.settings, use).length > 0 ? '' : 'It is not here now. It shows on the wrist once it is'),
@@ -168,14 +168,15 @@ export function createMenuEditor(page: MenuEditorPage) {
     const state = page.state();
     if (!state) return null;
     const profile = currentProfile();
+    const seen = profile ?? DEFAULT_MENU;
     const model = page.settings();
     const steps = history.get(shown);
     return {
       state,
-      own: profile && profileView(profile, model),
-      at: profile ? { tab: profile.tabs.indexOf(openTab(profile)), sub: placesIn(openTab(profile)).indexOf(openPlace(profile)) } : { tab: 0, sub: 0 },
+      own: profileView(seen, model),
+      locked: profile === null,
+      at: { tab: seen.tabs.indexOf(openTab(seen)), sub: placesIn(openTab(seen)).indexOf(openPlace(seen)) },
       page: tabPage,
-      defaultPage,
       selected: held?.id ?? selected,
       menus: [{ id: DEFAULT_PROFILE, name: 'Default', locked: true, chosen: profile === null }, ...profiles().map(({ id, name }) => ({ id, name, locked: false, chosen: id === profile?.id }))],
       canAddMenu: profiles().length < PROFILE_LIMITS.profiles,
@@ -402,6 +403,11 @@ export function createMenuEditor(page: MenuEditorPage) {
     unselect: () => ((selected = null), (asking = null)),
     done: () => {},
     rename,
+    tall: () => {
+      const profile = currentProfile();
+      const at = profile && selected !== null ? findItem(profile, selected) : null;
+      if (profile && at) step(changeItem(profile, at.item.id, { tall: !at.item.tall }), 'Height changed');
+    },
     earlier: () => shift(-1),
     later: () => shift(1),
     remove: () => selected !== null && takeOff(selected),
@@ -452,7 +458,6 @@ export function createMenuEditor(page: MenuEditorPage) {
     into: (id) => selected !== null && nest(selected, id),
     page: (way) => (tabPage = Math.max(0, (layout?.page ?? 0) + (way === 'next' ? 1 : -1))),
     list: (way) => (listPage = Math.max(0, (layout?.listPage ?? 0) + (way === 'next' ? 1 : -1))),
-    default: (value) => (defaultPage = value as MenuPage),
     section: (id) => ((section = id), (query = ''), (listPage = 0)),
     pick: (id) => ((selected = selected === id ? null : id), (asking = null)),
     grab: (id) => ((selected = id), (asking = null)),

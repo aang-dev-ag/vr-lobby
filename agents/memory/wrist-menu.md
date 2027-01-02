@@ -25,14 +25,18 @@ This is Default; a player's own menu holds what they put on it (below).
 
 | Where | Holds |
 |---|---|
-| Home (page id `quick`) | *All settings*, *Find a setting*, and the settings marked `quick` (at most 6 switches fit) |
-| Personas | Those in the room, and the personas they are made from |
-| Clipboard | Dictated text and pictures sent to agents |
+| Home | Sharing the screen and the sound, PC mouse, hearing personas, volumes, *Find a setting* |
+| Room | Your saved games, the game table, fireworks, the background |
+| Personas | One line for each persona with a switch; pressed, a page of its own |
+| Settings | *Setup* with what needs the player, and a button for each tab of the settings |
+| Clipboard | Dictated text and pictures sent to agents; no tab on Default since 2027-01-02, a button on Personas opens it |
 | Status (top pill) | Numbers and what is wrong. The pill shows frame rate and round trip, or the first problem, live: keep that line, the player uses it |
 | All settings | Every setting, by tab, and a search over all of them |
 
 Every page also has the mic and Talk. Do not add rows of buttons outside the pages, or side drawers.
-The settings code is a lazy chunk (`settings/lazy.ts`): the entry bundle has almost no room left.
+The settings code is a lazy chunk (`settings/lazy.ts`): the entry bundle has almost no room left. So are the pages of
+the wrist menu (`xr/menu/book.ts`) since 2027-01-02: `wristMenu.ts` must not import `pages.ts`, only `menuUi.ts`, and a
+test that paints a menu awaits `fetchBook()` first.
 
 Since 2026-12-29 it is a `FlatPanel` painted by the controls of `ui/` (`menu/widgets.ts` says which): it presses on
 release over what was pressed, except `pull:*`, which pulls on the trigger going down so that the same hold carries the
@@ -86,8 +90,8 @@ press its gizmo, pick a menu or press its pencil. Their decisions: Default canno
 begin with; a plus for more, from a copy or empty; an × on each in the editor. It replaced the Layout tab, the menu
 builder made of settings (2026-12-31). What there is and the format: [docs/MENU-LAYOUT.md](../../docs/MENU-LAYOUT.md).
 
-- `MenuState.own` is the player's menu (`settings/profileView.ts`); null is Default, drawn by the code it always had.
-  Both share `menu/voiceButtons.ts` and the rows of `menu/settingsPage.ts`.
+- `MenuState.own` is the player's menu (`settings/profileView.ts`); Default is a document too
+  (`DEFAULT_MENU` in `settings/menuDocument.ts`) since 2027-01-02. Both share `menu/voiceButtons.ts` and the rows of `menu/settingsPage.ts`.
 - `menu/ownPage.ts` draws it on the wrist and in the editor. The editor passes `handle`, so the two cannot drift apart.
 - The editor is a pinned panel (`menu_editor`), so it is moved, tilted and shared as a screen is. It is not put back
   after a reload: its chunk is loaded when it is opened.

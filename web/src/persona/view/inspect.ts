@@ -20,7 +20,7 @@ function part(m: PanelModel, a: PanelActions, at: At, p: Part, index: number): U
   } else {
     out.push({ type: 'Text', text: p.text, tone: 'plain', font: 'small', lines: 3 });
   }
-  if (p.edit === 'persona') out.push(ownerOnly(Button('Edit', () => a.open({ at: 'edit', id: at.id, tab: 'who' }))));
+  if (p.edit === 'persona') out.push(ownerOnly(Button('Edit', () => a.open({ at: 'edit', id: at.id, tab: 'character' }))));
   else if (p.edit === undefined && p.text.length > SHORT) {
     const { open: _, ...closed } = at;
     out.push(Button(whole ? 'Show less' : 'Show all', () => a.open(whole ? closed : { ...at, open: index })));

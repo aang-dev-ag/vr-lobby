@@ -41,7 +41,7 @@ export interface PasteShareResult {
 
 /**
  * What outlives a build across live updates besides the screens: where captures report that they ended, and
- * this PC's sound when it is captured by itself ("Share this PC's sound").
+ * this PC's sound when it is captured by itself ("Share your PC's sound").
  */
 export interface ScreenSink {
   onEnded: (id?: string) => void;
@@ -526,8 +526,23 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
       return (opts.sink.pcSound ?? null) !== null;
     },
 
+    /** The browser captures this PC's sound, by itself or with a window. */
+    get pcSoundCaptured(): boolean {
+      return captured() !== null;
+    },
+
+    /** Ends every such capture; the windows stay. */
+    stopPcSound(): void {
+      opts.sink.pcSound?.stop();
+      opts.sink.pcSound = null;
+      for (const screen of screens.all) screen.sound?.track.stop();
+      applySounds();
+      renderList();
+      opts.soundChanged?.();
+    },
+
     /**
-     * "Share this PC's sound": starts the capture of what the PC plays, or stops it. Synchronous up to the
+     * "Share your PC's sound": starts the capture of what the PC plays, or stops it. Synchronous up to the
      * picker, so it keeps the click that asked for it.
      */
     async sharePcSound(): Promise<void> {

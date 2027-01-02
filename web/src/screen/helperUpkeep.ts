@@ -55,6 +55,8 @@ export interface HelperUpkeep {
   startIfMissing(): Promise<void>;
   /** The wrist menu's helper button. */
   menuText(): { helperLabel: string; helperStatus: string };
+  /** For the Setup tab: what the last press led to, and whether it was looked for and not found. */
+  readonly found: { note: string; missing: boolean };
   dispose(): void;
 }
 
@@ -222,6 +224,9 @@ export function createHelperUpkeep(deps: HelperUpkeepDeps): HelperUpkeep {
       if (note) return { helperLabel, helperStatus: note.charAt(0).toUpperCase() + note.slice(1) };
       if (agent.outdated) return { helperLabel, helperStatus: 'A newer version is available' };
       return { helperLabel, helperStatus: agent.state === 'ready' ? 'Up to date' : 'Checks for a newer version' };
+    },
+    get found() {
+      return { note: note.charAt(0).toUpperCase() + note.slice(1), missing };
     },
     dispose() {
       clearTimeout(timer);

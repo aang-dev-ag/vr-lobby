@@ -6,9 +6,8 @@
  */
 import { BODY_BOTTOM, DOCK_H, DOCK_Y, GAP, INNER_W, MENU_H, MENU_W, PAD, PAGE_Y, TITLE_H, button, cell, clampPage, note, pager, row } from './cells.ts';
 import { ownBody, ownFrame, ownSubs, type OwnAt, type Spot } from './ownPage.ts';
-import { INITIAL_UI, layoutMenu } from './pages.ts';
 import { CELL_GAP, HEADING_H, PAGER_H, paged, ROW_H, type Block } from './settingsPage.ts';
-import type { MenuPage, MenuState, MenuTarget, OwnMenu, PartWidth } from './types.ts';
+import type { MenuState, MenuTarget, OwnMenu, PartWidth } from './types.ts';
 import type { Rect, Widget } from './widgets.ts';
 
 /** The line over both halves, and where the right one begins. */
@@ -39,7 +38,7 @@ export interface ToZone {
 export type EditorPane =
   | { kind: 'list'; query: string; searching: boolean; sections: ReadonlyArray<{ id: string; label: string }>; section: string; rows: readonly PaletteRow[]; page: number }
   /** `width` null: it always takes the whole line. `zones`: where else it can stand; `subs`: the sub tabs beside its own. */
-  | { kind: 'item'; name: string; typing: string | null; width: PartWidth | null; zones: readonly ToZone[]; subs: readonly ToZone[]; note: string }
+  | { kind: 'item'; name: string; typing: string | null; width: PartWidth | null; tall: boolean; zones: readonly ToZone[]; subs: readonly ToZone[]; note: string }
   /** `sub`: it is a sub tab. `into`: the tabs it can go into as one. `note`: why there are none. */
   | { kind: 'tab'; name: string; typing: string | null; removable: boolean; sub: boolean; into: readonly ToZone[]; canLift: boolean; note: string }
   | { kind: 'menu'; name: string; typing: string | null }
@@ -50,13 +49,12 @@ export type EditorPane =
 export interface EditorView {
   /** What the menu is told of the lobby. */
   state: MenuState;
-  /** The menu that is edited; null: Default, which is only looked at. */
-  own: OwnMenu | null;
+  /** The menu that is edited, or with `locked` only looked at: Default. */
+  own: OwnMenu;
+  locked: boolean;
   at: OwnAt;
   /** Which page of the open tab. */
   page: number;
-  /** The open page of Default. */
-  defaultPage: MenuPage;
   /** The thing or tab that is chosen. */
   selected: string | null;
   menus: ReadonlyArray<{ id: string; name: string; locked: boolean; chosen: boolean }>;
@@ -100,19 +98,16 @@ const inEditor = (target: MenuTarget): MenuTarget | undefined => {
 
 /** The left half: the menu itself. */
 function menuHalf(view: EditorView): Omit<EditorLayout, 'listPage'> {
-  const { own, state } = view;
-  if (!own) {
-    const shown = layoutMenu('menu', { ...INITIAL_UI, page: view.defaultPage }, { ...state, own: null }, { worn: false, diagReady: false });
-    const open = (target: MenuTarget): MenuTarget | undefined => (target.startsWith('tab:') ? `ed:default:${target.slice('tab:'.length)}` : undefined);
-    return { widgets: shown.map((w) => still(w, open)), tabs: [], subs: [], parts: [], dock: [], page: 0 };
-  }
-  const options = { handle: HANDLE_W };
+  const { own, state, locked } = view;
+  const options = { handle: locked ? 0 : HANDLE_W };
   const frame = ownFrame(own, view.at.tab, state, options);
   const line = ownSubs(own, view.at, options);
   const body = ownBody(own, view.at, view.page, state, options);
   const spots = [...frame.tabs, ...line.subs, ...body.parts, ...frame.dock];
   const widgets = [...frame.widgets, ...line.widgets, ...body.widgets].map((w) => still(w, inEditor));
   widgets.push({ kind: 'text', style: 'label', text: 'The line on how the connection is doing', rect: { x: PAD, y: 36, w: 540, h: 32 } });
+  // Nothing of it can be chosen or taken hold of.
+  if (locked) return { widgets, tabs: [], subs: [], parts: [], dock: [], page: body.page };
   if (own.dock.length === 0) widgets.push(note(DOCK_Y + 38, 'The bottom bar: what you drop here is on every tab'));
   for (const { id, rect, handle } of spots) {
     widgets.push({ kind: 'handle', rect: handle, target: `ed:grab:${id}` });
@@ -187,7 +182,7 @@ function chosenPane(pane: Extract<EditorPane, { kind: 'item' | 'tab' }>): Widget
     out.push(...part.widgets);
     y = part.y;
   };
-  if (pane.kind === 'item' && pane.width !== null) add(choices(y, 'How wide', 3, WIDTHS.map(([w, label]) => ({ target: `ed:width:${w}`, label, on: pane.width === w }))));
+  if (pane.kind === 'item' && pane.width !== null) add(choices(y, 'How big', 4, [...WIDTHS.map(([w, label]) => ({ target: `ed:width:${w}` as const, label, on: pane.width === w })), { target: 'ed:tall', label: 'Taller', on: pane.tall }]));
   add(choices(y, 'Move it', 2, [{ target: 'ed:earlier', label: '◀ Earlier', on: false }, { target: 'ed:later', label: 'Later ▶', on: false }]));
   if (pane.kind === 'item') {
     add(choices(y, 'Put it on', 5, zoneChoices(pane.zones)));

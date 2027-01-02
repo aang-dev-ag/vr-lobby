@@ -80,13 +80,14 @@ export interface Option {
 }
 
 export type Control =
-  | { kind: 'toggle'; get: () => boolean; set: (on: boolean) => void }
+  /** `says`: how it stands, in place of On and Off on the wrist menu. */
+  | { kind: 'toggle'; get: () => boolean; set: (on: boolean) => void; says?: () => string }
   | { kind: 'choice'; options: () => readonly Option[]; get: () => string; set: (value: string) => void }
   | { kind: 'number'; min: number; max: number; step: number; unit: string; get: () => number; set: (value: number) => void }
   /** `secret`: it can be set, and is never shown or told. `check`: why a text is not one it takes, or null. */
   | { kind: 'text'; max: number; secret?: true; check?: (value: string) => string | null; get: () => string; set: (value: string) => void }
   /** `button`: what the button that runs it says. */
-  | { kind: 'action'; button: () => string; run: () => void; /** It takes something away for good. */ danger?: true }
+  | { kind: 'action'; button: () => string; run: () => void; /** It takes something away for good. */ danger?: true; /** On the wrist menu it takes a second press: it ends something that is pressed by mistake easily. */ twice?: true }
   | { kind: 'info'; get: () => string };
 
 export type Setting = Control & {

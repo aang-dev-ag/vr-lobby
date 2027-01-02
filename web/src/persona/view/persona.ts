@@ -1,17 +1,17 @@
-/** One persona in four tabs. Changes to it apply to the instances made from then on. */
+/** One persona in six tabs. Changes to it apply to the instances made from then on. */
 import { Button, Item, Card, Label, Text, Toggle, Window, ownerOnly, type BarButton, type UiContent, type UiElement } from '../../ui/elements.ts';
 import { CHARACTER_PRESETS, readInstructions } from '../character.ts';
 import { PERSONA_COLORS } from '../colors.ts';
 import { isGuppiPersona } from '../guppiTemplate.ts';
 import type { ModeGrant, MoveGrant } from '../instances.ts';
 import type { Persona } from '../messages.ts';
-import { chosen, deleteConfirm, field, grid, offered, side, type PanelActions, type PanelModel, type Tab } from './model.ts';
+import { chosen, deleteConfirm, field, grid, offered, side, TAB_LABELS, type PanelActions, type PanelModel, type Tab } from './model.ts';
 import { permissionPicker } from './permissions.ts';
 
 /** One choice of a few short words, the chosen one lit. */
 const pick = (on: boolean, label: string, press: () => void): UiElement => Button(label, press, on ? 'primary' : 'normal');
 
-function who(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
+function character(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
   const said = readInstructions(p.instructions);
   const out: UiElement[] = [
     ...(isGuppiPersona(p) ? [Button('Update from GUPPI template', () => a.updateFromGuppi(p.id))] : []),
@@ -22,10 +22,22 @@ function who(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
     ]),
     field(m, a, 'instructions', 'Instructions', said.task),
   ];
+  if (m.putAway !== null) {
+    const { color: _, ...plain } = p;
+    out.push(Card('Colour', grid(3, [
+      pick(p.color === undefined, 'Default', () => a.edit(plain)),
+      ...PERSONA_COLORS.map((swatch) => pick(p.color === swatch.hex, swatch.label, () => a.edit({ ...plain, color: swatch.hex }))),
+    ])));
+  }
+  return out;
+}
+
+function voice(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
   const voices = offered(m, 'voices');
-  if (voices.length > 0 || (m.bridge && a.recordVoice)) {
-    const { voice: _, ...silent } = p;
-    out.push(Card('Voice, and where it is made', [
+  const { voice: _, ...silent } = p;
+  return [
+    ...(voices.length === 0 ? [Text('There is no other voice yet: your bridge offers none. Setup, under All settings, shows how to add one.', 'muted')] : []),
+    Card('Its voice, and where it is made', [
       chosen(!p.voice, 'The usual voice', '', () => a.edit(silent)),
       ...voices.flatMap((o) =>
         (o.offer.voices.length > 0 ? o.offer.voices : [undefined]).map((name) =>
@@ -37,17 +49,9 @@ function who(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
           ),
         ),
       ),
-      ...(a.recordVoice ? [Button('Record a voice template…', () => a.recordVoice?.())] : []),
-    ]));
-  }
-  if (m.putAway !== null) {
-    const { color: _, ...plain } = p;
-    out.push(Card('Colour', grid(3, [
-      pick(p.color === undefined, 'Default', () => a.edit(plain)),
-      ...PERSONA_COLORS.map((swatch) => pick(p.color === swatch.hex, swatch.label, () => a.edit({ ...plain, color: swatch.hex }))),
-    ])));
-  }
-  return out;
+      ...(m.bridge && a.recordVoice ? [Button('Record a voice template…', () => a.recordVoice?.())] : []),
+    ]),
+  ];
 }
 
 function brain(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
@@ -73,6 +77,11 @@ function brain(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
       ...agent.offer.efforts.map((effort) => pick(p.agent.effort === effort, effort, () => a.edit({ ...p, agent: { ...usual, effort } }))),
     ])));
   }
+  return out;
+}
+
+function tools(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
+  const out: UiElement[] = [];
   const groups = (p.agent.owner === m.me ? m.mine : m.theirs)?.room_tools ?? m.mine?.room_tools ?? [];
   if (groups.length > 0) {
     out.push(Card('Room tools', groups.map((g) =>
@@ -97,14 +106,15 @@ function brain(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
 }
 
 /** What its owner allowed it, with the permission mode for each person, and what the other player may do with it. */
-export function allowed(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
+/** `chosen`: how much it does for its owner is chosen above this already. */
+export function allowed(m: PanelModel, a: PanelActions, p: Persona, chosen = false): UiElement[] {
   const out: UiElement[] = [];
   const mineRuns = p.agent.owner === m.me;
   const theirsRuns = m.friend !== null && p.agent.owner === m.friend.key;
   for (const g of m.approvals.filter((g) => g.persona_id === p.id)) {
     const { moves, mode } = g as typeof g & MoveGrant & ModeGrant;
     // Its permission mode is its owner's to choose, for each person.
-    const modes = !moves ? permissionPicker(m.modes[p.agent.offer], mode ?? null, (to) => a.setPermissions(g, to.id, p.agent.offer)) : [];
+    const modes = !moves && !(chosen && g.peer === 'self') ? permissionPicker(m.modes[p.agent.offer], mode ?? null, (to) => a.setPermissions(g, to.id, p.agent.offer)) : [];
     const whom = g.peer === 'self' ? 'you' : g.peer_name;
     out.push(Card(`For ${whom}`, [
       Text(`${moves ? 'May move the bodies of others. ' : 'May be run. '}${g.session ? 'For this session.' : 'Until you take it back.'}`, 'muted'),
@@ -190,7 +200,7 @@ export function room(m: PanelModel, a: PanelActions, p: Persona, removing?: stri
   return out;
 }
 
-const TABS = { who, brain, allowed, room } satisfies Record<Tab, unknown>;
+const TABS = { voice, character, brain, tools, allowed } satisfies Record<Exclude<Tab, 'room'>, unknown>;
 
 export function persona(m: PanelModel, a: PanelActions, p: Persona, tab: Tab, deleting: boolean, removing?: string): UiContent {
   const here = m.running.filter((r) => r.id === p.id).length;
@@ -211,7 +221,7 @@ export function persona(m: PanelModel, a: PanelActions, p: Persona, tab: Tab, de
       ...(mineRuns ? [{ id: 'inspect', label: 'Inspect', press: () => a.open({ at: 'inspect', id: p.id, tab: 'told' }) }] : []),
       { id: 'back', label: '‹ All', press: () => a.open({ at: 'list' }) },
     ],
-    chips: [chip('who', 'Who it is'), chip('brain', 'Runs on'), chip('allowed', 'Allowed'), chip('room', here > 0 ? `In the room · ${here}` : 'In the room')],
+    chips: (Object.keys(TAB_LABELS) as Tab[]).map((id) => chip(id, id === 'room' && here > 0 ? `${TAB_LABELS.room} · ${here}` : TAB_LABELS[id])),
     // On every tab: at the end of one, nobody found it.
     footer: [...add, remove],
   };

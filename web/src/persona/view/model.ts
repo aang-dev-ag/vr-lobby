@@ -6,8 +6,9 @@ import type { GuestChat, GuestInstance, Offers, Persona } from '../messages.ts';
 import type { ActivityLine, Inspection, WireLine } from '../agentSetup.ts';
 import type { Bring, InstanceMemory, PutAway, StartWish } from '../instances.ts';
 
-/** The tabs of one persona: who it is, what it runs on, what it may do, and its instances. */
-export type Tab = 'who' | 'brain' | 'allowed' | 'room';
+/** The tabs of one persona, the same six things the wrist menu has of it: how it sounds, who it is, what it runs on, its tools, what it may do, and its copies. */
+export type Tab = 'voice' | 'character' | 'brain' | 'tools' | 'allowed' | 'room';
+export const TAB_LABELS: Readonly<Record<Tab, string>> = { voice: 'Voice', character: 'Character', brain: 'Runs on', tools: 'Tools', allowed: 'Acts on your PC', room: 'Copies' };
 
 /** Which lines of the activity log are shown, and which part of what a persona is given. */
 export type ActivityShow = 'all' | 'talk' | 'did' | 'wire';

@@ -12,10 +12,12 @@ import type { ConfigModel, Editing } from './menuModel.ts';
 import { SEARCH } from './search.ts';
 import type { ConfigWindow } from './configWindow.ts';
 import type { OwnMenu, SettingsMenu } from '../xr/menu/types.ts';
+import { DEFAULT_MENU } from './menuDocument.ts';
 import { currentProfile } from './menuProfiles.ts';
 import { profileView } from './profileView.ts';
 import { wristSettings } from './wristSettings.ts';
 import type { MenuLayout } from './menuLayout.ts';
+import type { SetupAct, SetupView } from './setupChecks.ts';
 import type { Registry, SectionId, Setting } from './registry.ts';
 
 /** How often an open menu is looked over for what changed elsewhere. */
@@ -36,6 +38,8 @@ export interface ConfigDoorPage {
   notes?: () => { problem: string; note: string };
   /** What the Services tab lists. */
   services: () => Omit<ServicesModel, 'open'>;
+  /** How the setup stands, and what its buttons do; those that only lead to another page of it are not asked for. */
+  setup: { view(): SetupView; act(act: SetupAct): void; read(url: string): void };
 }
 
 export function createConfigDoor(page: ConfigDoorPage) {
@@ -55,12 +59,12 @@ export function createConfigDoor(page: ConfigDoorPage) {
   /** The tab whose page the wrist menu shows; null: its first page. */
   let wristTab: string | null = null;
   let wristMade: { at: number; menu: SettingsMenu } | null = null;
-  let ownMade: { at: number; menu: OwnMenu | null } | null = null;
+  let ownMade: { at: number; menu: OwnMenu } | null = null;
   let looked = -Infinity;
 
   const model = (): ConfigModel => {
     const notes = page.notes?.();
-    return { services: { ...page.services(), open: service }, layout: page.layout(), section, sub, settings: page.registry.list(), editing, problem: problem || notes?.problem || '', note: notes?.note ?? '', query };
+    return { services: { ...page.services(), open: service }, layout: page.layout(), section, sub, settings: page.registry.list(), editing, problem: problem || notes?.problem || '', note: notes?.note ?? '', query, setup: page.setup.view() };
   };
 
   const render = (fresh = false): void => {
@@ -101,6 +105,18 @@ export function createConfigDoor(page: ConfigDoorPage) {
       problem = '';
       render();
     },
+    setup(act) {
+      if (act === 'pair') {
+        const field = page.registry.find('pc.pairing');
+        return field && actions.edit(field);
+      }
+      if (act.startsWith('guide:')) return actions.service(act);
+      if (act.startsWith('services:')) return actions.service(act.slice('services:'.length));
+      finish();
+      page.setup.act(act);
+      render();
+    },
+    read: (url) => page.setup.read(url),
     section(id) {
       finish();
       service = null;
@@ -255,11 +271,10 @@ export function createConfigDoor(page: ConfigDoorPage) {
     panel,
     wrist,
     model,
-    /** The menu of the player's own that is on the wrist, as its settings stand now; null: Default is. */
-    own(nowMs: number): OwnMenu | null {
+    /** The menu that is on the wrist, as its settings stand now. */
+    own(nowMs: number): OwnMenu {
       if (!ownMade || nowMs - ownMade.at >= WRIST_MS) {
-        const profile = currentProfile();
-        ownMade = { at: nowMs, menu: profile && profileView(profile, model()) };
+        ownMade = { at: nowMs, menu: profileView(currentProfile() ?? DEFAULT_MENU, model()) };
       }
       return ownMade.menu;
     },
@@ -283,6 +298,11 @@ export function createConfigDoor(page: ConfigDoorPage) {
       return opened().then(() => {
         if (window?.open) actions.search();
       });
+    },
+    /** Opens it at a tab. */
+    open(id: string): void {
+      actions.section(id);
+      void opened();
     },
     /** Opens it in front of the player, or closes it. */
     toggle(): void {

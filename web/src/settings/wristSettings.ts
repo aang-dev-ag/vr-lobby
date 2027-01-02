@@ -22,7 +22,7 @@ export function rowOf(setting: Setting, model: ConfigModel, note?: string): Sett
   const at = { key: setting.key, label: setting.label, ...(note ? { note } : {}) };
   switch (setting.kind) {
     case 'toggle':
-      return { ...at, kind: 'toggle', on: setting.get() };
+      return { ...at, kind: 'toggle', on: setting.get(), ...(setting.says ? { says: setting.says() } : {}) };
     case 'choice':
       return { ...at, kind: 'choice', value: setting.get(), options: setting.options().map(({ value, name }) => ({ value, name })) };
     case 'number':
@@ -33,7 +33,7 @@ export function rowOf(setting: Setting, model: ConfigModel, note?: string): Sett
       return { ...at, kind: 'text', value: editing && setting.secret ? '•'.repeat(value.length) : value, typing: editing !== null };
     }
     case 'action':
-      return { ...at, kind: 'action', button: setting.button() };
+      return { ...at, kind: 'action', button: setting.button(), ...(setting.twice ? { twice: true as const } : {}) };
     default: {
       const side = besideOf(setting, model).flatMap((s) => (s.kind === 'action' ? [{ key: s.key, label: s.button() }] : []));
       return { kind: 'info', label: setting.label, value: setting.get(), ...(side.length > 0 ? { side } : {}) };

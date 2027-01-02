@@ -32,7 +32,8 @@ export function setupSettings(page: PcAccess): Setting[] {
   return [
     { ...at('bridge', 'Bridge', 'Bridge status', 'connected offline lobby bridge pc computer link working'), kind: 'info', get: () => (config ? 'Connected' : note) },
     {
-      ...at('pairing', 'Bridge', 'Bridge pairing link', 'pair connect pc computer token code secret lobby setup', 'Paste the link your bridge prints'),
+      // Once it is paired, it is only wanted for another bridge.
+      ...at('pairing', page.paired() ? 'Advanced' : 'Bridge', 'Bridge pairing link', 'pair connect pc computer token code secret lobby setup', 'Paste the link your bridge prints'),
       kind: 'text',
       max: 2000,
       secret: true,

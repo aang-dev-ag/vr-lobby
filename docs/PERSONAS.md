@@ -175,14 +175,14 @@ ones; the code has more.
 
 **Sharing pictures.** An agent shares a picture it has (`picture_take`, or one a player sent it) by its id, so
 nothing is uploaded through the model. `picture_frame` hangs it in the room in a frame, for everybody. `picture_send`
-sends it privately: a player gets a caption and finds it under **Clipboard ▸ Pictures** on their wrist menu, marked
+sends it privately: a player gets a caption and finds it under **Personas ▸ Clipboard ▸ Pictures** on their wrist menu, marked
 new until they open it, kept in their browser with their own pictures; a persona gets it among its own pictures and
 is woken (at most 6 wakes a minute, against loops). Both come with the "Pictures of the room" tools of a persona.
 The owner is asked each time, as a picture may have a screen or window in it that only they see.
 The parts are in [web/src/photos/](../web/src/photos/channel.ts) and
 [photoShare.ts](../web/src/agents/host/photoShare.ts).
 
-The **Personas** window (wrist menu → Personas → **Edit**, or the AI Agent section of the page) is built from the
+The **Personas** window (wrist menu → Personas → a persona → what is to change, or the AI Agent section of the page) is built from the
 [reusable components](UI-COMPONENTS.md). Text is typed with a keyboard or dictated: press a field, then type, or hold
 push-to-talk. Talking to a persona on the other player's bridge is a field with Send in the same window.
 
@@ -195,7 +195,7 @@ friend asked leaves you with whom you were.
 - A persona has **instances** ([AGENT-LAYERS.md](AGENT-LAYERS.md)), each a conversation of its own
   with its chat lines, panel, pictures and place in the room. **+ Add** in the Personas window makes one;
   adding again makes another, called "Scout 2" and so on. **Put away** takes one out of the room, and it is listed
-  under the persona's **In the room** tab to be brought back as it was spawned, also after the persona was changed. What the other
+  under the persona's **Copies** tab to be brought back as it was spawned, also after the persona was changed. What the other
   player says to a persona goes to the instance that has stood longest.
 - An instance made before the persona was changed is marked outdated, and **Update to today's …** on its page puts a successor in its
   place,
@@ -217,11 +217,12 @@ alone ([STORAGE.md](STORAGE.md)); the value of a variable that authenticates is 
 lists what every agent was asked, said, did and asked leave for, and the raw ACP messages since the page was
 loaded.
 
-**The Personas tab of the wrist menu** has two lists ([rosterPage.ts](../web/src/xr/menu/rosterPage.ts)).
-**In the room**, shown first, are the instances there (press a name to talk to it; **Put away**, **Edit**, **Delete**),
-those put away (**Bring back**), and those the other player shares (talk only). **Personas** are the templates: **+ Add**
-puts a new instance in the room, **Edit** and **Delete** change the template, **+ New persona** starts an empty one or a
-GUPPI. **Select…** in either list puts away, brings back or deletes several at once; deleting asks first. There is no
+**The Personas tab of the wrist menu** has one list ([rosterPage.ts](../web/src/xr/menu/rosterPage.ts)): each persona is
+one line, with a switch that brings it into the room or puts it away. Pressed, it opens its own page
+([personaCard.ts](../web/src/xr/menu/personaCard.ts)): the same switch, **Talk to**, and its voice, character, what it
+**Runs on**, what it does unasked (**Acts on your PC**), its tools and its **Copies**, each with its value and each
+opening that tab of the Personas window. **Copies** lists its instances, in the room and put away. Deleting asks first.
+Those the other player shares are talked to only. **+ New persona** starts an empty one or a GUPPI. There is no
 talking to anything that is no persona's instance: with nobody in the room, the owner's own words call their
 Assistant ([below](#the-default-assistant)).
 
@@ -238,7 +239,7 @@ Personas window lists it too); it stands in the room and asks what to change.
   says into their microphone or types into the page's request box, to nobody by name, stands the Assistant up, and
   those words are the first it is asked; it is not told to greet. What they say while it starts waits and follows in
   order. There is no "start this persona?" question for it: speaking to it is the owner's yes, which is kept and
-  listed under **Allowed** like one they pressed, and is theirs to take back. That yes is to the Assistant only: what
+  listed under **Acts on your PC** like one they pressed, and is theirs to take back. That yes is to the Assistant only: what
   it does with commands and files is asked about as ever, unless its **Permissions** or those of its agent
   (**Bridge ▸ Configure ▸ Permissions**) are set to a mode that asks less. Where it was allowed before as something else (its instructions or its agent changed
   since), or its instructions are not the page's own, the usual question is shown and the words are listed as not
@@ -262,8 +263,8 @@ Personas window lists it too); it stands in the room and asks what to change.
   - Where it cannot come (the bridge offers no agent, it could not be started), the words are listed as not
     delivered with a "Lobby" line that says why, which is also shown as a caption. With the bridge away or personas
     off, the request is not sent at all and the page says so, as before.
-- **What it runs on** is chosen on a page of its own: press it in the Personas window, or **Runs on** beside it on the
-  wrist menu's Personas tab. There are its agent (the same choice as **Bridge ▸ Configure ▸ Agent**), a model and an
+- **What it runs on** is chosen on a page of its own: press it in the Personas window, or **Runs on** on its page of the
+  wrist menu. There are its agent (the same choice as **Bridge ▸ Configure ▸ Agent**), a model and an
   effort of that agent, and **Permissions** (the modes that agent offers), which is asked about in the owner's window as for
   any persona and, where the Assistant was not allowed yet, allows it too. All four are its owner's alone to press
   and are kept in their browser ([runsOn.ts](../web/src/persona/host/assistant/runsOn.ts)). The next Assistant
@@ -287,7 +288,7 @@ Personas window lists it too); it stands in the room and asks what to change.
   2026-12-31; it was an Auto-approve switch that answered every question with yes). The choice is one of the
   permission modes the persona's agent itself offers, by the agent's names: for Claude Code "Manual" (asks every
   time), "Accept edits", "Plan" and "Auto", in which Claude decides routine things itself with its safety check and
-  asks about the rest. It is picked in the armed approval window or on the persona's **Allowed** tab; a mode that asks
+  asks about the rest. It is picked in the armed approval window or on the persona's **Acts on your PC** tab; a mode that asks
   less than every time is confirmed first, going back to asking applies at once. The page never answers a permission
   question for the player in any mode: what the agent still asks reaches its owner.
 - A friend-triggered turn uses the mode only when both the owner's and the friend's grants name one; otherwise the
