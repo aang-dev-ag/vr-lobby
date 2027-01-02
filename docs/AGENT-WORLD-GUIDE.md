@@ -1623,3 +1623,40 @@ next();
 `world.wake` reaches only a puppet that is an agent's body, at most six times a minute for one agent, so that a game that
 runs away does not use up its turns. What it sends is marked for the agent as coming from the rule set, not
 typed or said by a player, with who last pressed, took or let go of something while the set ran.
+
+### Audio zones (Quiet Zone booths and effect regions)
+
+An **audio zone** is a replicated entity with an `audio_zone` component and a `shape` (`cylinder`, `box`, `sphere`,
+`capsule`, `cone`, or `torus`). Each client evaluates its own listener position against all zones every frame and
+applies the winning effect locally to voice chat, agent voices, screens/direct window videos, and world sounds.
+When zones overlap, higher `priority` wins; ties go to smaller shape volume, then entity `id`.
+
+Create one with `world_build`:
+
+```text
+root = Scene([quiet], "quiet-zone")
+quiet = AudioZone([2.5, 0, 1.5], "quiet", 0.15, 1.2, 2.4, "Quiet Zone")
+```
+
+Shorthands `"quiet"` (`muffled`, default gain `0.2`) and `"mute"`/`"silent"` (`muffled`, gain `0`) work alongside the
+profiles `normal`, `muffled`, `reverb`, `cathedral`, `underwater`, `echo`, `radio`, and `bright`. Optional positional
+arguments after `label` are `color`, `shape` (`"cylinder"`, `"box"`, `"sphere"`), `priority`, and `targets`
+(`["all"]`, `"voice"`, `"agents"`, `"screens"`, `"world"`).
+
+For custom shapes or exact parameters (`fade_s`, `lowpass_hz`, `wet`), call `world_spawn`:
+
+```json
+{
+  "id": "quiet-booth",
+  "pos": [2.5, 1.2, 1.5],
+  "shape": { "kind": "cylinder", "size": [1.2, 2.4] },
+  "material": { "color": "#6366f1", "opacity": 0.14 },
+  "label": { "text": "Quiet Zone" },
+  "audio_zone": { "profile": "muffled", "gain": 0.15, "priority": 10, "targets": ["all"], "fade_s": 0.2 }
+}
+```
+
+Players standing inside a zone fire `audio_zone_enter` / `audio_zone_leave` events (with `id` = zone entity id and
+`peer_id` = player). In scripts, `world.audioZones()` returns all zone entities and `world.players()` includes
+`audio_zone` on `local` and `remote` while inside one. Opening a zone's gizmo menu lets players adjust its volume,
+switch its profile, or toggle **Bypass zones (me)** locally without affecting anyone else.

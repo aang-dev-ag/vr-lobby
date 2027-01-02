@@ -35,13 +35,15 @@ export interface PlayerVoiceDeps {
   games: () => { nameHere(appId: number | null): string | undefined; nameForFriend(appId: number | null): string | undefined };
   /** Games with voice chat were started or closed: the helper may be needed only for that. */
   gamesChanged: () => void;
+  /** Called once when the room's AudioContext is created. */
+  onContext?: (ctx: AudioContext) => void;
 }
 
 export type PlayerVoice = ReturnType<typeof createPlayerVoice>;
 
-export function createPlayerVoice({ session, kept, attach, follow, games, gamesChanged }: PlayerVoiceDeps, handed?: VoiceHandoff & { stream: MediaStream | null }) {
+export function createPlayerVoice({ session, kept, attach, follow, games, gamesChanged, onContext }: PlayerVoiceDeps, handed?: VoiceHandoff & { stream: MediaStream | null }) {
   const button = element<HTMLButtonElement>('btn-mute');
-  const engine = new SpatialVoiceEngine();
+  const engine = new SpatialVoiceEngine(onContext);
   /** Whether a game on this PC has taken over from the lobby's voice chat. */
   const gameVoice = new GameVoice();
   gameVoice.restore(handed?.gameVoice);

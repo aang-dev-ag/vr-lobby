@@ -6,6 +6,7 @@
 import type { WorldChange, WorldEvent, WorldSound, WorldStore } from '../types.ts';
 import type { WorldAssets } from './worldAssets.ts';
 import { roomPlaysWhile } from '../../ui/roomPlaying.ts';
+import { zoneOutput } from '../../audio/zoneBus.ts';
 
 /** More at once are hard to tell apart, and each costs time on the audio thread. The oldest gives way. */
 const MAX_PLAYING = 16;
@@ -239,7 +240,7 @@ export class WorldSounds {
     if (this.master?.ctx !== ctx) {
       // Many loud things at once would otherwise clip, right at the player's ears.
       const node = ctx.createDynamicsCompressor();
-      node.connect(ctx.destination);
+      node.connect(zoneOutput(ctx, 'world'));
       this.master = { ctx, node };
     }
     return this.master.node;

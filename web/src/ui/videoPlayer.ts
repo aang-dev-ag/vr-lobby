@@ -16,6 +16,8 @@ export interface VideoOptions {
   sources?: VideoSources;
   /** For tests; otherwise a `<video>` of the page. */
   createElement?: () => HTMLVideoElement;
+  /** Per-listener audio-zone gain multiplier for direct `<video>` URLs. */
+  gain?: () => number;
 }
 
 /** Where the window is in canvas pixels: its content starts at `left`,`top` and shows between the two clips. */
@@ -52,6 +54,8 @@ class VideoPlayer {
   private readonly url: URL | null | undefined;
   private failed = false;
   private aspect = 16 / 9;
+  private userMuted: boolean;
+  private appliedZoneGain = 1;
 
   constructor(
     private readonly source: string,
@@ -60,6 +64,7 @@ class VideoPlayer {
     /** What its window's gizmo has set for all of its videos. */
     private readonly level: SoundLevel,
   ) {
+    this.userMuted = level.muted;
     this.url = isAddress(source) ? playableAddress(source) : undefined;
     this.mesh.visible = false;
     this.follow();
@@ -72,13 +77,23 @@ class VideoPlayer {
 
   /** Null while nothing is loaded. */
   get muted(): boolean | null {
-    return this.url && this.element ? this.element.muted : null;
+    return this.url && this.element ? this.userMuted : null;
+  }
+
+  private syncVolume(force = false): void {
+    if (!this.url || !this.element) return;
+    const zoneGain = Math.max(0, Math.min(2, this.options.gain?.() ?? 1));
+    if (!force && zoneGain === this.appliedZoneGain) return;
+    this.appliedZoneGain = zoneGain;
+    const effective = Math.max(0, Math.min(1, this.level.volume * zoneGain));
+    this.element.volume = effective;
+    this.element.muted = this.userMuted || effective === 0;
   }
 
   applyLevel(patch: Partial<SoundLevel>): void {
     if (!this.url || !this.element) return;
-    if (patch.volume !== undefined) this.element.volume = patch.volume;
-    if (patch.muted !== undefined) this.element.muted = patch.muted;
+    if (patch.muted !== undefined) this.userMuted = patch.muted;
+    this.syncVolume(true);
   }
 
   get picture(): THREE.VideoTexture | null {
@@ -114,9 +129,12 @@ class VideoPlayer {
     const element = (this.options.createElement ?? pageElement)?.() ?? null;
     if (!element) return null;
     element.playsInline = true;
+    this.userMuted = this.level.muted;
+    this.appliedZoneGain = 1;
     element.volume = this.level.volume;
     element.muted = this.level.muted;
     this.element = element;
+    this.syncVolume(true);
     this.listeners = new AbortController();
     const on = (event: string, run: () => void): void => element.addEventListener(event, run, { signal: this.listeners!.signal });
     for (const event of ['playing', 'pause', 'ended', 'volumechange']) on(event, this.changed);
@@ -145,6 +163,7 @@ class VideoPlayer {
     element.play().catch((err: unknown) => {
       // A browser that does not allow sound yet still plays without it; other failures come as `error`.
       if (element !== this.element || (err as Error).name !== 'NotAllowedError' || element.muted) return;
+      this.userMuted = true;
       element.muted = true;
       element.play().catch(() => this.changed());
     });
@@ -159,7 +178,8 @@ class VideoPlayer {
 
   private readonly toggleSound = (): void => {
     if (!this.element) return;
-    this.element.muted = !this.element.muted;
+    this.userMuted = !this.userMuted;
+    this.syncVolume(true);
     this.changed();
   };
 
@@ -190,6 +210,7 @@ class VideoPlayer {
 
   tick(): void {
     if (this.follow()) this.changed();
+    this.syncVolume();
   }
 
   view(slot: string): VideoView {
@@ -206,7 +227,7 @@ class VideoPlayer {
       return view(`This video is on ${url.host}\nNothing is loaded until you press the button.`, [{ label: 'Load from ', host: url.host, primary: true, press: this.load }]);
     }
     const buttons: VideoButton[] = [{ label: element.paused ? 'Play' : 'Pause', press: this.toggle }];
-    if (url) buttons.push({ label: element.muted ? 'Unmute' : 'Mute', press: this.toggleSound });
+    if (url) buttons.push({ label: this.userMuted ? 'Unmute' : 'Mute', press: this.toggleSound });
     // Under the picture, and all that is left of it where the picture is left out.
     return view(this.texture ? `${url ? 'Video' : 'Screen'}\nnot shown in pictures` : 'Loading…', buttons);
   }

@@ -28,7 +28,7 @@ export class ShowSound {
   private readonly clicks: AudioBuffer;
   private playing = 0;
 
-  constructor(private readonly ctx: AudioContext) {
+  constructor(private readonly ctx: AudioContext, destination?: AudioNode) {
     this.out = ctx.createGain();
     this.out.gain.value = LEVEL;
     // Loud, and never past full scale: what goes over is pressed down fast, as a limiter does.
@@ -40,7 +40,7 @@ export class ShowSound {
     limiter.release.value = 0.18;
     const ceiling = ctx.createGain();
     ceiling.gain.value = 0.8;
-    this.out.connect(limiter).connect(ceiling).connect(ctx.destination);
+    this.out.connect(limiter).connect(ceiling).connect(destination ?? ctx.destination);
     this.hiss = noise(ctx, 2.5, 1);
     this.clicks = noise(ctx, 1.5, 260);
   }

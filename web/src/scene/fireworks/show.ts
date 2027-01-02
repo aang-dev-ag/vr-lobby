@@ -25,6 +25,7 @@ export class FireworksShow {
   constructor(
     private readonly scene: THREE.Scene,
     private readonly audio: () => AudioContext | null,
+    private readonly audioOut?: (ctx: AudioContext) => AudioNode,
   ) {}
 
   get seconds(): number {
@@ -42,7 +43,7 @@ export class FireworksShow {
     this.scene.add(this.pool.points);
     this.light = new ShowLight(this.scene);
     const ctx = this.audio();
-    this.sound = ctx ? new ShowSound(ctx) : null;
+    this.sound = ctx ? new ShowSound(ctx, this.audioOut?.(ctx)) : null;
   }
 
   /** Ends it and takes it out of the room. */
@@ -74,7 +75,7 @@ export class FireworksShow {
       // A page that had no sound when the show began may have it by now.
       if (!this.sound) {
         const ctx = this.audio();
-        if (ctx) this.sound = new ShowSound(ctx);
+        if (ctx) this.sound = new ShowSound(ctx, this.audioOut?.(ctx));
       }
       if (this.sound) for (const cue of event.cues) this.sound.play(cue, cue.t - sec);
       if (this.light) for (const cue of event.cues) this.light.add(cue);

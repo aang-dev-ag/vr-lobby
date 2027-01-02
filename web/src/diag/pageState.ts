@@ -6,6 +6,7 @@ import { Vector3 } from 'three';
 import type { HostedAgentPanel } from '../agentUi/hostedAgentPanel.ts';
 import type { Connection } from '../app/connection.ts';
 import type { PlayerVoice } from '../audio/playerVoice.ts';
+import type { AudioZones } from '../audio/audioZones.ts';
 import type { PlayerAvatars } from '../app/playerAvatars.ts';
 import type { DeferredChangeBoard } from '../changes/deferredBoard.ts';
 import type { Games } from '../games/games.ts';
@@ -62,6 +63,7 @@ export interface PageParts {
   talk: ReturnType<typeof createTalkControl>;
   updater: { apply(): Promise<boolean> };
   voice: PlayerVoice;
+  audioZones?: AudioZones;
   voicePicker: ReturnType<typeof createVoiceTools>;
   world: BuiltWorld;
 }
@@ -95,6 +97,7 @@ export function exposePageState(parts: PageParts): void {
     talk,
     updater,
     voice,
+    audioZones,
     voicePicker,
     world,
   } = parts;
@@ -165,6 +168,7 @@ export function exposePageState(parts: PageParts): void {
       talk: { ...talk.snapshot(), choice: roomPuppets.talkChoice() },
       screenshots: { ...pictures.shots },
       rules: { sets: ruleSets.host.list(), friend: ruleSets.host.friendSets(), copies: ruleSets.host.copies() },
+      audioZones: audioZones?.state() ?? null,
     },
     /** The world itself, for reading and driving it from automated tests. */
     worldStore: world.store,

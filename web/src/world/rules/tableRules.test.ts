@@ -59,6 +59,14 @@ describe('checking a table', () => {
     ['a long text', { when: START, do: [{ say: 'x'.repeat(501) }] }, /1 to 500/],
   ])('refuses %s', (_, rule, message) => expect(refusal(rule, { score: 0 })).toMatch(message));
 
+  it('accepts audio_zone_enter and audio_zone_leave with id, tag and peer_id', () => {
+    expect(refusal({ when: { event: 'audio_zone_enter', id: 'quiet', peer_id: 0 }, do: [{ say: 'in' }] })).toBe('');
+    expect(refusal({ when: { event: 'audio_zone_leave', tag: 'audio-zone', peer_id: 1 }, do: [{ say: 'out' }] })).toBe('');
+    expect(refusal({ when: { event: 'audio_zone_enter', other: 'a' }, do: [{ say: 'x' }] })).toMatch(/no other entity/);
+    expect(refusal({ when: { event: 'audio_zone_leave' }, do: [{ say: '{other}' }] })).toMatch(/\{other\} is not there/);
+    expect(refusal({ when: START, do: [{ emit: { name: 'audio_zone_enter', id: 'a' } }] })).toMatch(/built-in/);
+  });
+
   it('refuses too much, and nothing', () => {
     const rule = { when: START, do: [{ say: 'x' }] };
     const none = parseVars({});
