@@ -1,7 +1,7 @@
 # Services
 
 What a player's computers can do for the room, and what each player shares with the other: **All settings ▸
-Setup**, where they are listed by kind under the bridge and the helper. Why it is built this way: [SHARED-RESOURCES-PLAN.md](SHARED-RESOURCES-PLAN.md). Under Minimal Bridge only.
+Setup**, where the row of each kind opens its list. Why it is built this way: [SHARED-RESOURCES-PLAN.md](SHARED-RESOURCES-PLAN.md). Under Minimal Bridge only.
 
 ## Words
 

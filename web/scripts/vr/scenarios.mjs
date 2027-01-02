@@ -184,7 +184,8 @@ async function pinches(lab, report) {
       const P = window.__player;
       P.look(P.panel(...EDITOR).middle);
       P.bare(true);
-      const TABS = ['Sound', 'Screens', 'Moving', 'Graphics', 'Room'];
+      // Only names that no tab of the menu beside the list has: found by its name, that one would be pressed.
+      const TABS = ['Sound', 'Screens', 'Moving', 'Graphics', 'Assets'];
       // Held with the thumb up, as the quick keys do not open then (they have a scenario of their own).
       const how = { roll: 90 };
       const page_ = () => P.textsOf(...EDITOR).join('|');

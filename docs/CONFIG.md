@@ -8,7 +8,8 @@ three:
   search field at its top. It is the player's alone: the friend does not see it, and no agent's window op reaches it.
   Pulled by its corner it gets more or less room, as a window on a desktop does, and what is in it finds its places
   anew: narrow, each control stands under its name and the tabs take two rows; wide, the groups stand side by side.
-- **The Home page of the wrist menu**: the settings marked `quick`.
+- **The wrist menu**: Default is a menu document like any other ([menuDocument.ts](../web/src/settings/menuDocument.ts)), with the tabs
+  Home, Room, Personas and Settings. The settings marked `quick` are offered first in the menu editor.
 
 What is on the wrist is each player's own: Default, described here, or a menu they made in the menu editor; and all
 settings open in the wrist menu itself or in the window ([MENU-LAYOUT.md](MENU-LAYOUT.md)).
@@ -74,11 +75,12 @@ are there only while their thing is: a screen, a bridge, a persona in front.
 |---|---|---|---|
 | Sound | Your voice | `sound.microphone`, `speech.stt.language` | yes |
 | | What you hear | `sound.friend_volume`\*, `sound.persona_voices`\* | |
-| | | `screens.sound` | yes |
+| | | `sound.friend_pc_volume`\* | |
+| | | `screens.sound`, `sound.share`\* | yes |
 | | Announcements | `sound.announcements`, `sound.announcement_volume` | |
 | | Volume of each thing | `sound.thing.<thing>` | |
 | | When sound goes wrong | `sound.restart` | |
-| Screens | Show in the room | `screens.show.<source>`\* | yes |
+| Screens | Show in the room | `screens.share`\*, `screens.show.<source>` | yes |
 | | Who sees them | `screens.shared.<screen>` | yes |
 | | Use them | `screens.mouse_control`\* | yes |
 | | Picture | `screens.quality`, `screens.receive_quality`, `screens.auto_reduce`, `screens.send_bitrate` | |
@@ -117,7 +119,7 @@ and the shelf are on Games.
 | | Ideas | `room.ideas` | |
 | | Leaving | `room.leave_vr` (in VR) | |
 | Setup | Bridge | `pc.bridge` | |
-| | | `pc.pairing`, `agents.bridge.<name>` | yes |
+| | | `pc.pairing` (under Advanced once paired), `agents.bridge.<name>` | yes |
 | | Helper | `pc.helper_update` | yes |
 | | Advanced | `pc.config`, `pc.fact.<n>` | |
 | | | `pc.helper_address`, `pc.helper_token`, `bridge.<key>` | yes |
@@ -129,7 +131,7 @@ and the shelf are on Games.
 | for agents only | | `speech.stt`, `speech.tts`, `speech.voice.<name>`, `agents.agent`, `agents.tools.<name>`, `agents.voices` | yes |
 | | | `menu.document` | |
 
-\* also on the wrist menu's Home page.
+\* also on the first pages of Default, the wrist menu.
 
 Keys stay the same from one build to the next: agents and scripts name a setting by them, so a key says nothing
 about the tab its setting is in (`room.game_table` is under Games, `comfort.*` under Moving, `display.*` under
@@ -137,6 +139,16 @@ Graphics). A choice the bridge offers that this page does not know appears as `b
 
 *For agents only* (`hidden`): the menu and its search leave these out, because a setting on a service's page does
 the same, or because the window it opens has nothing in it with today's bridge. Agents read and change them.
+
+## The Setup tab
+
+It opens with one row for each thing the lobby stands on: the bridge, the helper, the microphone, what personas use
+(agent, speech to text, voices), the connection with the friend, and what each lends the other. A row says what the
+thing is for, how it is now, and has the one button that helps. What needs the player comes first; somebody new gets
+numbered steps. [setupChecks.ts](../web/src/settings/setupChecks.ts) makes the rows from plain facts,
+[setupView.ts](../web/src/settings/setupView.ts) draws them, and the wrist menu's *Setup* button has their first line.
+What only `config.toml` can hold the page cannot change: there the button opens a guide
+([setupGuides.ts](../web/src/settings/setupGuides.ts)). The settings of the tab are under the rows.
 
 ## A change holds at once
 

@@ -31,8 +31,8 @@ The agent has its own sign-in, apart from your everyday one: see
 a text-to-speech server as `[[features.endpoints]]`.
 
 **3. Pair.** Run `config check`, start the bridge, then `vr-lobby-minimal-bridge pair` and open the printed link in
-Chrome. Allow local network access, and press **Turn personas on**. Under **Bridge ▸ Configure** on the wrist menu pick
-the agent, **Speech to text** and **Agent voice**.
+Chrome. Allow local network access, and press **Turn personas on**. **Setup** (on the page, or under
+**Settings** on your wrist) then says what is still to do, and lets you pick the agent, **Speech to text** and the voices.
 
 ### For T3 Code threads
 
@@ -61,7 +61,7 @@ can instruct agents on that computer; approve less if you don't want that. The t
 
 1. Open **Personas** on your wrist. **Assistant** is always listed; **+ New persona** makes your own, with a name,
    character, instructions, model and voice.
-2. Press **+ Add** to put one in the room. The first time, a window asks you to allow it. It asks again when you change
+2. Turn on the switch beside its name to bring it into the room. The first time, a window asks you to allow it. It asks again when you change
    the persona.
 3. Face its puppet, hold **A** or **X** (desktop: **V**, or **Hold to talk**), speak, let go.
 

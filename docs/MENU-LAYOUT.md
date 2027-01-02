@@ -11,7 +11,8 @@ A menu only arranges. Every setting stays in the config map ([CONFIG.md](CONFIG.
 
 Pull the wrist menu off and press its gizmo. Its menu has
 
-- **Default**, which never changes, so that there is always a menu that works;
+- **Default**, which a player cannot change, so that there is always a menu that works. It is a document like theirs
+  (`menuDocument.ts`) and drawn by the same code;
 - the player's menus under it (one to begin with, *My menu 1*, a copy of Default), each with a **pencil** to edit it;
 - **+ New menu**: *Start new*, or a copy of Default or of one they have. The new one opens in the editor.
 
@@ -79,8 +80,9 @@ One JSON object, at most 40 000 characters:
 | `tabs` | 1 to 10, each with a `name` and at most 60 `items`, or with sub tabs |
 | `tabs` of a tab | Optional. Its 1 to 6 sub tabs, each with a `name` and at most 60 `items`; one level deep. The tab's own `items` are then empty or left out. They are kept as an empty list, for a page one version back, which shows such a tab empty and drops its sub tabs if the menu is edited there |
 | `dock` | Optional. The bar at the bottom of every tab, at most 4 items, no lists. Without it: Mic and Talk |
-| `use` | The key of a setting; `screens.show.*` for all that begin so, as they come and go; `@sound/Your voice` for a group of the room's settings or `@sound/*` for a whole tab; or a part of the menu: `part:heading`, `space`, `mic`, `talk`, `settings`, `find`, `agent`, `clipboard`, `status` |
+| `use` | The key of a setting; `screens.show.*` for all that begin so, as they come and go; `@sound/Your voice` for a group of the room's settings or `@sound/*` for a whole tab; or a part of the menu: `part:heading`, `space`, `mic`, `talk`, `settings`, `find`, `agent`, `clipboard`, `status`, `setup`, and `open_sound`, `open_screens`, `open_personas`, `open_games`, `open_moving`, `open_graphics`, `open_room`, `open_network`, which open that tab of the settings |
 | `width` | `full` (without it), `half` or `third` of a line. A list always takes the whole line |
+| `tall` of an item | `true`: twice as high, for what is pressed often (*Taller* in the editor). An older page drops it |
 | `name` of an item | What it is called on this menu, in place of its own name |
 | `id` | The editor's, on the menu, its tabs and items; made where it is missing |
 
