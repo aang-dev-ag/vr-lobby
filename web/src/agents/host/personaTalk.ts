@@ -54,6 +54,8 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
   const turnBy = new Map<string, PlayerSide>();
   /** The friend's instances that spoke to one here, by name: an answer goes to that one. */
   const met = new Map<string, { id: string; instance?: string; name: string }>();
+  /** Conversations that spoke to another persona aloud in the turn they are in. */
+  const spoke = new Set<string>();
   let unattended = 0;
   let lastMs = -Infinity;
 
@@ -108,9 +110,16 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
 
   return {
     turn(convo: string, player?: PlayerSide): void {
+      spoke.delete(convo);
       if (player) turnBy.set(convo, player);
       else turnBy.delete(convo);
     },
+
+    /**
+     * Whether the persona spoke to another aloud in its turn. What it then still writes is most often about that ("I
+     * told Carl and wait for his answer"), whatever it is told: it stays in the conversation and is not read aloud.
+     */
+    spokeIn: (convo: string): boolean => spoke.has(convo),
 
     /** A player spoke to an agent: the personas may go on. */
     attended(): void {
@@ -142,6 +151,7 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
       }
       chat.add({ from: 'agent', text: quiet ? `(only to ${listener.name}) ${text}` : text, agent, convo });
       if (!quiet) {
+        spoke.add(convo);
         options.spoke(convo, text);
         options.aloud(text, agent, convo);
       }

@@ -129,12 +129,14 @@ describe('two personas on one page', () => {
     const frames: Array<Record<string, any>> = [];
     const visit = vi.fn(async (_args: Record<string, unknown>) => ({ together: true }));
     const answers = vi.spyOn(bridge, 'send');
+    const onSaying = vi.fn((_text: string) => () => {});
     const link = createMinimalAgentLink(
       {
         store: { subscribe: () => () => {}, entities: () => [].values() } as never,
         getPlayers: () => ({}),
         listEngines: () => [],
         onSay: () => {},
+        onSaying,
         onStatus: () => {},
         onPersona: (frame) => void frames.push(frame),
         asyncOps: { agent_body: async () => ({ puppet: 'p' }), persona_visit: visit },
@@ -185,6 +187,13 @@ describe('two personas on one page', () => {
     await mcp('s2', 'tools/call', { name: 'persona_say', arguments: { to: 'scout', text: 'Yes, please.' } });
     await vi.waitFor(() => expect(scout!.prompt?.text).toContain('Yes, please.'));
     expect(visit).toHaveBeenCalledTimes(2);
+    // What it tells about it afterwards is only read; an answer in a turn without such talk is heard.
+    for (const [agent, text] of [[builder, 'I told scout and wait for the answer.'], [scout, 'The builder wants help.']] as const) {
+      agent!.chunk(text);
+      agent!.finish();
+      await vi.waitFor(() => expect(link.chat.map((m) => m.text)).toContain(text));
+    }
+    await vi.waitFor(() => expect(onSaying.mock.calls.map(([text]) => text)).toEqual(['Need a hand?', 'Yes, please.', 'The builder wants help.']));
     link.dispose();
   });
 });

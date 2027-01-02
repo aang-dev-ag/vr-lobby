@@ -179,7 +179,9 @@ speaks walks up to the other, the two turn to face each other, it waits until th
 says it aloud like any answer; the other gets it as its next turn, with a note that says which persona it is from, and
 answers the same way. `quiet: true` only writes it. Without arguments the tool names who is there; the other player's
 are called "Scout (Sam's)" and are reached through their page. What one asks of another counts as the doing of the player
-whose turn it began in, so the friend's words keep the friend's permissions. After 30 such messages without a word of
+whose turn it began in, so the friend's words keep the friend's permissions. Agents tend to
+write afterwards that they said it and now wait, whatever they are told, so what a persona writes at the end of a turn in
+which it spoke to another is kept in the conversation and not read aloud. After 30 such messages without a word of
 a player's the personas have to stop, so that two of them do not go on for ever at their owner's cost; a player
 speaking to any agent, or ten quiet minutes, starts the count anew. A program that connected by itself does not have
 the tool. The parts are in [personaTalk.ts](../web/src/agents/host/personaTalk.ts), the walk in

@@ -344,6 +344,8 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     callbacks: {
       onSay: (text, agent, about) => {
         if (!about?.reply) return page.onSay(text, agent, about);
+        // The players hear what personas say to each other, and not what one tells about it.
+        if (talk.spokeIn(about.convo)) return;
         // It spoke for itself: its answer needs no notice of its own.
         const lines = said.get(about.convo) ?? [];
         // Nor where it only repeats itself, or has already greeted.
