@@ -12,27 +12,37 @@ const PIECE_BYTES = 128 * 1024;
 /** What the bridge says of a folder that is not there. Any other failure says nothing about that. */
 const NO_FOLDER = 'not a folder in the allowed folders';
 
+/** The whole file, read in pieces. */
+async function readPieces(transport: MinimalTransport, path: string, maxBytes: number): Promise<Uint8Array<ArrayBuffer>[]> {
+  const parts: Uint8Array<ArrayBuffer>[] = [];
+  let size = 0;
+  for (let at = 0; at === 0 || at < size; at += parts.at(-1)!.length) {
+    const piece = await transport.request<'fs.read'>({ type: 'fs.read', path, offset: at, length: PIECE_BYTES });
+    if (!piece.ok) throw new WorldError('not_found', piece.error ?? 'the file cannot be read');
+    const bytes = fromBase64(piece.body_b64 ?? '');
+    const whole = piece.size_bytes ?? bytes.length;
+    if (whole > maxBytes) throw new WorldError('limit', `it is ${whole} bytes; at most ${maxBytes} are allowed`);
+    // Not a fault of the file: it is read again the next time.
+    if ((at > 0 && whole !== size) || (bytes.length === 0 && at < whole)) throw new Error(`${path} changed while it was read`);
+    size = whole;
+    parts.push(bytes);
+    if (bytes.length === 0) break;
+  }
+  return parts;
+}
+
+const readsPieces = (transport: MinimalTransport): boolean => transport.manifest?.features.file_read === true && (transport.version ?? 0) >= LIST_VERSION;
+
+/** A file of any size up to `maxBytes`. */
+export async function readBlob(transport: MinimalTransport | null | undefined, path: string, maxBytes: number): Promise<Blob> {
+  if (!transport || !readsPieces(transport)) throw Object.assign(new Error('this bridge does not read files'), { code: 'disabled' });
+  return new Blob(await readPieces(transport, path, maxBytes));
+}
+
 /** Null where the bridge reads no files, or is too old to list a folder. */
 export function createBridgeFiles(transport: MinimalTransport): BridgeFiles | null {
-  if (!transport.manifest?.features.file_read || (transport.version ?? 0) < LIST_VERSION) return null;
-  /** The whole file, read in pieces. */
-  const readAll = async (path: string, maxBytes: number): Promise<Uint8Array> => {
-    const parts: Uint8Array[] = [];
-    let size = 0;
-    for (let at = 0; at === 0 || at < size; at += parts.at(-1)!.length) {
-      const piece = await transport.request<'fs.read'>({ type: 'fs.read', path, offset: at, length: PIECE_BYTES });
-      if (!piece.ok) throw new WorldError('not_found', piece.error ?? 'the file cannot be read');
-      const bytes = fromBase64(piece.body_b64 ?? '');
-      const whole = piece.size_bytes ?? bytes.length;
-      if (whole > maxBytes) throw new WorldError('limit', `it is ${whole} bytes; at most ${maxBytes} are allowed`);
-      // Not a fault of the file: it is read again the next time.
-      if ((at > 0 && whole !== size) || (bytes.length === 0 && at < whole)) throw new Error(`${path} changed while it was read`);
-      size = whole;
-      parts.push(bytes);
-      if (bytes.length === 0) break;
-    }
-    return concatBytes(parts);
-  };
+  if (!readsPieces(transport)) return null;
+  const readAll = async (path: string, maxBytes: number): Promise<Uint8Array> => concatBytes(await readPieces(transport, path, maxBytes));
   return {
     async list(path) {
       const { ok, entries, error } = await transport.request<'fs.list'>({ type: 'fs.list', path });

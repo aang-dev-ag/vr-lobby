@@ -6,7 +6,7 @@ import type { RoomTool } from './schema.ts';
 
 export const MAX_RECIPIENTS = 8;
 
-const picture = text('Such as "pic-3"; the latest if left out');
+const picture = text('"pic-3"; default: the latest');
 
 export const PICTURE_TOOLS: readonly RoomTool[] = [
   {
@@ -32,7 +32,7 @@ export const PICTURE_TOOLS: readonly RoomTool[] = [
   {
     name: 'picture_frame',
     title: 'Hang a picture in the room',
-    description: 'Hangs one of your pictures in a frame, for everybody; nothing is uploaded first. Framing it again moves it, world_remove takes it down.',
+    description: 'Hangs one of your pictures in a frame, for everybody. Framing it again moves it, world_remove takes it down.',
     annotations: CHANGES,
     inputSchema: object({
       picture,

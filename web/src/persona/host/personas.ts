@@ -47,6 +47,7 @@ const GROUPS: ReadonlyArray<ToolGroup & { prefixes: readonly string[] }> = [
   { id: 'puppets', label: 'Puppets', prefixes: ['puppet_'] },
   { id: 'panel', label: 'Its panel', prefixes: ['panel_'] },
   { id: 'screenshot', label: 'Pictures of the room', prefixes: ['picture_'] },
+  { id: 'files', label: 'Share files', prefixes: ['file_'] },
 ];
 
 export const roomToolGroups = (): ToolGroup[] => GROUPS.map(({ id, label }) => ({ id, label }));

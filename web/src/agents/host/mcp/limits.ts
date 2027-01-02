@@ -44,3 +44,5 @@ export const MAX_THREAD_CHARS = 80;
 export const OP_TIMEOUT_MS = 5000;
 export const MOVE_TIMEOUT_MS = 15_000;
 export const PUT_TIMEOUT_MS = 30_000;
+/** For reading and offering a shared file, which may have 500 MB. */
+export const SHARE_TIMEOUT_MS = 300_000;

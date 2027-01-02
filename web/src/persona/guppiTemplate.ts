@@ -7,7 +7,7 @@ import type { AgentPick, Persona, VoiceOffer, VoicePick } from './messages.ts';
 import { writeInstructions } from './character.ts';
 
 export const GUPPI_NAME = 'GUPPI';
-export const GUPPI_DEFAULT_ROOM_TOOLS = ['panel', 'windows', 'rules', 'puppets', 'screenshot', 'world'] as const;
+export const GUPPI_DEFAULT_ROOM_TOOLS = ['panel', 'windows', 'rules', 'puppets', 'screenshot', 'files', 'world'] as const;
 export const GUPPI_DEFAULT_COLOR = '#2ec4b6';
 
 export const GUPPI_PREFERRED_VOICES = [
