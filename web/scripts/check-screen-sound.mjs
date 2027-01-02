@@ -53,7 +53,7 @@ try {
     const before = oldSrc ? (await import(`/${oldSrc}/net/webrtcPeer.ts`)).WebRTCPeer : null;
     const { ScreenSoundSend } = await import('/src/audio/screenSoundSend.ts');
     const { ScreenSounds } = await import('/src/audio/screenSounds.ts');
-    const { TalkFade } = await import('/src/world/voiceFloor.ts');
+    const { TalkFade } = await import('/src/agents/voices/voiceFloor.ts');
     /** The build before, where it has the rules of whose PC is heard: for a room as it really is, under its rules. */
     const OldSounds = oldSrc ? await import(`/${oldSrc}/audio/screenSounds.ts`).then((m) => m.ScreenSounds ?? null, () => null) : null;
     const check = (ok, what) => {

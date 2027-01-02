@@ -100,7 +100,7 @@ const room = z.object({
  * a peer: it belongs to the side that sent it, which alone moves it, so no two changes ever cross.
  */
 const actor = {
-  /** Unique among its side's actors. */
+  /** Unique among its side's puppets. */
   id: worldId,
   /** Shown over its head. Text, never HTML. */
   name: textWithin(1, WORLD_MAX_ACTOR_NAME_CHARS),

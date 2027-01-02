@@ -1,7 +1,7 @@
 /** Lines for the player that are not a window: on the page, and in VR, where the page cannot be seen, in front of them. */
 import { element } from '../ui/dom.ts';
 import type { LobbyScene } from '../scene/lobbyScene.ts';
-import type { ActorView } from './puppets/actorView.ts';
+import type { PuppetView } from './puppets/puppetView.ts';
 import type { AgentRef, AgentSessions } from '../agents/agentChat.ts';
 import { CAPTION_MS, CaptionPanel } from './captionPanel.ts';
 
@@ -48,7 +48,7 @@ export interface AgentWordsDeps {
   captions: Captions;
   inVR: () => boolean;
   bodyOf: (who: { convo: string | undefined; by: string }) => string | undefined;
-  view: Pick<ActorView, 'say'>;
+  view: Pick<PuppetView, 'say'>;
   /** Its conversation has it too. */
   noted: (agent: AgentRef, text: string) => void;
   sessions: () => AgentSessions | null;

@@ -4,8 +4,8 @@ import type { Movable } from '../../ui/movable.ts';
 import { chatOfAgent, HOSTED_AGENT_ID, sessionStateWord, type AgentRef } from '../agentChat.ts';
 import { agentGizmoKey, agentMovable, type AgentChoices } from './agentGizmo.ts';
 import { AgentTraces, type TracePiece } from '../agentTrace.ts';
-import type { ActorView } from '../../world/puppets/actorView.ts';
-import type { Actors } from '../../world/puppets/actors.ts';
+import type { PuppetView } from '../../world/puppets/puppetView.ts';
+import type { Puppets } from '../../world/puppets/puppets.ts';
 import { calledTo, type AgentBodies, type Talkable } from './agentBodies.ts';
 import type { AgentLink } from '../agentLink.ts';
 import { BodyTouch } from './bodyTouch.ts';
@@ -62,8 +62,8 @@ export interface AgentWindowsOptions {
   /** Looked up at each use: the link is made anew when the pairing changes. */
   link(): AgentLink;
   on(): boolean;
-  actors: Pick<Actors, 'get' | 'has' | 'moveTo' | 'lookAt' | 'setPose' | 'remove'>;
-  view(): Pick<ActorView, 'signPoint'>;
+  puppets: Pick<Puppets, 'get' | 'has' | 'moveTo' | 'lookAt' | 'setPose' | 'remove'>;
+  view(): Pick<PuppetView, 'signPoint'>;
   bodies(): Pick<AgentBodies, 'bodyOf' | 'keyOf' | 'entries' | 'recall' | 'dismiss'>;
   /** Opens or puts away the menu of a gizmo (place/arranger.ts), by its key. */
   toggleMenu(key: string): void;
@@ -316,7 +316,7 @@ export class AgentWindows {
   /** Where the body of an agent is, for its window to stand beside. */
   private anchorOf = (key: string): THREE.Vector3 | null => {
     const puppet = this.o.bodies().bodyOf(key);
-    const actor = puppet === undefined ? null : this.o.actors.get(puppet);
+    const actor = puppet === undefined ? null : this.o.puppets.get(puppet);
     return actor ? new THREE.Vector3(...actor.pos) : null;
   };
 
@@ -346,12 +346,12 @@ export class AgentWindows {
     const puppet = this.o.bodies().bodyOf(key);
     // One that was taken out of the room is made again when it is called.
     if (puppet === undefined) return this.o.status(this.o.bodies().recall(key) ? 'Its puppet is back' : 'It has no puppet in the room yet');
-    const { actors } = this.o;
+    const { puppets } = this.o;
     const { place, face } = calledTo(this.o.scene.getListenerPose());
     // At 1.5 m/s, and turned to where the player was once it is there, unless it was sent elsewhere meanwhile or is gone.
-    void actors.moveTo(puppet, place, 1.5).then((moved) => {
-      if (!moved.arrived || !actors.has(puppet)) return;
-      actors.lookAt(puppet, face);
+    void puppets.moveTo(puppet, place, 1.5).then((moved) => {
+      if (!moved.arrived || !puppets.has(puppet)) return;
+      puppets.lookAt(puppet, face);
       if (!open) return;
       this.windows.close(key);
       this.open(key);
@@ -422,10 +422,10 @@ export class AgentWindows {
     const puppet = (): string => this.o.bodies().bodyOf(key) ?? '';
     return agentMovable({
       key,
-      pose: () => this.o.actors.get(puppet()),
-      put: (pos, rot) => void this.o.actors.setPose(puppet(), pos, rot),
+      pose: () => this.o.puppets.get(puppet()),
+      put: (pos, rot) => void this.o.puppets.setPose(puppet(), pos, rot),
       spot: () => this.o.view().signPoint(puppet()),
-      sign: () => ({ asking: this.o.actors.get(puppet())?.state === 'asking', near: this.near.has(puppet()) }),
+      sign: () => ({ asking: this.o.puppets.get(puppet())?.state === 'asking', near: this.near.has(puppet()) }),
       choices: () => this.choicesOf(key),
       chosen: () => void this.o.talkTo(key),
     });
@@ -480,7 +480,7 @@ export class AgentWindows {
     const body = this.o.bodies().bodyOf(key);
     if (body === undefined) return;
     this.o.bodies().dismiss(body);
-    this.o.actors.remove(body);
+    this.o.puppets.remove(body);
   }
 
   /** For the checks in a browser: which windows show, where the gizmos are and what the hands can touch with. */
@@ -505,7 +505,7 @@ export class AgentWindows {
     const bodies = this.o.scene.inVR
       ? this.o.bodies().entries().flatMap(([, puppet]) => {
           const sign = view.signPoint(puppet);
-          return sign ? [{ id: puppet, sign, asking: this.o.actors.get(puppet)?.state === 'asking' }] : [];
+          return sign ? [{ id: puppet, sign, asking: this.o.puppets.get(puppet)?.state === 'asking' }] : [];
         })
       : [];
     const { shown, pressed } = this.touch.update(pos, bodies, this.o.scene.touchTips());

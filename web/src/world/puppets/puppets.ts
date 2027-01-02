@@ -16,7 +16,7 @@ import {
  * Puppets: heads in the room that agents and scripts move (docs/EMBODIED-AGENTS.md, protocol/world.md §8). A puppet
  * knows nothing of who moves it. Each side has its own, moves them itself and tells the other side how they stand;
  * the other side only shows them. Which conversation a puppet is the body of, if any, is the page's to know
- * (`main.ts`); here that is only the mark `agent`. Free of the DOM and three.js: `actorView.ts` draws what this holds.
+ * (`main.ts`); here that is only the mark `agent`. Free of the DOM and three.js: `puppetView.ts` draws what this holds.
  */
 
 /** How fast an actor glides when its agent does not say, and the range it may ask for, in m/s. */
@@ -36,7 +36,7 @@ export const ACTOR_RETELL_MS = 5000;
 export const ACTOR_LOOK_MS = 900;
 /** A `moveTo` answers by then, wherever its actor is. */
 export const ACTOR_MOVE_WAIT_MS = 12_000;
-/** The other side's actors follow what was last heard this fast (1/s): most of the way within a quarter of a second. */
+/** The other side's puppets follow what was last heard this fast (1/s): most of the way within a quarter of a second. */
 const FOLLOW_PER_S = 10;
 const ARRIVED_M = 0.005;
 const FACING_RAD = 0.01;
@@ -297,7 +297,7 @@ function checkPoint(v: unknown, what: string): Vec3Tuple {
 
 const atEyeHeight = (pos: Vec3Tuple): Vec3Tuple => [pos[0], clamp(pos[1], ACTOR_HEIGHT.min, ACTOR_HEIGHT.max), pos[2]];
 
-export class Actors {
+export class Puppets {
   private readonly own = new Map<string, Own>();
   private nextId = 1;
   private readonly theirs = new Map<string, Theirs>();
@@ -877,7 +877,7 @@ export class Actors {
     return true;
   }
 
-  /** The other side is gone, and its actors with it. */
+  /** The other side is gone, and its puppets with it. */
   peerClosed(): void {
     if (this.theirs.size === 0) return;
     debugEvent('puppet.removed', { puppets: [...this.theirs.keys()], friends: true, why: 'the friend left' });
@@ -888,7 +888,7 @@ export class Actors {
   // --- Both.
 
   /**
-   * The other side cannot be reached for now: its actors are not shown, and are kept for when it is again. One
+   * The other side cannot be reached for now: its puppets are not shown, and are kept for when it is again. One
    * that is gone for good is `peerClosed`'s.
    */
   setPeerAway(away: boolean): void {

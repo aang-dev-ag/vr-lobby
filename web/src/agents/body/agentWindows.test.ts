@@ -52,7 +52,7 @@ function makeHarness(opts: {
     },
     link: () => link,
     on: () => true,
-    actors: { get: () => null, has: () => false, moveTo: async () => ({ arrived: true, pos: [0, 0, 0] }), lookAt: () => {}, setPose: () => {}, remove: () => {} } as never,
+    puppets: { get: () => null, has: () => false, moveTo: async () => ({ arrived: true, pos: [0, 0, 0] }), lookAt: () => {}, setPose: () => {}, remove: () => {} } as never,
     view: () => ({ signPoint: () => null }),
     bodies: () => ({ bodyOf: () => undefined, keyOf: () => undefined, entries: () => [], recall: () => false, dismiss: () => {} }),
     toggleMenu: () => {},

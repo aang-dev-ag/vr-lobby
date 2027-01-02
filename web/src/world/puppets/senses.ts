@@ -96,7 +96,7 @@ export function sight(eyes: Vec3Tuple, face: [number, number], at: readonly numb
 
 /**
  * Where a thing that flies comes nearest to `from` in the next `SENSE_AHEAD_S`, before it reaches the floor.
- * As the catching of `Actors` reckons: its speed now and gravity, nothing else.
+ * As the catching of `Puppets` reckons: its speed now and gravity, nothing else.
  */
 export function nearestPass(pos: Vec3Tuple, vel: Vec3Tuple, from: Vec3Tuple, gravity: number): { in_s: number; at: Vec3Tuple; dist: number } {
   let best = { in_s: 0, at: pos, dist: dist(pos, from) };

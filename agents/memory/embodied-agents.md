@@ -3,14 +3,15 @@
 Design, status and plan: [docs/EMBODIED-AGENTS.md](../../docs/EMBODIED-AGENTS.md). This note holds the traps. Read from
 the code unless it says otherwise.
 
-- **One thing, three names.** Players and agents read "puppet" (and "body" for one that is an agent's). The code and
-  the wire say *actor* (`world_actor`, `Actors`, `actorView.ts`), from before puppets were split from conversations.
+- **One thing, three names.** Players and agents read "puppet" (and "body" for one that is an agent's). The wire
+  says *actor* (`world_actor`), from before puppets were split from conversations, and so do the types of what is sent
+  (`WorldActor`); the code around them says `Puppets`, `puppetView.ts`.
   And `body` in an entity is its physics body (`WorldBody`); `'body'` as a `WindowPart` in `ui/window.ts` is the
   window's content area.
 - **A puppet is not an entity** and never goes through `worldStore.ts`, which returns early on its two messages.
-  `main.ts` hands them to `Actors.handleMessage` before anything else sees them.
+  `main.ts` hands them to `Puppets.handleMessage` before anything else sees them.
 - **A puppet knows nothing of agents.** Which one is whose body is kept by `AgentBodies` (`agents/body/agentBodies.ts`):
-  an agent's id (`a1`) or the key of an open conversation of the hosted agent (`c1`) to the puppet's id; `Actors` only
+  an agent's id (`a1`) or the key of an open conversation of the hosted agent (`c1`) to the puppet's id; `Puppets` only
   carries the mark `agent`. Since 2026-12-28 the page makes a body for every agent that can be talked to, once a
   frame from the bridge's lists (`syncBodies` in `main.ts`); nobody asks for one. Whose body a tool call means is
   decided in two places that must agree: the page's MCP server adds `by` (the caller's id) and `convo` (the hosted agent's
@@ -25,11 +26,11 @@ the code unless it says otherwise.
 - **Puppets through a live update (2026-12-28).** Bodies are handed over with ids and places (`aiAgent.bodies` in
   the handoff, `AgentBodies.snapshot`/`restore`) and the friend is *not* told they are gone, since the new build
   spawns them under the same ids. Puppets that are nobody's body are lost, and for those the friend *is* told (the
-  cleanup beside `actors.dispose()`); before, the friend kept them as ghosts. The friend's puppets are handed over
-  too (`aiAgent.theirs`), because nothing re-sends them: a new `Actors` starts empty and the friend tells of a
+  cleanup beside `puppets.dispose()`); before, the friend kept them as ghosts. The friend's puppets are handed over
+  too (`aiAgent.theirs`), because nothing re-sends them: a new `Puppets` starts empty and the friend tells of a
   puppet only when it changes. For the page that did forget (it updated from a build without this), every page
   re-sends each puppet every 5 s (`ACTOR_RETELL_MS`). All three were found by running a two-page script (`check-agent-puppets.mjs`, removed 2026-12-30),
-  not by reading. `restore` runs at the first frame, not at construction: `Actors`' `onChange` reaches code that
+  not by reading. `restore` runs at the first frame, not at construction: `Puppets`' `onChange` reaches code that
   is not initialised yet while `main.ts` is still mounting.
 - **A voice must never play without a place** (the player, 2026-12-28: it is then heard inside the head). `headOf`
   in `main.ts` therefore never answers null: no body means where the body would stand. `AgentVoice` still has its
@@ -38,28 +39,28 @@ the code unless it says otherwise.
   which are pure and tested, and what puppets can be asked into `puppetOps.ts`; `main.ts` gets the one line that calls it.
 - **A body looks at its player while they hold the talk control, by itself** (2026-12-28, the owner asked for it and
   for nothing more: not at other times, an always-look script was tried and not wanted). An agent or a script has
-  nothing to do for it and should not script it. It is a layer in `Actors` (`setGaze`, `gaze.under`), not a
+  nothing to do for it and should not script it. It is a layer in `Puppets` (`setGaze`, `gaze.under`), not a
   `lookAt`: `lookAt`, `moveTo`, `setPose` and throws during it go on underneath, and the head turns to that when the
   control is let go. So while it is held, `actor.rot` (what `puppet_list`, `world_get`, a script's `world.puppet` and
   the picture from its eyes use) is the look at the player, not what the agent asked for. Anything new that writes a
   puppet's `rot` has to write `gaze.under` when there is a gaze. `main.ts` says every frame who is spoken to
-  (`eyeContact.update` in the frame loop, before `actors.update`: the body settled at the press, `talk.spokenTo`); nothing is remembered, so it ends with the talk, the body or the agent.
+  (`eyeContact.update` in the frame loop, before `puppets.update`: the body settled at the press, `talk.spokenTo`); nothing is remembered, so it ends with the talk, the body or the agent.
   The friend's page is told nothing new: it sees the turn in `world_actor`, whatever its build. Scripts still have
   no event for the talk control. Seen in two headless pages with the IWER emulator, not in a headset.
 - **Three ways in, one place.** Agents' ops (`puppetOps` in `main.ts`), scripts' calls (`act` in `world/puppets/puppetOps.ts`,
   which also has what both are made of) and the player's button (`callBody`, which only moves a body) all end in
-  `Actors`. A new ability has to be added to the first two, to `PUPPET_OPS` in `scriptSet.ts`, to `world.puppet` in
+  `Puppets`. A new ability has to be added to the first two, to `PUPPET_OPS` in `scriptSet.ts`, to `world.puppet` in
   `workerShim.js`, to the tools in `web/src/agents/host/mcp/toolsPuppets.ts` and to the guide.
 - **Limits and names exist twice**: `WORLD_MAX_ACTORS`, the name length and the states in `web/src/world/types.ts` and
-  `protocol/world-messages.schema.json` (generated); speed and the 32 in `actors.ts` vs. `web/src/agents/host/mcp/toolsPuppets.ts`
+  `protocol/world-messages.schema.json` (generated); speed and the 32 in `puppets.ts` vs. `web/src/agents/host/mcp/toolsPuppets.ts`
   (while `agents/host/mcp/schema.test.ts` checks `captureTypes.ts` views against the tool schema).
 - **`puppet_move`, `puppet_grab` and `puppet_release` may take 12 s**; the page's MCP server gives those ops 15 s where the
-  default is 5. A longer wait in `actors.ts` needs a longer `MOVE_TIMEOUT_MS` in `web/src/agents/host/mcp/limits.ts`.
-- **Hands hold things as a player does**: `Actors` is given `world` (in `main.ts`), which ends in `WorldRuntime.grab`,
-  `moveHeld` and `release`. So `actors.update` runs **before** `world.runtime.step` in the frame, beside
+  default is 5. A longer wait in `puppets.ts` needs a longer `MOVE_TIMEOUT_MS` in `web/src/agents/host/mcp/limits.ts`.
+- **Hands hold things as a player does**: `Puppets` is given `world` (in `main.ts`), which ends in `WorldRuntime.grab`,
+  `moveHeld` and `release`. So `puppets.update` runs **before** `world.runtime.step` in the frame, beside
   `world.interact.update`. The runtime knows one holder a side: who of player and puppets has a thing is kept apart by
-  `WorldInteract.onGrab` (the player took it: `actors.taken`) and `holdsEntity` (a puppet may not take it).
-- **Catching is done by the page every frame** (`watch` in `actors.ts`), on a standing order; neither agents nor
+  `WorldInteract.onGrab` (the player took it: `puppets.taken`) and `holdsEntity` (a puppet may not take it).
+- **Catching is done by the page every frame** (`watch` in `puppets.ts`), on a standing order; neither agents nor
   scripts are fast enough. It takes a thing's speed from where it was a frame ago, not from the engine, so that it
   also sees what the friend's side simulates. A hand counts as free only with no `target`, and `watch` clears the
   targets it set itself (`catching`) at the top of every frame: a new reason for a hand to be somewhere must not be
@@ -90,7 +91,7 @@ the code unless it says otherwise.
   second gain node per voice (`fade`), apart from the gaze one, so that turning the head during a fade does not cut
   it short. What is left of "agents wait" is only that an answer does not *begin* over talk (`talking` in
   `AgentVoice`, 8 s cap); whether the owner wants even that is not known, they spoke only of answers under way.
-  The pause button is a `Tag` key in `actorView.ts` beside the name, state in `voicePause.ts`, shared by
+  The pause button is a `Tag` key in `puppetView.ts` beside the name, state in `voicePause.ts`, shared by
   `world_voice_pause` (optional message, no new protocol number: an older page drops it). The friend's side lets a
   held puppet go on if it is not re-said for 7 s, so a page that pauses the puppet of a friend on an old build sees
   it resume by itself. The fade on the listener's page follows the friend's voice as it arrives: a friend who holds
@@ -165,7 +166,7 @@ the code unless it says otherwise.
   against the build before. Facing has **not** been tried in a headset: the cone (25°), the range (4 m) and the places
   beside the player are reasoned from the room's size, not felt.
 - In a picture that is not from a puppet's eyes, names and speech plates are turned to the camera by calling
-  `actorView.update` from `faceLabels`; a new kind of plate has to be turned there too.
+  `puppetView.update` from `faceLabels`; a new kind of plate has to be turned there too.
 - **A body's place outlives the page and the bridge** (`agents/body/bodyPlaces.ts`, localStorage, per seat). It goes by
   `Talkable.home` (`convo:<session id>`, or `agent:<name>`), never by `key`: keys (`c1`…) are numbered anew.
   The page keeps what it needs to open a conversation again (`web/src/agents/host/acp/records.ts`). Puppets

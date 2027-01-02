@@ -204,7 +204,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         onWorldClose: () => {
           world.store.peerClosed();
           rooms.peerClosed();
-          actors.peerClosed();
+          puppets.peerClosed();
           roomVoices.share.peerClosed();
         },
         onWorldMessage: handleWorldMessage,
@@ -530,7 +530,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     summaryBoard: () => changes.summaryBoard,
     localPeerId: () => session.localPeerId,
     world: () => world,
-    onGrab: (id) => actors.taken(id),
+    onGrab: (id) => puppets.taken(id),
     send: (msg) => session.send(msg),
   });
   lobbyScene.gizmos = room.arranger;
@@ -546,7 +546,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       personas: () => personas,
       joined: link.greeted,
       channelWasOpen: Boolean(handoff?.peer?.worldDc),
-      grabbed: (id) => actors.taken(id),
+      grabbed: (id) => puppets.taken(id),
       friendAdded: (id) => {
         const text = `${session.friendName} added objects to the room`;
         roomUi.near(text, { things: [id] }, () => status.write(text));
@@ -582,7 +582,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     stage: lobbyScene,
     friend: () => (avatars.friendHead !== null && link.peer?.linked === true ? { head: avatars.friendHead, hands: avatars.friendHands } : null),
     connection: () => link.watch.summary(),
-    puppets: () => puppets.describeShown({ local: session.localPeerId, remote: session.remotePeerId }),
+    puppets: () => roomPuppets.describeShown({ local: session.localPeerId, remote: session.remotePeerId }),
   });
 
   // --- The players' agents, through the bridge on this player's computer. Not the Windows helper (`agent`). ---
@@ -626,7 +626,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     said: () => status.text,
     setDrawer: (open) => hosted.setDrawer(open),
     changed: () => agentWindows.changed(),
-    hasBodies: () => puppets.bodies.size > 0 || puppets.bodies.anyDismissed,
+    hasBodies: () => roomPuppets.bodies.size > 0 || roomPuppets.bodies.anyDismissed,
     callBody: () => agentWindows.callBody(agents.frontKey()),
     openLink: (...opened) => readers.openOwnLink(...opened),
     send: sendWritten,
@@ -637,19 +637,19 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   // Windows, ready-made objects and notices in the room; what an agent's window asks goes to that agent.
   const readers = createReaderWindows(lobbyScene, () => agents.link, status.say);
   lobbyScene.scene.add(readers.group);
-  const roomUi = createRoomUi(lobbyScene, () => world.store, (text, to) => agents.link.sendRequest(text, to ? { to } : {}), readers.openOwnLink, (name, data, player) => world.store.emit(checkEmit({ name, peer_id: peerOfSide(player, world.store.localPeerId), ...(data === undefined || data === null ? {} : { data }) }), true), roomPresence({ actors: () => actors, chat: () => agents.link.chat, bodyOf: (by) => puppets.bodyOf({ by }), head: () => lobbyScene.getListenerPose().pos, isHeld: (id) => world.runtime.isHeld(id) }), browserKept(ROOM_WINDOWS_KEY));
+  const roomUi = createRoomUi(lobbyScene, () => world.store, (text, to) => agents.link.sendRequest(text, to ? { to } : {}), readers.openOwnLink, (name, data, player) => world.store.emit(checkEmit({ name, peer_id: peerOfSide(player, world.store.localPeerId), ...(data === undefined || data === null ? {} : { data }) }), true), roomPresence({ puppets: () => puppets, chat: () => agents.link.chat, bodyOf: (by) => roomPuppets.bodyOf({ by }), head: () => lobbyScene.getListenerPose().pos, isHeld: (id) => world.runtime.isHeld(id) }), browserKept(ROOM_WINDOWS_KEY));
   status.alsoInRoom(roomUi.note);
   // Personas (docs/PERSONAS.md): custom agents the two players set up together, and the approvals only the player answers.
   // Personas (docs/PERSONAS.md): custom agents the two players set up together. With them, the questions only the player answers.
-  const { personas, questions } = createOwnerQuestions({ stage: lobbyScene, peer: () => link.peer, link: () => agents.link, storage: browserKeys, friendName: () => session.friendName, say: (text) => captions.show(text), recordVoice: () => voicePicker.openRecorder(), bodyOf: (convo) => agentBodies.bodyOf(convo), friendAgentSays: (body, text, named) => { if (body === undefined || !actorView.say(body, text, performance.now(), true)) captions.onPage(named); }, threads: { list: () => agents.talkable().flatMap((t) => { const body = t.to ? agentBodies.bodyOf(t.key) : undefined; return body === undefined ? [] : [{ agent: t.key, name: t.name, body, thread: t.thread === true }]; }), say: (agent, text) => void agents.link.sendRequest(text, { to: agent }) } });
+  const { personas, questions } = createOwnerQuestions({ stage: lobbyScene, peer: () => link.peer, link: () => agents.link, storage: browserKeys, friendName: () => session.friendName, say: (text) => captions.show(text), recordVoice: () => voicePicker.openRecorder(), bodyOf: (convo) => agentBodies.bodyOf(convo), friendAgentSays: (body, text, named) => { if (body === undefined || !puppetView.say(body, text, performance.now(), true)) captions.onPage(named); }, threads: { list: () => agents.talkable().flatMap((t) => { const body = t.to ? agentBodies.bodyOf(t.key) : undefined; return body === undefined ? [] : [{ agent: t.key, name: t.name, body, thread: t.thread === true }]; }), say: (agent, text) => void agents.link.sendRequest(text, { to: agent }) } });
   // The conversations' windows, each owned by its agent's body (agents/body/agentWindows.ts).
   const agentWindows: AgentWindows = new AgentWindows({
     scene: lobbyScene,
     link: () => agents.link,
     on: () => agents.on,
-    actors: { get: (id) => actors.get(id), has: (id) => actors.has(id), moveTo: (id, to, speed) => actors.moveTo(id, to, speed), lookAt: (id, at) => actors.lookAt(id, at), setPose: (id, pos, rot) => actors.setPose(id, pos, rot), remove: (id) => actors.remove(id) },
+    puppets: { get: (id) => puppets.get(id), has: (id) => puppets.has(id), moveTo: (id, to, speed) => puppets.moveTo(id, to, speed), lookAt: (id, at) => puppets.lookAt(id, at), setPose: (id, pos, rot) => puppets.setPose(id, pos, rot), remove: (id) => puppets.remove(id) },
     toggleMenu: (key) => room.arranger.toggleMenu(key),
-    view: () => actorView,
+    view: () => puppetView,
     bodies: () => agentBodies,
     talkable: () => agents.talkable(),
     talkKey: () => agents.talkKey(),
@@ -669,7 +669,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const chatPanel = agentWindows.windows;
   lobbyScene.scene.add(chatPanel.group);
 
-  const puppets = createRoomPuppets(
+  const roomPuppets = createRoomPuppets(
     {
       session,
       stage: lobbyScene,
@@ -690,14 +690,14 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     },
     handoff ? handoff.state.aiAgent : null,
   );
-  const { actors, bodies: agentBodies, view: actorView, voices: roomVoices } = puppets;
+  const { puppets, bodies: agentBodies, view: puppetView, voices: roomVoices } = roomPuppets;
 
   /** The player's choice of what each of their agents speaks in, and the window it is made in (agents/voices/voicePicker.ts). */
   const voicePicker = createVoiceTools({
     stage: lobbyScene,
     link: () => agents.link,
-    bodies: () => agents.talkable().flatMap((t) => { const puppet = agentBodies.bodyOf(t.key); return puppet !== undefined && actors.has(puppet) ? [{ puppet, home: t.home ?? '', name: t.name }] : []; }),
-    facing: () => { const choice = puppets.talkChoice(); return agentBodies.bodyOf('key' in choice ? choice.key : (agents.talkKey() ?? '')) ?? null; },
+    bodies: () => agents.talkable().flatMap((t) => { const puppet = agentBodies.bodyOf(t.key); return puppet !== undefined && puppets.has(puppet) ? [{ puppet, home: t.home ?? '', name: t.name }] : []; }),
+    facing: () => { const choice = roomPuppets.talkChoice(); return agentBodies.bodyOf('key' in choice ? choice.key : (agents.talkKey() ?? '')) ?? null; },
     play: (puppet, sound) => roomVoices.sample(puppet, sound),
     voicesOn: () => roomVoices.on,
     setVoices: (on) => roomVoices.set(on),
@@ -753,7 +753,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     announce: { settings: () => ({ on: comfort.settings.announce === 'on', volume: Number(comfort.settings.announceVolume) / 100 }), audio: () => (voice.paused ? null : voiceEngine.audioContext), caption: (text) => captions.show(text) },
   }, () => room.apply());
   lobbyScene.screens.elements = screenLink.shared;
-  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, ...readers.panels, actorView, ...changes.panels(), roomUi.panel, personas.panel, voicePicker.panel, keeping.panel, settings.panel], questions.question, (panel) => {
+  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, ...readers.panels, puppetView, ...changes.panels(), roomUi.panel, personas.panel, voicePicker.panel, keeping.panel, settings.panel], questions.question, (panel) => {
     if (panel !== personas.panel) personas.blur();
     if (panel !== settings.panel) settings.blur();
     if (panel !== voicePicker.panel) voicePicker.blur();
@@ -770,8 +770,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       world,
       send: (msg) => link.peer?.sendWorld(msg),
       players: players.describe,
-      puppet: puppets.act,
-      wake: puppets.wake,
+      puppet: roomPuppets.act,
+      wake: roomPuppets.wake,
       roomUi,
       caption: captions.show,
       room,
@@ -784,7 +784,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const pictures = createAgentPictures({
     stage: lobbyScene,
     world,
-    puppets,
+    roomPuppets: roomPuppets,
     panel: aiPanel,
     hidden: () => [captions.panel.group, chatPanel.group, friendChats.group, aiPanel.group, talk.group, roomUi.hidden, ...questions.groups(), ...voicePicker.groups(), ...keeping.groups(), ...settings.groups()],
     gone: () => handedOver,
@@ -792,8 +792,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const agentSays = agentWords({
     captions,
     inVR: () => lobbyScene.inVR,
-    bodyOf: puppets.bodyOf,
-    view: actorView,
+    bodyOf: roomPuppets.bodyOf,
+    view: puppetView,
     noted: (from, text) => agentWindows.said(from, text),
     sessions: () => agents.link.sessions,
     reading: () => drawer.open,
@@ -808,9 +808,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       listEngines: listPhysicsEngines,
       asyncOps: {
         ...createAssetOps(world.store, world.media.assets),
-        ...agentWindows.logged(puppets.ops, (args) => agentBodies.keyOf(puppets.bodyOf(args) ?? '')),
+        ...agentWindows.logged(roomPuppets.ops, (args) => agentBodies.keyOf(roomPuppets.bodyOf(args) ?? '')),
         ...roomVoices.ops,
-        ...puppets.bodyOps,
+        ...roomPuppets.bodyOps,
         ...roomUi.ops,
         ...rooms.ops,
       },
@@ -834,7 +834,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     on: () => agents.on,
     link: () => agents.link,
     say: (text) => captions.show((aiTalkStatus.textContent = text)),
-    room: () => ({ lobbyScene, world, actors, actorView }),
+    room: () => ({ lobbyScene, world, puppets, puppetView }),
     // The panels the player reads stay in: they may be what is meant.
     hidden: () => [captions.panel.group, friendChats.group, talk.group],
   });
@@ -862,10 +862,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const talk = createTalkControl({
     on: () => agents.on,
     link: () => agents.link,
-    friends: () => friendsListenerOf(puppets.talkChoice(), actors.shown(), session.friendName, personas.friendsListener),
+    friends: () => friendsListenerOf(roomPuppets.talkChoice(), puppets.shown(), session.friendName, personas.friendsListener),
     address: () => {
       // The puppet that is pointed at or faced, or else the agent that was talked to before.
-      const choice = puppets.talkChoice();
+      const choice = roomPuppets.talkChoice();
       const chosen = choice.kind === 'pointed' || choice.kind === 'faced' ? agents.talkTo(choice.key) : null;
       const key = chosen?.key ?? agents.talkKey();
       const heard = chosen ?? agents.talkable().find((t) => t.key === key);
@@ -906,11 +906,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   element<HTMLButtonElement>('btn-personas').onclick = () => personas.toggle();
   btnAiClear.onclick = () => {
     // Puppets that are nobody's body go with the objects; an agent's body is taken away by its own button.
-    const count = world.store.size + actors.list().filter((a) => !a.agent).length;
+    const count = world.store.size + puppets.list().filter((a) => !a.agent).length;
     const what = count === 1 ? 'the one object' : `all ${count} objects`;
     if (count > 0 && window.confirm(`Remove ${what} from the room, for both players?`)) {
       world.store.clear();
-      actors.clear();
+      puppets.clear();
       status.say('Cleared the room');
     }
   };
@@ -954,7 +954,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     // A friend who is not in the room is not shown in it: neither their bust nor their puppets.
     const { peer } = link;
     const friendLinked = peer?.linked === true;
-    actors.setPeerAway(!friendLinked);
+    puppets.setPeerAway(!friendLinked);
     avatars.updateFriend(dtSec, friendLinked);
 
     // Sync HRTF voice listener + remote mouth source position every frame.
@@ -972,14 +972,14 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     room.arranger.update(worldMs);
     world.interact.update(dtSec, worldMs);
     const puppetFrame = { dtSec, worldMs };
-    puppets.beforeStep(puppetFrame);
+    roomPuppets.beforeStep(puppetFrame);
     world.runtime.step(dtSec, worldMs);
-    puppets.afterStep(puppetFrame);
+    roomPuppets.afterStep(puppetFrame);
     ruleSets.host.update(world.runtime.timeMs); // Without the jitter of `worldMs`, which scripts would move things by.
     world.view.update(dtSec, listener.pos);
     world.media.sounds.update();
     roomVoices.update({ held: talk.holding, heard: localFace.speaking && voice.on, friend: voice.friendPeak() });
-    puppets.watchSlaps(worldMs);
+    roomPuppets.watchSlaps(worldMs);
     voicePicker.update();
     settings.update(lobbyScene.getListenerPose().pos, nowMs);
     keeping.update(worldMs, lobbyScene.getListenerPose().pos);
@@ -990,7 +990,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     changes.update(!lobbyScene.inVR || lobbyScene.xrFramesRendered > 5, worldMs);
     agentWindows.update();
     friendChats.update();
-    actorView.update(actors.shown(), listener.pos, worldMs);
+    puppetView.update(puppets.shown(), listener.pos, worldMs);
     if (peer) sharedChats.share();
     captions.panel.update(worldMs, aiPanel.obstacle);
     roomUi.update(dtSec);
@@ -1025,7 +1025,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   /** The connection is about to be closed. */
   function friendLeaving(): void {
     sharedChats.peerLeft();
-    actors.peerClosed();
+    puppets.peerClosed();
     roomVoices.share.peerClosed();
     personas.peerLeft();
     screenLink.peerLeft();
@@ -1070,7 +1070,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   /** What the friend's page says of the built things, in the order of who knows it. */
   function handleWorldMessage(msg: unknown): void {
-    if (rooms.handleMessage(msg) || actors.handleMessage(msg) || roomVoices.share.handleMessage(msg)) return;
+    if (rooms.handleMessage(msg) || puppets.handleMessage(msg) || roomVoices.share.handleMessage(msg)) return;
     const { type, on } = (msg ?? {}) as { type?: unknown; on?: unknown };
     if (type === 'world_talk') {
       // The friend began or stopped speaking to their agent: their chime, from where their voice
@@ -1083,7 +1083,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     world.store.handleMessage(msg);
     // A friend who is new, or back, hears of every body again.
     if (type === 'world_hello') {
-      actors.peerJoined();
+      puppets.peerJoined();
       roomVoices.share.peerJoined();
     }
   }
@@ -1125,7 +1125,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     // Gives the friend the player's voice back before the microphone and the connection move on.
     talk.stop();
     const autoJoinPending = door.waiting;
-    const puppetsHanded = puppets.stop();
+    const puppetsHanded = roomPuppets.stop();
     cleanups.forEach((fn) => fn());
     cleanups.length = 0;
     // Before the connection goes: letting go is something the friend's side has to hear.
@@ -1289,7 +1289,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     monitor,
     personasPage,
     pictures,
-    puppets,
+    roomPuppets: roomPuppets,
     room,
     roomUi,
     ruleSets,

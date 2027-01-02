@@ -196,7 +196,7 @@ export interface OpCaller {
 
 /** What the page needs to know of a puppet to see whether it is another agent's body. */
 interface GateDeps {
-  actors: { get(id: string): { id: string; name: string; agent?: boolean } | null };
+  puppets: { get(id: string): { id: string; name: string; agent?: boolean } | null };
   bodies: Pick<AgentBodies, 'bodyOf'>;
   /** As `frontOf`: '' where the hosted agent has no conversations of its own. */
   front: () => string;
@@ -206,8 +206,8 @@ interface GateDeps {
  * `puppet`, if it is the body of another than `caller`. Its own body is that of its conversation, and never
  * stands in for the one in front, as `bodyOfCaller` does for who has none.
  */
-export function othersBody(caller: OpCaller, puppet: string, { actors, bodies, front }: GateDeps): { id: string; name: string } | null {
-  const actor = actors.get(puppet);
+export function othersBody(caller: OpCaller, puppet: string, { puppets, bodies, front }: GateDeps): { id: string; name: string } | null {
+  const actor = puppets.get(puppet);
   if (!actor?.agent) return null;
   const key = caller.convo ?? caller.by;
   const own = key === undefined ? undefined : (bodies.bodyOf(key) ?? (front() === '' ? bodies.bodyOf(HOSTED_AGENT_ID) : undefined));
@@ -271,8 +271,8 @@ export function bodyOp(sync: () => void, bodyOf: (args: Record<string, unknown>)
 
 // --- Which puppet is whose.
 
-/** What it needs of `Actors`. */
-export interface BodyActors {
+/** What it needs of `Puppets`. */
+export interface BodyPuppets {
   spawn(spec: { id?: string; name: string; pos: Vec3Tuple; look_at?: Vec3Tuple; rot?: QuatTuple; agent: true; color?: string }): { id: string };
   get(id: string): { pos: Vec3Tuple; rot: QuatTuple; color?: string } | null;
   remove(id: string): boolean;
@@ -344,7 +344,7 @@ export class AgentBodies {
   /** `around`: the room now, asked once for each body that is made. `update`: this page took over in a live update. */
   constructor(
     private readonly opts: {
-      actors: BodyActors;
+      puppets: BodyPuppets;
       around: () => Surroundings;
       graceMs?: number;
       max?: number;
@@ -369,7 +369,7 @@ export class AgentBodies {
     for (const [key, body] of this.bodies) {
       if (body.home === undefined || !homes.has(body.home)) continue;
       this.bodies.delete(key);
-      this.opts.actors.remove(body.puppet);
+      this.opts.puppets.remove(body.puppet);
       this.record('removed', key, body, 'the player deleted it');
     }
   }
@@ -449,10 +449,10 @@ export class AgentBodies {
       return;
     }
     const grace = this.opts.graceMs ?? BODY_GRACE_MS;
-    const { actors } = this.opts;
+    const { puppets } = this.opts;
     // A body that something else took away is made again below.
     for (const [key, body] of this.bodies) {
-      if (actors.has(body.puppet)) continue;
+      if (puppets.has(body.puppet)) continue;
       this.record('removed', key, body, 'its puppet was taken away by something else');
       this.bodies.delete(key);
     }
@@ -497,15 +497,15 @@ export class AgentBodies {
       body.name = t.name;
       body.home = t.home;
       body.goneMs = null;
-      actors.rename(body.puppet, t.name);
-      actors.setState(body.puppet, t.state);
-      actors.setColor?.(body.puppet, t.color);
-      actors.setBusy?.(body.puppet, t.busy === true);
+      puppets.rename(body.puppet, t.name);
+      puppets.setState(body.puppet, t.state);
+      puppets.setColor?.(body.puppet, t.color);
+      puppets.setBusy?.(body.puppet, t.busy === true);
     }
     for (const [key, body] of this.bodies) {
       if (body.goneMs === null || nowMs - body.goneMs < grace) continue;
       this.bodies.delete(key);
-      actors.remove(body.puppet);
+      puppets.remove(body.puppet);
       this.record('removed', key, body, 'its agent stayed away for longer than the wait');
     }
     this.save(nowMs);
@@ -560,16 +560,16 @@ export class AgentBodies {
     for (const t of list) {
       const body = this.bodies.get(t.key);
       const place = t.home ? this.places.get(seat, t.home) : undefined;
-      if (body && place) this.opts.actors.setPose(body.puppet, place.pos, place.rot);
+      if (body && place) this.opts.puppets.setPose(body.puppet, place.pos, place.rot);
     }
   }
 
   private save(nowMs: number): void {
-    const { actors } = this.opts;
+    const { puppets } = this.opts;
     if (nowMs - this.savedMs < PLACE_SAVE_MS) return;
     this.savedMs = nowMs;
     for (const body of this.bodies.values()) {
-      const actor = body.home === undefined || body.goneMs !== null || actors.gazing(body.puppet) ? null : actors.get(body.puppet);
+      const actor = body.home === undefined || body.goneMs !== null || puppets.gazing(body.puppet) ? null : puppets.get(body.puppet);
       if (!actor) continue;
       const now = JSON.stringify([actor.pos, actor.rot]);
       if (this.saved.get(body.home!) === now) continue;
@@ -582,7 +582,7 @@ export class AgentBodies {
   snapshot(): BodyRecord[] {
     const records: BodyRecord[] = [];
     for (const [key, body] of this.bodies) {
-      const actor = this.opts.actors.get(body.puppet);
+      const actor = this.opts.puppets.get(body.puppet);
       if (actor) records.push({ key, puppet: body.puppet, name: body.name, pos: actor.pos, rot: actor.rot, ...(actor.color ? { color: actor.color } : {}) });
     }
     return records;
@@ -614,7 +614,7 @@ export class AgentBodies {
       const r = raw as Partial<BodyRecord> | null;
       if (!r || typeof r.key !== 'string' || typeof r.puppet !== 'string' || typeof r.name !== 'string' || !numbers(r.pos, 3) || !numbers(r.rot, 4) || this.bodies.has(r.key)) continue;
       try {
-        const { id } = this.opts.actors.spawn({ id: r.puppet, name: r.name, pos: r.pos!, rot: r.rot!, agent: true, ...(typeof r.color === 'string' ? { color: r.color } : {}) });
+        const { id } = this.opts.puppets.spawn({ id: r.puppet, name: r.name, pos: r.pos!, rot: r.rot!, agent: true, ...(typeof r.color === 'string' ? { color: r.color } : {}) });
         this.bodies.set(r.key, { puppet: id, name: r.name, goneMs: null });
         debugEvent('body.restored', { key: r.key, puppet: id, name: r.name, why: 'handed over by the build before' });
       } catch {
@@ -628,7 +628,7 @@ export class AgentBodies {
   clear(): void {
     this.takeHanded();
     for (const [key, body] of this.bodies) {
-      this.opts.actors.remove(body.puppet);
+      this.opts.puppets.remove(body.puppet);
       this.record('removed', key, body, 'the agents are off, or their bridge refused the page');
     }
     this.bodies.clear();
@@ -636,12 +636,12 @@ export class AgentBodies {
   }
 
   private make(t: Talkable): Body | undefined {
-    const { actors } = this.opts;
-    if (this.bodies.size >= (this.opts.max ?? MAX_BODIES) || actors.list().length >= WORLD_MAX_ACTORS) return undefined;
+    const { puppets } = this.opts;
+    if (this.bodies.size >= (this.opts.max ?? MAX_BODIES) || puppets.list().length >= WORLD_MAX_ACTORS) return undefined;
     const left = t.home ? this.places.get(this.seat ?? 0, t.home) : undefined;
     // Where it was left, unless another puppet is there by now.
-    const free = left && actors.list().every((a) => Math.hypot(a.pos[0] - left.pos[0], a.pos[1] - left.pos[1], a.pos[2] - left.pos[2]) > 0.1);
-    let spec: Parameters<BodyActors['spawn']>[0];
+    const free = left && puppets.list().every((a) => Math.hypot(a.pos[0] - left.pos[0], a.pos[1] - left.pos[1], a.pos[2] - left.pos[2]) > 0.1);
+    let spec: Parameters<BodyPuppets['spawn']>[0];
     if (left && free) spec = { name: t.name, pos: left.pos, rot: left.rot, agent: true, ...(t.color ? { color: t.color } : {}) };
     else {
       const around = this.opts.around();
@@ -649,7 +649,7 @@ export class AgentBodies {
       spec = { name: t.name, pos, look_at: [around.head[0], pos[1], around.head[2]], agent: true, ...(t.color ? { color: t.color } : {}) };
     }
     try {
-      const { id } = actors.spawn(spec);
+      const { id } = puppets.spawn(spec);
       const body: Body = { puppet: id, name: t.name, goneMs: null, home: t.home };
       this.bodies.set(t.key, body);
       this.record('made', t.key, body, left && free ? 'new agent, where it was left' : 'new agent, at a free place');

@@ -1,5 +1,5 @@
 /** The puppets (`toolsWorld.ts` says how these are written; help_read "puppets" holds the rest). */
-import { ACTOR_SPEED, CATCH_MAX_ENTITIES, HANDS, THROW_SPEED } from '../../../world/puppets/actors.ts';
+import { ACTOR_SPEED, CATCH_MAX_ENTITIES, HANDS, THROW_SPEED } from '../../../world/puppets/puppets.ts';
 import { SENSE_MAX, SENSE_RADIUS_M } from '../../../world/puppets/senses.ts';
 import { CHANGES, LOOKS, PLAYERS, TAKES_AWAY, choice, flag, id, list, number, object, point, text } from './schema.ts';
 import type { RoomTool } from './schema.ts';

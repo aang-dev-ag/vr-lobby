@@ -33,7 +33,7 @@ const MAX_POSES = 512;
 /** The script has let go of a body after this many batches in which it did not move it. */
 const DRIVING_BATCHES = 2;
 
-/** What a script does with puppets (world/puppets/actors.ts); defined in types.ts to avoid a circular import. */
+/** What a script does with puppets (world/puppets/puppets.ts); defined in types.ts to avoid a circular import. */
 export { PUPPET_OPS, type PuppetOp };
 /** `world.wake`: prompts the agent whose body a puppet is. */
 export const WAKE_OP = 'wake';

@@ -90,7 +90,7 @@
       }
     },
     {
-      "files": ["src/world/puppets/actors.ts"],
+      "files": ["src/world/puppets/puppets.ts"],
       "rules": {
         "eslint/complexity": ["error", { "max": 41 }]
       }

@@ -148,7 +148,7 @@ eyes, and goes at 1.6 m/s. What it holds is held as a player holds it: not simul
   head and follows it. When the control is let go it turns back to how it was, or to where it was told to look
   meanwhile. It happens at no other time, the body does not leave its place, and the friend sees it. An agent without
   a body does nothing, and neither does a body whose agent is not the one spoken to. It is laid over what agents and
-  scripts tell the puppet (`setGaze` in `actors.ts`): a look, a move or a script's `pose` during it is carried out
+  scripts tell the puppet (`setGaze` in `puppets.ts`): a look, a move or a script's `pose` during it is carried out
   underneath and none of it is lost; only the way the head is turned waits for the control to be let go. A body is
   one player's and only that player speaks to its agent, so two players never hold the control to the same body.
 - **Hearing:** what the agent says with `chat_say`, and the answer of a turn, appear over its body's head for 8
@@ -616,10 +616,10 @@ API when a second game wants one.
 
 | Part | File |
 |---|---|
-| Puppets of both sides, motion, hands, the arc of a throw, what is sent | [`web/src/world/puppets/actors.ts`](../web/src/world/puppets/actors.ts), tests beside it |
-| What hands take hold of (`world` of `Actors`), and the player's hand winning (`onGrab`) | `web/src/main.ts`, [`worldInteract.ts`](../web/src/world/worldInteract.ts) |
-| Drawing, names, what is said, the pointer | [`web/src/world/puppets/actorView.ts`](../web/src/world/puppets/actorView.ts) |
-| Eye contact while the player speaks to it | [`web/src/agents/body/eyeContact.ts`](../web/src/agents/body/eyeContact.ts), `setGaze` in `actors.ts`, `eyeContact.update` in the frame loop of `web/src/main.ts` |
+| Puppets of both sides, motion, hands, the arc of a throw, what is sent | [`web/src/world/puppets/puppets.ts`](../web/src/world/puppets/puppets.ts), tests beside it |
+| What hands take hold of (`world` of `Puppets`), and the player's hand winning (`onGrab`) | `web/src/main.ts`, [`worldInteract.ts`](../web/src/world/worldInteract.ts) |
+| Drawing, names, what is said, the pointer | [`web/src/world/puppets/puppetView.ts`](../web/src/world/puppets/puppetView.ts) |
+| Eye contact while the player speaks to it | [`web/src/agents/body/eyeContact.ts`](../web/src/agents/body/eyeContact.ts), `setGaze` in `puppets.ts`, `eyeContact.update` in the frame loop of `web/src/main.ts` |
 | Gizmo, touch, windows and panel of a body (§3b) | [`agentWindows.ts`](../web/src/agents/body/agentWindows.ts), [`agentGizmo.ts`](../web/src/agents/body/agentGizmo.ts), [`bodyTouch.ts`](../web/src/agents/body/bodyTouch.ts), [`chatWindow.ts`](../web/src/agents/chat/chatWindow.ts) |
 | Who gets a body, where it stands, which puppet is whose, which a call means | [`web/src/agents/body/agentBodies.ts`](../web/src/agents/body/agentBodies.ts), tests beside it |
 | Whom the talk button addresses, and the wrist list as the way back | [`web/src/agents/talk/talkAim.ts`](../web/src/agents/talk/talkAim.ts), tests beside it |
@@ -634,5 +634,5 @@ API when a second game wants one.
 | Script calls | `PUPPET_OPS` in [`scriptSet.ts`](../web/src/world/rules/scriptSet.ts), `world.puppet` in [`workerShim.js`](../web/src/world/rules/workerShim.js) |
 | Tools | [`toolsPuppets.ts`](../web/src/agents/host/mcp/toolsPuppets.ts) |
 
-In the code and on the wire a puppet is an *actor* (`world_actor`, `Actors`): the name from before step 1.5, kept so
-that the wire format did not change twice in a day.
+On the wire a puppet is an *actor* (`world_actor`), the name from before step 1.5, which both players' pages understand.
+So what is told of a puppet is a `WorldActor`, in the code too; the thing that has and moves them is `Puppets`.

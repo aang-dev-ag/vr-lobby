@@ -5,7 +5,7 @@ import { ADDRESSED_MS, roomPresence } from './roomPresence.ts';
 const chat: ChatMessage[] = [];
 const presence = (headX: number, at = 0) =>
   roomPresence({
-    actors: () => ({ list: () => [{ id: 'p1' }], get: () => ({ pos: [0, 1.5, 0] }), holding: () => ({ right: 'brick' }) }),
+    puppets: () => ({ list: () => [{ id: 'p1' }], get: () => ({ pos: [0, 1.5, 0] }), holding: () => ({ right: 'brick' }) }),
     chat: () => chat,
     bodyOf: (by) => (by === 'a1' ? 'p1' : undefined),
     head: () => ({ x: headX, z: 0 }),
