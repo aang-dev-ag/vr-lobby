@@ -13,6 +13,7 @@ import {
   WorldError,
 } from '../types.ts';
 import { imageSize, sniffMime } from './sniff.ts';
+import { isObject } from '../../shared/json.ts';
 
 export interface GlbInfo {
   triangles: number;
@@ -73,7 +74,6 @@ function tooMuch(problem: string): never {
   throw new WorldError('limit', `the GLB ${problem}`);
 }
 
-const isObject = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
 
 /** `json[key]` as a list of objects; absent counts as empty. */

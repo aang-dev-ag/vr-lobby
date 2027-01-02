@@ -3,6 +3,7 @@
  * Titles and messages are written by other agents and programs: they are cleaned here, and only ever
  * quoted to an agent.
  */
+import { isObject } from '../../../shared/json.ts';
 
 export type ThreadPhase = 'working' | 'needs_you' | 'done' | 'failed' | 'stopped';
 
@@ -17,8 +18,6 @@ export interface ThreadState {
 
 export const MAX_TITLE_CHARS = 80;
 export const MAX_EXCERPT_CHARS = 600;
-
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** One line without control characters, so that quoted text cannot pass for a paragraph of the lobby's. */
 const oneLine = (text: unknown): string => (typeof text === 'string' ? text.replace(/[\p{C}\s]+/gu, ' ').trim() : '');

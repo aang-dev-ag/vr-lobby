@@ -19,7 +19,6 @@ import {
 } from './types.ts';
 import type { IconName, Rect, Widget } from './widgets.ts';
 
-
 const HEADER_Y = 16;
 const HEADER_H = 72;
 const MIC_W = 290;

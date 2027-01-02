@@ -8,10 +8,11 @@ import { type AgentOffer, isEffort, type McpOffer, type Offers, type ToolOffer }
 import type { MinimalBridgePrefs, MinimalStorage, MinimalTransport, TextToSpeechPrefs } from '../../minimalBridge/contracts.ts';
 import { ttsSources } from '../../speech/sources.ts';
 import { createHttpMcpClient, type HttpMcpClient } from '../../minimalBridge/mcpClient.ts';
-import { fromBase64 } from '../../minimalBridge/bytes.ts';
+import { fromBase64 } from '../../shared/bytes.ts';
 import { WyomingDecoder, encodeWyoming } from '../../speech/wyoming.ts';
 import { updatePrefs } from '../../minimalBridge/storage.ts';
 import { offerId } from '../../services/store.ts';
+import { isObject } from '../../shared/json.ts';
 
 export { offerId };
 
@@ -23,7 +24,6 @@ const MAX_MODELS = 256;
 const MAX_EFFORTS = 64;
 
 const decoder = new TextDecoder();
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const uniq = (items: readonly string[], max: number): string[] => [...new Set(items)].slice(0, max);
 
 function parseHttpVoices(bodyText: string): string[] {

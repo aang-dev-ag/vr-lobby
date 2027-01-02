@@ -10,6 +10,7 @@ import { createInlineSandbox } from './rules/fakeSandbox.testhelper.ts';
 import { createRulesHost } from './rules/rulesHost.ts';
 import { RULES_MAX_SOURCE_BYTES, type RulesHost } from './rules/types.ts';
 import { createWorldStore } from './worldStore.ts';
+import { fromBase64 } from '../shared/bytes.ts';
 
 // The games that come with the repository as files (games/<folder>/, docs/AGENT-WORLD-GUIDE.md, "The games
 // folder"). Only this test reads them; the page gets them from the player's own games folder.
@@ -24,7 +25,7 @@ const open = (folder: string) =>
     if (file === undefined) throw new Error(`${folder} has no ${path}`);
     return as ? file.slice(file.indexOf(',') + 1) : file;
   });
-const bytesOf = (data_b64: string): Uint8Array => Uint8Array.from(atob(data_b64), (c) => c.charCodeAt(0));
+const bytesOf = (data_b64: string): Uint8Array => fromBase64(data_b64);
 
 const FRAME_MS = 1000 / 72;
 type Hand = { pos: [number, number, number]; rot: [number, number, number, number] };

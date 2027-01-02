@@ -11,6 +11,7 @@ import {
   type WorldActorMessage,
   type WorldActorState,
 } from '../types.ts';
+import { clamp } from '../../shared/numbers.ts';
 
 /**
  * Puppets: heads in the room that agents and scripts move (docs/EMBODIED-AGENTS.md, protocol/world.md §8). A puppet
@@ -253,7 +254,6 @@ interface Theirs {
   shown: WorldActor;
 }
 
-const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
 const dot4 = (a: QuatTuple, b: QuatTuple): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
 
 function normalised(q: QuatTuple): QuatTuple {

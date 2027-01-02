@@ -5,7 +5,7 @@
  */
 import type { IdeasFile, IdeasResult, IdeasSource } from '../agents/agentLink.ts';
 import type { MinimalTransport } from './contracts.ts';
-import { fromBase64 } from './bytes.ts';
+import { fromBase64 } from '../shared/bytes.ts';
 
 const READ_ID = 'ideas-read';
 const PULL_ID = 'ideas-pull';

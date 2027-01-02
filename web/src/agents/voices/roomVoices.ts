@@ -19,6 +19,7 @@ import { WorldError, type PuppetVoice, type WorldVoiceMessage } from '../../worl
 import { LevelGate, PlayerTalking, TalkFade, TalkHold, type TalkSigns } from './voiceFloor.ts';
 import { pauseButton, VoicePauses, type PauseButton } from './voicePause.ts';
 import { VoiceShare } from './voiceShare.ts';
+import { fromBase64 } from '../../shared/bytes.ts';
 
 /** Who speaks: one of this side's agents (its conversation's key or its id), a puppet of this side by its id, or a puppet of the friend's. */
 export type VoiceOf = { kind: 'agent' | 'puppet' | 'their'; id: string };
@@ -285,7 +286,7 @@ export function createRoomVoices(opts: RoomVoicesOptions) {
     if (!b64 || b64.length > Math.ceil(VOICE_MAX_BYTES / 3) * 4 + 4) throw new WorldError('invalid', `audio_b64 has to be 1 to ${VOICE_MAX_BYTES} bytes of sound`);
     let bytes: Uint8Array;
     try {
-      bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      bytes = fromBase64(b64);
     } catch {
       throw new WorldError('invalid', 'audio_b64 is not base64');
     }

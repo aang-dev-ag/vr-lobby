@@ -1,6 +1,6 @@
 /** A bridge's folder in memory, answering `fs.list` and `fs.read` as the bridge does, for the tests. */
 import type { MinimalTransport } from '../../minimalBridge/contracts.ts';
-import { toBase64 } from '../../minimalBridge/bytes.ts';
+import { toBase64 } from '../../shared/bytes.ts';
 import { MANIFEST } from '../../agents/host/acp/fake.testhelper.ts';
 
 const encoder = new TextEncoder();

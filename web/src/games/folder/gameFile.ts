@@ -11,8 +11,8 @@ import { parseVars } from '../../world/rules/tableRules.ts';
 import { RULES_MAX_SOURCE_BYTES } from '../../world/rules/types.ts';
 import { WORLD_ID_PATTERN, WorldError } from '../../world/types.ts';
 import { checkBehavior } from '../../agents/host/mcp/behaviors.ts';
-import { isObject } from '../../agents/host/mcp/text.ts';
-import { fromBase64 } from '../../minimalBridge/bytes.ts';
+import { isObject } from '../../shared/json.ts';
+import { fromBase64 } from '../../shared/bytes.ts';
 
 export const GAME_FILE = 'game.json';
 export const MAX_GAME_FILE_BYTES = 65_536;

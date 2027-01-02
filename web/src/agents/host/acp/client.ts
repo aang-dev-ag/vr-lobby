@@ -7,6 +7,8 @@ import { debugEvent } from '../../../diag/debugLog.ts';
 import { launchOf } from './launch.ts';
 import type { MinimalStream, MinimalTransport } from '../../../minimalBridge/contracts.ts';
 import type { BridgeFrame } from '../../../minimalBridge/wire.ts';
+import { textFromBase64, textToBase64 } from '../../../shared/bytes.ts';
+import { isObject, type Json } from '../../../shared/json.ts';
 
 export const ACP_PROTOCOL_VERSION = 1;
 /** JSON-RPC: ACP's "authentication required". */
@@ -16,9 +18,6 @@ export const REQUEST_CANCELLED = -32800;
 const MAX_UNCLAIMED = 2000;
 const HTTP_TIMEOUT_MS = 600_000;
 
-export type Json = Record<string, unknown>;
-
-export const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** What carries the lines of one agent. */
 export interface LineChannel {
@@ -178,14 +177,6 @@ const linesOf = (text: string): string[] =>
     .map((l) => (l.startsWith('data:') ? l.slice(5) : l).trim())
     .filter((l) => l.startsWith('{') || l.startsWith('['));
 
-export const toBase64 = (text: string): string => {
-  let binary = '';
-  for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
-  return btoa(binary);
-};
-
-export const fromBase64 = (data: string): string => new TextDecoder().decode(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)));
-
 /** A `ws` endpoint: one message of the socket holds one or more lines. */
 export async function openSocketChannel(transport: MinimalTransport, id: string): Promise<LineChannel> {
   const stream: MinimalStream = await transport.openStream({ id });
@@ -232,7 +223,7 @@ export function openHttpChannel(transport: MinimalTransport, id: string): LineCh
         { name: 'content-type', value: 'application/json' },
         { name: 'accept', value: 'application/json, application/x-ndjson, text/event-stream' },
       ],
-      body_b64: toBase64(line),
+      body_b64: textToBase64(line),
       timeout_ms: HTTP_TIMEOUT_MS,
     });
     if (closed) return;
@@ -240,7 +231,7 @@ export function openHttpChannel(transport: MinimalTransport, id: string): LineCh
       listener?.exited(answer.error ?? `HTTP ${answer.status}`);
       return;
     }
-    for (const received of answer.body_b64 ? linesOf(fromBase64(answer.body_b64)) : []) {
+    for (const received of answer.body_b64 ? linesOf(textFromBase64(answer.body_b64)) : []) {
       seq += 1;
       listener?.line(received);
     }

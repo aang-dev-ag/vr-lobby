@@ -39,7 +39,7 @@ import { createEndpointServers } from '../../minimalBridge/endpointServers.ts';
 import { createOfferCatalog } from '../../persona/host/offerCatalog.ts';
 import { createPersonaLender, createPersonaStage, offerId, personaOffers } from '../../persona/host/personaStage.ts';
 import { createPersonaHost, hasRoomTool, type MinimalPersonaHost } from '../../persona/host/personas.ts';
-import { fromBase64 } from '../../minimalBridge/bytes.ts';
+import { fromBase64 } from '../../shared/bytes.ts';
 import { createSpeechDsp, type SpeechDsp } from '../../speech/dsp.ts';
 import { createSpeechHost } from '../../speech/sttClient.ts';
 import { createVoiceTemplates } from '../../speech/voiceTemplates.ts';

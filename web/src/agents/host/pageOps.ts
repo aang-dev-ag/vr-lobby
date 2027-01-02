@@ -9,6 +9,7 @@ import { gizmoNote } from '../../world/sets.ts';
 import type { RulesLoadArgs } from '../../world/rules/types.ts';
 import { WorldError, type EntityPatch, type EntitySpec, type PhysicsConfig } from '../../world/types.ts';
 import type { RoomPage } from './mcp/tools.ts';
+import { isObject } from '../../shared/json.ts';
 
 type Rules = NonNullable<AgentLinkOptions['rules']>;
 
@@ -26,8 +27,6 @@ export type PageOpsOptions = Pick<
   AgentLinkOptions,
   'store' | 'getPlayers' | 'listEngines' | 'asyncOps' | 'requireAssets' | 'takeScreenshot' | 'rules' | 'takeUiScreenshot' | 'onSay'
 >;
-
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 const object = (value: unknown, name: string): Record<string, unknown> => {
   if (!isObject(value)) throw new WorldError('invalid', `${name} must be an object`);

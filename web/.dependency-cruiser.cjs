@@ -23,7 +23,7 @@ module.exports = {
       severity: 'error',
       comment: 'src/protocol/ is a leaf module and must not depend on sibling subsystems.',
       from: { path: '^src/protocol/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
-      to: { path: '^src/', pathNot: '^src/protocol/' },
+      to: { path: '^src/', pathNot: '^src/(?:protocol|shared)/' },
     },
     {
       name: 'avatar-behind-contract',
@@ -31,6 +31,13 @@ module.exports = {
       comment: 'src/avatar/ stays behind FaceDriver/AvatarRenderer (may use protocol/, the UI library and xr/hands.ts only).',
       from: { path: '^src/avatar/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
       to: { path: '^src/', pathNot: '^src/(?:avatar/|protocol/|ui/|xr/hands\\.ts$)' },
+    },
+    {
+      name: 'shared-is-leaf',
+      severity: 'error',
+      comment: 'src/shared/ has the small helpers that every folder may use, so it depends on nothing.',
+      from: { path: '^src/shared/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
+      to: { path: '^src/', pathNot: '^src/shared/' },
     },
     {
       name: 'net-core-boundary',
@@ -42,6 +49,7 @@ module.exports = {
         pathNot: [
           '^src/net/',
           '^src/protocol/',
+          '^src/shared/',
           // Existing ratcheted imports in webrtcPeer.ts (do not add new ones; shrink during IDEA-08):
           '^src/screen/shareQuality\\.ts$',
           '^src/world/(?:messages|stateCodec|types)\\.ts$',
@@ -61,7 +69,7 @@ module.exports = {
       severity: 'error',
       comment: 'src/ui/ is the common UI library (docs/COMMON-UI.md): it imports no feature. From scene/ only the pointer stack, the choice of a free spot and types.',
       from: { path: '^src/ui/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
-      to: { path: '^src/', pathNot: ['^src/ui/', '^src/scene/(?:panelStack|openSpot)\\.ts$'], dependencyTypesNot: ['type-only'] },
+      to: { path: '^src/', pathNot: ['^src/ui/', '^src/shared/', '^src/scene/(?:panelStack|openSpot)\\.ts$'], dependencyTypesNot: ['type-only'] },
     },
     {
       name: 'ui-behind-its-own-door',
@@ -89,11 +97,11 @@ module.exports = {
       name: 'speech-knows-no-agents',
       severity: 'error',
       comment:
-        "src/speech/ turns sound into text and text into sound, for whoever asks. Of the bridge it knows the link's types and bytes, and nothing of agents, personas, tools or panels.",
+        "src/speech/ turns sound into text and text into sound, for whoever asks. Of the bridge it knows the link's types, and nothing of agents, personas, tools or panels.",
       from: { path: '^src/speech/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
       to: {
         path: '^src/(?:minimalBridge|agents|persona|agentUi|scene|xr|net|live|games)/|^src/main\\.ts$',
-        pathNot: ['^src/minimalBridge/(?:contracts|wire|bytes)\\.ts$', AGENT_LINK_TYPES],
+        pathNot: ['^src/minimalBridge/(?:contracts|wire)\\.ts$', AGENT_LINK_TYPES],
       },
     },
     {

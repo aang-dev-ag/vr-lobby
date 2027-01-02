@@ -11,7 +11,7 @@ import type { MinimalStorage } from '../../../minimalBridge/contracts.ts';
 import { openMinimalStorage } from '../../../minimalBridge/storage.ts';
 import { checkBehavior, gameBehaviors, savedBehaviors } from './behaviors.ts';
 import { FRIEND_TIMEOUT_MS, MAX_BEHAVIORS } from './limits.ts';
-import { isObject } from './text.ts';
+import { isObject } from '../../../shared/json.ts';
 
 type Need = Extract<WorldBehaviorsMessage, { type: 'world_behaviors_need' }>;
 type Answer = Extract<WorldBehaviorsMessage, { type: 'world_behaviors' }>;

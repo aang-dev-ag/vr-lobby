@@ -17,6 +17,7 @@
  */
 import { parseWorldMessage } from '../../world/messages.ts';
 import { WORLD_VOICE_MAX_BYTES, WORLD_VOICE_PART_BYTES, type WorldVoiceMessage } from '../../world/types.ts';
+import { fromBase64, toBase64 } from '../../shared/bytes.ts';
 
 /** How many pieces leave in one frame: about a megabyte a second at 60 frames. */
 export const VOICE_PARTS_A_FRAME = 2;
@@ -50,12 +51,6 @@ export interface VoiceShareOptions {
   closed?: () => void;
   now?: () => number;
 }
-
-const toBase64 = (bytes: Uint8Array): string => {
-  let text = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(text);
-};
 
 export class VoiceShare {
   private friendHears = false;
@@ -212,7 +207,7 @@ export class VoiceShare {
     }
     let piece: Uint8Array;
     try {
-      piece = Uint8Array.from(atob(m.data), (c) => c.charCodeAt(0));
+      piece = fromBase64(m.data);
     } catch {
       this.incoming = null;
       return;

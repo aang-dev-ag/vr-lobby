@@ -11,7 +11,7 @@ import type { MenuState } from '../xr/menu/types.ts';
 import type { PuppetView } from '../world/puppets/puppetView.ts';
 import type { Puppets } from '../world/puppets/puppets.ts';
 import type { AgentLink } from './agentLink.ts';
-import { blobToBase64 } from '../world/base64.ts';
+import { blobToBase64 } from '../shared/bytes.ts';
 import type { Picture } from './linkFrames.ts';
 import { PictureHistory } from './pictureHistory.ts';
 import { takePhotos } from '../photos/channel.ts';

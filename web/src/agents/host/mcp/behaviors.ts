@@ -12,7 +12,7 @@ import type { MinimalStorage, StoredBehavior } from '../../../minimalBridge/cont
 import { BUILT_IN_BEHAVIORS } from './builtInBehaviors.ts';
 import { MAX_ABOUT_CHARS, MAX_BEHAVIORS, MAX_BEHAVIOR_VARS, MAX_SCRIPT_CHARS } from './limits.ts';
 import { withCurrentTools } from './oldNames.ts';
-import { isObject } from './text.ts';
+import { isObject } from '../../../shared/json.ts';
 
 export type BehaviorGames = Pick<GamesFolder, 'behaviors' | 'behavior'>;
 

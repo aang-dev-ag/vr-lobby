@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MinimalTransport, RequestBody } from '../minimalBridge/contracts.ts';
-import { fromBase64, toBase64 } from '../minimalBridge/bytes.ts';
+import { fromBase64, toBase64 } from '../shared/bytes.ts';
 import { defaultPrefs } from '../minimalBridge/storage.ts';
 import { createVoiceTemplates } from './voiceTemplates.ts';
 import type { Manifest } from '../minimalBridge/wire.ts';

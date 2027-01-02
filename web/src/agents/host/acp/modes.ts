@@ -12,7 +12,7 @@
  */
 import { ASKING, ASKS_EVERY_TIME, permissionChoice, plain, type PermissionChoice } from '../../../agentUi/permissionModes.ts';
 import { cleanText } from '../../../agentUi/types.ts';
-import { isObject, type Json } from './client.ts';
+import { isObject, type Json } from '../../../shared/json.ts';
 
 export const MAX_MODE_CHARS = 40;
 const MAX_ID_CHARS = 200;

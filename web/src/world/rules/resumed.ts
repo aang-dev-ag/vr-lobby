@@ -9,6 +9,7 @@
  */
 import { poseNow, poseOf, type Entities, type SetPose } from '../sets.ts';
 import type { EntityPatch, WorldEntity } from '../types.ts';
+import { isObject } from '../../shared/json.ts';
 
 /** As many things moved by one script are remembered; a game moves a handful. */
 export const MAX_REST = 256;
@@ -26,7 +27,6 @@ export interface Resumable {
 
 type SavedRest = [id: string, pos: SetPose['pos'], rot: SetPose['rot'], anchor?: SetPose['anchor']];
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const numbers = (v: unknown, n: number): v is number[] => Array.isArray(v) && v.length === n && v.every((x) => typeof x === 'number' && Number.isFinite(x));
 
 /**

@@ -17,9 +17,6 @@ export function containsLink(text: string): boolean {
   );
 }
 
-export const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
 /** The text of a file, without a byte order mark; throws a `WorldError` where it is not UTF-8. */
 export function fileText(bytes: Uint8Array): string {
   try {

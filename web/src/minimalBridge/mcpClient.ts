@@ -4,7 +4,8 @@
  */
 import { line, type ToolOffer } from '../persona/messages.ts';
 import type { MinimalTransport } from './contracts.ts';
-import { fromBase64, toBase64 } from './bytes.ts';
+import { fromBase64, toBase64 } from '../shared/bytes.ts';
+import { isObject } from '../shared/json.ts';
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_TOOLS = 64;
@@ -13,8 +14,6 @@ const TOOL_NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 function parseJsonRpc(bodyText: string, contentType: string): Record<string, unknown> | null {
   const trimmed = bodyText.trim();
