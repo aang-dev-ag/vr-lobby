@@ -235,8 +235,8 @@ const scalars = z
 
 /**
  * Which physics the room runs. Changing it at any time swaps the engine under the live world.
- * `engine` names a registered `PhysicsBackend`: built in are `none`, `simple` and `rapier`,
- * and `box3d` as a trial.
+ * `engine` names a registered `PhysicsBackend`: built in are `none`, `simple`, `rapier` and
+ * `box3d`, the usual one.
  */
 export const physicsConfig = exactly({
   engine,

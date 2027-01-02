@@ -1,19 +1,23 @@
 /**
  * Box3D (Erin Catto's 3D engine, C compiled to WebAssembly by `box3d.js`) behind the
- * `PhysicsBackend` interface. A spike: the engine is at 0.1 and the binding is a community one.
- * It is imported only when a room first asks for `box3d` and lives in its own chunk.
+ * `PhysicsBackend` interface. It is what a room has unless another engine is chosen. The engine is at
+ * 0.1 and the binding is a community one. It is imported when a room asks for it and lives in its own chunk.
  *
  * Shapes: box, sphere and capsule map one to one; a cylinder and a cone are convex hulls with
  * `HULL_SIDES` sides, so they roll in small steps; a torus is a ring of `TORUS_SEGMENTS` capsules.
  * A body may so have several shapes, and touches are counted per pair of bodies, not of shapes.
  *
  * Bounce combines as in the other engines (the bouncier body decides). Friction does not: Box3D
- * takes the geometric mean of the two, and the binding has no way to change that.
+ * takes the geometric mean of the two, and the binding has no way to change that. `FLOOR_FRICTION` is
+ * chosen so that a body of the usual friction slides on the floor as in the other engines.
+ *
+ * Calls into WebAssembly are what a room full of things costs here, so a body that sleeps is not asked
+ * again where it is until the engine says that it moved, and no loop of a step runs over every body.
  *
  * Steps are the frame's time divided evenly into parts of at most 1/90 s, as with Rapier.
  *
  * `params`: `substeps` (1..16, default 4), the solver's sub-steps per step; `rolling_resistance`
- * (0..1, default 0), which brings rolling things to rest.
+ * (0..1, default 0.0015), which brings rolling things to rest.
  */
 import type * as Box3D from 'box3d.js';
 import type { QuatTuple, Vec3Tuple } from '../../protocol/packets.ts';
@@ -32,6 +36,10 @@ const FLOOR_HALF_THICKNESS_M = 5;
 const FLOOR_HALF_SIZE_M = 500;
 /** Impacts slower than this do not bounce, as in the simple solver. */
 const RESTITUTION_THRESHOLD = 0.2;
+/** The usual friction of a body: the mean of the two is then that as well. */
+const FLOOR_FRICTION = 0.6;
+/** A rolling ball comes to rest about where the simple solver's usual 0.02 has it. */
+const ROLLING_RESISTANCE = 0.0015;
 /** World steps after a body changed type during which its old touches are not reported again. */
 const MUTE_STEPS = 3;
 
@@ -66,9 +74,21 @@ interface Entry {
   /** Ids it touched when it changed type, and for how many more steps that counts. */
   muted: Set<string> | null;
   muteSteps: number;
+  /** The bodies it touches now, each with how many pairs of their shapes do. */
+  touches: Map<Entry, number>;
+  /** Where it lies while it sleeps; null once it may have moved. */
+  rest: BodyPose | null;
 }
 
 const ZERO: Vec3Tuple = [0, 0, 0];
+
+const copyPose = (from: BodyPose): BodyPose => ({
+  pos: [...from.pos],
+  rot: [...from.rot],
+  linvel: [...from.linvel],
+  angvel: [...from.angvel],
+  sleeping: from.sleeping,
+});
 
 const shapeKeyOf = (shape: Box3D.b3ShapeId): string => `${shape.index1}:${shape.generation}`;
 
@@ -80,15 +100,19 @@ class Box3dBackend implements PhysicsBackend {
   private readonly events: Box3D.EventsBuffer;
   private readonly touch: Box3D.ContactTouchEvent;
   private readonly sense: Box3D.SensorTouchEvent;
+  private readonly move: Box3D.BodyMoveEvent;
   private readonly byId = new Map<string, Entry>();
+  /** By the index of the body, which no two living bodies share. */
+  private readonly byBody = new Map<number, Entry>();
   private readonly byShape = new Map<string, Entry>();
-  /** Touching pairs of shapes per pair of bodies, under "a\nb" with a < b. */
-  private readonly pairs = new Map<string, number>();
+  /** The kinematic bodies that are on their way, or have to be stopped. */
+  private readonly driven = new Set<Entry>();
+  private readonly mutedOnes = new Set<Entry>();
   private floor: Box3D.b3BodyId | null = null;
   private contacts: PhysicsContact[] = [];
   private timeScale = 1;
   private substeps = 4;
-  private rollingResistance = 0;
+  private rollingResistance = ROLLING_RESISTANCE;
   private pendingSec = 0;
   private readonly vec: Vec3Tuple = [0, 0, 0];
   private readonly quat: QuatTuple = [0, 0, 0, 1];
@@ -103,6 +127,7 @@ class Box3dBackend implements PhysicsBackend {
     this.events = b3.createEventsBuffer();
     this.touch = b3.createContactTouchEvent();
     this.sense = b3.createSensorTouchEvent();
+    this.move = b3.createBodyMoveEvent();
     this.configure(config);
   }
 
@@ -111,7 +136,7 @@ class Box3dBackend implements PhysicsBackend {
     b3.b3World_SetGravity(this.world, [...config.gravity]);
     this.timeScale = Math.max(0, config.time_scale ?? 1);
     this.substeps = Math.round(numberParam(config, 'substeps', 4, 1, 16));
-    const rolling = numberParam(config, 'rolling_resistance', 0, 0, 1);
+    const rolling = numberParam(config, 'rolling_resistance', ROLLING_RESISTANCE, 0, 1);
     if (rolling !== this.rollingResistance) {
       this.rollingResistance = rolling;
       for (const entry of this.byId.values()) {
@@ -128,8 +153,7 @@ class Box3dBackend implements PhysicsBackend {
         bodyDef.position = [0, -FLOOR_HALF_THICKNESS_M, 0];
         this.floor = b3.b3CreateBody(this.world, bodyDef);
         const shapeDef = b3.b3DefaultShapeDef();
-        // Friction is the geometric mean of the two, so 1 here leaves the root of the body's own.
-        shapeDef.baseMaterial.friction = 1;
+        shapeDef.baseMaterial.friction = FLOOR_FRICTION;
         shapeDef.baseMaterial.restitution = 0;
         b3.b3CreateBoxShape(this.floor, shapeDef, FLOOR_HALF_SIZE_M, FLOOR_HALF_THICKNESS_M, FLOOR_HALF_SIZE_M);
       }
@@ -137,7 +161,7 @@ class Box3dBackend implements PhysicsBackend {
       b3.b3DestroyBody(this.floor);
       this.floor = null;
     }
-    for (const entry of this.byId.values()) if (entry.type === 'dynamic') b3.b3Body_SetAwake(entry.body, true);
+    for (const entry of this.byId.values()) if (entry.type === 'dynamic') this.wake(entry);
   }
 
   addBody(id: string, spec: WorldBody, shape: WorldShape, scale: number, pose: BodyPose): void {
@@ -153,13 +177,16 @@ class Box3dBackend implements PhysicsBackend {
       // Changed in place. Box3D makes the contacts of a body anew when its type changes, so what
       // it touches now is kept from being reported a second time.
       if (entry.type !== spec.type) {
-        entry.muted = this.touching(id);
+        entry.muted = new Set([...entry.touches.keys()].map((other) => other.id));
         entry.muteSteps = MUTE_STEPS;
+        this.mutedOnes.add(entry);
         b3.b3Body_SetType(entry.body, this.bodyType(spec.type));
       }
       entry.type = spec.type;
       entry.hasTarget = false;
       entry.moving = false;
+      entry.rest = null;
+      this.driven.delete(entry);
     } else {
       const bodyDef = b3.b3DefaultBodyDef();
       bodyDef.type = this.bodyType(spec.type);
@@ -182,9 +209,12 @@ class Box3dBackend implements PhysicsBackend {
         targetRot: [0, 0, 0, 1],
         muted: null,
         muteSteps: 0,
+        touches: new Map(),
+        rest: null,
       };
       this.createShapes(entry, shape, scale);
       this.byId.set(id, entry);
+      this.byBody.set(body.index1, entry);
       for (const made of entry.shapes) this.byShape.set(shapeKeyOf(made), entry);
     }
     const { body } = entry;
@@ -212,11 +242,11 @@ class Box3dBackend implements PhysicsBackend {
     const entry = this.byId.get(id);
     if (!entry) return;
     this.byId.delete(id);
+    this.byBody.delete(entry.body.index1);
+    this.driven.delete(entry);
+    this.mutedOnes.delete(entry);
     for (const shape of entry.shapes) this.byShape.delete(shapeKeyOf(shape));
-    for (const key of [...this.pairs.keys()]) {
-      const cut = key.indexOf('\n');
-      if (key.slice(0, cut) === id || key.slice(cut + 1) === id) this.pairs.delete(key);
-    }
+    for (const other of entry.touches.keys()) other.touches.delete(entry);
     this.b3.b3DestroyBody(entry.body);
     if (entry.hull) this.b3.b3DestroyHull(entry.hull);
   }
@@ -233,12 +263,13 @@ class Box3dBackend implements PhysicsBackend {
         for (let i = 0; i < 3; i++) entry.target[i] = pos[i];
         for (let i = 0; i < 4; i++) entry.targetRot[i] = rot[i];
         entry.hasTarget = true;
+        this.driven.add(entry);
         return;
       }
       entry.hasTarget = false;
     }
     b3.b3Body_SetTransform(body, this.toVec(pos), this.toQuat(rot));
-    if (entry.type === 'dynamic') b3.b3Body_SetAwake(body, true);
+    if (entry.type === 'dynamic') this.wake(entry);
   }
 
   /** Does nothing to a fixed or kinematic body. */
@@ -247,12 +278,13 @@ class Box3dBackend implements PhysicsBackend {
     if (!entry || entry.type !== 'dynamic' || !finite(linvel) || !finite(angvel)) return;
     this.b3.b3Body_SetLinearVelocity(entry.body, this.toVec(linvel));
     this.b3.b3Body_SetAngularVelocity(entry.body, this.toVec(angvel));
-    this.b3.b3Body_SetAwake(entry.body, true);
+    this.wake(entry);
   }
 
   applyImpulse(id: string, impulse: Readonly<Vec3Tuple>): void {
     const entry = this.byId.get(id);
     if (entry?.type === 'dynamic' && finite(impulse)) {
+      entry.rest = null;
       this.b3.b3Body_ApplyLinearImpulseToCenter(entry.body, this.toVec(impulse), true);
     }
   }
@@ -265,14 +297,13 @@ class Box3dBackend implements PhysicsBackend {
     const steps = Math.max(1, Math.ceil(this.pendingSec / MAX_STEP_SEC - 1e-6));
     const h = this.pendingSec / steps;
     this.pendingSec = 0;
-    for (const entry of this.byId.values()) {
+    for (const entry of this.driven) {
       if (!entry.hasTarget) {
-        if (entry.moving) {
-          // Nobody moved it this frame: it stays where the last target put it.
-          b3.b3Body_SetLinearVelocity(entry.body, ZERO);
-          b3.b3Body_SetAngularVelocity(entry.body, ZERO);
-          entry.moving = false;
-        }
+        // Nobody moved it this frame: it stays where the last target put it.
+        b3.b3Body_SetLinearVelocity(entry.body, ZERO);
+        b3.b3Body_SetAngularVelocity(entry.body, ZERO);
+        entry.moving = false;
+        this.driven.delete(entry);
         continue;
       }
       const at = b3.b3Body_GetPosition(this.vec, entry.body);
@@ -287,14 +318,24 @@ class Box3dBackend implements PhysicsBackend {
       b3.b3World_Step(this.world, h, this.substeps);
       this.readEvents();
     }
-    for (const entry of this.byId.values()) entry.hasTarget = false;
+    for (const entry of this.driven) entry.hasTarget = false;
   }
 
   readBody(id: string, out: BodyPose): boolean {
     const entry = this.byId.get(id);
     if (!entry) return false;
     const { b3 } = this;
-    const { body } = entry;
+    const { body, rest } = entry;
+    if (rest) {
+      for (let i = 0; i < 3; i++) {
+        out.pos[i] = rest.pos[i];
+        out.linvel[i] = rest.linvel[i];
+        out.angvel[i] = rest.angvel[i];
+      }
+      for (let i = 0; i < 4; i++) out.rot[i] = rest.rot[i];
+      out.sleeping = true;
+      return true;
+    }
     if (entry.hasTarget) {
       for (let i = 0; i < 3; i++) out.pos[i] = entry.target[i];
       for (let i = 0; i < 4; i++) out.rot[i] = entry.targetRot[i];
@@ -305,6 +346,7 @@ class Box3dBackend implements PhysicsBackend {
     b3.b3Body_GetLinearVelocity(out.linvel, body);
     b3.b3Body_GetAngularVelocity(out.angvel, body);
     out.sleeping = entry.type === 'dynamic' ? !b3.b3Body_IsAwake(body) : !entry.hasTarget;
+    if (out.sleeping && entry.type === 'dynamic') entry.rest = copyPose(out);
     return true;
   }
 
@@ -321,15 +363,22 @@ class Box3dBackend implements PhysicsBackend {
     b3.b3DestroyWorld(this.world);
     for (const entry of this.byId.values()) if (entry.hull) b3.b3DestroyHull(entry.hull);
     this.byId.clear();
+    this.byBody.clear();
     this.byShape.clear();
-    this.pairs.clear();
+    this.driven.clear();
+    this.mutedOnes.clear();
     this.contacts = [];
     this.floor = null;
   }
 
   private readEvents(): void {
-    const { b3, events, touch, sense } = this;
+    const { b3, events, touch, sense, move } = this;
     b3.getEvents(events, this.world);
+    // Every body that was awake in this step is among these.
+    for (let i = 0, n = b3.getNumBodyMoveEvents(events); i < n; i++) {
+      const moved = this.byBody.get(b3.getBodyMoveEventAt(move, events, i).bodyId.index1);
+      if (moved) moved.rest = null;
+    }
     // Ends first: a pair that parts and meets again within one step stays one touch.
     for (let i = 0, n = b3.getNumContactEndEvents(events); i < n; i++) {
       b3.getContactEndEventAt(touch, events, i);
@@ -347,8 +396,10 @@ class Box3dBackend implements PhysicsBackend {
       b3.getSensorBeginEventAt(sense, events, i);
       this.onTouch(sense.sensorShapeId, sense.visitorShapeId, true, true);
     }
-    for (const entry of this.byId.values()) {
-      if (entry.muted && --entry.muteSteps <= 0) entry.muted = null;
+    for (const entry of this.mutedOnes) {
+      if (--entry.muteSteps > 0) continue;
+      entry.muted = null;
+      this.mutedOnes.delete(entry);
     }
   }
 
@@ -356,38 +407,32 @@ class Box3dBackend implements PhysicsBackend {
     const a = this.byShape.get(shapeKeyOf(shapeA));
     const b = this.byShape.get(shapeKeyOf(shapeB));
     if (!a || !b || a === b) return; // The floor, or a body removed since.
-    const key = a.id < b.id ? `${a.id}\n${b.id}` : `${b.id}\n${a.id}`;
-    const count = this.pairs.get(key) ?? 0;
+    const count = a.touches.get(b) ?? 0;
     if (began) {
-      this.pairs.set(key, count + 1);
+      a.touches.set(b, count + 1);
+      b.touches.set(a, count + 1);
       if (count > 0) return;
       if (sensor) this.contacts.push({ kind: 'enter', a: a.id, b: b.id });
       else if (!a.muted?.has(b.id) && !b.muted?.has(a.id)) this.contacts.push({ kind: 'contact', a: a.id, b: b.id });
     } else if (count > 1) {
-      this.pairs.set(key, count - 1);
+      a.touches.set(b, count - 1);
+      b.touches.set(a, count - 1);
     } else if (count === 1) {
-      this.pairs.delete(key);
+      a.touches.delete(b);
+      b.touches.delete(a);
       if (sensor) this.contacts.push({ kind: 'leave', a: a.id, b: b.id });
     }
   }
 
-  /** The ids of the bodies that `id` touches now. */
-  private touching(id: string): Set<string> {
-    const out = new Set<string>();
-    for (const key of this.pairs.keys()) {
-      const cut = key.indexOf('\n');
-      const first = key.slice(0, cut);
-      const second = key.slice(cut + 1);
-      if (first === id) out.add(second);
-      else if (second === id) out.add(first);
-    }
-    return out;
+  private wake(entry: Entry): void {
+    entry.rest = null;
+    this.b3.b3Body_SetAwake(entry.body, true);
   }
 
   private driveKinematics(t: number, h: number): void {
     const s = 1 - t;
     const { transform } = this;
-    for (const entry of this.byId.values()) {
+    for (const entry of this.driven) {
       if (!entry.hasTarget) continue;
       const { from, fromRot, target, targetRot } = entry;
       for (let i = 0; i < 3; i++) transform.position[i] = from[i] * s + target[i] * t;

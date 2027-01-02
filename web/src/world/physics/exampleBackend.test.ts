@@ -103,7 +103,7 @@ it('runs in a room: swapped in under a falling ball, streamed, and asleep at the
   store.spawn({ id: 'ball', pos: [1, 1.1, 0], shape: { kind: 'sphere', size: [0.1] }, body: { type: 'dynamic' } });
   await vi.waitFor(() => {
     run(0.01);
-    expect(runtime.engine).toBe('simple');
+    expect(runtime.engine).toBe('box3d');
   });
 
   store.setPhysics({ engine: 'bubble', gravity: [0, -9.81, 0], params: { speed: 0.5 } });

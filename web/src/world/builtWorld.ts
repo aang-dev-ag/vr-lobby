@@ -15,7 +15,7 @@ import { createAssetCache, indexedDbStorage, type AssetMeta } from './assets/ass
 import type { WorldSoundsSnapshot } from './assets/worldSounds.ts';
 import { listPhysicsEngines } from './physics/registry.ts';
 import { encodeBodyStatePackets } from './stateCodec.ts';
-import type { EntitySpec, WorldChange, WorldStore } from './types.ts';
+import { DEFAULT_PHYSICS, type EntitySpec, type WorldChange, type WorldStore } from './types.ts';
 import { WorldInteract } from './worldInteract.ts';
 import { createWorldMedia, type WorldMedia } from './worldMedia.ts';
 import { createWorldRuntime, type WorldRuntime, type WorldRuntimeSnapshot, type WorldRuntimeStatus } from './worldRuntime.ts';
@@ -122,7 +122,7 @@ export function createBuiltWorld(deps: BuiltWorldDeps, handed: { world: WorldHan
     const { engine, state } = engineStatus;
     const note =
       state === 'ready' ? '' : state === 'loading' ? ' (loading…)' : ' (not available on this PC, so nothing is simulated here)';
-    worldLine.textContent = `${count} object${count === 1 ? '' : 's'} in the room · physics: ${engine || 'simple'}${note}`;
+    worldLine.textContent = `${count} object${count === 1 ? '' : 's'} in the room · physics: ${engine || DEFAULT_PHYSICS.engine}${note}`;
     clearButton.disabled = count === 0;
   }
 

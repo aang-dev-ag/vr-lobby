@@ -42,7 +42,7 @@ async function makeStore(): Promise<Store> {
 
 /** A page as it is after a reload: what was saved, in a fresh world. */
 function load(store: Store, peerId: number, send: (msg: unknown) => void): Page {
-  const world = createWorldStore({ localPeerId: peerId, engines: () => ['simple'], send });
+  const world = createWorldStore({ localPeerId: peerId, engines: () => ['simple', 'box3d'], send });
   const keeper = new RoomKeeper(store);
   keeper.attach(world);
   keeper.restore();
