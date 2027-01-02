@@ -168,8 +168,26 @@ The box piles of PhysX and Jolt slumped while the others stood, so their box num
 WebGL, which has no compute shaders, and WebGPU in a headset session was behind a flag in Chrome when last researched. Poses would so be computed with WebGPU, read back a frame or
 more late, and sent to WebGL again. [three-avbd](https://github.com/sbobyn/three-avbd) (MIT, TypeScript) is the closest fit: on an Apple M4 Max about 1.5 to 3.4 ms a step
 for 1000 bodies and for 10 000 alike, so it gains only with thousands, and the time comes out of the card that draws the
-headset's picture. [Nexus](https://github.com/dimforge/nexus) (Rust, by Rapier's authors) calls itself under heavy development and missing many features. What ends first is the network: a moving body is
-19 bytes 30 times a second, so 2000 are about 9 Mbit/s and 10 000 about 46.
+headset's picture. [Nexus](https://github.com/dimforge/nexus) (Rust, by Rapier's authors) calls itself under heavy development and missing many features. The network ends before that: a moving body is
+19 bytes 30 times a second, so at most 1000 are sent each time (`MAX_SENT_BODIES`), and more take turns.
+
+**A room too heavy for a frame** goes on in a thread of its own (2027-01-02), so that the picture never waits for the physics.
+Over 1.5 ms a frame on average, or 5 ms once, `box3dWatched.ts` starts a worker with the same engine, and the
+bodies move over as they do between two engines. From then on (`box3dDetached.ts`) each frame shows what there is, and the next
+step is asked for once the last has come back. Time the engine cannot keep up with is dropped: the room runs in even slow
+motion. What is thrown or hit shows a frame or so later than on the page's thread, which is why light rooms stay there, and why the
+room comes back after five seconds of steps under 0.4 ms. Where no worker starts, all stays on the page's thread. Only `box3d` does this.
+
+The world's work on the page per frame (physics, poses, packets; no drawing), a falling pile of 0.1 m boxes over 6 s, headless Chromium
+on a cloud machine, median ms and frames a second:
+
+| Boxes | On the page's thread | On its own |
+|---|---|---|
+| 2000 | 0.5, p95 21; 53 | 0.5, p95 2.5; 58 |
+| 5000 | 144; 7 | 3.7, p95 6.6; 59 |
+| 10 000 | not run | 6.7, p95 12.7; 54 |
+
+Putting thousands of things into the room at once still costs one or two long frames (5000: about 160 ms).
 
 These are not the numbers of the table under [Cost](#cost), which were measured in another way, and they are not
 headset numbers. A tower of 20 cubes stands in `rapier` and in `box3d` alike: both let it sink by 5 mm per cube, and

@@ -304,6 +304,23 @@ describe('world runtime, one side', () => {
     expect(s.sent.length).toBe(total);
   });
 
+  it('sends a crowd in turns, and what is held every time', async () => {
+    const s = makeSide(0);
+    for (let i = 0; i < 2500; i++) s.store.spawn({ ...BALL, id: `b${i}`, pos: [(i % 50) - 25, 15, Math.floor(i / 50) - 25] });
+    await settled(s);
+    const held = s.store.get('b2499')!;
+    s.runtime.grab(held.id);
+    s.sent.length = 0;
+    run(0.13, [s]);
+    const rounds = s.sent.map((p) => p.bodies.map((b) => b.nid));
+    expect(rounds.length).toBeGreaterThanOrEqual(3);
+    for (const round of rounds) {
+      expect(round.length).toBe(1001);
+      expect(round).toContain(held.nid);
+    }
+    expect(new Set(rounds.slice(0, 3).flat()).size).toBe(2500);
+  });
+
   it('carries velocities over to another runtime', async () => {
     const s = makeSide(0);
     s.store.spawn({ ...BALL, id: 'ball', pos: [0, 2, 0] });

@@ -143,6 +143,8 @@ export interface PhysicsBackend {
   readBody(id: string, out: BodyPose): boolean;
   /** Contacts and sensor overlaps since the last call. */
   drainContacts(): PhysicsContact[];
+  /** The same engine in another place, once the room is to go on there. The runtime then moves the bodies over. */
+  moveOn?(): PhysicsBackend | null;
   dispose(): void;
 }
 

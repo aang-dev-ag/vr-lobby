@@ -64,6 +64,11 @@ const PREDICT_BLEND = 0.25;
 const SPIN_WITHIN_MS = 150;
 /** Faster than this, two rotations no longer say which way it turned. */
 const SPIN_MAX_RPS = 60;
+/**
+ * The most moving bodies sent at once, about 4.5 Mbit/s. Beyond that they take turns, so that none is left
+ * out for good when the connection is full. What a player holds or a script moves goes every time.
+ */
+const MAX_SENT_BODIES = 1000;
 /** A predicted body that rests for its owner is put back when it has moved this far here. */
 const PIN_M = 0.01;
 /** The same for turning: the dot product of the two rotations, about 5 degrees. */
@@ -282,6 +287,8 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
   let clockMs = 0;
   let nextSendMs = 0;
   let seq = 0;
+  /** Where in `list` the next packets begin, when not all fit in one round. */
+  let sendFrom = 0;
   let contactBudget = MAX_FORWARDED_CONTACTS;
   let rescues = 0;
   let disposed = false;
@@ -312,7 +319,7 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
   }
 
   /** (Re)adds a body in the role it now has, or takes it out of the engine. */
-  function sync(t: Tracked): void {
+  function sync(t: Tracked, asleep = false): void {
     const { body, shape, scale } = t.entity;
     const predicted = body !== undefined && shape !== undefined && predictable(t);
     if (predicted !== t.predicted) {
@@ -341,11 +348,11 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
       setVec(t.pose.linvel, 0, 0, 0);
       setVec(t.pose.angvel, 0, 0, 0);
     }
-    t.pose.sleeping = pinned;
+    t.pose.sleeping = pinned || asleep;
     backend.addBody(t.entity.id, type === body.type ? body : { ...body, type }, shape, scale ?? 1, t.pose);
     t.inBackend = true;
     if (t.dynamic) t.stir();
-    if (pinned) t.asleep = true;
+    if (pinned || asleep) t.asleep = true;
   }
 
   /** Puts each body of the other side into the mode it should have now. */
@@ -582,6 +589,9 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
   }
 
   function finishSwap(): void {
+    // The same engine in another place: nothing about the room changes, and what sleeps goes on sleeping.
+    const moved = pending ? null : backend.moveOn?.();
+    if (moved) pending = { backend: moved, failed: null };
     if (!pending) return;
     const { backend: next, failed } = pending;
     pending = null;
@@ -596,7 +606,8 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
     for (const key of overlaps) unconfirmed.add(key);
     overlaps = new Set();
     settleSec = SETTLE_SEC;
-    for (const t of list) sync(t);
+    for (const t of list) sync(t, !!moved && t.dynamic && t.pose.sleeping);
+    if (moved) return;
     options.status?.(
       failed === null
         ? { state: 'ready', engine: store.physics.engine }
@@ -911,13 +922,19 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
     if (options.canSend && !options.canSend()) return;
     const { bodies } = packet;
     bodies.length = 0;
-    for (const t of list) {
+    let others = 0;
+    let next = -1;
+    for (let i = 0; i < list.length; i++) {
+      const at = (sendFrom + i) % list.length;
+      const t = list[at]!;
       if (!simulates(t)) continue;
       const still = !t.held && t.asleep;
-      if (still && t.finalSends-- <= 0) {
-        t.finalSends = 0;
+      if (still && t.finalSends <= 0) continue;
+      if (!t.held && !t.driven && ++others > MAX_SENT_BODIES) {
+        if (next < 0) next = at;
         continue;
       }
+      if (still) t.finalSends--;
       let state = statePool[bodies.length];
       if (!state) {
         state = { nid: 0, pos: [0, 0, 0], rot: [0, 0, 0, 1], linvel: [0, 0, 0], sleeping: false };
@@ -932,6 +949,7 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
       state.sleeping = still;
       bodies.push(state);
     }
+    sendFrom = Math.max(0, next);
     if (bodies.length === 0) return;
     packet.seq = seq;
     const packets = options.encodeStates(packet);

@@ -24,4 +24,4 @@ registerPhysicsBackend('none', async () => createNoneBackend());
 // The others are loaded once a room asks for them, so that they are no part of the page's first download.
 registerPhysicsBackend('simple', async (config) => (await import('./simpleBackend.ts')).createSimpleBackend(config));
 registerPhysicsBackend('rapier', async (config) => (await import('./rapierBackend.ts')).createRapierBackend(config));
-registerPhysicsBackend('box3d', async (config) => (await import('./box3dBackend.ts')).createBox3dBackend(config));
+registerPhysicsBackend('box3d', async (config) => (await import('./box3dWatched.ts')).createBox3dBackend(config));

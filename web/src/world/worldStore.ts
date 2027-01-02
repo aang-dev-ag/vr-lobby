@@ -662,7 +662,7 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
         entity.pos[i] = next;
         moved = true;
       }
-      const len = Math.hypot(rot[0], rot[1], rot[2], rot[3]);
+      const len = Math.sqrt(rot[0] * rot[0] + rot[1] * rot[1] + rot[2] * rot[2] + rot[3] * rot[3]);
       const usable = len > 0 && Number.isFinite(len);
       for (let i = 0; i < 4; i++) {
         const next = usable ? rot[i] / len : i === 3 ? 1 : 0;
