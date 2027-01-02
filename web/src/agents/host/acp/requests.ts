@@ -2,9 +2,9 @@
  * The requests of a conversation: how they wait for a busy agent, which goes first, when a player's own words stop the
  * turn it is in, and how one is handed to it. Each conversation keeps its own (`Slot.waiting`).
  */
-import type { PlayerSide } from '../../../ui/guest.ts';
 import type { AcpHostOptions } from './hostContract.ts';
 import { lobbyContext, withContext, type PromptAbout } from './prompts.ts';
+import type { Waiting } from './records.ts';
 import { isBusy, isDown, viewOf, type Slot } from './slot.ts';
 
 /** So many requests wait for a busy agent; one more is not delivered. */
@@ -43,14 +43,22 @@ export class Requests {
       slot.interrupted = false;
     }
     const now = !slot.paused && slot.waiting.length === 0 && this.deps.connected() && this.deps.reachable(slot.source) && !slot.parked;
-    if (now && this.send(slot, said, context, player)) {
+    const words = about.said ? { said: { notes: [...(about.notes ?? [])], ...(player ? { by: player } : {}) } } : {};
+    if (now && this.send(slot, { text: said, context, ...words, ...(player ? { player } : {}) }, context)) {
       this.deps.changed(slot);
       return true;
     }
     if (about.said) {
       // One that waits for an OK is not stopped: the question would be gone, and what is said may be about it.
       const stops = !slot.paused && viewOf(slot).status === 'working';
-      if (!this.keepWords(slot, said, about, stops)) return false;
+      // What the agent was not given yet is not broken off: it gets both as one request, in order.
+      const unread = stops && !slot.session?.turnSent && slot.running?.said ? slot.running : null;
+      const back = unread !== null && !slot.waiting.includes(unread);
+      if (back) slot.waiting.unshift(unread);
+      if (!this.keepWords(slot, said, about, stops && unread === null)) {
+        if (back) slot.waiting.shift();
+        return false;
+      }
       if (stops) slot.session?.cancel();
       this.deps.changed(slot);
       this.drain(slot);
@@ -83,7 +91,7 @@ export class Requests {
     const { stopped, meanwhile } = said ?? {};
     const notes = [...(said?.notes ?? []), ...(stopped === undefined ? [] : (this.deps.stillOpen?.(slot.key) ?? []))];
     const context = said ? lobbyContext({ notes, stopped, meanwhile, ...(said.by ? { player: said.by } : {}) }) : next.context;
-    if (!this.send(slot, next.text, context, next.player)) {
+    if (!this.send(slot, next, context)) {
       slot.waiting.unshift(next);
       return;
     }
@@ -115,7 +123,8 @@ export class Requests {
     return true;
   }
 
-  private send(slot: Slot, text: string, context: string, player?: PlayerSide): boolean {
+  private send(slot: Slot, request: Waiting, context: string): boolean {
+    const { text, player } = request;
     const before = slot.prompted;
     const turnOf = slot.player;
     // Set first as well: what the turn asks at once is decided by whom it is from.
@@ -127,6 +136,7 @@ export class Requests {
     slot.updatedMs = Date.now();
     if (slot.session?.prompt(withContext(text, context))) {
       if (text !== CONTINUE_TEXT) slot.asked = text.slice(0, MAX_ASKED_CHARS);
+      slot.running = request;
       this.deps.onTurn?.(slot.key, 'begin', player);
       return true;
     }

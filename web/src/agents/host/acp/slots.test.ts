@@ -460,6 +460,15 @@ describe('conversations', () => {
     expect(p.host.hostedAgent?.status).not.toBe('error');
   });
 
+  it('gives an agent as one request what was said before it had read the first of it', async () => {
+    const p = await opened();
+    for (const text of ['go to Carl', 'start a conversation', 'and be kind']) expect(p.host.prompt(text, { said: true, player: 'mine' })).toBe(true);
+    const agent = p.bridge.agent;
+    await wait(() => expect(agent.prompt?.text).toContain('go to Carl\n\nstart a conversation\n\nand be kind'));
+    expect(agent.prompt?.text).not.toContain('You were stopped');
+    expect(agent.received.filter((m) => m.method === 'session/prompt')).toHaveLength(1);
+  });
+
   it('goes on as the friend’s turn where it was theirs that an owner’s words stopped', async () => {
     const turns: unknown[] = [];
     const p = await opened(undefined, undefined, { onTurn: (_convo, phase, player) => { if (phase === 'begin') turns.push(player); } });
