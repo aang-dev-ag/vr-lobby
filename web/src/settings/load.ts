@@ -6,6 +6,7 @@ import type * as THREE from 'three';
 import { facing, type Placement } from '../screen/layout.ts';
 import { openSpot } from '../scene/openSpot.ts';
 import { panelScreenId, panelWidth, type PanelSource } from '../screen/pinnedPanels.ts';
+import { createSharing, type SharingDeps } from '../screen/sharing.ts';
 import { serviceCatalog } from '../services/catalog.ts';
 import { services } from '../services/store.ts';
 import type { ThingOption } from '../ui/thingOption.ts';
@@ -16,14 +17,19 @@ import type { EditorStart, MenuEditor } from './menuEditor.ts';
 import { menuOptions } from './menuGizmo.ts';
 import { settingsPlace } from './menuProfiles.ts';
 import { createPageSettings, type PageAccess } from './pageSettings.ts';
+import { setupView, type SetupAct, type SetupFacts } from './setupChecks.ts';
 import { quickSettings } from './quick.ts';
 
-export type SettingsPage = PageAccess & {
+export type SettingsPage = Omit<PageAccess, 'sharing'> & {
+  /** What the switches that share the screens and the sound work with. */
+  shares: SharingDeps;
   stage: ConfigDoorPage['stage'] & { screens: { get(owner: 'local', id: string): { group: THREE.Object3D } | null } };
   /** Asks the player whether an agent may (approval/settingQuestion.ts). */
   ask: (question: Question) => Promise<boolean>;
   /** A setting changed, or the map has arrived. */
   changed: () => void;
+  /** What the Setup tab is told, without the services, and what its buttons do. */
+  setup: { facts(): Omit<SetupFacts, 'services'>; act(act: SetupAct): void; read(url: string): void };
   /** The panels that stand in the room, for the menu editor to be one of them. */
   panels: () => { pin: (view: string, placement: Placement | null) => string | null };
   /** What the wrist menu is told of the lobby. */
@@ -67,7 +73,8 @@ export function makeSettings(page: SettingsPage) {
     );
   };
 
-  const registry = createPageSettings(page, () => edit(null), page.changed);
+  // Put onto the page itself: some of what it gives is looked up anew each time, which a copy would not do.
+  const registry = createPageSettings(Object.assign(page, { sharing: createSharing(page.shares) }), () => edit(null), page.changed);
   const door = createConfigDoor({
     stage: page.stage,
     registry,
@@ -77,6 +84,11 @@ export function makeSettings(page: SettingsPage) {
     layout: () => ({ wrist: settingsPlace() }),
     notes: () => ({ problem: page.link().bridgeConfig?.problem ?? '', note: page.link().settingNote }),
     services: () => ({ list: serviceCatalog(page.link().bridgeConfig), friend: services.friend?.name ?? null }),
+    setup: {
+      view: () => setupView({ ...page.setup.facts(), services: serviceCatalog(page.link().bridgeConfig) }),
+      act: (act) => page.setup.act(act),
+      read: (url) => page.setup.read(url),
+    },
   });
   const changed = (): void => {
     door.touch();

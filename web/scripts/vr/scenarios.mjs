@@ -15,7 +15,7 @@ export const HANDS = {
   ordinary: { tremor: 0.3, jerk: 0.6 },
   shaky: { tremor: 0.6, jerk: 1.0 },
 };
-const WRIST = ['⠿  Pull off', 'Clipboard'];
+const WRIST = ['⠿  Pull off', 'Recentre'];
 const EDITOR = ['Menu editor', 'Done'];
 const SETTINGS = ['Settings', 'Your microphone'];
 const percent = (share) => `${Math.round(share * 100)}%`;
@@ -41,7 +41,7 @@ async function openEditor(page, to = [-0.1, 1.75, -0.75]) {
       P.rest('left');
       P.rest('right');
       await P.frames(6);
-      const off = ['Waiting for your friend  ›', 'Clipboard'];
+      const off = ['Waiting for your friend  ›', 'Recentre'];
       const menu = P.panel(...off);
       if (!menu) return { failed: 'the menu did not come off the wrist' };
       P.look(menu.middle);
@@ -86,7 +86,7 @@ async function menuEditor(lab, report) {
       const P = window.__player;
       P.look(P.panel(...EDITOR).middle);
       const BACK = '‹ Back to the list';
-      const NAMES = ['Game table', 'Hear personas speak', 'PC mouse control'];
+      const NAMES = ['PC mouse', 'Hear personas', 'Other volumes'];
       const dots = (name) => P.find(EDITOR, name, { edge: true, dx: -48, dy: 17 });
       const calm = async (at) => {
         P.steadiness({ tremor: 0, jerk: 0 });
@@ -127,13 +127,13 @@ async function menuEditor(lab, report) {
       const P = window.__player;
       P.seed(3);
       const place = (name) => P.textsOf(...EDITOR).indexOf(name);
-      const before = place('PC mouse control') - place('Game table');
+      const before = place('Hear personas') - place('PC mouse');
       P.steadiness(how);
-      await P.drag('right', P.find(EDITOR, 'PC mouse control', { edge: true, dx: -48, dy: 17 }), P.find(EDITOR, 'Game table', { edge: true, dx: -10, dy: 17 }));
+      await P.drag('right', P.find(EDITOR, 'Hear personas', { edge: true, dx: -48, dy: 17 }), P.find(EDITOR, 'PC mouse', { edge: true, dx: -10, dy: 17 }));
       await P.frames(4);
       P.steadiness({ tremor: 0, jerk: 0 });
       P.rest('right');
-      return { before, after: place('PC mouse control') - place('Game table') };
+      return { before, after: place('Hear personas') - place('PC mouse') };
     },
     [EDITOR, HANDS.ordinary],
   );
@@ -154,7 +154,7 @@ async function menuEditor(lab, report) {
       const back = P.textsOf(...EDITOR);
       P.steadiness({ tremor: 0, jerk: 0 });
       P.rest('right');
-      return { made: made.includes('Sub 1') && made.includes('Sub 2') && !made.includes('PC mouse control'), back: back.includes('PC mouse control') };
+      return { made: made.includes('Sub 1') && made.includes('Sub 2') && !made.includes('Hear personas'), back: back.includes('Hear personas') };
     },
     [EDITOR, HANDS.ordinary],
   );
@@ -260,7 +260,9 @@ async function settingsCorner(lab, report) {
   const got = await page.evaluate(
     async ([WRIST, SETTINGS]) => {
       const P = window.__player;
-      await P.press('right', P.find(WRIST, 'All settings'));
+      await P.press('right', P.find(WRIST, 'Settings'));
+      await P.frames(4);
+      await P.press('right', P.find(WRIST, 'Sound'));
       for (let i = 0; i < 90 && !P.panel(...SETTINGS); i++) await P.frames(1);
       P.rest('left');
       P.rest('right');
@@ -282,7 +284,7 @@ async function settingsCorner(lab, report) {
     },
     [WRIST, SETTINGS],
   );
-  report.expect('All settings on the wrist opens the window', got !== null);
+  report.expect('Sound, among the settings on the wrist, opens the window there', got !== null);
   if (got) {
     const letter = ({ h, canvas }) => h / canvas[1];
     report.expect('its corner makes it wider', got.after.w > got.before.w * 1.1, `${got.before.w.toFixed(2)} m to ${got.after.w.toFixed(2)} m`);
@@ -400,7 +402,7 @@ async function reload(lab, report) {
     async ([EDITOR]) => {
       const P = window.__player;
       P.look(P.panel(...EDITOR).middle);
-      await P.drag('right', P.find(EDITOR, 'PC mouse control', { edge: true, dx: -48, dy: 17 }), P.find(EDITOR, 'Game table', { edge: true, dx: -10, dy: 17 }));
+      await P.drag('right', P.find(EDITOR, 'Hear personas', { edge: true, dx: -48, dy: 17 }), P.find(EDITOR, 'PC mouse', { edge: true, dx: -10, dy: 17 }));
       await P.press('right', P.find(EDITOR, 'Done'));
       P.rest('right');
       const script = `world.on('start', () => world.window.show('board', 'root = Window("Score board", [a])\\\\na = Text("Red 3, blue 2")'));`;
@@ -414,7 +416,7 @@ async function reload(lab, report) {
       await P.drag('right', from, P.add(from, [-0.3, 0.25, 0.1]), { grip: true });
       P.rest('right');
       await new Promise((done) => setTimeout(done, 1500));
-      const off = ['Waiting for your friend  ›', 'Clipboard'];
+      const off = ['Waiting for your friend  ›', 'Recentre'];
       return { opened: board.middle, board: P.panel('Score board')?.middle, menu: P.panel(...off)?.middle, order: P.textsOf(...off) };
     },
     [EDITOR],
@@ -428,11 +430,11 @@ async function reload(lab, report) {
     const P = window.__player;
     for (let i = 0; i < 200 && !P.panel('Score board'); i++) await P.frames(1);
     await P.frames(10);
-    const off = ['Waiting for your friend  ›', 'Clipboard'];
+    const off = ['Waiting for your friend  ›', 'Recentre'];
     return { board: P.panel('Score board')?.middle, menu: P.panel(...off)?.middle, order: P.textsOf(...off) };
   });
   const apart = (a, b) => (a && b ? Math.hypot(...a.map((v, i) => v - b[i])) : Infinity);
-  const first = (texts) => texts.indexOf('PC mouse control') < texts.indexOf('Game table') && texts.includes('PC mouse control');
+  const first = (texts) => texts.indexOf('Hear personas') < texts.indexOf('PC mouse') && texts.includes('Hear personas');
   report.expect('the window could be carried', apart(before.opened, before.board) > 0.15, `${apart(before.opened, before.board).toFixed(2)} m`);
   report.expect('the edited menu is as it was left', first(before.order) && first(after.order));
   report.expect('the pulled-off menu stands where it stood', apart(before.menu, after.menu) < 0.01, `${apart(before.menu, after.menu).toFixed(3)} m away`);

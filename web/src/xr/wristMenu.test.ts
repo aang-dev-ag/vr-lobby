@@ -1,16 +1,20 @@
 import { Euler, Quaternion, Vector3, NoColorSpace, type ShaderMaterial, type Vector4 } from 'three';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { EMPTY_VIEW } from '../diag/diagnostics.ts';
 import { BACKDROPS, DEFAULT_BACKDROP_ID, findBackdrop } from '../scene/backdrops.ts';
 import { isControlMessage } from '../protocol/controlMessages.ts';
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
 import type { HandPose } from './hands.ts';
 import { fullMenuState, menuState, settingsMenu } from './menu/menuState.testhelper.ts';
-import { INITIAL_UI, MENU_H, MENU_W, layoutMenu, viewRect, widgetAt, type MenuUi } from './menu/pages.ts';
+import { fetchBook } from './menu/book.ts';
+import { INITIAL_UI, viewRect, widgetAt, type MenuUi } from './menu/menuUi.ts';
+import { MENU_H, MENU_W, layoutMenu } from './menu/pages.ts';
 import { TAB_PAGES, type OwnMenu, type OwnPart, type OwnPlace, type MenuState, type MenuTarget, type MenuView } from './menu/types.ts';
 import { widgetKey, type Widget } from './menu/widgets.ts';
 import { menuPanel, migratePinnedViews, pressMenu, type MenuActions } from './menu/wiring.ts';
 import { WristMenu, backTurnedToFace } from './wristMenu.ts';
+
+beforeAll(fetchBook);
 
 const VIEWS: readonly MenuView[] = ['menu', ...TAB_PAGES, 'status'];
 

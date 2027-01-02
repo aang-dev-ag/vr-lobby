@@ -1,13 +1,14 @@
 /** Where everything of the wrist menu is: each page as a list of widgets (widgets.ts). Pure functions. */
 import type { DiagTab } from '../../diag/diagnostics.ts';
-import { BODY_BOTTOM, BODY_Y, DOCK_H, DOCK_Y, GAP, INNER_W, MENU_H, MENU_W, PAD, PAGE_H, PAGE_Y, TABS_H, TABS_Y, TITLE_H, button, cell, note, pageCount, row } from './cells.ts';
+import { BODY_BOTTOM, BODY_Y, DOCK_H, DOCK_Y, GAP, INNER_W, MENU_H, MENU_W, PAD, PAGE_Y, TABS_H, TABS_Y, TITLE_H, button, cell, note, pageCount, row } from './cells.ts';
+import type { MenuUi } from './menuUi.ts';
 import { quickPage } from './quickPage.ts';
 import { settingsPage } from './settingsPage.ts';
 import { clampAt, optionsBody, optionsOf, ownBody, ownFrame, ownSubs, wholePage, type OwnAt } from './ownPage.ts';
 import { micButton, talkButtons } from './voiceButtons.ts';
-import { ROSTER_UI, rosterPage, type RosterUi } from './rosterPage.ts';
+import { rosterPage } from './rosterPage.ts';
 import { unseenPictures } from './picturesList.ts';
-import { clipboardHint, clipboardPage, type ClipboardUi } from './clipboardPage.ts';
+import { clipboardHint, clipboardPage } from './clipboardPage.ts';
 import {
   TAB_PAGES,
   VIEW_TITLES,
@@ -42,35 +43,11 @@ const DIAG_ACTIONS: ReadonlyArray<{ target: MenuTarget; label: string }> = [
   { target: 'diag_reset', label: 'Reset graphs' },
 ];
 
-/** What the menu itself keeps: which page it shows and where it is within it. */
-export interface MenuUi extends ClipboardUi {
-  page: MenuPage;
-  /** Which page of a long list of settings is shown. */
-  settingsPage: number;
-  /** The open tab of a menu of the player's own, and whether All settings is open over it. */
-  ownTab: number;
-  /** The open sub tab of each tab, by the tab's place: a tab is come back to as it was left. */
-  ownSubs: Readonly<Record<number, number>>;
-  ownSettings: boolean;
-  /** The setting whose options are open over the tab, and the action pressed once of the two times it takes. */
-  choosing: string | null;
-  armed: string | null;
-  diagTab: DiagTab;
-  roster: RosterUi;
-}
-
-export const INITIAL_UI: Readonly<MenuUi> = { page: 'quick', settingsPage: 0, ownTab: 0, ownSubs: {}, ownSettings: false, choosing: null, armed: null, diagTab: 'overview', roster: ROSTER_UI, clipboardTab: 'text', clipboardPage: 0, clipboardView: null, picturePage: 0, pictureView: null };
-
 export interface LayoutOptions {
   /** Worn on the wrist: what can be pulled off has a grip. */
   worn: boolean;
   /** The drawing of the status page has arrived. */
   diagReady: boolean;
-}
-
-/** Where a view lies on the menu's canvas: what a panel pulled off the wrist shows of it. */
-export function viewRect(view: MenuView): Rect {
-  return view === 'menu' ? { x: 0, y: 0, w: MENU_W, h: MENU_H } : { x: 0, y: PAGE_Y - 8, w: MENU_W, h: PAGE_H + 16 };
 }
 
 function statusPage(state: MenuState, ui: MenuUi, options: LayoutOptions): Widget[] {
@@ -200,11 +177,4 @@ function laidOut(view: MenuView, ui: MenuUi, state: MenuState, options: LayoutOp
   const page = view === 'menu' ? ui.page : view;
   const body = [titleStrip(page, ui, state, options), ...pageBody(page, ui, state, options, true)];
   return view === 'menu' ? [...header(state, ui, options.worn), ...body, ...dock(state)] : body;
-}
-
-/** The widget to be pressed at `u`,`v` (0..1 from the top left of the menu's canvas), or null. */
-export function widgetAt(widgets: readonly Widget[], u: number, v: number): Widget | null {
-  const x = u * MENU_W;
-  const y = v * MENU_H;
-  return widgets.find(({ target, rect: r }) => target !== undefined && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) ?? null;
 }

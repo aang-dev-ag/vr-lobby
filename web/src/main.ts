@@ -365,11 +365,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     screens: localScreens,
     screenControls,
     say: status.say,
+    friendHere: () => session.connected,
     movables: () => ownMovables(),
     displayChanged: (chosen) => onDisplayChange?.(chosen),
     parts: () => ({ agents, backdrop, games, monitor, personas, questions, readers, roomVoices, ruleSets, voicePicker }),
   });
   element<HTMLButtonElement>('btn-config').onclick = () => settings.toggle();
+  element<HTMLButtonElement>('btn-setup').onclick = () => settings.open('setup');
 
   const backdrop = createBackdropChoice(lobbyScene, session, handoff?.state.backdrop);
 

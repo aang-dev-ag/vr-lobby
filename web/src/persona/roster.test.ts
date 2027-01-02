@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { writeInstructions } from './character.ts';
 import { pressRoster, rosterOf } from './roster.ts';
-import { ROSTER_UI, rosterPage } from '../xr/menu/rosterPage.ts';
+import { ROSTER_UI } from '../xr/menu/menuUi.ts';
+import { rosterPage } from '../xr/menu/rosterPage.ts';
 import type { MenuState, RosterInstance } from '../xr/menu/types.ts';
 import { permissionChoice } from '../agentUi/permissionModes.ts';
 import type { PanelActions, PanelModel } from './view/model.ts';

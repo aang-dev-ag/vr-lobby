@@ -4,24 +4,12 @@
  * several at once.
  */
 import { BODY_BOTTOM, BODY_Y, GAP, INNER_W, MENU_W, PAD, TITLE_H, button, cell, clampPage, heading, note, pager, row } from './cells.ts';
+import type { RosterUi } from './menuUi.ts';
 import { personaCard } from './personaCard.ts';
 import { picturesHint, unseenPictures } from './picturesList.ts';
 import { backTo, copiesOf, personaSwitch, standing, type Switch } from './rosterParts.ts';
 import type { MenuState, MenuTarget, Roster, RosterInstance, RosterPersona } from './types.ts';
 import type { Widget } from './widgets.ts';
-
-export interface RosterUi {
-  at: 'list' | 'persona' | 'new' | 'more' | 'copies';
-  /** The persona whose page, or copies, are shown; null for the copies of all. */
-  of: string | null;
-  page: number;
-  /** Set while several copies are being chosen. */
-  picked: readonly string[] | null;
-  /** What waits for a second press to be deleted: copies where they are listed, else the persona. */
-  asked: readonly string[] | null;
-}
-
-export const ROSTER_UI: Readonly<RosterUi> = { at: 'list', of: null, page: 0, picked: null, asked: null };
 
 const ROW = 92;
 const PITCH = ROW + GAP;

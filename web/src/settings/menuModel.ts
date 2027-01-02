@@ -5,6 +5,7 @@
  */
 import type { ServicesModel } from '../services/view.ts';
 import { arrange, placesOf, type MenuLayout, type MenuTab } from './menuLayout.ts';
+import type { SetupView } from './setupChecks.ts';
 import { inMenuOrder, type SectionId, type Setting } from './registry.ts';
 import { searchSettings } from './search.ts';
 
@@ -29,8 +30,8 @@ export interface ConfigModel {
   problem: string;
   /** What is searched for; empty shows the section. */
   query: string;
-  /** How the setup stands in a line, and whether something there is for the player to do. */
-  setup?: { line: string; calls: boolean };
+  /** How everything the lobby stands on is (setupChecks.ts). */
+  setup?: SetupView;
   /** What is being done by itself, or waited for, so that a changed setting holds. */
   note: string;
 }
