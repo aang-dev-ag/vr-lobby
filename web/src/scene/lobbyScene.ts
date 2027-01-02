@@ -22,6 +22,7 @@ import type { MenuState, MenuTarget } from '../xr/wristMenu.ts';
 import { WristMenus } from '../xr/wristMenus.ts';
 import { setUiQuality } from '../ui/canvasMaterial.ts';
 import { Backdrop } from './backdrops.ts';
+import type { ControllerControl, Controllers } from './controllers.ts';
 import {
   flatPixelRatioFor,
   parseDisplaySettings,
@@ -46,7 +47,7 @@ import type {
   ScreenHit,
 } from './types.ts';
 import { XRHands } from './xrHands.ts';
-import { otherHand, routeGizmoStick, selectXRInputSources, stepHoldTrigger } from './xrInputs.ts';
+import { otherHand, resolveHandedness, routeGizmoStick, selectXRInputSources, stepHoldTrigger } from './xrInputs.ts';
 import { XRPointers } from './xrPointers.ts';
 import {
   CLEAR_COLOR_HEX,
@@ -89,6 +90,8 @@ export class LobbyScene {
   readonly camera: THREE.PerspectiveCamera;
   readonly screens: ScreenRoom;
   readonly pointerDot: THREE.Mesh;
+  /** What of the VR controllers is lent to something in the room (set by the plugins, with which it is fetched). */
+  controllers: Controllers | null = null;
   /** Grabbable objects in the room (set by the app). */
   interactable: SceneInteractable | null = null;
   /** The handles of what can be moved (set by the app). */
@@ -243,8 +246,13 @@ export class LobbyScene {
       callbacks: this.callbacks,
       getHeadWorldPos: () => this.getListenerPose().pos,
       applyRig: () => this.applyRig(),
-      onSelect: (ev, down) => this.pointers.onXRSelect(ev, down),
-      onButton: (side, button, down) => this.pointers.onXRButton(side, button, down),
+      onSelect: (ev, down) => {
+        const side = resolveHandedness(ev.inputSource.handedness);
+        if (!down || !side || !this.lent(side, 'trigger')) this.pointers.onXRSelect(ev, down);
+      },
+      onButton: (side, button, down) => {
+        if (!down || !this.lent(side, 'grip')) this.pointers.onXRButton(side, button, down);
+      },
       onReset: () => {
         this.needsRecenter = true;
         this.callbacks.onXRReset?.();
@@ -624,6 +632,16 @@ export class LobbyScene {
       this.hands.placeHand(side, null, false, this.xrRig, this.gizmos, this.interactable);
     }
     this.pointers.clearAll();
+    this.controllers?.clear();
+  }
+
+  /** A hand at the wrist menu keeps its buttons for that. */
+  private atWristMenu(side: Handedness): boolean {
+    return this.pointers.sources[side].onMenu || this.wristMenu.wears(side);
+  }
+
+  private lent(side: Handedness, control: ControllerControl): boolean {
+    return this.controllers?.isTaken(side, control) === true && !this.atWristMenu(side);
   }
 
   private renderFrame(timeMs: number, xrFrame?: XRFrame | null): void {
@@ -720,7 +738,8 @@ export class LobbyScene {
       // A controller that vanished can no longer be holding anything.
       if (!handSource && !pointerSource) this.pointers.letGoWithHand(side);
 
-      const triggerSrc = gamepadSource ?? pointerSource ?? handSource;
+      const pad = this.controllers ? this.controllers.sample(side, gamepadSource, this.atWristMenu(side)) : gamepadSource;
+      const triggerSrc = pad ?? pointerSource ?? handSource;
       if (triggerSrc) {
         const pull = readTrigger(triggerSrc);
         this.pointers.setLeftInput(side, {
@@ -731,9 +750,9 @@ export class LobbyScene {
       }
 
       // Holding either thumbstick in (xr-standard button 3) for ~0.5 s recalibrates height + seat in VR.
-      if (gamepadSource?.gamepad?.buttons[3]?.pressed) recenterButton = true;
-      this.pointers.setTalkButton(side, readTalkButton(gamepadSource));
-      const stick = this.freeStick(side, readThumbstick(gamepadSource?.gamepad?.axes), dtSec, turnSide);
+      if (pad?.gamepad?.buttons[3]?.pressed) recenterButton = true;
+      this.pointers.setTalkButton(side, readTalkButton(pad));
+      const stick = this.freeStick(side, readThumbstick(pad?.gamepad?.axes), dtSec, turnSide);
       if (side === moveSide) {
         moveX += stick.x;
         moveY += stick.y;

@@ -13,6 +13,9 @@
   own. A service worker that answers for the files was not taken: to do so it would have to control the whole page.
 - The TV Room (`tv-room`, 2027-01-02) is the real plugin to try changes with. Its art and its game are not ours to publish:
   it stays out of this repository, and the owner has the zip. It is a whole project, with the plugin in `dist/`.
+- **WebXR's controllers are not in `navigator.getGamepads()`**, so a game that reads that has no buttons in VR. `env.controllers`
+  lends them (`scene/controllers.ts`, fetched with the plugins to keep it out of the entry chunk). A button given back while it is down stays
+  away from the lobby until it is let go: else putting down a gamepad would start talking to the agent.
 - The entry chunk is nearly at its budget (0.4 KiB left on 2027-01-02). `door.ts` is all of it that belongs there.
 - `import * as THREE` in `plugins/` keeps all of three.js in the shared chunk (612 to 753 kB, 152 to 190 kB gzipped).
 - After `pnpm build`, `node scripts/check-plugins.mjs` tries it all in two pages, in about a minute. Both roles share one browser there, so
