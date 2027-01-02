@@ -16,6 +16,8 @@ export interface AudioZonesOptions {
   poseOf?: (id: string, outPos: Vec3Tuple, outRot: QuatTuple) => boolean;
   /** Called whenever the set of active zone ids containing the listener changes. */
   onActiveChange?: (ids: readonly string[]) => void;
+  /** Called whenever the effective outgoing mic-mute state changes. */
+  onMicMuteChange?: (muted: boolean) => void;
   /** Override dynamic DSP import in unit tests. */
   loadDsp?: () => Promise<typeof import('./zoneDsp.ts')>;
 }
@@ -36,6 +38,7 @@ const NEUTRAL_EVAL: AudioZoneEvaluation = {
     screens: NORMAL_ZONE_EFFECT,
     world: NORMAL_ZONE_EFFECT,
   },
+  micMuted: false,
 };
 
 const sameIds = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((id, i) => id === b[i]);
@@ -55,8 +58,16 @@ export function createAudioZones(opts: AudioZonesOptions) {
   const candidates: AudioZoneCandidate[] = [];
   let activeSet = new Set<string>();
   let lastEval: AudioZoneEvaluation = NEUTRAL_EVAL;
+  let lastMicMuted = false;
   const lastGain: Record<AudioBusCategory, number> = { voice: 1, agents: 1, screens: 1, world: 1 };
   const listenerTuple: Vec3Tuple = [0, 0, 0];
+
+  function notifyMicMute(): void {
+    const next = !disposed && !bypassed && lastEval.micMuted;
+    if (next === lastMicMuted) return;
+    lastMicMuted = next;
+    opts.onMicMuteChange?.(next);
+  }
 
   function teardownAudio(): void {
     dsp?.dispose();
@@ -152,6 +163,7 @@ export function createAudioZones(opts: AudioZonesOptions) {
           opts.onActiveChange?.([]);
         }
         lastEval = NEUTRAL_EVAL;
+        notifyMicMute();
         applyAudio(lastEval);
         break;
       case 'spawn':
@@ -207,6 +219,7 @@ export function createAudioZones(opts: AudioZonesOptions) {
     const prevSet = activeSet;
     const changed = !sameIds(prevIds, next.activeIds);
     lastEval = next;
+    notifyMicMute();
     if (changed) {
       activeSet = new Set(next.activeIds);
       if (emitEvents) emitTransitions(prevSet, next.activeIds);
@@ -273,6 +286,7 @@ export function createAudioZones(opts: AudioZonesOptions) {
     attach,
     update,
     gainFor: (category: AudioBusCategory): number => (bypassed ? 1 : lastEval.byCategory[category].gain),
+    micMuted: (): boolean => !bypassed && lastEval.micMuted,
     bypass: {
       get: (): boolean => bypassed,
       set(on: boolean): void {
@@ -283,6 +297,7 @@ export function createAudioZones(opts: AudioZonesOptions) {
           setEvaluation(next, false);
         } else {
           lastEval = NEUTRAL_EVAL;
+          notifyMicMute();
           applyAudio(lastEval);
         }
       },
@@ -291,6 +306,7 @@ export function createAudioZones(opts: AudioZonesOptions) {
       activeIds: [...lastEval.activeIds],
       primaryId: lastEval.primaryId,
       bypassed,
+      micMuted: !bypassed && lastEval.micMuted,
       dspLoaded: dsp !== null,
       zones: entries.length,
       gains: {
@@ -303,6 +319,7 @@ export function createAudioZones(opts: AudioZonesOptions) {
     dispose(): void {
       if (disposed) return;
       disposed = true;
+      notifyMicMute();
       unsubStore?.();
       unsubStore = null;
       subscribedStore = null;

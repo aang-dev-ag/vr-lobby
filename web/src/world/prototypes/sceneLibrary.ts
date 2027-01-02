@@ -40,6 +40,7 @@ export const sceneLibrary = createLibrary({
       shape: z.string().optional().describe('cylinder (default), box, or sphere'),
       priority: z.number().optional().describe('higher wins on overlap'),
       targets: z.array(z.string()).optional().describe('all (default), voice, agents, screens, or world'),
+      muteMic: z.boolean().optional().describe('true mutes the player\'s outgoing mic to others while inside'),
     })),
   ],
 });
@@ -112,7 +113,7 @@ function specs(node: ElementNode): Thing['specs'] {
     }
     case 'AudioZone': {
       const targets = Array.isArray(p.targets) ? p.targets.filter((t): t is string => typeof t === 'string') : undefined;
-      return make.audioZone(where, str(p.profile), num(p.gain), num(p.radius), num(p.height), str(p.label), str(p.color), str(p.shape), num(p.priority), targets);
+      return make.audioZone(where, str(p.profile), num(p.gain), num(p.radius), num(p.height), str(p.label), str(p.color), str(p.shape), num(p.priority), targets, typeof p.muteMic === 'boolean' ? p.muteMic : undefined);
     }
     default:
       throw new ProgramError(`${node.typeName} cannot be put into the room`);

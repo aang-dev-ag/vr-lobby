@@ -1640,10 +1640,11 @@ quiet = AudioZone([2.5, 0, 1.5], "quiet", 0.15, 1.2, 2.4, "Quiet Zone")
 
 Shorthands `"quiet"` (`muffled`, default gain `0.2`) and `"mute"`/`"silent"` (`muffled`, gain `0`) work alongside the
 profiles `normal`, `muffled`, `reverb`, `cathedral`, `underwater`, `echo`, `radio`, and `bright`. Optional positional
-arguments after `label` are `color`, `shape` (`"cylinder"`, `"box"`, `"sphere"`), `priority`, and `targets`
-(`["all"]`, `"voice"`, `"agents"`, `"screens"`, `"world"`).
+arguments after `label` are `color`, `shape` (`"cylinder"`, `"box"`, `"sphere"`), `priority`, `targets`
+(`["all"]`, `"voice"`, `"agents"`, `"screens"`, `"world"`), and `muteMic` (`true` to also mute the player's outgoing
+microphone to others while inside; push-to-talk to the player's own agent still works via a cloned track).
 
-For custom shapes or exact parameters (`fade_s`, `lowpass_hz`, `wet`), call `world_spawn`:
+For custom shapes or exact parameters (`fade_s`, `lowpass_hz`, `wet`, `mute_mic`), call `world_spawn`:
 
 ```json
 {
@@ -1652,11 +1653,12 @@ For custom shapes or exact parameters (`fade_s`, `lowpass_hz`, `wet`), call `wor
   "shape": { "kind": "cylinder", "size": [1.2, 2.4] },
   "material": { "color": "#6366f1", "opacity": 0.14 },
   "label": { "text": "Quiet Zone" },
-  "audio_zone": { "profile": "muffled", "gain": 0.15, "priority": 10, "targets": ["all"], "fade_s": 0.2 }
+  "audio_zone": { "profile": "muffled", "gain": 0, "priority": 10, "targets": ["all"], "fade_s": 0.2, "mute_mic": true }
 }
 ```
 
 Players standing inside a zone fire `audio_zone_enter` / `audio_zone_leave` events (with `id` = zone entity id and
 `peer_id` = player). In scripts, `world.audioZones()` returns all zone entities and `world.players()` includes
 `audio_zone` on `local` and `remote` while inside one. Opening a zone's gizmo menu lets players adjust its volume,
-switch its profile, or toggle **Bypass zones (me)** locally without affecting anyone else.
+switch its profile, toggle **Mute mic inside**, or toggle **Bypass zones (me)** locally without affecting anyone else
+(bypass also unmutes a zone-muted mic).

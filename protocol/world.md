@@ -25,7 +25,7 @@ agent or its own rules; everything else arrives as a message.
 
 | `type` | Fields | Meaning |
 |---|---|---|
-| `world_hello` | `v` (`1`), `peer_id`, `engines` (≤ 32 names), `entities` (count), optionally `audio_zones` (`true`) | First message on the channel, from both sides, once (§4). `audio_zones` says this side accepts `audio_zone` on entities and patches |
+| `world_hello` | `v` (`1`), `peer_id`, `engines` (≤ 32 names), `entities` (count), optionally `audio_zones` (`true`), `audio_zones_mic` (`true`) | First message on the channel, from both sides, once (§4). `audio_zones` says this side accepts `audio_zone` on entities and patches; `audio_zones_mic` says it also accepts `audio_zone.mute_mic` |
 | `world_join` | `rev`, `physics`, `entities` (count) | From the side whose world stays: its physics, and how many `world_spawn`s follow (§4) |
 | `world_spawn` | `rev`, `entity` | Add an entity |
 | `world_update` | `rev`, `id`, `nid`, `patch` | Change an entity. Each key replaces that component whole; `null` removes it; an absent key leaves it alone |
@@ -168,6 +168,7 @@ one half.
 | `fade_s` | `0.02..5` s transition smoothing | 0.15 |
 | `lowpass_hz` | `100..20000` Hz (overrides profile cutoff) | profile |
 | `wet` | `0..1` (overrides profile reverb/echo wet mix) | profile |
+| `mute_mic` | boolean (opt-in: mutes outgoing mic to others while inside; sent only to peers advertising `audio_zones_mic: true`) | false |
 
 The `shape` stays the collider of an entity with a `model`, and is what is shown until the model is there or if it
 never comes. A sound without `loop` that is part of a world being joined is not played: it belongs to a moment that

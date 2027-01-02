@@ -89,7 +89,7 @@ An entity has an `id`, a pose in the room frame (metres, +Y up, floor at `y = 0`
 | `material` | Colour, glow, opacity, metalness, roughness, and a `texture` around the `shape` |
 | `model` | A 3D model drawn in place of the `shape`, which stays the collider |
 | `sound` | A sound heard from where the entity is, with or without a `shape` |
-| `audio_zone` | Per-listener volume/gain and audio effect profile applied while inside the entity's `shape` (requires `shape`) |
+| `audio_zone` | Per-listener volume/gain, audio effect profile, and opt-in outgoing `mute_mic` applied while inside the entity's `shape` (requires `shape`) |
 | `body` | Puts it in the physics world: dynamic, fixed or kinematic, and how it behaves there. Needs a `shape` |
 | `grabbable` | A player can pick it up and throw it, with or without a `body` |
 | `label` | Floating text, with or without a `shape` |

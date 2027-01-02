@@ -201,6 +201,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       outRot[3] = obj.quaternion.w;
       return true;
     },
+    onMicMuteChange: (muted) => voice.setZoneMuted(muted),
   });
   cleanups.push(() => audioZones.dispose());
   const voice = createPlayerVoice(

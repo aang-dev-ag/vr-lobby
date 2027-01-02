@@ -78,6 +78,7 @@ export function createSession(opts: SessionOptions) {
   /** The two did not part: one of the pages was renewed by a live update. */
   let together = opts.together === true;
   let peerAudioZones = false;
+  let peerAudioZonesMic = false;
 
   const key = (kind: string, id: string): string => `${kind}/${id}`;
 
@@ -95,7 +96,17 @@ export function createSession(opts: SessionOptions) {
   /** Strips fields an N-1 peer would drop when reading saved room entities. */
   const wireEntry = (kind: string, entry: Entry): Entry => {
     const out = bare(entry);
-    if (kind === 'room' && !peerAudioZones && 'audio_zone' in out.fields) delete out.fields.audio_zone;
+    if (kind !== 'room' || !('audio_zone' in out.fields)) return out;
+    if (!peerAudioZones) {
+      delete out.fields.audio_zone;
+    } else if (!peerAudioZonesMic) {
+      const field = out.fields.audio_zone;
+      if (field?.value && typeof field.value === 'object' && 'mute_mic' in field.value) {
+        const stripped = { ...(field.value as Record<string, unknown>) };
+        delete stripped.mute_mic;
+        out.fields.audio_zone = { ...field, value: stripped };
+      }
+    }
     return out;
   };
 
@@ -196,6 +207,7 @@ export function createSession(opts: SessionOptions) {
       v: SYNC_PROTOCOL,
       kinds: [...sources.keys()],
       audio_zones: true,
+      audio_zones_mic: true,
       ...(reply ? { reply } : opts.together ? { again: true as const } : {}),
     });
 
@@ -203,6 +215,7 @@ export function createSession(opts: SessionOptions) {
     if (message.t === 'hello') {
       if (message.v < SYNC_PROTOCOL - 1) return;
       peerAudioZones = message.audio_zones === true;
+      peerAudioZonesMic = message.audio_zones_mic === true;
       open = true;
       // They may have come first, or renewed their page: then ours goes again, all of it.
       if (!message.reply) {

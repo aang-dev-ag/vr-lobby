@@ -141,6 +141,8 @@ const audioZone = exactly({
   lowpass_hz: maybe(within(AUDIO_ZONE_MIN_LOWPASS_HZ, AUDIO_ZONE_MAX_LOWPASS_HZ)),
   /** Override the profile's reverb/echo wet mix (0..1). */
   wet: maybe(within(0, 1)),
+  /** Opt-in: mute the local player's outgoing microphone to others while inside. */
+  mute_mic: maybe(flag),
 });
 export type WorldAudioZone = z.infer<typeof audioZone>;
 

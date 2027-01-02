@@ -83,4 +83,53 @@ describe('the player’s voice', () => {
     expect(voice.handOver()).toEqual({ remoteMuted: false, micMuted: true, gameVoice: { running: [GAME], kept: [] } });
     expect(voice.receive({ type: 'layout_change', layout: 'co-watch' })).toBe(false);
   });
+
+  it('gates outgoing voice for audio zones without persisting mute or overriding manual mute', () => {
+    const sent: ControlMessage[] = [];
+    let kept = false;
+    const track = { enabled: true } as MediaStreamTrack;
+    const stream = { getAudioTracks: () => [track] } as unknown as MediaStream;
+    const session: Session = { isHost: true, localPeerId: 0, remotePeerId: 1, localName: 'Ann', friendName: 'Bo', connected: true, send: (msg) => void sent.push(msg), say: () => undefined };
+    const voice = createPlayerVoice(
+      {
+        session,
+        kept: { micMuted: () => kept, setMicMuted: (muted) => void (kept = muted) },
+        attach: () => undefined,
+        follow: async () => undefined,
+        games: () => ({ nameHere: () => undefined, nameForFriend: () => undefined }),
+        gamesChanged: () => undefined,
+      },
+      { remoteMuted: false, micMuted: false, stream },
+    );
+
+    voice.setZoneMuted(true);
+    expect([voice.on, voice.muted, voice.zoneMuted, voice.state, kept, track.enabled, button.textContent]).toEqual([
+      false,
+      false,
+      true,
+      'muted',
+      false,
+      false,
+      'Mic Muted (Zone)',
+    ]);
+    expect(voice.handOver().micMuted).toBe(false);
+    expect(voice.diagnostics()).toMatchObject({ zoneMuted: true, sending: false });
+    expect(sent).toEqual([{ type: 'voice_state', peer_id: 0, muted: true }]);
+
+    voice.setZoneMuted(false);
+    expect([voice.on, voice.zoneMuted, voice.state, track.enabled, button.textContent]).toEqual([true, false, 'sending', true, 'Mute Mic']);
+    expect(sent).toEqual([
+      { type: 'voice_state', peer_id: 0, muted: true },
+      { type: 'voice_state', peer_id: 0, muted: false },
+    ]);
+
+    // Manual mute stays muted across entering and exiting a zone, and sends no duplicate voice_state.
+    sent.length = 0;
+    voice.press();
+    sent.length = 0;
+    voice.setZoneMuted(true);
+    voice.setZoneMuted(false);
+    expect([voice.on, voice.muted, track.enabled]).toEqual([false, true, false]);
+    expect(sent).toEqual([]);
+  });
 });

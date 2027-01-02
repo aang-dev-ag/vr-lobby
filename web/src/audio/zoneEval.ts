@@ -64,6 +64,8 @@ export interface AudioZoneEvaluation {
   readonly activeIds: string[];
   readonly primaryId: string | null;
   readonly byCategory: Record<AudioBusCategory, ResolvedZoneEffect>;
+  /** True when the highest-precedence zone setting `mute_mic` sets it to `true` and bypass is off. */
+  readonly micMuted: boolean;
 }
 
 export interface PlayerAudioZoneSummary {
@@ -73,6 +75,7 @@ export interface PlayerAudioZoneSummary {
   gain: number;
   targets: AudioZoneTarget[];
   active_ids: string[];
+  mute_mic?: boolean;
 }
 
 export const NORMAL_ZONE_EFFECT: ResolvedZoneEffect = {
@@ -165,7 +168,9 @@ export function evaluateAudioZones(
     const winner = inside.find((c) => targetsCategory(c.zone, cat));
     byCategory[cat] = winner ? resolveEffect(winner) : NORMAL_ZONE_EFFECT;
   }
-  return { activeIds, primaryId, byCategory };
+  const micZone = inside.find((c) => c.zone.mute_mic !== undefined);
+  const micMuted = !bypass && micZone?.zone.mute_mic === true;
+  return { activeIds, primaryId, byCategory, micMuted };
 }
 
 /** Summarizes the highest-priority audio zone containing `point` for `world_get` / scripts. */
@@ -190,6 +195,7 @@ export function describePlayerAudioZone(point: Readonly<Vec3Tuple>, entities: It
   if (inside.length === 0) return undefined;
   if (inside.length > 1) inside.sort(compareCandidates);
   const primary = inside[0];
+  const micMuted = inside.find((c) => c.zone.mute_mic !== undefined)?.zone.mute_mic === true;
   return {
     id: primary.id,
     ...(primary.label !== undefined ? { label: primary.label } : {}),
@@ -197,5 +203,6 @@ export function describePlayerAudioZone(point: Readonly<Vec3Tuple>, entities: It
     gain: primary.zone.gain ?? 1,
     targets: primary.zone.targets ? [...primary.zone.targets] : ['all'],
     active_ids: inside.map((c) => c.id),
+    ...(micMuted ? { mute_mic: true } : {}),
   };
 }
