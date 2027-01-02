@@ -92,7 +92,7 @@ export const WORLD_TOOLS: readonly RoomTool[] = [
   {
     name: 'world_play_sound',
     title: 'Play or stop a sound',
-    description: 'Plays the sound of an entity from its start for both players, or stops it.',
+    description: 'Plays an entity\'s sound from its start, for both, or stops it.',
     annotations: CHANGES,
     inputSchema: object({ id: id(), stop: flag() }, ['id']),
     run: { page: 'play_sound' },
