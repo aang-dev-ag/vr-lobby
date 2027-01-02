@@ -86,6 +86,15 @@
         },
         {
           "$ref": "#/$defs/WorldMsgVoice"
+        },
+        {
+          "$ref": "#/$defs/WorldMsgVoiceReady"
+        },
+        {
+          "$ref": "#/$defs/WorldMsgVoiceEcho"
+        },
+        {
+          "$ref": "#/$defs/WorldMsgVoiceStart"
         }
       ]
     },
@@ -1196,6 +1205,10 @@
         },
         "on": {
           "type": "boolean"
+        },
+        "cues": {
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [
@@ -1323,6 +1336,10 @@
           "type": "number",
           "minimum": 0,
           "maximum": 2
+        },
+        "cued": {
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [
@@ -1332,6 +1349,77 @@
         "part",
         "parts",
         "data"
+      ]
+    },
+    "WorldMsgVoiceReady": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "world_voice_ready"
+        },
+        "actor": {
+          "$ref": "#/$defs/WorldId"
+        },
+        "say": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      },
+      "required": [
+        "type",
+        "actor",
+        "say"
+      ]
+    },
+    "WorldMsgVoiceEcho": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "world_voice_echo"
+        },
+        "at": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000000
+        },
+        "back": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "type",
+        "at"
+      ]
+    },
+    "WorldMsgVoiceStart": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "world_voice_start"
+        },
+        "actor": {
+          "$ref": "#/$defs/WorldId"
+        },
+        "say": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "from": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 600
+        }
+      },
+      "required": [
+        "type",
+        "actor",
+        "say"
       ]
     }
   }

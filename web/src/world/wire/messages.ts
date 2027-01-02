@@ -131,7 +131,12 @@ const actorMessages = {
 /** What is said about puppets' voices. `actor` is a puppet of the sender's, or with `yours` the receiver's. */
 const voiceMessages = {
   /** Whether the sender's player listens to puppets' voices; until it says `on`, send it none. */
-  WorldMsgVoiceHears: z.object({ type: z.literal('world_voice_hears'), on: flag }),
+  WorldMsgVoiceHears: z.object({
+    type: z.literal('world_voice_hears'),
+    on: flag,
+    /** It keeps a voice marked `cued` until the sender's `world_voice_start`, so that both players hear it together. */
+    cues: maybe(onlyTrue),
+  }),
   /**
    * The sender's player is speaking, or no longer: both pages hold their agents' voices meanwhile. Said again while
    * it lasts (voiceShare.ts).
@@ -160,8 +165,16 @@ const voiceMessages = {
       data: matching(/^[A-Za-z0-9+/]+={0,2}$/, 'base64').check(z.maxLength(WORLD_VOICE_PART_CHARS, `must be at most ${WORLD_VOICE_PART_CHARS} characters`)),
       /** How loud that agent set its own voice. */
       volume: maybe(within(0, MAX_VOLUME)),
+      /** Play it at its `world_voice_start`, not when it is here. Only to a side that said `cues`. */
+      cued: maybe(onlyTrue),
     })
     .check(oneOfParts),
+  /** The receiver's voice `say`, which is `cued`, is here and can begin (or never will): the one who sent it need not wait. */
+  WorldMsgVoiceReady: z.object({ type: z.literal('world_voice_ready'), actor: worldId, say: wholeWithin(0, 0xffffffff) }),
+  /** How long a word takes to get there: it comes back at once as it is, with `back`. `at` means something to who asked alone. */
+  WorldMsgVoiceEcho: z.object({ type: z.literal('world_voice_echo'), at: within(0, 1e12), back: maybe(onlyTrue) }),
+  /** The sender's voice `say` begins now, or goes on after it was held, `from` so many seconds into it. */
+  WorldMsgVoiceStart: z.object({ type: z.literal('world_voice_start'), actor: worldId, say: wholeWithin(0, 0xffffffff), from: maybe(within(0, 600)) }),
 };
 
 export const BESIDE_SCHEMAS = {
