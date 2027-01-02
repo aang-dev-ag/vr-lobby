@@ -297,6 +297,55 @@ async function settingsCorner(lab, report) {
   await context.close();
 }
 
+/** A game's board of HTML that ticks, pulled wider by its corner: laid out anew, not zoomed, and as it was left after a reload. */
+async function htmlCorner(lab, report) {
+  const context = await lab.browserContext();
+  const page = await lab.open(context);
+  const BOARD = ['HTML board'];
+  const script = `
+    const show = (n) => world.window.show('html-board', 'root = Window("HTML board", [a])\\na = Html("<h1>Tick ' + n + '</h1><p>${'Words that wrap. '.repeat(20)}</p>")');
+    let n = 0;
+    show(n);
+    let waited = 0;
+    world.on('tick', (e) => { if ((waited += e.dt) > 1) { waited = 0; show(++n); } });`;
+  const got = await page.evaluate(
+    async ([BOARD, script]) => {
+      const P = window.__player;
+      await window.__vrLobbyDiag().roomCheck.games.agentRules.load({ name: 'html-board', script });
+      for (let i = 0; i < 200 && !P.panel(...BOARD); i++) await P.frames(1);
+      const opened = P.panel(...BOARD);
+      if (!opened) return null;
+      P.look(opened.middle);
+      await P.frames(40);
+      const before = P.panel(...BOARD);
+      const corner = P.corner(...BOARD);
+      P.record();
+      await P.drag('right', corner, P.add(P.midpoint(before.middle, corner, 1.5), [0, 0.05, 0]), { steps: 40 });
+      const pulling = P.recorded();
+      P.rest('right');
+      await P.frames(60);
+      return { before, pulling, after: P.panel(...BOARD) };
+    },
+    [BOARD, script],
+  );
+  report.expect('the board opens', got !== null);
+  if (got) {
+    const metresPerPx = ({ h, canvas }) => h / canvas[1];
+    report.expect('its corner makes it wider', got.after.w > got.before.w * 1.1, `${got.before.w.toFixed(2)} m to ${got.after.w.toFixed(2)} m`);
+    report.expect('the letters keep their size', Math.abs(metresPerPx(got.after) / metresPerPx(got.before) - 1) < 0.01);
+    report.measure('page work in a frame, pulling the corner', `${ms(got.pulling.work.median)}, at worst ${ms(got.pulling.work.worst)}`, 'here');
+    await lab.reload(page);
+    const back = await page.evaluate(async (BOARD) => {
+      const P = window.__player;
+      for (let i = 0; i < 300 && !P.panel(...BOARD); i++) await P.frames(1);
+      await P.frames(40);
+      return P.panel(...BOARD);
+    }, BOARD);
+    report.expect('after a reload it is as large as it was left', back !== null && Math.abs(back.w - got.after.w) < 0.01 && Math.abs(back.h - got.after.h) < 0.01, back ? `${back.w.toFixed(2)} by ${back.h.toFixed(2)} m, was ${got.after.w.toFixed(2)} by ${got.after.h.toFixed(2)} m` : 'it is not there');
+  }
+  await context.close();
+}
+
 /** A portal as an agent builds one, and `things` other things in the room. */
 function buildPortal({ things, to }) {
   const store = window.__vrLobbyDiag().worldStore;
@@ -450,6 +499,7 @@ export const SCENARIOS = {
   pinches: { title: 'Pinches', run: pinches },
   'quick-keys': { title: 'Quick keys while pointing', run: quickKeys },
   settings: { title: 'Settings and its corner', run: settingsCorner, timed: true },
+  html: { title: 'HTML panel and its corner', run: htmlCorner, timed: true },
   portal: { title: 'Portal', run: portal, timed: true },
   together: { title: 'Portal with a friend', run: portalTogether, timed: true },
   reload: { title: 'After a reload', run: reload },

@@ -163,7 +163,7 @@ export function createLinkViewerImpl(stage: LinkViewerStage, bridge: () => LinkB
           show(entry, [Status('problem', 'Image data could not be displayed.')], shownUrl);
           return;
         }
-        show(entry, [Html(`<img src="${src}" style="display:block;max-width:100%;height:auto">`, 0)], shownUrl);
+        show(entry, [Html(`<img src="${src}" style="display:block;width:100%;max-height:100vh;object-fit:contain">`, 0)], shownUrl);
         return;
       }
       case 'video':

@@ -98,8 +98,11 @@ type ElementKind =
     }
   /** A document in Markdown (markdown.ts). */
   | { type: 'Markdown'; source: string; baseUrl?: string; allowLocalLinks?: boolean }
-  /** HTML and CSS drawn as a still picture (html.ts). `height`: logical pixels, 0 to fit the content. */
-  | { type: 'Html'; source: string; height: number }
+  /**
+   * HTML and CSS drawn as a still picture (html.ts). `height`: logical pixels, 0 to fit the content. `room`: what its
+   * window has for it since the player pulled it to a size (htmlRoom.ts); it then counts in place of `height`.
+   */
+  | { type: 'Html'; source: string; height: number; room?: number }
   /** A film or a live picture, by the name the lobby knows it under or by its address (video.ts). */
   | { type: 'Video'; source: string; caption: string }
   /** A conversation or a log, a row to a line (transcript.ts). The lobby's own: agents do not write it. */
