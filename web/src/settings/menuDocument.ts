@@ -113,6 +113,7 @@ export const DEFAULT_MENU: Profile = {
       tall('sound.share', 'half', 'Share sound'),
       item('screens.mouse_control', 'half', 'PC mouse'),
       item('sound.persona_voices', 'half', 'Hear personas'),
+      item('room.files', 'full', 'Share a file'),
       item('part:heading', 'full', 'How loud, for you only'),
       item('sound.friend_volume', 'full', 'Your friend'),
       item('sound.friend_pc_volume', 'full', 'Their PC'),

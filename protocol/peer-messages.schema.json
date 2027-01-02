@@ -241,6 +241,9 @@
         },
         "screen_sound": {
           "type": "boolean"
+        },
+        "files": {
+          "type": "boolean"
         }
       },
       "required": [

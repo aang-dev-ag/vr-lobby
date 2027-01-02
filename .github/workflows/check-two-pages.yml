@@ -37,6 +37,7 @@ jobs:
           - rooms
           - room-cycles
           - plugins
+          - file-share
           - screen-sound
           - vr
     name: ${{ matrix.check }}
@@ -105,6 +106,9 @@ jobs:
             plugins)
               pnpm exec vite build
               node scripts/check-plugins.mjs ;;
+            file-share)
+              pnpm exec vite build
+              node scripts/check-file-share.mjs ;;
             screen-sound)
               # Not with --old: that shows what one particular older build did wrong, and fails with a later one.
               node scripts/check-screen-sound.mjs ;;

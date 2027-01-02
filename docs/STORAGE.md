@@ -87,7 +87,7 @@ comparison in §5, so a bulk delete does not come back from the friend's copy.
 
 1. Declare it with `defineKind` (above), with a `read` that checks what comes off disk, and open it with
    `await db.collection(kind)`. The store and the export need no change. A kind is **local** until step 3.
-2. Names taken: `instruction`, `launch`, `launch.secret`, `setting`, `secret`, `persona`, `placement`, `plugin`, `savedGame`, `ruleSet`, `room`, `sync`, `asset`, `picture`,
+2. Names taken: `instruction`, `launch`, `launch.secret`, `setting`, `secret`, `persona`, `placement`, `plugin`, `file-share`, `savedGame`, `ruleSet`, `room`, `sync`, `asset`, `picture`,
    `key`, and `mb.*`.
 3. To sync it, add a `Source` in `web/src/sync/sources.ts`, its name in `SHARED_KINDS` (`store/sharing.ts`, where a
    new one must default to off) and a switch in the Storage drawer. An older page ignores a kind it does not know.
