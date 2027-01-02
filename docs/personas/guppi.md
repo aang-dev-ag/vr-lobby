@@ -8,7 +8,7 @@ Source modules (`guppiTemplate.ts` is wired into **Personas** as **From GUPPI**,
 `opsBoardRecipe.ts` is registered in `panel_help` as `"ops-board"`):
 
 - Persona template: [`web/src/persona/guppiTemplate.ts`](../../web/src/persona/guppiTemplate.ts)
-- Ops Board panel recipe: [`web/src/minimalBridge/agentUi/opsBoardRecipe.ts`](../../web/src/minimalBridge/agentUi/opsBoardRecipe.ts)
+- Ops Board panel recipe: [`web/src/agentUi/host/opsBoardRecipe.ts`](../../web/src/agentUi/host/opsBoardRecipe.ts)
 
 ## Persona Configuration
 

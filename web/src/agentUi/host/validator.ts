@@ -17,8 +17,8 @@ import {
   type PanelNode,
   type PanelWidget,
   type Scalar,
-} from '../../agentUi/panelSchema.ts';
-import { cleanText } from '../../agentUi/types.ts';
+} from '../panelSchema.ts';
+import { cleanText } from '../types.ts';
 
 /** The state keys a timer owns, as suffixes of its key. */
 export const TIMER_FIELDS = ['running', 'remaining', 'total', 'done'] as const;

@@ -5,8 +5,8 @@
  * Undo puts the copy back. The host stores the copy with the panel, so that a pending change outlives
  * the page.
  */
-import type { PanelState } from '../../agentUi/panelSchema.ts';
-import { MAX_CHANGES, type Change } from '../../agentUi/types.ts';
+import type { PanelState } from '../panelSchema.ts';
+import { MAX_CHANGES, type Change } from '../types.ts';
 import type { Files } from './composer.ts';
 import { isId, isObject } from './validator.ts';
 

@@ -3,10 +3,10 @@
  * change that waits for keep or undo. All of it is kept in the `panels` store. It sends nothing itself:
  * [`PanelEnv`] shows it when it is the one in front.
  */
-import { ID_IS, LIMITS, type PanelDoc, type PanelState, type WorldOp } from '../../agentUi/panelSchema.ts';
-import type { Change } from '../../agentUi/types.ts';
+import { ID_IS, LIMITS, type PanelDoc, type PanelState, type WorldOp } from '../panelSchema.ts';
+import type { Change } from '../types.ts';
 import type { UiFrame, UiInput } from '../../world/agentLink.ts';
-import type { MinimalStorage, StoredPanel } from '../contracts.ts';
+import type { MinimalStorage, StoredPanel } from '../../minimalBridge/contracts.ts';
 import { Changes, type Before } from './changes.ts';
 import { compose, emptyComposed, LAYOUT_PATH, widgetPath, type Composed, type Files } from './composer.ts';
 import { PanelStore, type Effect, type Origin, type Refusal } from './state.ts';

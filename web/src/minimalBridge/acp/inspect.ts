@@ -5,7 +5,7 @@
  */
 import type { AgentSetup, Inspection, Part, ToolSection, Variable } from '../../persona/agentSetup.ts';
 import type { Persona } from '../../persona/messages.ts';
-import { UI_TOOLS } from '../agentUi/tools.ts';
+import { UI_TOOLS } from '../../agentUi/host/tools.ts';
 import { HOSTED_INSTRUCTIONS } from '../mcp/instructions.ts';
 import { NOT_HOSTED, ROOM_TOOLS } from '../mcp/tools.ts';
 import { memoryToolNames } from '../mcp/toolsMemory.ts';

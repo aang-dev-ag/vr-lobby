@@ -6,7 +6,7 @@
  * caller keeps that memory: it passes the `valid` map of the previous result as `lastValid`. A file
  * that is gone is forgotten.
  */
-import { ID_IS, LIMITS, type ControlNode, type Layout, type PanelDoc, type Scalar } from '../../agentUi/panelSchema.ts';
+import { ID_IS, LIMITS, type ControlNode, type Layout, type PanelDoc, type Scalar } from '../panelSchema.ts';
 import { isId, prefix, sanitizeText, TIMER_FIELDS, validateLayout, validateWidget, type ValidWidget } from './validator.ts';
 
 export const LAYOUT_PATH = 'layout.json';

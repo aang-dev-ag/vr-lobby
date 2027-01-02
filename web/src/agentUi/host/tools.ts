@@ -1,10 +1,10 @@
 /** The `panel_*` MCP tools, which only the hosted agent's session has (`protocol/agent-ui.md` §7). */
 import { CAPTURE_MAX_WIDTH, CAPTURE_MIN_WIDTH } from '../../scene/captureTypes.ts';
 import type { UiScreenshot } from '../../world/agentLink.ts';
-import type { McpToolDefinition, McpToolResult } from '../contracts.ts';
+import type { McpToolDefinition, McpToolResult } from '../../minimalBridge/contracts.ts';
 import { PanelError, type Panel } from './panel.ts';
 import { AGENT_UI_GUIDE, RECIPE_INDEX, RECIPES } from './recipes.ts';
-import { LIMITS } from '../../agentUi/panelSchema.ts';
+import { LIMITS } from '../panelSchema.ts';
 import { isObject, jsonBytes, prefix, type Json } from './validator.ts';
 
 const MAX_STATE_CHARS = 2000;

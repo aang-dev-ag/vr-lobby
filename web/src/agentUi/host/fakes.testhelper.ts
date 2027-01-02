@@ -1,7 +1,7 @@
 /** A browser's storage and a clock for the tests of the panel host. */
-import type { Change } from '../../agentUi/types.ts';
+import type { Change } from '../types.ts';
 import type { UiFrame } from '../../world/agentLink.ts';
-import type { McpSession, McpToolResult, StoredPanel } from '../contracts.ts';
+import type { McpSession, McpToolResult, StoredPanel } from '../../minimalBridge/contracts.ts';
 import type { Clock } from './panel.ts';
 import { createAgentUiHost, type AgentUiHostOptions } from './runtime.ts';
 

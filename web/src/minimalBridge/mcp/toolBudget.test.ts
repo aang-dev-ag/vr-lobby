@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import budget from '../../../tool-budgets.json';
-import { UI_TOOLS } from '../agentUi/tools.ts';
+import { UI_TOOLS } from '../../agentUi/host/tools.ts';
 import { SETTINGS_TOOLS } from '../assistant/settingsTools.ts';
 import type { McpToolDefinition } from '../contracts.ts';
 import { THREAD_TOOLS } from '../t3/tools.ts';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatValue } from '../../agentUi/types.ts';
+import { formatValue } from '../types.ts';
 import { compose } from './composer.ts';
 import { sanitizeText, validateLayout, validateWidget } from './validator.ts';
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { UI_TOOLS } from '../agentUi/tools.ts';
+import { UI_TOOLS } from '../../agentUi/host/tools.ts';
 import { THREAD_TOOLS } from '../t3/tools.ts';
 import { jsonOf, setup, textOf } from './mcp.testhelper.ts';
 import { HELP } from './help.ts';

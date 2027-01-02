@@ -78,9 +78,9 @@ module.exports = {
       name: 'core-free-of-agent-code',
       severity: 'error',
       comment:
-        'src/minimalBridge/ and src/speech/ are loaded on demand (docs/MINIMAL-BRIDGE-PLAN.md): scene/, xr/, ui/, net/ and protocol/ never import them.',
+        'src/minimalBridge/, src/speech/ and src/agentUi/host/ are loaded on demand (docs/MINIMAL-BRIDGE-PLAN.md): scene/, xr/, ui/, net/ and protocol/ never import them.',
       from: { path: '^src/(?:scene|xr|ui|net|protocol)/' },
-      to: { path: '^src/(?:minimalBridge|speech)/' },
+      to: { path: '^src/(?:minimalBridge|speech|agentUi/host)/' },
     },
     {
       name: 'speech-knows-no-agents',
@@ -92,6 +92,14 @@ module.exports = {
         path: '^src/(?:minimalBridge|persona|agentUi|scene|xr|net|live|games)/|^src/main\\.ts$',
         pathNot: '^src/minimalBridge/(?:contracts|wire|bytes)\\.ts$',
       },
+    },
+    {
+      name: 'panel-knows-no-agents',
+      severity: 'error',
+      comment:
+        "src/agentUi/host/ runs an agent's panel for whoever owns it: of the bridge it knows the shared types, and nothing of how agents, personas or speech work.",
+      from: { path: '^src/agentUi/host/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
+      to: { path: '^src/(?:minimalBridge|persona|speech|net|live|games)/|^src/main\\.ts$', pathNot: '^src/minimalBridge/contracts\\.ts$' },
     },
   ],
   options: {
