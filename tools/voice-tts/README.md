@@ -71,14 +71,15 @@ The bridge plays a line only when all of it is made, so these are the delays hea
 
 `luxtts_server.py` speaks in the voice of a recording of 1 to 10 s, with
 [LuxTTS](https://github.com/ysharma3501/LuxTTS) (Apache-2.0). The lobby's voice recorder saves voices to it.
-**Not yet run with the real model (2027-01-01)**: only what needs no model is tested.
+Measured on an RTX 3090 with a made-up voice (2027-01-01); **not yet tried from the lobby**, and nobody has judged how
+alike a voice sounds.
 
 In PowerShell, with Python 3.12 and Git. `server.py` has to be beside `luxtts_server.py`.
 
 ```powershell
 py -3.12 -m venv D:\VRLobby\voice-clone\venv
 $py = 'D:\VRLobby\voice-clone\venv\Scripts\python.exe'
-& $py -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128
+& $py -m pip install torch==2.11.0 torchaudio==2.11.0 --index-url https://download.pytorch.org/whl/cu128
 & $py -m pip install -r tools\voice-tts\requirements-luxtts.txt
 & $py -m pip install --no-deps "git+https://github.com/ysharma3501/LinaCodec@c0ae7c7285e121475c27592cfbb600624b714290" "git+https://github.com/ysharma3501/LuxTTS@2f83316ffc177a72c728e28d155f1f683d7906ca"
 Copy-Item tools\voice-tts\server.py, tools\voice-tts\luxtts_server.py D:\VRLobby\voice-clone
@@ -106,6 +107,12 @@ provides = []
 Then, in the lobby: All settings, **Record a voice template**. Read the line shown, save it under a name, and choose that
 name as a persona's voice. Recordings are `<name>.wav` and `<name>.txt` in `~/.config/vr-lobby/voices`; one without its
 transcript is not offered.
+
+| LuxTTS, RTX 3090 (2027-01-01) | |
+| --- | --- |
+| 20 / 82 / 229 characters | 0.4 s each; the first lines after a start up to 1 s, or 6 s when no voice was saved at the start |
+| Start until it answers | 12 s (the lobby waits 30 s); the first, with the download, 4 minutes |
+| Graphics memory; disk | about 1.2 GB; 6 GB |
 
 ## Tests
 

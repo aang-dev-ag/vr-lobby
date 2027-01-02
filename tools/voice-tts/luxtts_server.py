@@ -9,6 +9,7 @@ in it beside it, `<name>.txt`. Setting it up: README.md.
 import argparse
 import base64
 import binascii
+import contextlib
 import io
 import json
 import os
@@ -21,7 +22,8 @@ from pathlib import Path
 
 from server import TAG, wav_bytes
 
-MODEL = "YatharthS/LuxTTS"
+# Pinned, so that what runs is what was tried.
+MODEL, REVISION = "YatharthS/LuxTTS", "527f245a276a0eb42ea103a7a512bcfd771eb9b6"
 RATE = 48_000
 SPEECH = "/v1/audio/speech"
 LISTS = (f"{SPEECH}/voices", "/v1/audio/voices", "/voices")
@@ -106,9 +108,9 @@ class Engine:
         from zipvoice.utils.feature import VocosFbank
 
         try:
-            folder = Path(snapshot_download(MODEL, cache_dir=cache, local_files_only=True))
+            folder = Path(snapshot_download(MODEL, revision=REVISION, cache_dir=cache, local_files_only=True))
         except FileNotFoundError:
-            folder = Path(snapshot_download(MODEL, cache_dir=cache))
+            folder = Path(snapshot_download(MODEL, revision=REVISION, cache_dir=cache))
         weights = lambda path: torch.load(path, map_location="cuda", weights_only=True)
         self.tokenizer = EmiliaTokenizer(token_file=str(folder / "tokens.txt"))
         settings = json.loads((folder / "config.json").read_text(encoding="utf-8"))
@@ -135,10 +137,12 @@ class Engine:
         if known and known[0] == written:
             return known[1]
         transcript = words.read_text(encoding="utf-8").strip()
-        made = process_audio(
-            str(clip), lambda _: {"text": transcript}, self.tokenizer, self.features, "cuda",
-            target_rms=0.01, duration=MAX_SECONDS + 1,
-        )
+        # It prints the transcript, which is nobody else's business.
+        with contextlib.redirect_stdout(io.StringIO()):
+            made = process_audio(
+                str(clip), lambda _: {"text": transcript}, self.tokenizer, self.features, "cuda",
+                target_rms=0.01, duration=MAX_SECONDS + 1,
+            )
         self.heard[name] = (written, made)
         return made
 
@@ -272,8 +276,6 @@ def main():
     )
     parser.add_argument("--cache", type=Path, help="where the model is kept; default: Hugging Face's own folder")
     args = parser.parse_args()
-    # LuxTTS prints transcripts, and a Windows pipe may not have their letters.
-    sys.stdout.reconfigure(errors="replace")
 
     started = time.monotonic()
     voices = Voices(args.voices)

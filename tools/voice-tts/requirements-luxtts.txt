@@ -4,9 +4,9 @@ huggingface_hub
 inflect
 jieba
 jsonargparse[signatures]
-lhotse
-librosa
-numpy
+lhotse==2.0.1
+librosa==1.0.1
+numpy==2.5.5
 onnxruntime
 # `piper_phonemize` itself has no Windows build on PyPI.
 piper-phonemize-fix==1.2.2
@@ -17,5 +17,5 @@ setuptools<81
 soundfile
 tensorboard
 tqdm
-transformers<=4.57.6
-vocos
+transformers==4.57.6
+vocos==0.1.0
