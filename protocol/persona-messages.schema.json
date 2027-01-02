@@ -1076,6 +1076,10 @@
         "closing": {
           "type": "boolean",
           "const": true
+        },
+        "hold": {
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [

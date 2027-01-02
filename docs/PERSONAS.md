@@ -186,6 +186,11 @@ would tell the players what it just did.
 - A call takes 50 s at most, since many programs give up on a tool after a minute, and is then made again without
   `text`. An answer that nobody waits for is that persona's next request. A player who speaks to one gets it at once
   (below), and the conversation stays open for it to go on with. One that a player stops is out of the conversation, which is over then.
+- A persona is **in one conversation at a time**. Who speaks to one that is in another hears "Hang on, I'm in a
+  conversation and I'll come back to you." from it, which the page says in its voice, as its agent is busy. The line
+  waits. When that conversation is over (or nobody has said anything in it for 150 s) the persona goes up to the first one that waits
+  and is given the line, then to the next. It is not kept from answers to what it asked somebody itself. The queue
+  is not kept over a reload.
 - What a persona writes at the end of a turn in which it talked with another stays in its own panel and is not read
   aloud. To tell a player what it found out it uses `chat_say`.
 - Each conversation is kept in the browser under its id (the latest 30) and has **a panel of its own**, which scrolls

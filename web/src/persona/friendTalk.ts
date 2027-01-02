@@ -22,6 +22,8 @@ export interface Told {
   end?: true;
   /** Who says it has nothing more to say. */
   closing?: true;
+  /** Who says it is in another conversation, and comes back to this one later. */
+  hold?: true;
 }
 
 export interface FriendTalk {

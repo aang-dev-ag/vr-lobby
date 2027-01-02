@@ -5,7 +5,7 @@ import { knowPlayers } from '../../ui/guest.ts';
 import { createMinimalAgentLink } from './adapter.ts';
 import { FakeBridge, memoryStorage } from './acp/fake.testhelper.ts';
 import { createPersonaTools } from './mcp/toolsPersonas.ts';
-import { createPersonaTalk, MAX_UNATTENDED, UNATTENDED_QUIET_MS } from './personaTalk.ts';
+import { createPersonaTalk, HANG_ON, MAX_UNATTENDED, NO_ANSWER_MS, UNATTENDED_QUIET_MS } from './personaTalk.ts';
 
 afterEach(() => {
   offerFriendTalk(null);
@@ -229,6 +229,125 @@ describe('a conversation between two personas', () => {
   });
 });
 
+describe('a persona that is in another conversation', () => {
+  /** Scout and Builder talk, and it is Builder's turn. */
+  const talking = async () => {
+    const room = setup();
+    const scout = room.as('c1')('start', { with: 'Builder', text: 'Shall we build?' });
+    await settled();
+    room.busy.add('c2');
+    return { ...room, scout };
+  };
+
+  it('tells the one that speaks to it to hang on, and goes back to it once it is free', async () => {
+    const { as, talk, did, prompt, note, busy, kept, scout } = await talking();
+    talk.begin('c3', 'friend');
+    const queued = await as('c3')('start', { with: 'Builder', text: 'Do you have a hammer?' });
+    expect(queued).toMatchObject({ conversation: 'talk-2', from: 'Builder', text: HANG_ON, queued: true });
+    expect(did).toContain(`aloud c2 ${HANG_ON}`);
+    expect((await as('c3')('say', { conversation: 'talk-2', text: 'Hello?' })).error).toContain('comes back to you');
+    expect(talk.stillOpen('c2')).toHaveLength(1);
+    talk.end('c3');
+    await settled();
+    // Nothing of it reaches Builder, whose conversation goes on.
+    expect(prompt).toHaveBeenCalledTimes(1);
+    const bye = as('c2')('say', { conversation: 'talk-1', text: 'Yes. Bye!', end: true });
+    expect(await scout).toMatchObject({ text: 'Yes. Bye!' });
+    void as('c1')('say', { conversation: 'talk-1', text: 'Bye!', end: true });
+    expect(await bye).toMatchObject({ ended: true });
+    await settled();
+    expect(prompt).toHaveBeenCalledTimes(1);
+    busy.delete('c2');
+    talk.end('c2');
+    await settled();
+    expect(did.filter((d) => d.startsWith('persona_visit'))).toEqual(['persona_visit {"convo":"c3"}']);
+    // It is still the friend's doing, though that turn is long over.
+    expect(prompt.mock.calls[1]).toMatchObject(['Do you have a hammer?', { convo: 'c2', player: 'friend' }]);
+    expect(note()).toContain('now you are back with it');
+    void as('c2')('say', { conversation: 'talk-2', text: 'Here it is.' });
+    await settled();
+    expect(prompt.mock.calls[2]).toMatchObject(['Here it is.', { convo: 'c3' }]);
+    expect(kept.get('talk-2')?.lines.map((l) => l.text)).toEqual(['Do you have a hammer?', HANG_ON, 'Here it is.']);
+  });
+
+  it('goes back to several in the order they came, and is in one conversation with each', async () => {
+    offerFriendTalk({ personas: () => [{ id: 'carl', name: 'Carl' }], unavailable: () => null, tell: () => true });
+    const { as, talk, prompt, busy } = await talking();
+    await as('c3')('start', { with: 'Builder', text: 'First' });
+    talk.arrived({ id: 'builder' }, { from: { id: 'carl', name: 'Carl' }, text: 'Second', conversation: 'theirs' });
+    await settled();
+    talk.stopped('c1');
+    busy.delete('c2');
+    talk.end('c2');
+    await settled();
+    expect(prompt.mock.calls.map(([text]) => text)).toEqual(['Shall we build?', 'First']);
+    // It has no more to say to that one.
+    talk.end('c2');
+    await settled();
+    expect(prompt.mock.calls.map(([text]) => text)).toEqual(['Shall we build?', 'First', 'Second']);
+  });
+
+  it('is free again when the other conversation was given up', async () => {
+    vi.useFakeTimers();
+    try {
+      const { as, talk, prompt, later } = setup();
+      const flush = () => vi.advanceTimersByTimeAsync(1);
+      void as('c1')('start', { with: 'Builder', text: 'Hello' });
+      await flush();
+      void as('c2')('say', { conversation: 'talk-1', text: 'Hello. And?' });
+      await flush();
+      talk.end('c2');
+      void as('c3')('start', { with: 'Builder', text: 'And me?' });
+      await flush();
+      expect(prompt).toHaveBeenCalledTimes(1);
+      later(NO_ANSWER_MS);
+      await vi.advanceTimersByTimeAsync(NO_ANSWER_MS);
+      expect(prompt.mock.calls.at(-1)).toMatchObject(['And me?', { convo: 'c2' }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('is not kept from an answer to what it asked another itself', async () => {
+    const { as, talk, did, prompt } = await talking();
+    void as('c2')('start', { with: 'Scout 2', text: 'Have you got wood?' });
+    await settled();
+    void as('c3')('say', { conversation: 'talk-2', text: 'I have.' });
+    await settled();
+    expect(did.join()).not.toContain(HANG_ON);
+    talk.stopped('c2');
+    expect(prompt).toHaveBeenCalledTimes(2);
+  });
+
+  it('says so to one of the friend’s, and hears it from one', async () => {
+    const told: Told[] = [];
+    offerFriendTalk({ personas: () => [{ id: 'carl', name: 'Carl' }], unavailable: () => null, tell: (_to, what) => (told.push(what), true) });
+    const { as, talk, prompt, busy } = await talking();
+    const carl = { id: 'carl', instance: 'x1', name: 'Carl' };
+    talk.arrived({ id: 'builder' }, { from: carl, text: 'Hi Builder', conversation: 'theirs' });
+    await settled();
+    expect(told).toMatchObject([{ text: HANG_ON, conversation: 'theirs', hold: true }]);
+    // Their page from before this took it as an answer.
+    talk.arrived({ id: 'builder' }, { from: carl, text: 'Sure', conversation: 'theirs' });
+    await settled();
+    expect(told).toHaveLength(1);
+    talk.stopped('c1');
+    busy.delete('c2');
+    talk.end('c2');
+    await settled();
+    expect(prompt.mock.calls.at(-1)![0]).toBe('Hi Builder\nSure');
+
+    const asked = as('c3')('start', { with: 'Carl', text: 'Hi Carl' });
+    await settled();
+    const conversation = told.at(-1)!.conversation!;
+    talk.arrived({ id: 'scout', instance: 'c3' }, { from: carl, text: HANG_ON, conversation, hold: true });
+    expect(await asked).toMatchObject({ queued: true });
+    talk.end('c3');
+    talk.arrived({ id: 'scout', instance: 'c3' }, { from: carl, text: 'Here I am', conversation });
+    expect(prompt.mock.calls.at(-1)).toMatchObject(['Here I am', { convo: 'c3' }]);
+  });
+});
+
 describe('a persona of the friend’s', () => {
   const friend = (more: Partial<FriendTalk> = {}) => {
     const told: Array<[unknown, Told]> = [];
@@ -290,63 +409,69 @@ describe('a persona of the friend’s', () => {
   });
 });
 
+/** The page's own hosts with personas of these names, whose agents the test speaks for: `mcp('s1', …)` is the first one's. */
+async function pageWith(ids: readonly string[]) {
+  const bridge = new FakeBridge();
+  const frames: Array<Record<string, any>> = [];
+  const visit = vi.fn(async (_args: Record<string, unknown>) => ({ together: true }));
+  const answers = vi.spyOn(bridge, 'send');
+  const onSaying = vi.fn((_text: string) => () => {});
+  const link = createMinimalAgentLink(
+    {
+      store: { subscribe: () => () => {}, entities: () => [].values() } as never,
+      getPlayers: () => ({}),
+      listEngines: () => [],
+      onSay: () => {},
+      onSaying,
+      onStatus: () => {},
+      onPersona: (frame) => void frames.push(frame),
+      asyncOps: { agent_body: async () => ({ puppet: 'p' }), persona_visit: visit },
+    },
+    { openStorage: async () => memoryStorage(), createTransport: () => bridge as never },
+  );
+  link.connect('ws://127.0.0.1:47815/minimal/v1', 'token');
+  await vi.waitFor(() => expect(link.state).toBe('connected'));
+  link.sendPersona({ type: 'persona.people', self: 'me' });
+  const state = () => frames.filter((f) => f['type'] === 'persona.state').at(-1)?.['running'] ?? [];
+  for (const [at, id] of ids.entries()) {
+    link.sendPersona({ type: 'persona.ask', persona: { id, rev: 1, name: id, instructions: 'Be kind.', agent: { owner: 'self', offer: 'claude' }, room_tools: [], mcp: [] }, for_friend: false });
+    const prompt = await vi.waitFor(() => {
+      const asked = frames.filter((f) => f['type'] === 'persona.prompt').at(-1)?.['prompt'];
+      expect(asked?.persona?.id ?? asked?.id).toBeTruthy();
+      return asked;
+    });
+    link.sendPersona({ type: 'persona.answer', id: prompt.id, allow: true, session: true });
+    await vi.waitFor(() => expect(state()).toHaveLength(at + 1));
+    await vi.waitFor(() => expect(bridge.agents).toHaveLength(at + 1));
+  }
+  const tagOf = async (agent: (typeof bridge.agents)[number]): Promise<string> => {
+    const opened = await vi.waitFor(() => agent!.received.find((m) => m.method === 'session/new')!);
+    return new URL((opened.params as { mcpServers: Array<{ url: string }> }).mcpServers[0]!.url).searchParams.get('tag')!;
+  };
+  let call = 0;
+  const mcp = async (session: string, method: string, params: Record<string, unknown>): Promise<any> => {
+    const id = ++call;
+    (bridge as unknown as { emit(frame: unknown): void }).emit({ type: 'mcp.request', session_id: session, call_id: id, payload: { jsonrpc: '2.0', id, method, params } });
+    return vi.waitFor(() => {
+      const frame = answers.mock.calls.map(([f]) => f as unknown as Record<string, any>).find((f) => f['type'] === 'mcp.response' && f['call_id'] === id);
+      expect(frame).toBeTruthy();
+      return frame!['payload'].result;
+    });
+  };
+  for (const [session, agent] of bridge.agents.map((one, at) => [`s${at + 1}`, one] as const)) {
+    (bridge as unknown as { emit(frame: unknown): void }).emit({ type: 'mcp.session_open', session_id: session, tag: await tagOf(agent) });
+    await mcp(session, 'initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'claude' } });
+  }
+  const said = (result: { content: Array<{ text: string }> }): Record<string, any> => JSON.parse(result.content[0]!.text);
+  return { link, agents: bridge.agents, mcp, said, visit, onSaying };
+}
+
 describe('two personas on one page', () => {
   it('have the tool without having picked it, and a conversation in turns', async () => {
-    const bridge = new FakeBridge();
-    const frames: Array<Record<string, any>> = [];
-    const visit = vi.fn(async (_args: Record<string, unknown>) => ({ together: true }));
-    const answers = vi.spyOn(bridge, 'send');
-    const onSaying = vi.fn((_text: string) => () => {});
-    const link = createMinimalAgentLink(
-      {
-        store: { subscribe: () => () => {}, entities: () => [].values() } as never,
-        getPlayers: () => ({}),
-        listEngines: () => [],
-        onSay: () => {},
-        onSaying,
-        onStatus: () => {},
-        onPersona: (frame) => void frames.push(frame),
-        asyncOps: { agent_body: async () => ({ puppet: 'p' }), persona_visit: visit },
-      },
-      { openStorage: async () => memoryStorage(), createTransport: () => bridge as never },
-    );
-    link.connect('ws://127.0.0.1:47815/minimal/v1', 'token');
-    await vi.waitFor(() => expect(link.state).toBe('connected'));
-    link.sendPersona({ type: 'persona.people', self: 'me' });
-    const state = () => frames.filter((f) => f['type'] === 'persona.state').at(-1)?.['running'] ?? [];
-    for (const [at, id] of ['scout', 'builder'].entries()) {
-      link.sendPersona({ type: 'persona.ask', persona: { id, rev: 1, name: id, instructions: 'Be kind.', agent: { owner: 'self', offer: 'claude' }, room_tools: [], mcp: [] }, for_friend: false });
-      const prompt = await vi.waitFor(() => {
-        const asked = frames.filter((f) => f['type'] === 'persona.prompt').at(-1)?.['prompt'];
-        expect(asked?.persona?.id ?? asked?.id).toBeTruthy();
-        return asked;
-      });
-      link.sendPersona({ type: 'persona.answer', id: prompt.id, allow: true, session: true });
-      await vi.waitFor(() => expect(state()).toHaveLength(at + 1));
-      await vi.waitFor(() => expect(bridge.agents).toHaveLength(at + 1));
-    }
-    const [scout, builder] = bridge.agents;
-    const tagOf = async (agent: typeof scout): Promise<string> => {
-      const opened = await vi.waitFor(() => agent!.received.find((m) => m.method === 'session/new')!);
-      return new URL((opened.params as { mcpServers: Array<{ url: string }> }).mcpServers[0]!.url).searchParams.get('tag')!;
-    };
-    let call = 0;
-    const mcp = async (session: string, method: string, params: Record<string, unknown>): Promise<any> => {
-      const id = ++call;
-      (bridge as unknown as { emit(frame: unknown): void }).emit({ type: 'mcp.request', session_id: session, call_id: id, payload: { jsonrpc: '2.0', id, method, params } });
-      return vi.waitFor(() => {
-        const frame = answers.mock.calls.map(([f]) => f as unknown as Record<string, any>).find((f) => f['type'] === 'mcp.response' && f['call_id'] === id);
-        expect(frame).toBeTruthy();
-        return frame!['payload'].result;
-      });
-    };
-    for (const [session, agent] of [['s1', scout], ['s2', builder]] as const) {
-      (bridge as unknown as { emit(frame: unknown): void }).emit({ type: 'mcp.session_open', session_id: session, tag: await tagOf(agent) });
-      await mcp(session, 'initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'claude' } });
-    }
+    const { link, agents, mcp, said, visit, onSaying } = await pageWith(['scout', 'builder']);
+    const builder = agents[1];
     expect((await mcp('s1', 'tools/list', {})).tools.map((t: { name: string }) => t.name)).toEqual(expect.arrayContaining(['conversation_start', 'conversation_say']));
 
-    const said = (result: { content: Array<{ text: string }> }): Record<string, any> => JSON.parse(result.content[0]!.text);
     const first = mcp('s1', 'tools/call', { name: 'conversation_start', arguments: { with: 'builder', text: 'Need a hand?', walk: true } });
     await vi.waitFor(() => expect(builder!.prompt?.text).toContain('Need a hand?'));
     expect(builder!.prompt!.text).toContain('"scout", another persona, said it to you aloud');
@@ -366,6 +491,28 @@ describe('two personas on one page', () => {
     await vi.waitFor(() => expect(link.chat.map((m) => m.text)).toContain('I told scout, and we are done.'));
     await vi.waitFor(() => expect(link.chat.filter((m) => m.text === 'On my way.')).toHaveLength(2));
     expect(onSaying.mock.calls.map(([text]) => text)).toEqual(['Need a hand?', 'Yes, please.', 'On my way.', 'See you.']);
+    link.dispose();
+  });
+
+  it('goes back to a third one when the conversation it is in is over', async () => {
+    const { link, agents, mcp, said, visit, onSaying } = await pageWith(['scout', 'builder', 'cook']);
+    const [, builder, cook] = agents;
+    const call = (session: string, name: string, args: Record<string, unknown>) => mcp(session, 'tools/call', { name: `conversation_${name}`, arguments: args }).then(said);
+    void call('s1', 'start', { with: 'builder', text: 'Need a hand?' });
+    await vi.waitFor(() => expect(builder!.prompt?.text).toContain('Need a hand?'));
+    expect(await call('s3', 'start', { with: 'builder', text: 'Are you hungry?' })).toMatchObject({ queued: true, text: HANG_ON });
+    const [conversation] = /talk-[^"]+/.exec(builder!.prompt!.text)!;
+    void call('s2', 'say', { conversation, text: 'No, thanks.', end: true });
+    await vi.waitFor(() => expect(onSaying.mock.calls.map(([text]) => text)).toContain('No, thanks.'));
+    await call('s1', 'say', { conversation, text: 'Bye.', end: true });
+    expect(builder!.prompt!.text).not.toContain('hungry');
+    builder!.finish();
+    await vi.waitFor(() => expect(builder!.prompt?.text).toContain('Are you hungry?'));
+    expect(builder!.prompt!.text).toContain('now you are back with it');
+    expect(visit).toHaveBeenCalledTimes(1);
+    const [theirs] = /talk-[^"]+/.exec(builder!.prompt!.text)!;
+    void call('s2', 'say', { conversation: theirs, text: 'Very.' });
+    await vi.waitFor(() => expect(cook!.prompt?.text).toContain('Very.'));
     link.dispose();
   });
 });
