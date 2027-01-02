@@ -114,7 +114,7 @@ describe('the owner speaks to an empty room', () => {
     const { bridge, link, state, asked, own, said } = await room();
     expect(link.sessions?.open ?? []).toEqual([]);
     expect(own('make a cube')).toBe(true);
-    // Said while it starts: kept, in order.
+    // Said while it starts: it gets both at once.
     expect(own('and paint it red', { source: 'voice' })).toBe(true);
     await vi.waitFor(() => expect(bridge.agents).toHaveLength(1));
     const fake = bridge.agent;
@@ -127,9 +127,9 @@ describe('the owner speaks to an empty room', () => {
     expect(state()?.running?.map((r) => r.id)).toEqual([ASSISTANT_ID]);
     const convo = state()!.running![0].convo!;
     expect(link.sessions?.front).toBe(convo);
+    expect(fake.prompt!.text).toContain('and paint it red');
     fake.chunk('Done.');
     fake.finish();
-    await vi.waitFor(() => expect(fake.prompt?.text).toContain('and paint it red'));
     expect(link.chat.filter((m) => m.from === 'player' && !m.event).map((m) => [m.text, m.convo, m.undelivered])).toEqual([
       ['make a cube', convo, undefined],
       ['and paint it red', convo, undefined],

@@ -60,6 +60,10 @@ export interface Slot {
   waiting: Waiting[];
   /** Who of the two the running turn is from, or the last one. */
   player?: PlayerSide | undefined;
+  /** What was asked in the running turn or the last one, with what was asked in those that were stopped for it. */
+  asked?: string;
+  /** The request of the running turn or the last one. */
+  running?: Waiting;
   usedAt: number;
   activeAt: number;
   launching: Promise<boolean> | null;

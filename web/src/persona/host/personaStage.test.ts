@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readOffers, readPersona } from '../messages.ts';
-import type { MinimalAcpHost } from '../../agents/host/acp/slots.ts';
+import type { MinimalAcpHost } from '../../agents/host/acp/hostContract.ts';
 import { createPersonaStage, offerId, personaOffers } from './personaStage.ts';
 import { defaultPrefs } from '../../minimalBridge/storage.ts';
 
@@ -27,9 +27,9 @@ describe('what a persona can name of this computer', () => {
     const heard = vi.fn(() => 0);
     const stage = createPersonaStage({ acp: { prompt } as unknown as MinimalAcpHost, heard, lost: () => {} });
     stage.say('c1', 'hi', 'Ann');
-    expect(prompt).toHaveBeenLastCalledWith('hi', { convo: 'c1', player: 'friend' });
+    expect(prompt).toHaveBeenLastCalledWith('hi', { convo: 'c1', said: true, player: 'friend' });
     stage.say('c1', 'mine');
-    expect(prompt).toHaveBeenLastCalledWith('mine', { convo: 'c1', player: 'mine' });
+    expect(prompt).toHaveBeenLastCalledWith('mine', { convo: 'c1', said: true, player: 'mine' });
     expect(heard).toHaveBeenLastCalledWith('c1', 'mine', undefined);
   });
 

@@ -500,6 +500,11 @@ export class AcpSession {
     return this.turn !== null;
   }
 
+  /** Whether the agent was given the turn: it may have to change its mode first. */
+  get turnSent(): boolean {
+    return this.turn?.sent === true;
+  }
+
   /** Starts a turn. False when it cannot take one now. */
   prompt(text: string): boolean {
     if (this.status !== 'idle' || this.turn) return false;
@@ -514,7 +519,7 @@ export class AcpSession {
   private async runTurn(turn: Turn, text: string): Promise<void> {
     // It may have changed its mode since the last turn, and be on its way back.
     await this.guard;
-    // Whose turn it is counts for the mode, and is known by now (slots.ts `send`, `settingsOf`).
+    // Whose turn it is counts for the mode, and is known by now (requests.ts `send`, modeControl.ts `modeFor`).
     this.modesChanged();
     while (this.guard) await this.guard;
     if (this.turn !== turn) return;

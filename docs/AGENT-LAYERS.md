@@ -238,4 +238,9 @@ Step 7 uses persona protocol 2 because v1 readers drop unknown fields ([messages
 would produce different digests between players ([versioning](../protocol/README.md#versioning)). Connections negotiate
 down to `min(local, peer)` (`1` with a v1 page, stripping `agent.effort`, `color`, and `offers.agents[].efforts`).
 `slots.ts` was split with
-[slotLifecycle.ts](../web/src/agents/host/acp/slotLifecycle.ts) to stay comfortably under the file length limit.
+[slotLifecycle.ts](../web/src/agents/host/acp/slotLifecycle.ts) to stay comfortably under the file length limit, and on
+2027-01-02 by subject: what the page may ask of it ([hostContract.ts](../web/src/agents/host/acp/hostContract.ts)), how
+the processes are started ([processes.ts](../web/src/agents/host/acp/processes.ts)), the requests that wait
+([requests.ts](../web/src/agents/host/acp/requests.ts)), the permission modes of the agents that are open
+([modeControl.ts](../web/src/agents/host/acp/modeControl.ts)) and the list of conversations
+([sessionList.ts](../web/src/agents/host/acp/sessionList.ts)).

@@ -5,7 +5,7 @@
  */
 import { ASSISTANT_ID } from '../instances.ts';
 import type { Offers } from '../messages.ts';
-import type { MinimalAcpHost } from '../../agents/host/acp/slots.ts';
+import type { MinimalAcpHost } from '../../agents/host/acp/hostContract.ts';
 import { ASSISTANT_GREETING } from './assistant/template.ts';
 import type { MinimalBridgePrefs, MinimalTransport } from '../../minimalBridge/contracts.ts';
 import { offerId, type OfferCatalog } from './offerCatalog.ts';
@@ -65,7 +65,7 @@ export function createPersonaStage({ acp, heard, lost, modeOf, forget, greeting,
     say(convo, text, from) {
       const line = heard(convo, text, from);
       // The prompt says who it is from, as every other one does (acp/prompts.ts).
-      if (!acp.prompt(text, { convo, player: from === undefined ? 'mine' : 'friend' })) lost(line);
+      if (!acp.prompt(text, { convo, said: true, player: from === undefined ? 'mine' : 'friend' })) lost(line);
     },
     nameOf: (convo) => acp.agentOf(convo)?.name,
     putAway: () => acp.putAway(),
