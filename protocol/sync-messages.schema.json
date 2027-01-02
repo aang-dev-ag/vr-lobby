@@ -37,6 +37,10 @@
         "again": {
           "type": "boolean",
           "const": true
+        },
+        "audio_zones": {
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [

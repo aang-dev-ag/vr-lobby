@@ -342,7 +342,7 @@ describe('joining', () => {
     host.store.spawn({});
     host.store.peerOpened();
     expect(host.out).toEqual([
-      { type: 'world_hello', v: 1, peer_id: 0, engines: ['none', 'simple'], entities: 1 },
+      { type: 'world_hello', v: 1, peer_id: 0, engines: ['none', 'simple'], entities: 1, audio_zones: true },
     ]);
     expect(peerEngines(host.store)).toBeNull();
   });
@@ -919,5 +919,37 @@ describe('engines that change after the hello', () => {
     const next = makeSide(0);
     restoreWorld(next.store, snapshotWorld(host.store));
     expect(peerEngines(next.store)).toEqual(['none', 'simple']);
+  });
+});
+
+describe('audio_zone compatibility', () => {
+  it('strips audio_zone for an N-1 peer without audio_zones: true and keeps it for a capable peer', () => {
+    const oldOut: WorldMessage[] = [];
+    const host = createWorldStore({ localPeerId: 0, engines: () => ['simple'], send: (m) => oldOut.push(structuredClone(m)) });
+    host.peerOpened();
+    host.handleMessage({ type: 'world_hello', v: 1, peer_id: 1, engines: ['simple'], entities: 0 });
+    oldOut.length = 0;
+
+    host.spawn({ id: 'booth', shape: sphere, audio_zone: { profile: 'muffled', gain: 0.1 } });
+    expect(oldOut[0]).toMatchObject({ type: 'world_spawn' });
+    expect((oldOut[0] as Extract<WorldMessage, { type: 'world_spawn' }>).entity).not.toHaveProperty('audio_zone');
+
+    oldOut.length = 0;
+    host.update('booth', { audio_zone: { profile: 'reverb', gain: 0.5 }, scale: 2 });
+    expect(oldOut).toHaveLength(1);
+    expect((oldOut[0] as Extract<WorldMessage, { type: 'world_update' }>).patch).toEqual({ scale: 2 });
+
+    oldOut.length = 0;
+    host.update('booth', { audio_zone: { profile: 'echo', gain: 0.7 } });
+    expect(oldOut).toHaveLength(0);
+
+    // Local update cannot remove shape while audio_zone remains.
+    expect(() => host.update('booth', { shape: null })).toThrow(/audio_zone/);
+
+    // Capable peer receives audio_zone intact.
+    const { host: h2, guest: g2 } = connected();
+    h2.store.spawn({ id: 'booth', shape: sphere, audio_zone: { profile: 'cathedral', gain: 0.6 } });
+    deliver(h2, g2);
+    expect(g2.store.get('booth')?.audio_zone).toEqual({ profile: 'cathedral', gain: 0.6 });
   });
 });

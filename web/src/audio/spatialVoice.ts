@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import { zoneOutput } from './zoneBus.ts';
 
 interface RemoteVoiceEntry {
   track: MediaStreamTrack;
@@ -34,6 +35,8 @@ export class SpatialVoiceEngine {
   private silenced = false;
   private volume = 1;
 
+  constructor(private readonly onContext?: (ctx: AudioContext) => void) {}
+
   get audioContext(): AudioContext | null {
     return this.ctx;
   }
@@ -42,6 +45,7 @@ export class SpatialVoiceEngine {
     if (!this.ctx) {
       this.ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
       this.forgetListener();
+      this.onContext?.(this.ctx);
     }
     if (this.ctx.state === 'suspended') {
       await this.ctx.resume();
@@ -87,7 +91,7 @@ export class SpatialVoiceEngine {
     source.connect(analyser);
     analyser.connect(panner);
     panner.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(zoneOutput(ctx, 'voice'));
 
     this.peers.set(peerKey, { track, sinkEl, source, analyser, panner, gain, lastPos: [NaN, NaN, NaN] });
   }

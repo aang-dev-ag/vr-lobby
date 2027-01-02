@@ -12,6 +12,7 @@ import {
   applyPatch,
   assertMessageSize,
   receiveWorldMessage,
+  requireShapeForAudioZone,
   requireShapeForBody,
   validateEntity,
   validateEntitySpec,
@@ -66,8 +67,24 @@ function beats(a: Stamp, b: Stamp): boolean {
   return a[0] > b[0] || (a[0] === b[0] && a[1] < b[1]);
 }
 
+/** Strips fields that an N-1 peer's strict entity/patch schemas would reject. */
+function adaptForPeer(message: WorldMessage, peer: Hello | null): WorldMessage | null {
+  if (peer?.audio_zones === true) return message;
+  if (message.type === 'world_spawn' && message.entity.audio_zone !== undefined) {
+    const entity = { ...message.entity };
+    delete entity.audio_zone;
+    return { ...message, entity };
+  }
+  if (message.type === 'world_update' && message.patch.audio_zone !== undefined) {
+    const patch = { ...message.patch };
+    delete patch.audio_zone;
+    return Object.keys(patch).length === 0 ? null : { ...message, patch };
+  }
+  return message;
+}
+
 /** The parts of an entity that change independently of each other. */
-const STAMPED_KEYS = ['pos', 'rot', 'scale', 'shape', 'material', 'body', 'grabbable', 'label', 'tags', 'model', 'sound'] as const;
+const STAMPED_KEYS = ['pos', 'rot', 'scale', 'shape', 'material', 'body', 'grabbable', 'label', 'tags', 'model', 'sound', 'audio_zone'] as const;
 type StampedKey = (typeof STAMPED_KEYS)[number];
 
 interface EntityStamps {
@@ -194,7 +211,10 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
     if (sending) return;
     sending = true;
     try {
-      for (let message = outbox.shift(); message; message = outbox.shift()) opts.send(message);
+      for (let message = outbox.shift(); message; message = outbox.shift()) {
+        const out = adaptForPeer(message, link.peer);
+        if (out) opts.send(out);
+      }
     } finally {
       sending = false;
     }
@@ -549,6 +569,9 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
       if (patch.shape !== undefined || patch.body !== undefined) {
         requireShapeForBody(applyPatch(entity, patch), `entity "${id}"`);
       }
+      if (patch.shape !== undefined || patch.audio_zone !== undefined) {
+        requireShapeForAudioZone(applyPatch(entity, patch), `entity "${id}"`);
+      }
       patchEntity(entity, patch);
       const stamp = tick();
       setKeyStamps(id, patch, stamp);
@@ -646,6 +669,7 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
         peer_id: localPeerId,
         engines: opts.engines(),
         entities: byId.size,
+        audio_zones: true,
       });
       settle();
       flush();

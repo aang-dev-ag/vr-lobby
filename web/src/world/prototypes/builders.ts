@@ -1,6 +1,9 @@
 import type { Vec3Tuple } from '../../protocol/packets.ts';
 import { LOBBY, PORTAL_TAG, PORTAL_TO_PREFIX, cleanRoomName, roomIdOf } from '../rooms/roomIds.ts';
-import type { EntitySpec } from '../types.ts';
+import {
+  AUDIO_ZONE_MAX_GAIN, AUDIO_ZONE_MAX_PRIORITY, AUDIO_ZONE_MIN_PRIORITY, AUDIO_ZONE_PROFILES, AUDIO_ZONE_TARGETS,
+  type AudioZoneProfile, type AudioZoneTarget, type EntitySpec,
+} from '../types.ts';
 
 /**
  * Objects to try out: a few plain things made of ordinary entities, so that physics, grabbing and the
@@ -188,5 +191,82 @@ export function photo(at: Vec3Tuple, picture: string, aspect?: number, width?: n
       tags: [PHOTO_TAG],
     },
     { pos: out(0.013), rot, shape: { kind: 'box', size: [w, h, 0.006] }, material: { texture: picture, roughness: 1 }, tags: [PHOTO_TAG] },
+  ];
+}
+
+export const AUDIO_ZONE_TAG = 'audio-zone';
+const ZONE_COLORS: Readonly<Record<AudioZoneProfile, string>> = {
+  normal: '#94a3b8',
+  muffled: '#6366f1',
+  reverb: '#38bdf8',
+  cathedral: '#a78bfa',
+  underwater: '#06b6d4',
+  echo: '#f59e0b',
+  radio: '#22c55e',
+  bright: '#fde047',
+};
+const isZoneProfile = (value: string): value is AudioZoneProfile => (AUDIO_ZONE_PROFILES as readonly string[]).includes(value);
+const isZoneTarget = (value: string): value is AudioZoneTarget => (AUDIO_ZONE_TARGETS as readonly string[]).includes(value);
+
+/**
+ * A standing audio zone with a translucent region and a floor marker. Accepts `'quiet'` and `'mute'`/`'silent'`
+ * shorthands as `profile`; unknown profile strings fall back to `'normal'`.
+ */
+export function audioZone(
+  at: Vec3Tuple,
+  profile?: string,
+  gain?: number,
+  radius?: number,
+  height?: number,
+  label?: string,
+  color?: string,
+  shape?: string,
+  priority?: number,
+  targets?: readonly string[],
+): EntitySpec[] {
+  const key = (profile ?? 'normal').trim().toLowerCase();
+  let resolvedProfile: AudioZoneProfile = 'normal';
+  let defaultGain = 1;
+  let defaultColor = ZONE_COLORS.normal;
+  if (key === 'quiet') {
+    resolvedProfile = 'muffled';
+    defaultGain = 0.2;
+    defaultColor = ZONE_COLORS.muffled;
+  } else if (key === 'mute' || key === 'silent') {
+    resolvedProfile = 'muffled';
+    defaultGain = 0;
+    defaultColor = '#64748b';
+  } else if (isZoneProfile(key)) {
+    resolvedProfile = key;
+    defaultColor = ZONE_COLORS[key];
+  }
+  const r = clamp(radius, 1.2, 0.2, 10);
+  const h = clamp(height, 2.4, 0.4, 10);
+  const glow = colour(color, defaultColor);
+  const kind = shape === 'box' || shape === 'sphere' ? shape : 'cylinder';
+  const validTargets = targets?.filter(isZoneTarget);
+  const prio = priority !== undefined && Number.isFinite(priority) ? Math.round(clamp(priority, 0, AUDIO_ZONE_MIN_PRIORITY, AUDIO_ZONE_MAX_PRIORITY)) : 0;
+  const words = label?.trim().slice(0, 200);
+  const volumeShape = kind === 'box' ? { kind: 'box' as const, size: [r * 2, h, r * 2] } : kind === 'sphere' ? { kind: 'sphere' as const, size: [r] } : { kind: 'cylinder' as const, size: [r, h] };
+  const volumeY = kind === 'sphere' ? r : h / 2;
+  const marker: EntitySpec =
+    kind === 'box'
+      ? { pos: above(at, 0, 0.01, 0), shape: { kind: 'box', size: [r * 2, 0.02, r * 2] }, material: { color: glow, emissive: glow, opacity: 0.45 }, tags: [AUDIO_ZONE_TAG] }
+      : { pos: above(at, 0, 0.015, 0), shape: { kind: 'torus', size: [r, 0.018] }, material: { color: glow, emissive: glow, opacity: 0.65 }, tags: [AUDIO_ZONE_TAG] };
+  return [
+    {
+      pos: above(at, 0, volumeY, 0),
+      shape: volumeShape,
+      material: { color: glow, emissive: glow, opacity: 0.14, roughness: 0.4 },
+      audio_zone: {
+        profile: resolvedProfile,
+        gain: clamp(gain, defaultGain, 0, AUDIO_ZONE_MAX_GAIN),
+        ...(prio !== 0 ? { priority: prio } : {}),
+        ...(validTargets && validTargets.length > 0 ? { targets: validTargets } : {}),
+      },
+      ...(words ? { label: { text: words, size: 0.08, color: '#eaf3fc' } } : {}),
+      tags: [AUDIO_ZONE_TAG],
+    },
+    marker,
   ];
 }

@@ -541,4 +541,40 @@ describe('what a page writes down while it sets itself up', () => {
     const after = alone(a).get('one')!;
     expect([after.material, after.label]).toEqual([{ color: '#ffffff' }, { text: 'Score 3' }]);
   });
+
+  it('strips audio_zone from room entries sent to an N-1 peer while preserving it locally', async () => {
+    vi.useFakeTimers();
+    const store = await makeStore();
+    const world = alone(store);
+    world.spawn({
+      id: 'booth',
+      shape: { kind: 'cylinder', size: [1, 2] },
+      audio_zone: { profile: 'muffled', gain: 0.2 },
+    });
+    const sent: SyncChunk[] = [];
+    const session = createSession({
+      sources: createSources({
+        store,
+        isHost: () => true,
+        world: () => world,
+        placed: () => {},
+        personas: () => {},
+      }),
+      ledger: store.opened(ledgerKind),
+      replica: 'a',
+      stands: () => true,
+      send: (chunk) => sent.push(chunk),
+    });
+    session.start();
+    // Simulate an N-1 peer hello without audio_zones: true.
+    const oldHello = JSON.stringify({ t: 'hello', v: 1, kinds: ['room'] });
+    session.receive({ type: 'sync', id: 1, part: 0, parts: 1, data: oldHello });
+    await settle();
+    const stateChunks = sent.slice(1).map((c) => JSON.parse(c.data) as { t: string; entries?: Record<string, { fields: Record<string, unknown> }> });
+    const roomState = stateChunks.find((m) => m.t === 'state');
+    expect(roomState?.entries?.booth?.fields).toBeDefined();
+    expect(roomState?.entries?.booth?.fields).not.toHaveProperty('audio_zone');
+    expect(store.opened(savedRoomKind).get('booth')?.entity?.audio_zone).toEqual({ profile: 'muffled', gain: 0.2 });
+    session.close();
+  });
 });

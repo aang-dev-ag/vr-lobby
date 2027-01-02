@@ -30,6 +30,8 @@ export function createRoomUi(
   presence?: RoomPresence,
   /** The windows that were open when the page was last left (live/keptWindows.ts): with any, the rest is fetched at once. */
   kept?: KeptStore,
+  /** Per-listener audio-zone gain multiplier for direct `<video>` URLs in windows. */
+  videoGain?: () => number,
 ): RoomUi {
   const hidden = new THREE.Group();
   hidden.name = 'ui-private';
@@ -42,7 +44,7 @@ export function createRoomUi(
   const load = (): Promise<RoomUiImpl> => {
     loading ??= import('./roomUiImpl.ts').then(
       (module) => {
-        impl = module.createRoomUiImpl(stage, hidden, store, sendRequest, undefined, onLink, emit, presence, kept);
+        impl = module.createRoomUiImpl(stage, hidden, store, sendRequest, undefined, onLink, emit, presence, kept, videoGain);
         if (disposed) impl.dispose();
         return impl;
       },

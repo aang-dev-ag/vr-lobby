@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { DUCK_GAIN, fade } from './pcSound.ts';
 import { peakOf } from './screenSoundSend.ts';
+import { zoneOutput } from './zoneBus.ts';
 
 /** Where a screen stands, as far as its sound goes: a `VirtualScreen` is one. */
 export interface SoundingScreen {
@@ -148,7 +149,7 @@ export class ScreenSound {
       panner.refDistance = FULL_WITHIN_M;
       split.connect(gain, side);
       gain.connect(panner);
-      panner.connect(ctx.destination);
+      panner.connect(zoneOutput(ctx, 'screens'));
       nodes.push(gain, panner);
       return panner;
     };

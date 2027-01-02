@@ -127,3 +127,20 @@ export type PuppetVoice = (typeof PUPPET_VOICES)[number];
 /** Rooms (world/rooms/). */
 export const ROOM_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 export const ROOM_NAME_MAX_CHARS = 80;
+
+// --- Audio zones (protocol/world.md). ---
+
+export const AUDIO_ZONE_PROFILES = ['normal', 'muffled', 'reverb', 'cathedral', 'underwater', 'echo', 'radio', 'bright'] as const;
+export type AudioZoneProfile = (typeof AUDIO_ZONE_PROFILES)[number];
+
+export const AUDIO_ZONE_TARGETS = ['all', 'voice', 'agents', 'screens', 'world'] as const;
+export type AudioZoneTarget = (typeof AUDIO_ZONE_TARGETS)[number];
+
+export const AUDIO_ZONE_MAX_GAIN = 2;
+export const AUDIO_ZONE_MIN_PRIORITY = -1000;
+export const AUDIO_ZONE_MAX_PRIORITY = 1000;
+export const AUDIO_ZONE_MIN_FADE_S = 0.02;
+export const AUDIO_ZONE_MAX_FADE_S = 5;
+export const AUDIO_ZONE_MAX_TARGETS = AUDIO_ZONE_TARGETS.length;
+export const AUDIO_ZONE_MIN_LOWPASS_HZ = 100;
+export const AUDIO_ZONE_MAX_LOWPASS_HZ = 20_000;

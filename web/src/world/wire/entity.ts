@@ -1,6 +1,8 @@
 /** What is in the world: its things, its physics and what happens in it. Each has one schema, which its type comes from. */
 import * as z from 'zod/mini';
 import {
+  AUDIO_ZONE_MAX_FADE_S, AUDIO_ZONE_MAX_GAIN, AUDIO_ZONE_MAX_LOWPASS_HZ, AUDIO_ZONE_MAX_PRIORITY, AUDIO_ZONE_MAX_TARGETS,
+  AUDIO_ZONE_MIN_FADE_S, AUDIO_ZONE_MIN_LOWPASS_HZ, AUDIO_ZONE_MIN_PRIORITY, AUDIO_ZONE_PROFILES, AUDIO_ZONE_TARGETS,
   WORLD_BOUNDS_M, WORLD_MAX_GRAVITY, WORLD_MAX_LABEL_CHARS, WORLD_MAX_MASS_KG, WORLD_MAX_MODEL_SCALE, WORLD_MAX_PARAMS, WORLD_MAX_PARAM_CHARS,
   WORLD_MAX_REF_DISTANCE_M, WORLD_MAX_SCALE, WORLD_MAX_SIZE_M, WORLD_MAX_SPEED, WORLD_MAX_TAGS, WORLD_MIN_MASS_KG, WORLD_MIN_MODEL_SCALE,
   WORLD_MIN_REF_DISTANCE_M, WORLD_MIN_SCALE, WORLD_MIN_SIZE_M, WORLD_NID_GUEST_MAX, WORLD_NID_GUEST_MIN, WORLD_NID_HOST_MAX, WORLD_NID_HOST_MIN,
@@ -121,6 +123,27 @@ const sound = exactly({
 });
 export type WorldSound = z.infer<typeof sound>;
 
+const audioTargets = listOf(oneOf(AUDIO_ZONE_TARGETS), AUDIO_ZONE_MAX_TARGETS, 'audio targets');
+
+/** Per-listener audio effect applied while inside the entity's `shape`. */
+const audioZone = exactly({
+  /** Default `normal`. */
+  profile: maybe(oneOf(AUDIO_ZONE_PROFILES)),
+  /** Linear gain multiplier (0 mutes, 1 normal, up to 2 boost). Default 1. */
+  gain: maybe(within(0, AUDIO_ZONE_MAX_GAIN)),
+  /** Higher wins on overlap; ties go to smaller shape volume, then id. Default 0. */
+  priority: maybe(wholeWithin(AUDIO_ZONE_MIN_PRIORITY, AUDIO_ZONE_MAX_PRIORITY)),
+  /** Sound categories affected. Default `['all']`. */
+  targets: maybe(audioTargets),
+  /** Smoothing time in seconds when entering or leaving. Default 0.15. */
+  fade_s: maybe(within(AUDIO_ZONE_MIN_FADE_S, AUDIO_ZONE_MAX_FADE_S)),
+  /** Override the profile's low-pass cutoff frequency (Hz). */
+  lowpass_hz: maybe(within(AUDIO_ZONE_MIN_LOWPASS_HZ, AUDIO_ZONE_MAX_LOWPASS_HZ)),
+  /** Override the profile's reverb/echo wet mix (0..1). */
+  wet: maybe(within(0, 1)),
+});
+export type WorldAudioZone = z.infer<typeof audioZone>;
+
 /** Uniform, default 1. */
 const scale = within(WORLD_MIN_SCALE, WORLD_MAX_SCALE);
 /** Free-form handles for rule sets and agents. */
@@ -138,6 +161,7 @@ const components = {
   tags: maybe(tags),
   model: maybe(model),
   sound: maybe(sound),
+  audio_zone: maybe(audioZone),
 };
 
 export const entity = exactly({
@@ -189,6 +213,7 @@ export const entityPatch = exactly({
   tags: maybe(z.nullable(tags)),
   model: maybe(z.nullable(model)),
   sound: maybe(z.nullable(sound)),
+  audio_zone: maybe(z.nullable(audioZone)),
   /** m/s and rad/s. Set together with `pos`/`rot` to launch or stop a body; not stored on the entity. */
   linvel: maybe(velocity),
   angvel: maybe(velocity),
@@ -238,7 +263,7 @@ export type WorldEvent = z.infer<typeof worldEvent>;
 /** The parts that protocol/world-messages.schema.json names. */
 export const ENTITY_SCHEMAS = {
   WorldEntity: entity, WorldPatch: entityPatch, WorldPhysics: physicsConfig, WorldEvent: worldEvent, WorldShape: shape, WorldMaterial: material,
-  WorldBody: body, WorldLabel: label, WorldLabelText: labelText, WorldModel: model, WorldSound: sound, WorldTags: tags, WorldScale: scale,
+  WorldBody: body, WorldLabel: label, WorldLabelText: labelText, WorldModel: model, WorldSound: sound, WorldAudioZone: audioZone, WorldTags: tags, WorldScale: scale,
   WorldScalars: scalars, WorldScalarText: scalarText, WorldPosition: position, WorldVelocity: velocity, WorldRotation: quat, WorldId: worldId,
   WorldEngine: engine, WorldColor: color, WorldAssetHash: assetHash, WorldNid: nid, WorldPeerId: side,
 };

@@ -297,7 +297,7 @@ themselves cannot be told apart: the only one is meant, or else the one the play
 and unchanged while it is held and after:
 
 1. A body the controller's pointer is on, as before.
-2. Else, in VR, the body the player **faces**: an agent's body within 4 m and within 25° of where the head points, or
+2. Else, in VR, the body the player **faces**: an agent's body within 7 m and within 25° of where the head points, or
    nearer than 0.35 m to the line of sight whatever the angle. Of several, the one most in the middle; of two within 6°
    of each other, one that is 0.25 m nearer wins. A head is turned less exactly than a hand points, and one's own
    bodies stand 30° apart, so the cone only has to say when nobody is meant.
@@ -314,7 +314,8 @@ says.
 
 **The list on the wrist is still there**, as the way back until facing has been tried in a headset. The wrist menu's
 button reads `To: who you face`; pressing it goes over to the list (`List: any agent`, then each agent in turn), where
-the talk button is for the listed agent whoever is faced, and after the last agent back to facing. The choice is kept
+the talk button is for the listed agent whichever of their own is faced (the friend's agents are not in the list, so
+facing one still counts), and after the last agent back to facing. The choice is kept
 in the browser (`vr-lobby.talkPick`). On the page, outside VR, the list under **To** chooses as it always did.
 To remove the list once facing has proved itself: take `TalkPick`, `nextTalkPick` and `readTalkPick` out of
 `talkAim.ts` and their uses out of `main.ts` (`talkPick`, `TALK_PICK_KEY`, `cycleAiTarget`), and the `agent_target`
@@ -580,7 +581,7 @@ queue of intents) can come at any time.
 | Does every agent get a body, or only one the player gave one? | Every one, made by the page when the session appears: the player asked for that on 2026-12-28 |
 | What happens to what is said while facing a task's puppet? | Decided by the player on 2026-12-29: the task itself answers, and only then may it speak; what it does not take goes to the agents that lead ([§3c](#3c-one-puppet-for-each-task)) |
 | Are the hosted agent's conversations separate puppets? | The open ones are, since each is an agent process with its own session. One that is only listed is not |
-| How is the agent chosen that the talk button addresses? | By the puppet the player faces at the press: 25° and 4 m, the one most in the middle (§3a). The pointer on a body still chooses first |
+| How is the agent chosen that the talk button addresses? | By the puppet the player faces at the press: 25° and 7 m, the one most in the middle (§3a). The pointer on a body still chooses first |
 | And with no puppet faced? | The agent talked to last, named on the strip with `No puppet faced:` |
 | And facing the friend's agent? | It hears, by way of the friend's page |
 | What became of the wrist list? | Kept behind the same button as the way back (`To: who you face` / `List: …`), until facing was tried in a headset. Then it can go (§3a says how) |

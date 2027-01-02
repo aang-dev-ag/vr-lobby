@@ -72,7 +72,7 @@ export interface Fireworks {
  * is seen best; every page does it for itself when the show starts, so nothing more is sent. `caption`: a line
  * in front of the player, for the countdown.
  */
-export function createFireworks(scene: THREE.Scene, audio: () => AudioContext | null, tell: (on: boolean, elapsedMs: number) => void, changed: () => void, nightSky: () => void, caption: (text: string) => void): Fireworks {
+export function createFireworks(scene: THREE.Scene, audio: () => AudioContext | null, tell: (on: boolean, elapsedMs: number) => void, changed: () => void, nightSky: () => void, caption: (text: string) => void, audioOut?: (ctx: AudioContext) => AudioNode): Fireworks {
   let startedAt: number | null = null;
   let show: FireworksShow | null = null;
   let loading: Promise<void> | null = null;
@@ -111,7 +111,7 @@ export function createFireworks(scene: THREE.Scene, audio: () => AudioContext | 
       if (show) begin();
       else
         loading ??= import('./show.ts').then((m) => {
-          show = new m.FireworksShow(scene, audio);
+          show = new m.FireworksShow(scene, audio, audioOut);
           begin();
         });
     },
