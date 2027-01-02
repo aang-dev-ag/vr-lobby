@@ -41,7 +41,7 @@ export const PANEL =
 
 /** How personas talk to each other, for those the page hosts: a guest gets no turn by it. */
 export const TALKING =
-  'Talk to the other personas with conversation_start, then conversation_say, never chat_say: you say a line aloud, and the call gives you their answer. Talk as people do, a sentence or two, and stay in the conversation until it is done; then end: true. Nothing about it goes to the players: no quick reaction before, nothing written after.';
+  'Talk to the other personas with conversation_start, then conversation_say, never chat_say: you say a line aloud, and the call gives you their answer. Talk as people do, a sentence or two, and go on until all is done. end: true: you are done; over once both are. Nothing about it goes to the players: no quick reaction before, nothing written after.';
 
 const SEEING =
   'To see what you built, use picture_take. To show the players a picture of yours, hang it in the room with picture_frame or send it privately with picture_send; neither needs it uploaded. picture_get gives a recent picture again, with its bytes for another tool.';

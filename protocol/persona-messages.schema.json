@@ -1072,6 +1072,10 @@
         "end": {
           "type": "boolean",
           "const": true
+        },
+        "closing": {
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [

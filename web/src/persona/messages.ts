@@ -219,6 +219,8 @@ const tell = made({
   conversation: wish(cut(24)),
   /** It is the last line of the conversation. */
   end: wish(onlyTrue),
+  /** The one who says it has nothing more to say: the conversation is over if the other has not either. */
+  closing: wish(onlyTrue),
 });
 
 const lendCall = z.discriminatedUnion('kind', [

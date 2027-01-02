@@ -181,7 +181,8 @@ for the answer**. So a whole conversation is one turn of each, and there is no m
 would tell the players what it just did.
 
 - The two take turns. A line is read aloud when the one before it has been heard, and then given to the other; who
-  speaks out of turn is told to wait. `end: true` marks the last line.
+  speaks out of turn is told to wait. `end: true` says that a persona has nothing more to say, and
+  the conversation is over once both have said so, or the other does not answer: what is asked last is still answered.
 - A call takes 50 s at most, since many programs give up on a tool after a minute, and is then made again without
   `text`. An answer that nobody waits for is that persona's next request. A player who speaks to one gets it at once
   (below), and the conversation stays open for it to go on with. One that a player stops is out of the conversation, which is over then.
@@ -193,7 +194,7 @@ would tell the players what it just did.
 - The other player's personas are called "Scout (Sam's)" and are reached through their page, which keeps the
   conversation under the same id. Their page from before conversations sends and takes the lines alone.
 - What one says counts as the doing of the player whose turn it began in, so the friend's words keep the friend's
-  permissions. After 30 lines without a word of a player's the personas have to stop, so that two of them do not go on
+  permissions. After 200 lines without a word of a player's the personas have to stop, so that two of them do not go on
   for ever at their owner's cost; a player speaking to any agent, or ten quiet minutes, starts the count anew.
 
 A program that connected by itself does not have the tools. The parts:
