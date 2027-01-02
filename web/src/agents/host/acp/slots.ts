@@ -326,6 +326,7 @@ class Host implements MinimalAcpHost {
       case 'reply':
         slot.activeAt = Date.now();
         if (front) callbacks.onAgentReply?.({ turn: event.turn, text: event.text, done: false, ...(event.thought ? { thought: true } : {}) });
+        if (!event.thought) this.opts.onReplyPiece?.(slot.key, event.text, agentRef(slot), event.again);
         break;
       case 'done':
         this.onDone(slot, event);

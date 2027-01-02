@@ -3,11 +3,15 @@ import type { PageBoot } from '../agentLink.ts';
 import type { BridgeMessage, PageMessage } from '../linkFrames.ts';
 import type { InstanceState, StateMessage } from '../../persona/instances.ts';
 import type { Persona } from '../../persona/messages.ts';
-import { FakeBridge, memoryStorage } from './acp/fake.testhelper.ts';
+import { FakeBridge, MANIFEST, memoryStorage } from './acp/fake.testhelper.ts';
 import type { MinimalStorage, MinimalTransport } from '../../minimalBridge/contracts.ts';
 import { createFederationManager } from '../../minimalBridge/federation.ts';
 import { createHosts, type Hosts } from './hosts.ts';
 import { defaultPrefs } from '../../minimalBridge/storage.ts';
+import { fromBase64, toBase64 } from '../../shared/bytes.ts';
+import { wrapWav } from '../../speech/sounds.ts';
+
+const WAV = toBase64(wrapWav(22_050, 2, 1, new Uint8Array([1, 2, 3, 4])));
 
 const created: Hosts[] = [];
 
@@ -260,5 +264,87 @@ describe('persona page_refresh hooks across boots', () => {
     expect(b5.hosts.acp.sessions?.open.find((o) => o.key === convo)?.paused).toBe(true);
     expect(b5.hosts.wakeHub.stats().lastDropped).toMatchObject({ convo, source: 'hook', name: 'always', reason: 'unavailable' });
     await b5.leave();
+  });
+});
+
+describe('hosts streaming ACP speech', () => {
+  it('speaks sentence 1 while the turn is still streaming, skips thoughts, and drops cancelled tails', async () => {
+    const bridge = new FakeBridge();
+    bridge.manifest = { ...MANIFEST, endpoints: [{ id: 'tts', protocol: 'http', provides: ['tts'] }] };
+    const ttsInputs: string[] = [];
+    const origRequest = bridge.request.bind(bridge);
+    bridge.request = ((frame) => {
+      const asked = frame as unknown as { type: string; method?: string; body_b64?: string };
+      if (asked.type === 'http.request' && asked.method === 'POST' && asked.body_b64) {
+        const body = JSON.parse(new TextDecoder().decode(fromBase64(asked.body_b64))) as { input: string };
+        ttsInputs.push(body.input);
+        return Promise.resolve({ ok: true, status: 200, body_b64: WAV } as never);
+      }
+      if (asked.type === 'http.request') {
+        return Promise.resolve({ ok: true, status: 200, body_b64: toBase64(new TextEncoder().encode('{"voices":["guppi"]}')) } as never);
+      }
+      return origRequest(frame);
+    }) as typeof bridge.request;
+
+    const played: unknown[] = [];
+    const federation = createFederationManager(bridge, { createTransport: () => bridge as MinimalTransport });
+    const storage = memoryStorage();
+    const prefs = { ...defaultPrefs(), tts: { protocol: 'openai-http' as const, source: 'tts', voice: 'guppi' } };
+    const hosts = await createHosts({
+      page: {
+        store: {} as never,
+        getPlayers: () => ({}),
+        listEngines: () => ['simple'],
+        onSay: vi.fn(),
+        onStatus: vi.fn(),
+        asyncOps: {
+          speak: (args) => {
+            played.push(args);
+            return Promise.resolve({ seconds: 0, from: 'body' as const, waiting: 0 });
+          },
+        },
+      },
+      ops: { inOp: false, run: vi.fn(async () => ({})) },
+      primary: bridge,
+      federation,
+      transportOf: (id) => federation.transport(id),
+      storage,
+      prefs: () => prefs,
+      onAgents: vi.fn(),
+      onChat: vi.fn(),
+      onHostedChange: vi.fn(),
+      plainConversation: true,
+    });
+    created.push(hosts);
+    await hosts.acp.attach();
+    await vi.waitFor(() => expect(hosts.acp.hostedAgent?.status).toBe('idle'));
+
+    // Start a turn, emit a thought and sentence 1 + start of sentence 2 without finishing.
+    expect(hosts.acp.prompt('report status')).toBe(true);
+    await vi.waitFor(() => expect(bridge.agent.prompt).not.toBeNull());
+    bridge.agent.update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Thinking first. ' } });
+    bridge.agent.chunk('First sentence. ');
+    bridge.agent.chunk('Second');
+    await vi.waitFor(() => expect(ttsInputs).toEqual(['First sentence.']));
+    await vi.waitFor(() => expect(played).toHaveLength(1));
+
+    // Finish the turn: sentence 2 is flushed and spoken, thought never was.
+    bridge.agent.chunk(' sentence.');
+    bridge.agent.finish();
+    await vi.waitFor(() => expect(ttsInputs).toEqual(['First sentence.', 'Second sentence.']));
+    await vi.waitFor(() => expect(played).toHaveLength(2));
+
+    // Cancelled turn drops its unflushed tail and never speaks it.
+    expect(hosts.acp.prompt('another one')).toBe(true);
+    await vi.waitFor(() => expect(bridge.agent.prompt).not.toBeNull());
+    bridge.agent.chunk('Pending fragment');
+    bridge.agent.finish('cancelled');
+    await vi.waitFor(() => expect(hosts.acp.hostedAgent?.status).toBe('idle'));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(ttsInputs).toEqual(['First sentence.', 'Second sentence.']);
+
+    await hosts.dispose();
+    created.pop();
+    federation.dispose();
   });
 });

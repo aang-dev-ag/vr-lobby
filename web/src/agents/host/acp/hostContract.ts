@@ -24,6 +24,8 @@ export interface AcpHostOptions {
   onPast?: (convo: string, lines: PastLine[]) => void;
   /** The whole answer of a turn, however it ended: `onSay` has only the start of one worth saying. */
   onAnswer?: (convo: string, answer: { text: string; stop: string; agent: AgentRef }) => void;
+  /** What an agent writes to the players, as it comes: no thoughts. `again`: all it wrote in the turn before a reload. */
+  onReplyPiece?: (convo: string, piece: string, agent: AgentRef, again?: true) => void;
   /** A turn of a conversation began or ended. */
   onTurn?: (convo: string, phase: 'begin' | 'end', player?: PlayerSide) => void;
   /** What an agent that was stopped by a player's words still has open, besides what it was asked. */

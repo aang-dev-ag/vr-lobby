@@ -234,6 +234,8 @@ export interface MinimalPersonaHost extends PersonaHost {
   of(convo: string): RunningRecipe | null;
   /** The offer of this player's that its persona's voice is from; null when it has none of this player's. */
   voiceOffer(convo: string): string | null;
+  /** Whether this conversation's persona has a voice of its own (local or borrowed) for this choice. */
+  hasVoice(convo: string, voice?: string): boolean;
   /**
    * What it says in its own voice; null when it has none, and the usual one is meant. `voice` takes the
    * place of the persona's name in it, which only this player's own offer allows.
@@ -1057,6 +1059,11 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     voiceOffer(convo) {
       const pick = of(convo)?.persona.voice;
       return pick && ours(pick.owner) ? pick.offer : null;
+    },
+
+    hasVoice(convo, voice) {
+      const pick = of(convo)?.persona.voice;
+      return Boolean(pick && (ours(pick.owner) || voice === undefined));
     },
 
     speak(convo, text, voice) {
