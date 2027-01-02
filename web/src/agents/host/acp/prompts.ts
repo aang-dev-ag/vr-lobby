@@ -14,20 +14,40 @@ const OPENING = 'You are hosted in a VR lobby: a small room two people share.';
 
 export const FIRST_PROMPT_END = "The player's first request:";
 
-const FIRST_PROMPT = `${OWNER} This directory is your workspace.
-You change the room itself with the tools of the MCP server ${ROOM_SERVER} (world_*, window_*, rules_*, puppet_*, picture_*, chat_say; help_read has their manuals). ${PANEL}
+/** How what the lobby adds behind a request begins. */
+const LOBBY_NOTE = '(From the lobby: ';
+
+/**
+ * The room's tools an introduction names, each with the group a persona has it in (`GROUPS` of
+ * persona/host/personas.ts). A persona is told of those it was given and of no others.
+ */
+const FAMILIES: ReadonlyArray<readonly [group: string, tools: string]> = [
+  ['world', 'world_*'],
+  ['windows', 'window_*'],
+  ['rules', 'rules_*'],
+  ['puppets', 'puppet_*'],
+  ['screenshot', 'picture_*'],
+];
+
+/** `groups`: the tool groups of a persona; without them, every one. */
+function firstPromptBody(groups?: readonly string[]): string {
+  const has = (group: string): boolean => groups === undefined || groups.includes(group);
+  const tools = [...FAMILIES.filter(([group]) => has(group)).map(([, family]) => family), 'chat_say'].join(', ');
+  return `${OWNER} This directory is your workspace.
+You change the room itself with the tools of the MCP server ${ROOM_SERVER} (${tools}; help_read has their manuals).${has('panel') ? ` ${PANEL}` : ''}
 ${REUSE}
 ${HOSTED_TURN}
 ${TALKING}`;
+}
 
 /** The introduction of the hosted agent. */
-export function firstPrompt(): string {
-  return `${OPENING} ${FIRST_PROMPT}\n${FIRST_PROMPT_END}`;
+export function firstPrompt(groups?: readonly string[]): string {
+  return `${OPENING} ${firstPromptBody(groups)}\n${FIRST_PROMPT_END}`;
 }
 
 /** The introduction of an agent that is a persona: what it was made to be comes with it. */
-export function personaPrompt(name: string, instructions: string): string {
-  const usual = firstPrompt().slice(0, -FIRST_PROMPT_END.length);
+export function personaPrompt(name: string, instructions: string, groups?: readonly string[]): string {
+  const usual = firstPrompt(groups).slice(0, -FIRST_PROMPT_END.length);
   // What would end the introduction early is taken out of it.
   const clean = (text: string): string => text.split(FIRST_PROMPT_END).join('');
   return `${usual}The players made you a persona of their own, named "${clean(name)}". Your instructions:\n${clean(instructions)}\n${FIRST_PROMPT_END}`;
@@ -44,8 +64,11 @@ export function alsoTold(introduction: string, more: string): string {
  * The introduction of an instance, with what else it is told before its first request. None where an agent's
  * plain persona has nothing besides: its session then says the usual one itself.
  */
-export function introductionOf(persona: { name: string; instructions: string } | undefined, told: string): string | undefined {
-  const own = persona ? personaPrompt(persona.name, persona.instructions) : undefined;
+export function introductionOf(
+  persona: { name: string; instructions: string; recipe?: { room_tools: readonly string[] } | undefined } | undefined,
+  told: string,
+): string | undefined {
+  const own = persona ? personaPrompt(persona.name, persona.instructions, persona.recipe?.room_tools) : undefined;
   const said = told === '' ? own : alsoTold(own ?? firstPrompt(), told);
   return said === undefined ? undefined : withCurrentTools(said);
 }
@@ -145,11 +168,17 @@ export function lobbyContext(about: PromptAbout & { resumed?: boolean; stopped?:
   }
   if (about.wake !== undefined) notes.push(wakeContextNote(about.wake));
   if (about.player !== undefined) notes.push(signature(about.player, about.rules !== undefined || about.wake !== undefined || about.woke === true));
-  return notes.length ? `(From the lobby: ${notes.join(' ')})` : '';
+  return notes.length ? `${LOBBY_NOTE}${notes.join(' ')})` : '';
 }
 
+/**
+ * A request with what the lobby says of it behind it. The words of the request may be a script's, another
+ * persona's or quoted from elsewhere, so what in them reads like a note of the lobby's is marked as theirs:
+ * the lobby's own note is the only one that says whom a turn is from.
+ */
 export function withContext(text: string, context: string): string {
-  return context ? `${text}\n\n${context}` : text;
+  const words = text.split(LOBBY_NOTE).join('(Not from the lobby: ');
+  return context ? `${words}\n\n${context}` : words;
 }
 
 /** For what the player said to the puppet of another agent, which is handed to the hosted one as one that leads (`agent_set_lead`). */
@@ -164,7 +193,7 @@ export function ownWords(text: string): string {
   const end = text.startsWith(OPENING) ? text.indexOf(FIRST_PROMPT_END) : -1;
   if (end >= 0) said = text.slice(end + FIRST_PROMPT_END.length).replace(/^\n+/, '');
   const trimmed = said.trimEnd();
-  const at = trimmed.lastIndexOf('\n\n(From the lobby: ');
+  const at = trimmed.lastIndexOf(`\n\n${LOBBY_NOTE}`);
   return at >= 0 && trimmed.endsWith(')') && !trimmed.slice(at + 2).includes('\n') ? said.slice(0, at) : said;
 }
 

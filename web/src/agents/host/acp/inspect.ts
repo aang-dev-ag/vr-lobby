@@ -52,7 +52,7 @@ function toolsOf(p: Persona): ToolSection[] {
 }
 
 function toldOf(p: Persona, program: string, about: string): Part[] {
-  const introduction = firstPrompt().replace(FIRST_PROMPT_END, '').trim();
+  const introduction = firstPrompt(p.room_tools).replace(FIRST_PROMPT_END, '').trim();
   return [
     { from: 'Room manual, from the room’s tool server', text: HOSTED_INSTRUCTIONS },
     { from: 'Introduction, before its first request', text: `${introduction}\n\nThe players made you a persona of their own, named "${p.name}". The other player may talk to you too; what they say says so.` },
