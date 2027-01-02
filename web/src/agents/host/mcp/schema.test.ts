@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CAPTURE_DEFAULT_WIDTH, CAPTURE_MAX_WIDTH, CAPTURE_MIN_WIDTH, CAPTURE_VIEWS } from '../../../scene/captureTypes.ts';
-import { MAX_REQUEST_CHARS as PAGE_REQUEST_CHARS, MAX_SAY_CHARS as PAGE_SAY_CHARS } from '../../../world/agentLink.ts';
+import { MAX_REQUEST_CHARS as PAGE_REQUEST_CHARS, MAX_SAY_CHARS as PAGE_SAY_CHARS } from '../../agentLink.ts';
 import { WORLD_ASSET_TYPES } from '../../../world/types.ts';
 import { MAX_REQUEST_CHARS, MAX_SAY_CHARS } from './limits.ts';
 import { ROOM_TOOLS } from './tools.ts';

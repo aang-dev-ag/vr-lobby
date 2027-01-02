@@ -4,7 +4,7 @@
  * what it does into events. The conversations are kept by slots.ts.
  */
 import { cleanText, type AgentStatus, type HostedAgent } from '../../../agentUi/types.ts';
-import type { TracePiece } from '../../../world/agentTrace.ts';
+import type { TracePiece } from '../../agentTrace.ts';
 import type { McpIngressManifest } from '../../../minimalBridge/wire.ts';
 import {
   ACP_PROTOCOL_VERSION,

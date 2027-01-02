@@ -3,7 +3,7 @@
  * a bridge, and the voices (ttsClient.ts).
  */
 import { ListenStream, type ListenSocket } from '../audio/listenStream.ts';
-import type { ListenEvent } from '../world/linkFrames.ts';
+import type { ListenEvent } from '../agents/linkFrames.ts';
 import type { Manifest } from '../minimalBridge/wire.ts';
 import type { MinimalBridgePrefs, MinimalTransport, SpeechCallbacks, SpeechHost, SpeechToTextPrefs } from '../minimalBridge/contracts.ts';
 import { createSpeechDsp, type SpeechDsp } from './dsp.ts';

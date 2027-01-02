@@ -1,7 +1,7 @@
 /**
  * Dictation: what was said, typed into a text field instead of being sent to an agent. A target is a
  * field of the page or the focused field of a computer whose screen the player shares; the words come
- * from the same push-to-talk as the agent's (world/agentTalk.ts).
+ * from the same push-to-talk as the agent's (agents/talk/agentTalk.ts).
  * Free of the DOM: a field is anything shaped like `<input>`.
  */
 import type { Edit, KeyStroke } from '../protocol/keys.ts';

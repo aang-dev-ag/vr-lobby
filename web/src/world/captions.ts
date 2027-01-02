@@ -1,8 +1,8 @@
 /** Lines for the player that are not a window: on the page, and in VR, where the page cannot be seen, in front of them. */
 import { element } from '../ui/dom.ts';
 import type { LobbyScene } from '../scene/lobbyScene.ts';
-import type { ActorView } from './actorView.ts';
-import type { AgentRef, AgentSessions } from './agentChat.ts';
+import type { ActorView } from './puppets/actorView.ts';
+import type { AgentRef, AgentSessions } from '../agents/agentChat.ts';
 import { CAPTION_MS, CaptionPanel } from './captionPanel.ts';
 
 export type Captions = ReturnType<typeof createCaptions>;

@@ -3,7 +3,7 @@
  * (persona/host/personas.ts) says and takes, on top of the `persona.*` frames.
  */
 import type { PermissionChoice } from '../agentUi/permissionModes.ts';
-import type { BridgeMessage, PageMessage } from '../world/linkFrames.ts';
+import type { BridgeMessage, PageMessage } from '../agents/linkFrames.ts';
 import type { AgentPick, Persona } from './messages.ts';
 
 /** What a refreshed instance takes along from the one it replaces. */

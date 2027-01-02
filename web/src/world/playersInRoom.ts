@@ -2,7 +2,7 @@
 import type { HandPose } from '../xr/hands.ts';
 import type { Session } from '../app/feature.ts';
 import type { SpatialTemplate } from '../avatar/spatialTemplate.ts';
-import { agentPose, type AgentPose } from './puppetOps.ts';
+import { agentPose, type AgentPose } from './puppets/puppetOps.ts';
 
 interface Hands {
   left: HandPose | null;

@@ -4,10 +4,10 @@
  * puppets need none either; the caller finds that out. The question is its own: the agent's permission mode, which
  * is about the agent program's questions, has no part in it.
  */
-import type { Prompt } from '../../world/linkFrames.ts';
+import type { Prompt } from '../linkFrames.ts';
 import type { MoveQuestion } from '../../persona/instances.ts';
-import type { OpCaller } from '../../world/agentBodies.ts';
-import { HOSTED_AGENT_ID, type AgentRef } from '../../world/agentChat.ts';
+import type { OpCaller } from '../body/agentBodies.ts';
+import { HOSTED_AGENT_ID, type AgentRef } from '../agentChat.ts';
 
 /** Who wants to move it. "Always" covers every instance of this persona, in this version. */
 export interface Mover {

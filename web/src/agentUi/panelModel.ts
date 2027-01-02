@@ -3,7 +3,7 @@ import type { Measure } from '../ui/text.ts';
 import { AskGuard } from './askGuard.ts';
 import { askKey, permissionAsk, type PermissionWish } from './hostedView.ts';
 import { PICKER_ROWS, panelContent, type HostTarget, type PanelActs, type PickerKind, type Sessions, type SessionsMode } from './panelContent.ts';
-import type { UiFrame } from '../world/agentLink.ts';
+import type { UiFrame } from '../agents/agentLink.ts';
 import type { PanelDoc, PanelState, Scalar } from './panelSchema.ts';
 import { cleanText, type Change, type HostedAgent, type ProvidersState } from './types.ts';
 

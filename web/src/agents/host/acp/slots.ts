@@ -5,8 +5,8 @@
  */
 import type { AgentConfigSelector, HostedAgent, ProvidersState } from '../../../agentUi/types.ts';
 import type { Bring, PutAway, StartWish } from '../../../persona/instances.ts';
-import type { AgentRef, SessionState } from '../../../world/agentChat.ts';
-import { MAX_SESSIONS, type AgentSessions, type SessionInfo } from '../../../world/agentChat.ts';
+import type { AgentRef, SessionState } from '../../agentChat.ts';
+import { MAX_SESSIONS, type AgentSessions, type SessionInfo } from '../../agentChat.ts';
 import { CLASSIFIER_MODE, confirmWords, type PermissionChoice } from '../../../agentUi/permissionModes.ts';
 import type { PermissionWish } from '../../../agentUi/hostedView.ts';
 import type { Mover } from '../moveGate.ts';
@@ -42,7 +42,7 @@ import {
 export const MAX_INSTANCES = 8;
 /** So many requests wait for a busy agent; one more is not delivered. */
 export const MAX_WAITING = 20;
-/** As `MAX_REQUEST_CHARS` and `MAX_SAY_CHARS` of world/agentLink.ts. */
+/** As `MAX_REQUEST_CHARS` and `MAX_SAY_CHARS` of agents/agentLink.ts. */
 const MAX_REQUEST_CHARS = 100_000;
 const MAX_SAY_CHARS = 500;
 /** Two failed restarts within this long, and a request no longer starts the agent by itself. */

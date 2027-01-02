@@ -81,10 +81,22 @@ connection through `Session`, and finds its own buttons. A new feature starts as
 | `audio/playerVoice.ts`, `screen/pcHelper.ts`, `screen/screenLimits.ts` | Voice chat, the Windows helper's connection, how much video this computer takes |
 | `games/games.ts` | The game shelf and the table |
 | `world/builtWorld.ts`, `world/rules/ruleSets.ts` | What is built in the room, and the rule sets, saved games and rooms that run in it |
-| `world/ownAgents.ts`, `world/agentsDrawer.ts`, `world/roomPuppets.ts` | The link to the player's agents, the page's drawer for them, and their puppets |
-| `world/captions.ts`, `world/agentPictures.ts`, `world/playersInRoom.ts`, `world/sharedChats.ts` | Lines for the player, pictures for agents, where the players are, conversations the friend may read |
+| `agents/ownAgents.ts`, `agents/agentsDrawer.ts`, `world/puppets/roomPuppets.ts` | The link to the player's agents, the page's drawer for them, and their puppets |
+| `world/captions.ts`, `agents/agentPictures.ts`, `world/playersInRoom.ts`, `agents/chat/sharedChats.ts` | Lines for the player, pictures for agents, where the players are, conversations the friend may read |
 | `xr/vrButton.ts`, `scene/backdropChoice.ts`, `live/updater.ts` | Into VR, the background, swapping in a newer build |
 | `diag/telemetryHud.ts`, `diag/pageState.ts` | The numbers on the page, and `__vrLobbyDiag()` for tests |
+
+Where the code of each subject is (the layers of [AGENT-LAYERS.md](AGENT-LAYERS.md)). A `host/` folder runs on the
+computer of the one it belongs to, and is loaded only once a bridge is connected:
+
+| Folder (`web/src/`) | Subject |
+| --- | --- |
+| `minimalBridge/` | The link to the PC, its storage, and what is read through it. Knows nothing of who uses it |
+| `speech/` | Sound into text and text into sound |
+| `agents/` | The player's agents on the page: the link's shape (`agentLink.ts`, `linkFrames.ts`), `chat/` (conversation windows), `talk/` (push-to-talk), `body/`, `voices/`; `host/` runs them (`acp/`, `mcp/`, `t3/`) |
+| `persona/` | What the two players share of personas, and their windows (`view/`); `host/` runs them |
+| `agentUi/` | The panel an agent writes, drawn; `host/` keeps and runs it |
+| `world/puppets/` | Puppets: heads in the room, whoever moves them |
 
 Two features that need each other are given functions that ask (`() => world`), since one of them is made first. A
 feature may be asked for while the page is still being made only if it is already there: `agents.open()` stands where

@@ -3,7 +3,7 @@
  * open and clear one.
  */
 import { guestActing } from '../ui/guest.ts';
-import type { PageMessage } from '../world/linkFrames.ts';
+import type { PageMessage } from '../agents/linkFrames.ts';
 import { block, line, MAX_INSTRUCTIONS, MAX_NAME, MAX_SAY, type Persona } from './messages.ts';
 import { agentSetup } from './agentSetup.ts';
 import { MAX_OWN_CHARACTER, readInstructions, writeInstructions, type Instructions } from './character.ts';

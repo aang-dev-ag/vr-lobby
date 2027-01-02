@@ -3,7 +3,7 @@
  * (services/catalog.ts). Setup lists the services and shows these on the page of their service; agents find
  * them by key. Every label names its service, so that it says what it is among what a search found.
  */
-import type { AgentLink } from '../../world/agentLink.ts';
+import type { AgentLink } from '../../agents/agentLink.ts';
 import type { Service } from '../../services/catalog.ts';
 import { services as store } from '../../services/store.ts';
 import type { Setting } from '../registry.ts';

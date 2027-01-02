@@ -4,7 +4,7 @@
  */
 import type { Change } from '../types.ts';
 import { CAPTURE_DEFAULT_WIDTH } from '../../scene/captureTypes.ts';
-import type { UiFrame } from '../../world/agentLink.ts';
+import type { UiFrame } from '../../agents/agentLink.ts';
 import type { AgentUiCallbacks, AgentUiHost, McpSession, MinimalStorage } from '../../minimalBridge/contracts.ts';
 import { Panel, PanelError, systemClock, type Clock, type PanelEffects, type PanelEnv } from './panel.ts';
 import { callUiTool, toolError, UI_TOOLS } from './tools.ts';

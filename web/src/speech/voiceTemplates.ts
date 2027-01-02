@@ -6,7 +6,7 @@
  */
 import { isValidVoiceName } from '../audio/wavEncode.ts';
 import type { ListenStream } from '../audio/listenStream.ts';
-import type { VoiceTemplateAccess, VoiceTemplateSaved, VoiceTemplateTarget } from '../world/voices/templateLink.ts';
+import type { VoiceTemplateAccess, VoiceTemplateSaved, VoiceTemplateTarget } from '../agents/voices/templateLink.ts';
 import { ttsSources } from './sources.ts';
 import type { MinimalBridgePrefs, MinimalTransport } from '../minimalBridge/contracts.ts';
 import { fromBase64, toBase64 } from '../minimalBridge/bytes.ts';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Offers } from '../persona/messages.ts';
-import type { BridgeConfig } from '../world/bridgeSettings.ts';
+import type { BridgeConfig } from '../agents/bridgeSettings.ts';
 import { serviceCatalog } from './catalog.ts';
 import { personaDefaults, sharedStt } from './peer.ts';
 import { createServiceStore, offerId, SERVICES_KEY, sharedOffers } from './store.ts';

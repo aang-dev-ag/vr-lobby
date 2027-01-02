@@ -12,7 +12,7 @@ the plan's audit of the legacy bridge and its research, not measured on this cod
   storage (W1), the MCP server and room tools (W2), the ACP client (W3), the agent's panel (W4), speech, voice
   commands and link reader (W5), personas and video (W6), and the adapter that makes them one `AgentLink` (I2:
   `adapter.ts`, `hosts.ts`, `pageOps.ts`, `bridgeConfigView.ts`, `personaStage.ts`, `lobbyCommands.ts`).
-  `web/src/world/bridgeLink.ts` loads them at the first `connect`, with a dynamic `import()`: there is no other
+  `web/src/agents/bridgeLink.ts` loads them at the first `connect`, with a dynamic `import()`: there is no other
   client and no routing by URL.
 - Run end to end with `web/scripts/check-minimal-bridge-e2e.mjs` (2026-12-30, Windows 11, headless Chromium: passed;
   set `CHROME`, and `MINIMAL_BRIDGE_BIN` or `CARGO_TARGET_DIR`). Seen there before the Assistant came by itself: what was typed or said into an empty
@@ -74,7 +74,7 @@ the plan's audit of the legacy bridge and its research, not measured on this cod
   their Assistant unrestored after a reload ("Needs your OK"), so reword it only for a reason.
 - The entry chunk had about 300 bytes left (2026-12-30). A window of the Personas panel that is rarely opened is
   fetched when opened: `loadAssistantPage` in `persona/view.ts`, which the controller calls and then draws again.
-- The friend's behaviors (2026-12-31): `behaviors.ts` asks for them through `world/friendBehaviors.ts`, a door in the
+- The friend's behaviors (2026-12-31): `behaviors.ts` asks for them through `agents/friendBehaviors.ts`, a door in the
   main bundle that loads `mcp/behaviorExchange.ts` with the first question; that opens the storage itself, so a page
   with no bridge connected answers too. Unit tests only, not two real browsers.
 - The games folder (2026-12-31, `games/folderReader.ts`): the first user of `fs.list`, which needs a version 3 connection. A failure that
@@ -165,10 +165,10 @@ the plan's audit of the legacy bridge and its research, not measured on this cod
   body's place are filed under it, and a reopened conversation keeps it. Records with `persona` are persona instances:
   `Records.of` leaves them out, so they are not listed or opened as the agent's own.
 - `persona.*` frames between the page and its own persona host carry instance fields the legacy protocol lacks
-  (`web/src/persona/instances.ts`); the types in `world/linkFrames.ts` are kept by hand since 2026-12-30.
+  (`web/src/persona/instances.ts`); the types in `agents/linkFrames.ts` are kept by hand since 2026-12-30.
   `put_away` in `persona.state` is how the window knows of instances.
 - Moving another agent's body needs the owner's yes (`moveGate.ts`, `AGENT-LAYERS.md` §5). A new tool that moves a
-  puppet sets `moves: true` in its `run`; a new script op that does goes into `MOVING` (`world/agentBodies.ts`). A rule
+  puppet sets `moves: true` in its `run`; a new script op that does goes into `MOVING` (`agents/body/agentBodies.ts`). A rule
   set's owner is `RuleSet.by`, taken from the `by`/`convo` of `rules_load`: whoever loads one for an agent passes both.
 - `sessions.can` false makes the page (`frontOf`, `talkables`) treat the hosted agent as one without conversations and
   give the agent program itself a body. Keep it true under `personasOnly` (2026-12-30, seen with `debug_get`: a

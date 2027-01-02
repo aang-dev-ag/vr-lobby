@@ -3,8 +3,8 @@
  * directly.
  */
 import { CAPTURE_DEFAULT_WIDTH, CAPTURE_MAX_WIDTH, CAPTURE_MIN_WIDTH, CAPTURE_VIEWS, type CaptureView } from '../../scene/captureTypes.ts';
-import { readAgentRef } from '../../world/agentChat.ts';
-import { MAX_SAY_CHARS, SCREENSHOT_INTERVAL_MS, type AgentLinkOptions, type Screenshot, type UiScreenshot } from '../../world/agentLink.ts';
+import { readAgentRef } from '../agentChat.ts';
+import { MAX_SAY_CHARS, SCREENSHOT_INTERVAL_MS, type AgentLinkOptions, type Screenshot, type UiScreenshot } from '../agentLink.ts';
 import { gizmoNote } from '../../world/sets.ts';
 import type { RulesLoadArgs } from '../../world/rules/types.ts';
 import { WorldError, type EntityPatch, type EntitySpec, type PhysicsConfig } from '../../world/types.ts';

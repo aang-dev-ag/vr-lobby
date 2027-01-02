@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ASSISTANT_ID } from '../../instances.ts';
 import { asGuest, asOwnWords } from '../../../ui/guest.ts';
-import type { AgentLink, AgentLinkState } from '../../../world/agentLink.ts';
+import type { AgentLink, AgentLinkState } from '../../../agents/agentLink.ts';
 import { DEFAULT_PHYSICS, type WorldStore } from '../../../world/types.ts';
 import { FakeBridge, MANIFEST, memoryStorage } from '../../../agents/host/acp/fake.testhelper.ts';
 import { createMinimalAgentLink } from '../../../agents/host/adapter.ts';
@@ -96,7 +96,7 @@ async function room(manifest: Manifest = MANIFEST) {
   const asked = () => frames('persona.prompt').filter((f) => f.prompt);
   link.sendPersona({ type: 'persona.people', self: 'me', peer: { key: 'them', name: 'Them' } });
   if (manifest.executables.some((e) => e.kind === 'stdio-lines')) await vi.waitFor(() => expect(state()?.assistant).toBeDefined());
-  /** As the page's request box and its talk control send (world/requestPicture.ts `send`). */
+  /** As the page's request box and its talk control send (agents/requestPicture.ts `send`). */
   const own = (text: string, context: Parameters<AgentLink['sendRequest']>[1] = {}) => asOwnWords(() => link.sendRequest(text, context));
   const said = () => onSay.mock.calls.map(([text]) => text as string);
   const nobodyCame = async () => {

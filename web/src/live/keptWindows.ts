@@ -3,11 +3,11 @@
  * page and a live update give them back as they were left: open, in their place, as large as they were pulled.
  *
  * Two kinds are kept here, each under a name that stays the same across a reload: the conversations' windows
- * (world/chatWindow.ts, by the agent's `home` and the seat, as the bodies' places are in world/bodyPlaces.ts) and
+ * (agents/chat/chatWindow.ts, by the agent's `home` and the seat, as the bodies' places are in agents/body/bodyPlaces.ts) and
  * the windows agents and games put up with `window_show` (world/roomUiImpl.ts, by their id). The agent's panel
  * has its place with the rest of what the tab shows (reloadKept.ts).
  *
- * Fetched with what draws the windows (world/chatWindowImpl.ts, world/roomUiImpl.ts): the page has only the door
+ * Fetched with what draws the windows (agents/chat/chatWindowImpl.ts, world/roomUiImpl.ts): the page has only the door
  * to what the browser keeps from the start (keptStore.ts), as its first download has no room for more.
  */
 import type { Vec3Tuple } from '../protocol/packets.ts';

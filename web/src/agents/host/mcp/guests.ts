@@ -4,7 +4,7 @@
  * Here is what that asks of T3 Code; the hub (sessions.ts) keeps who the guests are.
  */
 import type { GuestThread, StoredGuest } from '../../../minimalBridge/contracts.ts';
-import { MAX_AGENT_NAME_CHARS } from '../../../world/agentChat.ts';
+import { MAX_AGENT_NAME_CHARS } from '../../agentChat.ts';
 import { readThreadState } from '../t3/threadState.ts';
 import type { CallT3 } from '../t3/watcher.ts';
 import { ONLY_NEW } from './instructions.ts';

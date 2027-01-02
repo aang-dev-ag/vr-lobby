@@ -4,7 +4,7 @@
  */
 import type * as THREE from 'three';
 import type { UiWindows } from '../ui/windows.ts';
-import type { Prompt } from '../world/linkFrames.ts';
+import type { Prompt } from '../agents/linkFrames.ts';
 import type { AnswerFrame, ApprovalPromptExt } from './instances.ts';
 import type { PersonaOptions } from './options.ts';
 import { approvalWindow } from './view.ts';

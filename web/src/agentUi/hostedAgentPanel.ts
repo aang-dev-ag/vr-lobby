@@ -5,7 +5,7 @@
  * the link, the page and the room (protocol/agent-ui.md).
  */
 import { Vector3 } from 'three';
-import type { AgentLink, AgentLinkOptions } from '../world/agentLink.ts';
+import type { AgentLink, AgentLinkOptions } from '../agents/agentLink.ts';
 import { AgentPanel, type PanelPlace } from './agentPanel.ts';
 import type { HostedSection, HostedSectionCallbacks } from './hostedSection.ts';
 import { LiveReply, PanelNews, askKey, canRestart, type PermissionWish } from './hostedView.ts';

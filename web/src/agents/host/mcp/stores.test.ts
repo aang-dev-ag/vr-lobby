@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { MAX_CHAT_MESSAGES } from '../../../world/agentChat.ts';
+import { MAX_CHAT_MESSAGES } from '../../agentChat.ts';
 import { openChatStore } from './chat.ts';
 import { jsonOf, memoryStorage, setup, textOf } from './mcp.testhelper.ts';
 import { openPictureStore, MAX_PICTURES, PICTURE_TTL_MS } from './pictures.ts';

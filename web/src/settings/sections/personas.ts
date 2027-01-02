@@ -1,6 +1,6 @@
 /** Personas: whether they are on, which one hears the player, and how the one in front thinks. */
-import type { TalkPick } from '../../world/talkAim.ts';
-import type { AgentLink } from '../../world/agentLink.ts';
+import type { TalkPick } from '../../agents/talk/talkAim.ts';
+import type { AgentLink } from '../../agents/agentLink.ts';
 import type { Setting } from '../registry.ts';
 
 export interface AgentsAccess {

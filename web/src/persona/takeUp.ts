@@ -2,7 +2,7 @@
  * What the page's own host told of: conversations of no persona, which become instances of "Helper", and
  * instances that were in the room when the page was left, which come back.
  */
-import type { PageMessage } from '../world/linkFrames.ts';
+import type { PageMessage } from '../agents/linkFrames.ts';
 import type { Persona } from './messages.ts';
 import type { AdoptFrame, StartWish } from './instances.ts';
 import type { PersonaStore } from './store.ts';

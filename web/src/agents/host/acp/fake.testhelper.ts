@@ -1,6 +1,6 @@
 /** A minimal bridge in memory whose processes are scripted ACP agents, and a storage, for the tests. */
 import type { MinimalStorage, MinimalStores, MinimalStream, MinimalTransport, RequestBody, RequestType } from '../../../minimalBridge/contracts.ts';
-import type { AgentLinkState } from '../../../world/agentLink.ts';
+import type { AgentLinkState } from '../../agentLink.ts';
 import type { BridgeFrame, Manifest, PageFrame } from '../../../minimalBridge/wire.ts';
 import type { Json } from './client.ts';
 

@@ -2,7 +2,7 @@
  * Reads web links and local files for the reader windows. The bridge only fetches the bytes (public
  * addresses only, files inside its `roots`); what they are and how they are shown is decided here.
  */
-import type { LinkFetchResult } from '../world/agentLink.ts';
+import type { LinkFetchResult } from '../agents/agentLink.ts';
 import type { LinkReaderHost, MinimalTransport } from './contracts.ts';
 import { read, type LineRange, type ReadRequest, type ReadResult } from './linkWorker.ts';
 import { base64Length, fromBase64 } from './bytes.ts';

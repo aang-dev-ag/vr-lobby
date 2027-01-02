@@ -2,7 +2,7 @@
  * Every service there is for this player: their own, from what the lobby bridge client offers to choose,
  * and what the friend shares (docs/SERVICES.md). Which computer or bridge runs one never shows.
  */
-import type { BridgeConfig } from '../world/bridgeSettings.ts';
+import type { BridgeConfig } from '../agents/bridgeSettings.ts';
 import { sourcesOf } from './peer.ts';
 import { offerId, serviceKey, services as page, type ServiceKind, type ServiceStore, type Side } from './store.ts';
 

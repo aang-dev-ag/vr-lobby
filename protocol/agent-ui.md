@@ -145,8 +145,8 @@ inbound `/mcp` calls.
   actions. `web/src/agents/host/acp/` runs the agent over ACP: its turns, permission questions, conversations and
   permission modes.
 - **View:** `web/src/agentUi/` draws the panel and the host chrome.
-- **Between them:** the `AgentLink` interface in `web/src/world/agentLink.ts`. The shapes below are its types
-  (`web/src/agentUi/panelSchema.ts`, `web/src/agentUi/types.ts`, `web/src/world/linkFrames.ts`), not a wire format: they
+- **Between them:** the `AgentLink` interface in `web/src/agents/agentLink.ts`. The shapes below are its types
+  (`web/src/agentUi/panelSchema.ts`, `web/src/agentUi/types.ts`, `web/src/agents/linkFrames.ts`), not a wire format: they
   carry no version, and the view does not check again what the host checked.
 
 Host → view (callbacks of `AgentLinkOptions`):

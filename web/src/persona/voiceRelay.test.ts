@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { TalkStream } from '../world/agentTalk.ts';
+import type { TalkStream } from '../agents/talk/agentTalk.ts';
 import { PaceError } from './paced.ts';
 import { createVoiceHearer, createVoiceSender, decodeVoice, encodeVoice, HOLD_MS, PART_IDLE_MS, PART_SAMPLES, type HeardMessage, type VoiceMessage, type VoicePartMessage } from './voiceRelay.ts';
 

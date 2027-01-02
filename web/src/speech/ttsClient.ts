@@ -3,7 +3,7 @@
  * the bridge (an OpenAI-compatible server, a Wyoming server, or a program) and played by the page.
  * A voice that fails undoes nothing: it is only logged.
  */
-import type { AgentRef } from '../world/agentChat.ts';
+import type { AgentRef } from '../agents/agentChat.ts';
 import type { MinimalBridgePrefs, MinimalTransport, SpeechCallbacks, TextToSpeechPrefs } from '../minimalBridge/contracts.ts';
 import { base64Length, correctWavLengths, fromBase64, sniffSound, toBase64 } from '../minimalBridge/bytes.ts';
 import type { SpeechDsp } from './dsp.ts';

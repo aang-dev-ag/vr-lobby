@@ -68,12 +68,12 @@ Read from the code at `4b0cbca`.
 
 | Element today | Code | Becomes |
 |---|---|---|
-| Conversation windows: title bar, buttons, resize, gizmo | [chatWindow.ts](../web/src/world/chatWindow.ts) | `Window` + `MessageList` |
+| Conversation windows: title bar, buttons, resize, gizmo | [chatWindow.ts](../web/src/agents/chat/chatWindow.ts) | `Window` + `MessageList` |
 | Agent panel: rows, text, buttons, toggles, sliders, progress | [agentUi/](../web/src/agentUi/panelContent.ts) (moved, 2026-12-29) | `Window` + the basic components |
 | Wrist menu and its pages | [xr/menu/](../web/src/xr/menu/pages.ts) | `Menu`, `Tabs`, `List`, `Button` |
-| Talk and dictation strip | [talkIndicator.ts](../web/src/world/talkIndicator.ts) | `Status` |
-| Captions, puppet speech | [captionPanel.ts](../web/src/world/captionPanel.ts), [actorView.ts](../web/src/world/actorView.ts) | `Bubble` |
-| Player and puppet names | [minimalBustRenderer.ts](../web/src/avatar/minimalBustRenderer.ts), [actorView.ts](../web/src/world/actorView.ts) | `Nameplate` |
+| Talk and dictation strip | [talkIndicator.ts](../web/src/agents/talk/talkIndicator.ts) | `Status` |
+| Captions, puppet speech | [captionPanel.ts](../web/src/world/captionPanel.ts), [actorView.ts](../web/src/world/puppets/actorView.ts) | `Bubble` |
+| Player and puppet names | [minimalBustRenderer.ts](../web/src/avatar/minimalBustRenderer.ts), [actorView.ts](../web/src/world/puppets/actorView.ts) | `Nameplate` |
 | Screen placeholder and hint strip | [virtualScreen.ts](../web/src/screen/virtualScreen.ts) | `Screen`, `Banner` |
 | Game shelf TV, cartridge and world labels | [gameDesk.ts](../web/src/games/gameDesk.ts), [worldView.ts](../web/src/world/worldView.ts) | `Card`, `Label` |
 | Messages of `setStatus()` | [main.ts](../web/src/main.ts) | `Notice` |

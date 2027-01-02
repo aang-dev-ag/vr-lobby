@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Movable } from '../ui/movable.ts';
 import type { ScenePanel } from '../ui/scenePanel.ts';
 import type { Shareable } from '../ui/share.ts';
-import type { IdeasSource } from './agentLink.ts';
+import type { IdeasSource } from '../agents/agentLink.ts';
 import type { IdeasViewerImpl, IdeasViewerStage } from './ideasViewerImpl.ts';
 
 /**

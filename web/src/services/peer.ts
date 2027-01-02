@@ -1,6 +1,6 @@
 /** What the two pages say about services, and what a new persona starts with (docs/SERVICES.md). */
 import type { Offers } from '../persona/messages.ts';
-import type { BridgeConfig } from '../world/bridgeSettings.ts';
+import type { BridgeConfig } from '../agents/bridgeSettings.ts';
 import { offerId, serviceKey, services, type Default, type Named, type ServiceStore } from './store.ts';
 
 /** The options of a setting of the bridge client that stand for a service: `<protocol>:<source>`. */

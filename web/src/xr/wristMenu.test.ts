@@ -241,7 +241,7 @@ describe('wrist menu layout', () => {
   });
 
   it('says nothing of agents', () => {
-    // As the app words them (world/talkControl.ts), over the helper's made-up entries.
+    // As the app words them (agents/talk/talkControl.ts), over the helper's made-up entries.
     const full = fullMenuState();
     const states: MenuState[] = [{ ...full, clipboard: { ...full.clipboard, items: full.clipboard.items.map((i) => ({ ...i, where: 'Sent' })) } }, menuState({ pictures: [] })];
     for (const paired of [false, true]) {

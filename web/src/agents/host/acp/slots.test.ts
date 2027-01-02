@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HostedAgent } from '../../../agentUi/types.ts';
-import { HOSTED_AGENT_ID, type AgentSessions } from '../../../world/agentChat.ts';
-import { talkables } from '../../../world/agentBodies.ts';
-import type { AgentReply } from '../../../world/agentLink.ts';
+import { HOSTED_AGENT_ID, type AgentSessions } from '../../agentChat.ts';
+import { talkables } from '../../body/agentBodies.ts';
+import type { AgentReply } from '../../agentLink.ts';
 import { knowPlayers } from '../../../ui/guest.ts';
 import type { MinimalStorage } from '../../../minimalBridge/contracts.ts';
 import { FakeAgent, FakeBridge, memoryStorage } from './fake.testhelper.ts';

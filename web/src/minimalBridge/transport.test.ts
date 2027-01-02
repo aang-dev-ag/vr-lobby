@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentLinkState } from '../world/agentLink.ts';
+import type { AgentLinkState } from '../agents/agentLink.ts';
 import {
   createMinimalTransport,
   createStreamSocket,

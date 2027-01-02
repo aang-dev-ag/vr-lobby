@@ -11,7 +11,7 @@
  *
  * Free of the DOM: storage, the rules host, the store and the assets are handed in.
  */
-import type { AgentLinkOptions } from '../agentLink.ts';
+import type { AgentLinkOptions } from '../../agents/agentLink.ts';
 import type { FolderGameInfo, GamesFolder } from '../gamesFolderTypes.ts';
 import { WorldError, type WorldEntity } from '../types.ts';
 import { createAssetFolders } from './assetFolders.ts';

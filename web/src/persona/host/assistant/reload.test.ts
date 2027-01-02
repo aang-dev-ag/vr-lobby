@@ -1,7 +1,7 @@
 /** After the page was loaded again there is one Assistant, the one that stood there: never a second, numbered one. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { InstanceState, StateMessage } from '../../instances.ts';
-import type { BridgeMessage, PageMessage } from '../../../world/linkFrames.ts';
+import type { BridgeMessage, PageMessage } from '../../../agents/linkFrames.ts';
 import { FakeBridge, memoryStorage } from '../../../agents/host/acp/fake.testhelper.ts';
 import type { AcpRecord } from '../../../agents/host/acp/records.ts';
 import { PREFS_KEY, createAcpHost, type MinimalAcpHost } from '../../../agents/host/acp/slots.ts';

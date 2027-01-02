@@ -4,9 +4,9 @@
  * nothing, and nothing here can change its config.toml.
  */
 import type { AgentConfigSelector } from '../agentUi/types.ts';
-import type { BridgeConfig } from '../world/bridgeSettings.ts';
-import type { BridgeFact, BridgeSetting, SettingOption } from '../world/linkFrames.ts';
-import type { AgentLinkState } from '../world/agentLink.ts';
+import type { BridgeConfig } from '../agents/bridgeSettings.ts';
+import type { BridgeFact, BridgeSetting, SettingOption } from '../agents/linkFrames.ts';
+import type { AgentLinkState } from '../agents/agentLink.ts';
 import { NO_SOURCE, choiceValue, speechSources, sttChoices, ttsChoices, tunnels, type SpeechChoice } from '../speech/sources.ts';
 import type { MinimalBridgePrefs, RemoteBridge, VideoStreamPrefs } from './contracts.ts';
 import { DEFAULT_STREAM_PREFS } from './videoAdapter.ts';

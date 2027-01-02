@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { debugEvents } from '../../../diag/debugLog.ts';
-import type { AgentSessions } from '../../../world/agentChat.ts';
+import type { AgentSessions } from '../../agentChat.ts';
 import type { AcpRecord } from '../acp/records.ts';
 import { jsonOf, memoryStorage, setup, textOf } from './mcp.testhelper.ts';
 import { createDebugRecorder, createDebugTool, type DebugToolOptions } from './toolsDebug.ts';

@@ -72,7 +72,7 @@
       }
     },
     {
-      "files": ["src/world/chatWindow.ts"],
+      "files": ["src/agents/chat/chatWindow.ts"],
       "rules": {
         "eslint/complexity": ["error", { "max": 62 }]
       }
@@ -90,7 +90,7 @@
       }
     },
     {
-      "files": ["src/world/actors.ts"],
+      "files": ["src/world/puppets/actors.ts"],
       "rules": {
         "eslint/complexity": ["error", { "max": 41 }]
       }

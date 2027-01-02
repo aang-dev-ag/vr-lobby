@@ -8,8 +8,8 @@
  * Code thread that gives its id is called by its title and keeps its puppet until it is settled (guests.ts). Which of them the player talks to (`agent_set_lead`)
  * and how a task stands (`agent_set_task`) is kept here too.
  */
-import { HOSTED_AGENT_ID, type AgentInfo, type AgentRef, type AgentTask } from '../../../world/agentChat.ts';
-import type { PlayerRequest } from '../../../world/agentLink.ts';
+import { HOSTED_AGENT_ID, type AgentInfo, type AgentRef, type AgentTask } from '../../agentChat.ts';
+import type { PlayerRequest } from '../../agentLink.ts';
 import type { McpSession, StoredAgentName } from '../../../minimalBridge/contracts.ts';
 import type { ChatStore } from './chat.ts';
 import { AWAIT_REPLY_MS, GUEST_CHECK_MS, RUN_START_MS, TITLE_WAIT_MS, UNTITLED_GUEST, guestMessage, sendFailure, type GuestOptions, type GuestThread, type StoredGuest } from './guests.ts';

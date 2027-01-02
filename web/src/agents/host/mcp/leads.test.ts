@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentRef } from '../../../world/agentChat.ts';
+import type { AgentRef } from '../../agentChat.ts';
 import { HAND_OVER_AFTER_MS, REPLY_FOR_MS } from './limits.ts';
 import { jsonOf, setup, textOf } from './mcp.testhelper.ts';
 import type { PlayerMessage } from './sessions.ts';

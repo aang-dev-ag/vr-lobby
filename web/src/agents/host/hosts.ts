@@ -3,10 +3,10 @@
  * MCP server, the hosted agent, its panel, speech, links, personas and video. adapter.ts runs them over
  * the connection and shows them to the page as an `AgentLink`.
  */
-import type { AgentInfo, AgentRef, ChatMessage } from '../../world/agentChat.ts';
-import { HOSTED_AGENT_ID } from '../../world/agentChat.ts';
-import type { AgentLinkOptions, PageOps, PlayerRequest, IdeasSource } from '../../world/agentLink.ts';
-import type { OpCaller } from '../../world/agentBodies.ts';
+import type { AgentInfo, AgentRef, ChatMessage } from '../agentChat.ts';
+import { HOSTED_AGENT_ID } from '../agentChat.ts';
+import type { AgentLinkOptions, PageOps, PlayerRequest, IdeasSource } from '../agentLink.ts';
+import type { OpCaller } from '../body/agentBodies.ts';
 import { createSettingsTools, isSettingsTool } from '../../persona/host/assistant/settingsTools.ts';
 import type { AgentSettings } from '../../settings/agentAccess.ts';
 import { assistantPick, keepPick, offeredPick } from '../../persona/host/assistant/runsOn.ts';
@@ -43,7 +43,7 @@ import { fromBase64 } from '../../minimalBridge/bytes.ts';
 import { createSpeechDsp, type SpeechDsp } from '../../speech/dsp.ts';
 import { createSpeechHost } from '../../speech/sttClient.ts';
 import { createVoiceTemplates } from '../../speech/voiceTemplates.ts';
-import type { VoiceTemplateAccess } from '../../world/voices/templateLink.ts';
+import type { VoiceTemplateAccess } from '../voices/templateLink.ts';
 import { createMinimalVideoHost, type MinimalVideoAdapter } from '../../minimalBridge/videoAdapter.ts';
 import { createHttpMcpClient } from '../../minimalBridge/mcpClient.ts';
 import { updatePrefs } from '../../minimalBridge/storage.ts';

@@ -17,7 +17,7 @@
 |---|---|
 | M0, a real agent | **Partly.** Real adapters were started and answered `initialize`; see [Real agents](#real-agents-2026-12-27). No prompt with tools, a permission or a panel has gone through one. Everything else is tested against a scripted ACP agent (`tools/lobby-bridge/test/fixtures/acp-mock-agent.js`). |
 | M1–M3, bridge | Implemented, with tests over a fake page. |
-| M1–M3, web | Implemented in `web/src/agentUi/` and `web/src/world/agentLink.ts`. Not seen on a headset. |
+| M1–M3, web | Implemented in `web/src/agentUi/` and `web/src/agents/agentLink.ts`. Not seen on a headset. |
 | M4, native Frame | Dropped: the native Frame client was removed on 2026-12-30. |
 | M5 | Not started. |
 
@@ -150,12 +150,12 @@ ACP's trust model is explicit and matters for our design:
 | Piece | Where | What it gives us | Gap for this plan |
 |---|---|---|---|
 | **Bridge** | Retired Node bridge (`tools/lobby-bridge/src/bridge.js`, removed) | Node ≥20.3, loopback-only (`127.0.0.1`), token-paired `/page` WebSocket, MCP `/mcp` (Streamable HTTP or `--stdio`), plain HTTP `/api`, `RequestQueue` that MCP agents pull with `chat_next`, speech → request via `--stt-cmd`/`--stt-url`, captions via `chat_say`. One page at a time. | No ACP client, no agent process launched by the bridge, no file workspace, no host state/timers, no UI document or events. Requests are pull-only; the bridge cannot start an agent turn itself (noted as an open item in [AGENT-WORLD.md](AGENT-WORLD.md) §9). |
-| **Web client** | [`web/src/world/agentLink.ts`](../web/src/world/agentLink.ts), `web/src/main.ts`, `web/src/world/captionPanel.ts`, `web/src/xr/wristMenu.ts`, `web/src/scene/lobbyScene.ts` | Bridge ops on `WorldStore`, typed `PageOps`/`BridgeMessage`/`PageMessage`; VR-visible surfaces built as Three.js meshes with `CanvasTexture` (`WristMenu` 960×1056, `CaptionPanel`, talk indicator, world labels); ray/pinch hit-testing in `LobbyScene`; HTML drawers exist only in flatscreen (`index.html`: `ai-drawer`, etc.). | No ACP chat stream, permission modal, host-state panel or agent-authored UI surface. VR cannot see the HTML `ai-drawer`. |
+| **Web client** | [`web/src/agents/agentLink.ts`](../web/src/agents/agentLink.ts), `web/src/main.ts`, `web/src/world/captionPanel.ts`, `web/src/xr/wristMenu.ts`, `web/src/scene/lobbyScene.ts` | Bridge ops on `WorldStore`, typed `PageOps`/`BridgeMessage`/`PageMessage`; VR-visible surfaces built as Three.js meshes with `CanvasTexture` (`WristMenu` 960×1056, `CaptionPanel`, talk indicator, world labels); ray/pinch hit-testing in `LobbyScene`; HTML drawers exist only in flatscreen (`index.html`: `ai-drawer`, etc.). | No ACP chat stream, permission modal, host-state panel or agent-authored UI surface. VR cannot see the HTML `ai-drawer`. |
 
 Two existing invariants to preserve:
 
 - **Data crosses the wire, code does not** ([AGENT-WORLD.md](AGENT-WORLD.md) §2). Our `PanelDoc` is validated JSON; both renderers are host code.
-- **Duplicate protocol definitions are changed together** ([agents/memory/agent-world.md](../agents/memory/agent-world.md)). Page/bridge protocol changes must land in `tools/lobby-bridge/src/protocol.js`, `web/src/world/agentLink.ts`, and the docs/tests together.
+- **Duplicate protocol definitions are changed together** ([agents/memory/agent-world.md](../agents/memory/agent-world.md)). Page/bridge protocol changes must land in `tools/lobby-bridge/src/protocol.js`, `web/src/agents/agentLink.ts`, and the docs/tests together.
 
 ---
 
@@ -403,7 +403,7 @@ that agent's body ([EMBODIED-AGENTS.md §3b](EMBODIED-AGENTS.md)).
 
 ## 9. Bridge ⇄ page protocol
 
-Following the existing style (definitions in `tools/lobby-bridge/src/protocol.js`, mirrored in `web/src/world/agentLink.ts`, documented in the bridge README):
+Following the existing style (definitions in `tools/lobby-bridge/src/protocol.js`, mirrored in `web/src/agents/agentLink.ts`, documented in the bridge README):
 
 **Bridge → page events (new):**
 

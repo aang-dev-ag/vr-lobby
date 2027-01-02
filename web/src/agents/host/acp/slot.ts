@@ -2,14 +2,14 @@
 import type { HostedAgent } from '../../../agentUi/types.ts';
 import type { Persona } from '../../../persona/messages.ts';
 import { instanceName } from '../../../persona/instances.ts';
-import type { AgentRef, OpenConvo, SessionState } from '../../../world/agentChat.ts';
-import type { AgentReply } from '../../../world/agentLink.ts';
+import type { AgentRef, OpenConvo, SessionState } from '../../agentChat.ts';
+import type { AgentReply } from '../../agentLink.ts';
 import type { ExecChannel } from './client.ts';
 import type { Waiting } from './records.ts';
 import type { AcpSession } from './session.ts';
 import type { PlayerSide } from '../../../ui/guest.ts';
 
-/** The id of the hosted agent among the room's agents (`HOSTED_AGENT_ID` of world/agentChat.ts). */
+/** The id of the hosted agent among the room's agents (`HOSTED_AGENT_ID` of agents/agentChat.ts). */
 export const HOSTED_ID = 'acp';
 
 /** A conversation of a persona: it runs while the persona stands in the room, and is kept for the next time. */

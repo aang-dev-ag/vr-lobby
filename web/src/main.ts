@@ -15,7 +15,7 @@ import { createPlayerAvatars } from './app/playerAvatars.ts';
 import { createStatusLine } from './app/statusLine.ts';
 import { createWristPanels } from './app/wristPanels.ts';
 import { createBackdropChoice } from './scene/backdropChoice.ts';
-import { createSharedChats } from './world/sharedChats.ts';
+import { createSharedChats } from './agents/chat/sharedChats.ts';
 import { createScreenLimits } from './screen/screenLimits.ts';
 import { createTelemetryHud } from './diag/telemetryHud.ts';
 import { exposePageState } from './diag/pageState.ts';
@@ -44,30 +44,30 @@ import { DiagnosticsMonitor } from './diag/monitor.ts';
 import { DeferredChangeBoard } from './changes/deferredBoard.ts';
 import { createRoomPlacements } from './place/room.ts';
 import { createScreenLink } from './screen/screenLink.ts';
-import { createTalkControl } from './world/talkControl.ts';
-import { createPersonasPage } from './world/personasPage.ts';
+import { createTalkControl } from './agents/talk/talkControl.ts';
+import { createPersonasPage } from './persona/personasPage.ts';
 import { createReaderWindows } from './world/readerWindows.ts';
 import { comfortStore } from './xr/comfort.ts';
 import type { Movable } from './ui/movable.ts';
-import { createRequestPicture, pictureActions } from './world/requestPicture.ts';
+import { createRequestPicture, pictureActions } from './agents/requestPicture.ts';
 import { createAssetOps } from './world/assets/assetOps.ts';
-import { panelSessions } from './world/agentChat.ts';
-import { VOICE_CHOICES_KEY } from './world/voices/choices.ts';
-import { createVoiceTools } from './world/voices/voiceTools.ts';
+import { panelSessions } from './agents/agentChat.ts';
+import { VOICE_CHOICES_KEY } from './agents/voices/choices.ts';
+import { createVoiceTools } from './agents/voices/voiceTools.ts';
 import { roomPresence } from './world/roomPresence.ts';
-import { AgentWindows } from './world/agentWindows.ts';
-import { friendsListenerOf, heardOf } from './world/talkAim.ts';
+import { AgentWindows } from './agents/body/agentWindows.ts';
+import { friendsListenerOf, heardOf } from './agents/talk/talkAim.ts';
 import { PanelStack } from './scene/panelStack.ts';
 import { hostedPanelSource } from './agentUi/hostedPanelSource.ts';
 import type { PanelPlace } from './agentUi/agentPanel.ts';
 import { createHostedAgentPanel } from './agentUi/hostedAgentPanel.ts';
 import { HostedSection } from './agentUi/hostedSection.ts';
 import { agentWords, createCaptions } from './world/captions.ts';
-import { createOwnAgents, type OwnAgentsDeps, type OwnAgentsHandoff } from './world/ownAgents.ts';
-import { createAgentsDrawer } from './world/agentsDrawer.ts';
+import { createOwnAgents, type OwnAgentsDeps, type OwnAgentsHandoff } from './agents/ownAgents.ts';
+import { createAgentsDrawer } from './agents/agentsDrawer.ts';
 import { createPlayersInRoom } from './world/playersInRoom.ts';
-import { createRoomPuppets, type PuppetsHandoff } from './world/roomPuppets.ts';
-import { createAgentPictures } from './world/agentPictures.ts';
+import { createRoomPuppets, type PuppetsHandoff } from './world/puppets/roomPuppets.ts';
+import { createAgentPictures } from './agents/agentPictures.ts';
 import { createRoomUi } from './world/roomUi.ts';
 import { createOwnerQuestions } from './approval/ownerQuestions.ts';
 import { listPhysicsEngines } from './world/physics/registry.ts';
@@ -642,7 +642,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   // Personas (docs/PERSONAS.md): custom agents the two players set up together, and the approvals only the player answers.
   // Personas (docs/PERSONAS.md): custom agents the two players set up together. With them, the questions only the player answers.
   const { personas, questions } = createOwnerQuestions({ stage: lobbyScene, peer: () => link.peer, link: () => agents.link, storage: browserKeys, friendName: () => session.friendName, say: (text) => captions.show(text), recordVoice: () => voicePicker.openRecorder(), bodyOf: (convo) => agentBodies.bodyOf(convo), friendAgentSays: (body, text, named) => { if (body === undefined || !actorView.say(body, text, performance.now(), true)) captions.onPage(named); }, threads: { list: () => agents.talkable().flatMap((t) => { const body = t.to ? agentBodies.bodyOf(t.key) : undefined; return body === undefined ? [] : [{ agent: t.key, name: t.name, body, thread: t.thread === true }]; }), say: (agent, text) => void agents.link.sendRequest(text, { to: agent }) } });
-  // The conversations' windows, each owned by its agent's body (world/agentWindows.ts).
+  // The conversations' windows, each owned by its agent's body (agents/body/agentWindows.ts).
   const agentWindows: AgentWindows = new AgentWindows({
     scene: lobbyScene,
     link: () => agents.link,
@@ -692,7 +692,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   );
   const { actors, bodies: agentBodies, view: actorView, voices: roomVoices } = puppets;
 
-  /** The player's choice of what each of their agents speaks in, and the window it is made in (world/voices/voicePicker.ts). */
+  /** The player's choice of what each of their agents speaks in, and the window it is made in (agents/voices/voicePicker.ts). */
   const voicePicker = createVoiceTools({
     stage: lobbyScene,
     link: () => agents.link,
@@ -856,9 +856,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     };
   }
 
-  // --- Talking to the agent (world/agentTalk.ts), and the pictures it takes of the room ---
+  // --- Talking to the agent (agents/talk/agentTalk.ts), and the pictures it takes of the room ---
 
-  /** Push-to-talk, and dictation into a text field (world/talkControl.ts). */
+  /** Push-to-talk, and dictation into a text field (agents/talk/talkControl.ts). */
   const talk = createTalkControl({
     on: () => agents.on,
     link: () => agents.link,

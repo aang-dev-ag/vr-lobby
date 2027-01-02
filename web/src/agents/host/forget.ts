@@ -4,7 +4,7 @@
  * the saved behaviors, the approvals and what the player set for their agents belong to no instance.
  */
 import { debugEvent } from '../../diag/debugLog.ts';
-import { forgetBodyPlaces } from '../../world/bodyPlaces.ts';
+import { forgetBodyPlaces } from '../body/bodyPlaces.ts';
 import { forgetActivity } from './acp/setup.ts';
 import type { MinimalAcpHost } from './acp/slots.ts';
 import type { AgentUiPanels } from '../../agentUi/host/runtime.ts';

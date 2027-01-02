@@ -3,14 +3,14 @@
  * agent may change a setting of theirs. To the scene they are one panel, which the pointer asks before
  * anything else, and one question is up at a time: a setting's waits while a persona's is asked.
  */
-import type { BridgeConfig } from '../world/bridgeSettings.ts';
+import type { BridgeConfig } from '../agents/bridgeSettings.ts';
 import type * as THREE from 'three';
 import { createPersonaDoor, type PersonaPage } from '../persona/door.ts';
 import { PanelStack } from '../scene/panelStack.ts';
 import type { Question } from '../settings/agentAccess.ts';
 import type { ScenePanel } from '../ui/scenePanel.ts';
-import type { TalkStream } from '../world/agentTalk.ts';
-import type { PageMessage } from '../world/linkFrames.ts';
+import type { TalkStream } from '../agents/talk/agentTalk.ts';
+import type { PageMessage } from '../agents/linkFrames.ts';
 import type { SettingQuestion } from './settingQuestion.ts';
 
 export interface OwnerQuestionsPage extends Omit<PersonaPage, 'link' | 'onQuestion'> {

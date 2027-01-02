@@ -31,7 +31,7 @@ let own = false;
 
 /**
  * True while this page's own player says something to their agents themself: typed into the page's request box
- * or spoken into their microphone (world/requestPicture.ts `send`). Not for a press, a window's or a script's
+ * or spoken into their microphone (agents/requestPicture.ts `send`). Not for a press, a window's or a script's
  * text, or anything of the friend's.
  */
 export const ownWords = (): boolean => own && !acting;

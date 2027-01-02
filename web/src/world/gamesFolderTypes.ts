@@ -1,5 +1,5 @@
 /** What the page knows of the games that are files in a folder on this player's computer (gamesFolder.ts). */
-import type { FriendBehavior } from './friendBehaviorTypes.ts';
+import type { FriendBehavior } from '../agents/friendBehaviorTypes.ts';
 import type { Scalar } from './rules/types.ts';
 
 /** What the wrist menu needs of one. */

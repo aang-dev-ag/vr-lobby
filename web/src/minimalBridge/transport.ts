@@ -3,7 +3,7 @@
  * requests, the binary stream sockets and the reconnecting. It says nothing about what the frames
  * mean.
  */
-import type { AgentLinkState } from '../world/agentLink.ts';
+import type { AgentLinkState } from '../agents/agentLink.ts';
 import type { BridgeFrameOf, MinimalReplies, MinimalStream, MinimalTransport, RequestBody, RequestType } from './contracts.ts';
 import {
   MINIMAL_CLOSE_BAD_TOKEN,

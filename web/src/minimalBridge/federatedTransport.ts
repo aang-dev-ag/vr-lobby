@@ -4,7 +4,7 @@
  * handles of its processes `bridge:handle`; what has no such prefix is the first bridge's. Screens,
  * web pages, links and files stay with the first one.
  */
-import type { AgentLinkState } from '../world/agentLink.ts';
+import type { AgentLinkState } from '../agents/agentLink.ts';
 import type { BridgeFrameOf, FederationManager, MinimalStream, MinimalTransport, RequestBody, RequestType } from './contracts.ts';
 import { MinimalBridgeError } from './transport.ts';
 import type { ActiveExecHandle, BridgeFrame, Manifest, McpIngressManifest } from './wire.ts';

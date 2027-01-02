@@ -1,4 +1,7 @@
 /** @type {import('dependency-cruiser').IConfiguration} */
+/** What the page and the bridge's side say to each other: types that both ends are written against. */
+const AGENT_LINK_TYPES = '^src/agents/(?:agentLink|linkFrames|agentChat|bridgeSettings|voices/templateLink)\\.ts$';
+
 module.exports = {
   forbidden: [
     {
@@ -49,9 +52,9 @@ module.exports = {
     {
       name: 'scene-no-feature-leak',
       severity: 'error',
-      comment: 'src/scene/ owns rendering/XR shell and must not import world/, games/, agentUi/, net/, audio/, live/, or main.ts.',
+      comment: 'src/scene/ owns rendering/XR shell and must not import world/, games/, agents/, persona/, agentUi/, net/, audio/, live/, or main.ts.',
       from: { path: '^src/scene/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
-      to: { path: '^src/(?:world|games|agentUi|net|audio|live)/|^src/main\\.ts$' },
+      to: { path: '^src/(?:world|games|agents|persona|agentUi|net|audio|live)/|^src/main\\.ts$' },
     },
     {
       name: 'ui-is-leaf',
@@ -70,9 +73,9 @@ module.exports = {
     {
       name: 'xr-no-feature-leak',
       severity: 'error',
-      comment: 'src/xr/ must not import world/, games/, agentUi/, net/, audio/, screen/, live/, or main.ts.',
+      comment: 'src/xr/ must not import world/, games/, agents/, persona/, agentUi/, net/, audio/, screen/, live/, or main.ts.',
       from: { path: '^src/xr/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
-      to: { path: '^src/(?:world|games|agentUi|net|audio|screen|live)/|^src/main\\.ts$' },
+      to: { path: '^src/(?:world|games|agents|persona|agentUi|net|audio|screen|live)/|^src/main\\.ts$' },
     },
     {
       name: 'core-free-of-agent-code',
@@ -90,7 +93,7 @@ module.exports = {
       from: { path: '^src/speech/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
       to: {
         path: '^src/(?:minimalBridge|agents|persona|agentUi|scene|xr|net|live|games)/|^src/main\\.ts$',
-        pathNot: '^src/minimalBridge/(?:contracts|wire|bytes)\\.ts$',
+        pathNot: ['^src/minimalBridge/(?:contracts|wire|bytes)\\.ts$', AGENT_LINK_TYPES],
       },
     },
     {
@@ -99,7 +102,7 @@ module.exports = {
       comment:
         "src/agentUi/host/ runs an agent's panel for whoever owns it: of the bridge it knows the shared types, and nothing of how agents, personas or speech work.",
       from: { path: '^src/agentUi/host/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
-      to: { path: '^src/(?:minimalBridge|agents|persona|speech|net|live|games)/|^src/main\\.ts$', pathNot: '^src/minimalBridge/contracts\\.ts$' },
+      to: { path: '^src/(?:minimalBridge|agents|persona|speech|net|live|games)/|^src/main\\.ts$', pathNot: ['^src/minimalBridge/contracts\\.ts$', AGENT_LINK_TYPES] },
     },
     {
       name: 'bridge-folder-is-the-link',
@@ -107,7 +110,7 @@ module.exports = {
       comment:
         'src/minimalBridge/ is the link to the PC and what is read through it. Who uses it is above it: agents (src/agents/), personas, panels and games.',
       from: { path: '^src/minimalBridge/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
-      to: { path: '^src/(?:agents|games|scene|xr|net|live)/|^src/(?:agentUi|persona)/host/|^src/main\\.ts$' },
+      to: { path: '^src/(?:agents|games|scene|xr|net|live)/|^src/(?:agentUi|persona)/host/|^src/main\\.ts$', pathNot: AGENT_LINK_TYPES },
     },
   ],
   options: {

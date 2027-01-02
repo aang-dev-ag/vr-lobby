@@ -7,7 +7,7 @@
  * said is lost. There is no limit on its length.
  * Free of the DOM.
  */
-import type { ListenControl, ListenEvent } from '../world/linkFrames.ts';
+import type { ListenControl, ListenEvent } from '../agents/linkFrames.ts';
 import { CLIP_RATE } from './clip.ts';
 
 /** Audio is sent in pieces of at least this many samples (100 ms). */

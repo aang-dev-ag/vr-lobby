@@ -4,7 +4,7 @@
  * of its own (`keep`), each of at most `MAX_CHAT_MESSAGES` lines. All of them together hold at most
  * `MAX_STORED_LINES`: the oldest go first.
  */
-import { MAX_CHAT_MESSAGES, ofAnotherAgent, readChatMessage, type AgentRef, type ChatMessage } from '../../../world/agentChat.ts';
+import { MAX_CHAT_MESSAGES, ofAnotherAgent, readChatMessage, type AgentRef, type ChatMessage } from '../../agentChat.ts';
 import type { MinimalStorage } from '../../../minimalBridge/contracts.ts';
 
 export type NewChatLine = Omit<ChatMessage, 'id' | 'at_ms'>;

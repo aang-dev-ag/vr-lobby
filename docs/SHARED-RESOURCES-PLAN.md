@@ -25,7 +25,7 @@ that is not tied to personas.
 
 | What | Today | Gap |
 |---|---|---|
-| Hearing the owner's agents | Works: the sound goes to the friend ([voiceShare.ts](../web/src/world/voiceShare.ts)) | none |
+| Hearing the owner's agents | Works: the sound goes to the friend ([voiceShare.ts](../web/src/agents/voices/voiceShare.ts)) | none |
 | Friend talks to the owner's persona | Works, also by voice: the owner's bridge writes it down ([voiceRelay.ts](../web/src/persona/voiceRelay.ts)) | only while facing that puppet |
 | Friend's other dictation (own agents, text fields) | Needs the friend's own STT | **not shared** |
 | Friend's own agents speaking | Need the friend's own TTS | **not shared**, except as below |

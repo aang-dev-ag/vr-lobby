@@ -1,20 +1,20 @@
 /**
  * The page's end of the Minimal Bridge (docs/MINIMAL-BRIDGE-PLAN.md §4.3, I2): the `AgentLink` of
- * world/agentLink.ts, which is all the rest of the page knows of it. The connection is transport.ts;
+ * agents/agentLink.ts, which is all the rest of the page knows of it. The connection is transport.ts;
  * what the bridge leaves to the page is hosts.ts.
  *
- * Loaded with a dynamic `import()` by world/bridgeLink.ts: nothing may import it statically.
+ * Loaded with a dynamic `import()` by agents/bridgeLink.ts: nothing may import it statically.
  */
-import type { BridgeConfig } from '../../world/bridgeSettings.ts';
-import { PERSONA_CHOICE, type AgentInfo, type ChatMessage } from '../../world/agentChat.ts';
+import type { BridgeConfig } from '../bridgeSettings.ts';
+import { PERSONA_CHOICE, type AgentInfo, type ChatMessage } from '../agentChat.ts';
 import {
   MAX_REQUEST_CHARS,
   type AgentLink,
   type AgentLinkOptions,
   type AgentLinkState,
   type WorldNotice,
-} from '../../world/agentLink.ts';
-import type { BridgeVideoState } from '../../world/bridgeVideo.ts';
+} from '../agentLink.ts';
+import type { BridgeVideoState } from '../../screen/bridgeVideo.ts';
 import type { WorldChange } from '../../world/types.ts';
 import { actingPlayer, changeSide, ownWords, peerOfSide } from '../../ui/guest.ts';
 import type { PlayerMessage } from './mcp/sessions.ts';
@@ -28,7 +28,7 @@ import type { SpeechDsp } from '../../speech/dsp.ts';
 import { sttPrefsOf } from '../../speech/sources.ts';
 import { createMemoryMinimalStorage, defaultPrefs, openMinimalStorage, updatePrefs } from '../../minimalBridge/storage.ts';
 import { createMinimalTransport, type MinimalTransportOptions } from '../../minimalBridge/transport.ts';
-import { NO_VOICE_LINK } from '../../world/voices/voiceLink.ts';
+import { NO_VOICE_LINK } from '../voices/voiceLink.ts';
 import { MINIMAL_DEFAULT_PORT, MINIMAL_WS_PATH, type BridgeFrame } from '../../minimalBridge/wire.ts';
 
 export const DEFAULT_MINIMAL_URL = `ws://127.0.0.1:${MINIMAL_DEFAULT_PORT}${MINIMAL_WS_PATH}`;

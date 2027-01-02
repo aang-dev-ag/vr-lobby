@@ -1,7 +1,7 @@
 /** What the tool tables (tools*.ts) are written with. Choices and patterns come from the page's own definitions. */
 import type { Place } from '../../../ui/windows.ts';
 import { WORLD_ASSET_TYPES } from '../../../world/types.ts';
-import type { PageOps } from '../../../world/agentLink.ts';
+import type { PageOps } from '../../agentLink.ts';
 import type { McpToolDefinition } from '../../../minimalBridge/contracts.ts';
 
 /** The values of a union type: the compiler refuses a list that misses one or has one too many. */

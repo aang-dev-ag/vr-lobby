@@ -2,7 +2,7 @@
 import { CLIP_RATE } from '../audio/clip.ts';
 import { services, STT_PREFIX } from '../services/store.ts';
 import { asGuest } from '../ui/guest.ts';
-import type { FriendListener } from '../world/talkAim.ts';
+import type { FriendListener } from '../agents/talk/talkAim.ts';
 import type { SayFrame } from './instances.ts';
 import type { PersonaOptions } from './options.ts';
 import { PaceError } from './paced.ts';

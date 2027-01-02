@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { PageOps } from '../world/agentLink.ts';
+import type { PageOps } from '../agents/agentLink.ts';
 import type { TextToSpeechPrefs } from '../minimalBridge/contracts.ts';
 import { fromBase64, toBase64, wrapWav } from '../minimalBridge/bytes.ts';
 import { createSpeechDsp } from './dsp.ts';

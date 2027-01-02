@@ -8,7 +8,7 @@
  * neither lists nor replaces them, and a set of its own may have the same name.
  */
 import type { MessageSource } from '../../ui/nearMessages.ts';
-import type { OpCaller } from '../agentBodies.ts';
+import type { OpCaller } from '../../agents/body/agentBodies.ts';
 import { createPartJoiner } from '../parts.ts';
 import { poseNow, poseOf, type SetPose } from '../sets.ts';
 import { receiveWorldMessage, utf8Length } from '../messages.ts';

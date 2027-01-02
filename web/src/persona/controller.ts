@@ -5,7 +5,7 @@
  * alone, which no agent can reach.
  */
 import { UiWindows } from '../ui/windows.ts';
-import type { BridgeMessage } from '../world/linkFrames.ts';
+import type { BridgeMessage } from '../agents/linkFrames.ts';
 import { type Persona, readOffers } from './messages.ts';
 import { services } from '../services/store.ts';
 import { createPanelActions } from './actions.ts';
