@@ -83,6 +83,27 @@ describe('a conversation between two personas', () => {
     expect((await builder('say', { conversation, text: 'More' })).error).toContain('over');
   });
 
+  it('asks once before one begins again with the same persona, unless a player spoke since', async () => {
+    const { as, talk, later } = setup();
+    const scout = as('c1');
+    const hold = async (): Promise<void> => {
+      const { conversation } = await scout('start', { with: 'Builder' });
+      later(1000);
+      await scout('say', { conversation, text: 'Hello and bye', end: true });
+    };
+    talk.interrupt('c1');
+    await hold();
+    later(1000);
+    // Its next request was said before that conversation was over.
+    talk.begin('c1', 'mine');
+    expect((await scout('start', { with: 'Builder', text: 'Hello' })).error).toContain('just ended');
+    expect((await scout('start', { with: 'Scout 2' })).error).toBeUndefined();
+    await hold();
+    later(1000);
+    talk.interrupt('c1');
+    expect((await scout('start', { with: 'Builder' })).error).toBeUndefined();
+  });
+
   it('only walks where it is asked to', async () => {
     const { as, did } = setup();
     await as('c1')('start', { with: 'Builder' });

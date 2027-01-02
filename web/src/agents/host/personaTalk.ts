@@ -101,6 +101,10 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
   const talks = new Map<string, Talk>();
   /** The instances that talked with another persona in the turn they are in. */
   const talked = new Set<string>();
+  /** When a player last spoke to each instance. */
+  const spokenTo = new Map<string, number>();
+  /** The last conversation of each instance that came to its end, and with whom it was. */
+  const cameToEnd = new Map<string, { with: string; atMs: number }>();
   let unattended = 0;
   let lastMs = -Infinity;
 
@@ -144,6 +148,22 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
   const otherOf = (talk: Talk, side: Side): Side => talk.sides[side === talk.sides[0] ? 1 : 0];
   /** How the page's ops name a side (world/puppets/visit.ts). */
   const who = (side: Side): Record<string, string | undefined> => (side.friend ? { friend: side.friend.name } : { convo: side.convo });
+
+  const keyOf = ({ convo, friend }: Listener): string => (friend ? `friend ${friend.id}` : `convo ${convo}`);
+  /** The last line was said, and not broken off: what it was begun for is done. */
+  const ended = (talk: Talk): void => {
+    for (const side of talk.sides) if (side.convo !== undefined) cameToEnd.set(side.convo, { with: keyOf(otherOf(talk, side)), atMs: now() });
+  };
+  /**
+   * What a player says in two goes ("go and talk to Carl", "start a conversation with him") is two requests, and the
+   * second comes up when the conversation is over: an agent would hold it once more. It is asked once whether it means to.
+   */
+  const again = (convo: string, listener: Listener): void => {
+    const last = cameToEnd.get(convo);
+    if (last?.with !== keyOf(listener) || (spokenTo.get(convo) ?? -Infinity) > last.atMs) return;
+    cameToEnd.delete(convo);
+    throw new WorldError('invalid', `your conversation with ${listener.name} just ended, and no player has said anything to you since. If it did what was asked, do not begin another: end your turn and write nothing. Only if another one is wanted, call this again`);
+  };
 
   // --- What is kept and shown of it.
 
@@ -230,7 +250,10 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
     options.aloud(line.text, agent, convo);
     talk.saidAtMs = now();
     write(talk, line);
-    if (line.end) talk.over = true;
+    if (line.end) {
+      talk.over = true;
+      ended(talk);
+    }
     const told: Told = { from: { id: instance.id, instance: convo, name: agent.name }, text: line.text, conversation: talk.id, ...(line.end ? { end: true as const } : {}) };
     const delivered = other.friend ? friendTalk()?.tell(other.friend, told) === true : give(talk, other, line);
     if (!delivered || line.end) {
@@ -356,8 +379,9 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
       unattended = 0;
     },
 
-    /** Something else is there for it: it does not wait for an answer any longer. */
+    /** A player, or what acts for one, has something else for it: it does not wait for an answer any longer. */
     interrupt(convo: string): void {
+      spokenTo.set(convo, now());
       for (const talk of talks.values()) sideOf(talk, convo)?.waiting?.('player');
     },
 
@@ -377,6 +401,7 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
       if (why !== null) throw new WorldError('unavailable', `${listener.name} does not hear you now: ${why}`);
       const me = acp().agentOf(convo);
       if (!me || !acp().instanceOf(convo)) throw new WorldError('unavailable', 'you are not in the room');
+      again(convo, listener);
       talked.add(convo);
       // The two are in one already: that goes on.
       const open = [...talks.values()].find((t) => {
@@ -423,7 +448,10 @@ export function createPersonaTalk(options: PersonaTalkOptions) {
       const line: Line = { from: name, text, end: end === true };
       void page.run('persona_face', { convo: listener.convo, to: { friend: from.name } }).catch(() => undefined);
       write(talk, line);
-      if (end) talk.over = true;
+      if (end) {
+        talk.over = true;
+        ended(talk);
+      }
       if (!give(talk, side, line) || end) {
         talk.over = false;
         finish(talk);

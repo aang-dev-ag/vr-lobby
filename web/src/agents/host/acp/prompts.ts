@@ -118,14 +118,17 @@ export interface PromptAbout {
   notes?: readonly string[];
   /** The words are no player's: `player` did what led to them. */
   woke?: true;
+  /** They are a player's own, said to it. */
+  said?: true;
   /** Who of the two said or did what brought this; none where neither did. */
   player?: PlayerSide;
 }
 
 /** What the lobby adds behind a request, or nothing. */
-export function lobbyContext(about: PromptAbout & { resumed?: boolean; wake?: WakeContext }): string {
+export function lobbyContext(about: PromptAbout & { resumed?: boolean; meanwhile?: boolean; wake?: WakeContext }): string {
   // One paragraph, which [`ownWords`] takes off again.
   const notes: string[] = (about.notes ?? []).map((note) => note.replace(/\s+/g, ' '));
+  if (about.meanwhile) notes.push('This was said while you were still at the request before it, and may only add to that one. Do not do again what you have done since: if nothing is left to do, end your turn and write nothing.');
   if (about.resumed) notes.push('Your owner pressed Resume. Continue from where you left off.');
   if (about.rules !== undefined) {
     const rules = about.rules.replace(/[^a-z0-9_-]/g, '').slice(0, 48);

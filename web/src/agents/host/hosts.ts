@@ -352,7 +352,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     }
     if (handed) notes.push(handedOverNote(handed.from));
     if (key !== undefined) talk.interrupt(key);
-    const delivered = acp?.prompt(request.text, { notes, ...(request.player ? { player: request.player } : {}), ...(key !== undefined ? { convo: key } : {}), ...(wake ? { rules: wake.rules } : {}) });
+    const delivered = acp?.prompt(request.text, { notes, ...(request.player ? { player: request.player } : {}), ...(key !== undefined ? { convo: key } : {}), ...(wake ? { rules: wake.rules } : { said: true as const }) });
     if (!delivered) {
       chat.amend(line, (m: ChatMessage) => ({ ...m, undelivered: true }));
       if (key === undefined && !wake && !options.plainConversation) page.onSay('Nobody is in the room to hear you. Add a persona on the Personas tab of the wrist menu.');
@@ -532,6 +532,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       // A press on the panel is run at once, so who is acting now is who pressed.
       const player = actingPlayer();
       const line = chat.add({ from: 'player', text: lineOf({ text, player, peer_id: 0, at_ms: 0 }), panel: true, agent: hostedRef(convo), convo });
+      talk.interrupt(convo);
       const delivered = hosted.prompt(text, { convo, player });
       if (!delivered) chat.amend(line, (m) => ({ ...m, undelivered: true }));
       return delivered;

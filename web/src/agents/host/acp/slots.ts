@@ -679,7 +679,8 @@ class Host implements MinimalAcpHost {
       return true;
     }
     if (slot.waiting.length >= MAX_WAITING) return false;
-    slot.waiting.push({ text: said, context, ...(player ? { player } : {}) });
+    const meanwhile = about.said === true && ['working', 'waiting-permission'].includes(viewOf(slot).status);
+    slot.waiting.push({ text: said, context: meanwhile ? lobbyContext({ ...about, meanwhile }) : context, ...(player ? { player } : {}) });
     this.changed(slot);
     this.drain(slot);
     return true;

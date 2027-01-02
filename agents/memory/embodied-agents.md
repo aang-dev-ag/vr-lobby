@@ -239,4 +239,6 @@ off) and has a limit of its own, `MAX_UNATTENDED`. The listener gets the words w
 thinking overlaps the speech; the next speaker waits for silence in `persona_listen`, which relies on
 `roomVoices.voiceOf`. The page on which a conversation began shows its panel to both; the other page only has it in its
 menus. A page that draws nothing moves nobody, so the walk is waited for 13 s at most. `visit.ts` and the panels are
-loaded on demand: the entry chunk is near its 200 KiB.
+loaded on demand: the entry chunk is near its 200 KiB. Speech with a pause in it arrives as two requests ("go to Carl
+and compliment him", 3 s later "initiate a conversation with him"), and the second waits behind the whole conversation:
+a real persona then held it twice (2027-01-02). Hence `again` in `personaTalk.ts` and the `meanwhile` note in `prompts.ts`.

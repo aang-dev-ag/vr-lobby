@@ -434,6 +434,17 @@ describe('conversations', () => {
     await wait(() => expect(agent.prompt?.text).toBe('next 1'));
   });
 
+  it('tells an agent that what a player added during its turn may be done already', async () => {
+    const p = await opened();
+    const agent = await ask(p, 'go and talk to Carl');
+    p.host.prompt('start a conversation with him', { said: true });
+    p.host.prompt('the timer', {});
+    agent.finish();
+    await vi.waitFor(() => expect(agent.prompt?.text).toMatch(/^start a conversation with him\n\n.*said while you were still at the request before it/));
+    agent.finish();
+    await vi.waitFor(() => expect(agent.prompt?.text).toBe('the timer'));
+  });
+
   it('goes on with what waited once its turn is stopped, as by a slap on its puppet', async () => {
     const p = await opened();
     const agent = await ask(p, 'tell me a very long story');
