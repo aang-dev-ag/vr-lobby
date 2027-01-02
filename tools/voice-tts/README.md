@@ -37,6 +37,13 @@ spoken in its usual one.
 | 100 / 600 characters | 0.3 / 1.1 s |
 | Memory at the peak | 3.0 GB |
 
+## Words a voice says wrong
+
+The page spells them for every voice, this one or another, just before they are spoken; what is shown in writing stays as
+it is. The list is [`web/src/speech/pronunciations.json`](../../web/src/speech/pronunciations.json): `match` is the
+word, `say` how to spell it for the voice, `case_sensitive` if capitals matter. `ipa` is only a note of the sound `say`
+aims at, as none of the servers here takes phonemes.
+
 ## Saying how (`qwen` and `chatterbox`)
 
 The bridge passes on the text and a voice's name, so directions go in the text. Agents do not know
