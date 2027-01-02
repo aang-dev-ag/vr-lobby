@@ -127,6 +127,10 @@
         "audio_zones": {
           "type": "boolean",
           "const": true
+        },
+        "audio_zones_mic": {
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [
@@ -666,6 +670,9 @@
           "type": "number",
           "minimum": 0,
           "maximum": 1
+        },
+        "mute_mic": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false

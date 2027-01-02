@@ -120,6 +120,11 @@ describe('the SVG of a document', () => {
     const given = svgOf('x', 476, 300, false, parse);
     expect(given).not.toContain('height:auto!important');
     expect(given).toContain('html,body{height:100%}');
+    // In a pulled window: `vh` and `100%` are of the window, in a picture that is taller to see what does not fit.
+    const tall = () => el('html', {}, [el('body', { style: 'height:50vh' }, ['hi'])]);
+    expect(svgOf('x', 476, 2000, false, tall, 300)).toContain('height:150px');
+    expect(svgOf('x', 476, 2000, false, tall, 300)).toContain('html{height:300px!important}');
+    expect(svgOf('x', 476, 2000, true, tall, 300)).toContain('html{min-height:300px!important}');
   });
 
   it('is measured by the last row that was painted', () => {
@@ -173,6 +178,29 @@ describe('an Html element in a window', () => {
     const next = run(['two']);
     expect(words(next.ops[0])).toBe('image');
     expect(next.heights).toEqual([500]);
+  });
+
+  it('goes on with the picture of before, cut and not squeezed, while it is laid out for another size, one size at a time', async () => {
+    const { spy, changed } = setup();
+    const layout = createHtmlLayout(spy);
+    const at = (width: number, room: number) => {
+      const p: Pass = { measure: () => 0, ops: [], hits: [], changed };
+      const height = layout(p, { type: 'Html', source: 'a', height: 0, room }, 0, 0, width);
+      const op = p.ops[0]!;
+      return { height, op: op.op === 'image' ? { w: op.w, h: op.h, cut: op.cut } : op.op };
+    };
+    at(900, 400);
+    await arrive();
+    expect(at(900, 400)).toEqual({ height: 400, op: { w: 900, h: 400, cut: undefined } });
+    expect(at(700, 300)).toEqual({ height: 400, op: { w: 700, h: 400, cut: true } });
+    at(650, 300);
+    at(600, 300);
+    await arrive();
+    at(600, 300);
+    await arrive();
+    expect(at(600, 300)).toEqual({ height: 300, op: { w: 600, h: 300, cut: undefined } });
+    // 650 came and went while 700 was being drawn.
+    expect(spy.mock.calls.map(([, w, h, grows]) => [w, h, grows])).toEqual([[900, 400, true], [700, 300, true], [600, 300, true]]);
   });
 
   it('says so when it cannot be drawn or shows nothing, and does not try again', async () => {

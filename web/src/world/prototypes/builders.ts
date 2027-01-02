@@ -223,6 +223,7 @@ export function audioZone(
   shape?: string,
   priority?: number,
   targets?: readonly string[],
+  muteMic?: boolean,
 ): EntitySpec[] {
   const key = (profile ?? 'normal').trim().toLowerCase();
   let resolvedProfile: AudioZoneProfile = 'normal';
@@ -263,6 +264,7 @@ export function audioZone(
         gain: clamp(gain, defaultGain, 0, AUDIO_ZONE_MAX_GAIN),
         ...(prio !== 0 ? { priority: prio } : {}),
         ...(validTargets && validTargets.length > 0 ? { targets: validTargets } : {}),
+        ...(muteMic !== undefined ? { mute_mic: muteMic } : {}),
       },
       ...(words ? { label: { text: words, size: 0.08, color: '#eaf3fc' } } : {}),
       tags: [AUDIO_ZONE_TAG],

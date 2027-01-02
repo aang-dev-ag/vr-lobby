@@ -62,6 +62,8 @@ export class UiWindows implements ScenePanel {
     private readonly guestWaits?: () => boolean,
     /** The player put the window of this id down elsewhere. */
     private readonly onMoved?: (id: string) => void,
+    /** The player pulled the window of this id to another size, which also moves its middle. */
+    private readonly onResized?: (id: string) => void,
   ) {
     this.group.name = 'ui-windows';
   }
@@ -110,6 +112,16 @@ export class UiWindows implements ScenePanel {
     return true;
   }
 
+  /** The size the player gave a window with HTML in it, or null while it is as it opened. */
+  sizeOf(id: string): { widthPx: number; viewPx: number } | null {
+    return this.open.get(id)?.window.pulledSize ?? null;
+  }
+
+  /** Gives a window the size it had before, as after a reload of the page. Its middle stays. */
+  resize(id: string, widthPx: number, viewPx: number): void {
+    this.open.get(id)?.window.resize(widthPx, viewPx);
+  }
+
   list(): Array<{ id: string; title: string }> {
     return [...this.open].map(([id, o]) => ({ id, title: o.window.title }));
   }
@@ -126,6 +138,7 @@ export class UiWindows implements ScenePanel {
       const window = new UiWindow({
         onClose: () => this.close(id, true),
         onSelect: () => this.open.get(id)?.onSelect?.(),
+        onResize: () => this.onResized?.(id),
         ...(this.measure ? { measure: this.measure } : {}),
         ...(this.videos ? { videos: this.videos } : {}),
         ...(this.onLink ? { onLink: this.onLink } : {}),

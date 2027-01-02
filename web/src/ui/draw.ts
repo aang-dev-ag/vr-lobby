@@ -147,7 +147,8 @@ function drawOp(ctx: Ctx2D, op: Op, hover: number, pressed: number): void {
       paintTile(ctx, op, op.label, { selected: op.selected, picture: op.picture, swatch: op.swatch, hover: op.hit >= 0 && op.hit === hover, pressed: false });
       return;
     case 'image':
-      ctx.drawImage(op.image, op.x, op.y, op.w, op.h);
+      if (op.cut) ctx.drawImage(op.image, 0, 0, op.w, op.h, op.x, op.y, op.w, op.h);
+      else ctx.drawImage(op.image, op.x, op.y, op.w, op.h);
       return;
     case 'live':
       return;

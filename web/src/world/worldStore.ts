@@ -67,18 +67,32 @@ function beats(a: Stamp, b: Stamp): boolean {
   return a[0] > b[0] || (a[0] === b[0] && a[1] < b[1]);
 }
 
-/** Strips fields that an N-1 peer's strict entity/patch schemas would reject. */
+/** Strips fields that older peers' strict entity/patch schemas would reject. */
 function adaptForPeer(message: WorldMessage, peer: Hello | null): WorldMessage | null {
-  if (peer?.audio_zones === true) return message;
-  if (message.type === 'world_spawn' && message.entity.audio_zone !== undefined) {
-    const entity = { ...message.entity };
-    delete entity.audio_zone;
-    return { ...message, entity };
+  if (peer?.audio_zones !== true) {
+    if (message.type === 'world_spawn' && message.entity.audio_zone !== undefined) {
+      const entity = { ...message.entity };
+      delete entity.audio_zone;
+      return { ...message, entity };
+    }
+    if (message.type === 'world_update' && message.patch.audio_zone !== undefined) {
+      const patch = { ...message.patch };
+      delete patch.audio_zone;
+      return Object.keys(patch).length === 0 ? null : { ...message, patch };
+    }
+    return message;
   }
-  if (message.type === 'world_update' && message.patch.audio_zone !== undefined) {
-    const patch = { ...message.patch };
-    delete patch.audio_zone;
-    return Object.keys(patch).length === 0 ? null : { ...message, patch };
+  if (peer.audio_zones_mic !== true) {
+    if (message.type === 'world_spawn' && message.entity.audio_zone?.mute_mic !== undefined) {
+      const audio_zone = { ...message.entity.audio_zone };
+      delete audio_zone.mute_mic;
+      return { ...message, entity: { ...message.entity, audio_zone } };
+    }
+    if (message.type === 'world_update' && message.patch.audio_zone?.mute_mic !== undefined) {
+      const audio_zone = { ...message.patch.audio_zone };
+      delete audio_zone.mute_mic;
+      return { ...message, patch: { ...message.patch, audio_zone } };
+    }
   }
   return message;
 }
@@ -670,6 +684,7 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
         engines: opts.engines(),
         entities: byId.size,
         audio_zones: true,
+        audio_zones_mic: true,
       });
       settle();
       flush();

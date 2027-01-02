@@ -36,6 +36,12 @@ describe('the prototypes', () => {
       priority: 5,
       targets: ['voice'],
     });
+    expect(make.audioZone(at, 'mute', 0, 1, 2, 'Quiet', undefined, 'cylinder', 0, ['all'], true)[0]?.audio_zone).toEqual({
+      profile: 'muffled',
+      gain: 0,
+      targets: ['all'],
+      mute_mic: true,
+    });
   });
 
   it('stand on the point they are given', () => {
@@ -78,9 +84,10 @@ describe('building', () => {
 
 describe('a scene program', () => {
   it('asks for what it names', () => {
-    const { things, problems } = readScene('root = Scene([desk, Ball([0, 1, 1]), zone])\ndesk = Table([0, 0, 1], 1.2)\nzone = AudioZone([2, 0, 1], "quiet", 0.2)');
+    const { things, problems } = readScene('root = Scene([desk, Ball([0, 1, 1]), zone])\ndesk = Table([0, 0, 1], 1.2)\nzone = AudioZone([2, 0, 1], "quiet", 0, 1.2, 2.4, "Quiet", "#6366f1", "cylinder", 1, ["all"], true)');
     expect(problems).toEqual([]);
     expect(things.map((t) => [t.name, t.specs.length])).toEqual([['desk', 5], ['Ball', 1], ['zone', 2]]);
+    expect(things[2]!.specs[0]!.audio_zone).toEqual({ profile: 'muffled', gain: 0, priority: 1, targets: ['all'], mute_mic: true });
   });
 
   it('puts what is given a set name into one set', () => {

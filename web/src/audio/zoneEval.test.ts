@@ -128,6 +128,17 @@ describe('evaluateAudioZones', () => {
     expect(wetRes.reverb).toBe('room');
     expect(wetRes.wet).toBe(0.25);
   });
+
+  it('resolves opt-in mute_mic by overlap precedence and clears it on bypass', () => {
+    const outer = candidate('outer', { kind: 'box', size: [8, 4, 8] }, { profile: 'muffled', gain: 0, mute_mic: true, priority: 1 });
+    const innerAllow = candidate('inner-allow', { kind: 'box', size: [2, 3, 2] }, { profile: 'normal', gain: 1, mute_mic: false, priority: 5 });
+    const innerUnspecified = candidate('inner-unspec', { kind: 'box', size: [2, 3, 2] }, { profile: 'bright', gain: 1, priority: 5 });
+
+    expect(evaluateAudioZones(ZERO, [outer]).micMuted).toBe(true);
+    expect(evaluateAudioZones(ZERO, [outer], undefined, true).micMuted).toBe(false);
+    expect(evaluateAudioZones(ZERO, [outer, innerAllow]).micMuted).toBe(false);
+    expect(evaluateAudioZones(ZERO, [outer, innerUnspecified]).micMuted).toBe(true);
+  });
 });
 
 describe('describePlayerAudioZone', () => {
@@ -142,7 +153,7 @@ describe('describePlayerAudioZone', () => {
         rot: ID_ROT,
         shape: { kind: 'cylinder', size: [1.5, 2.5] },
         label: { text: 'Quiet Zone' },
-        audio_zone: { profile: 'muffled', gain: 0.1, targets: ['voice', 'agents'] },
+        audio_zone: { profile: 'muffled', gain: 0.1, targets: ['voice', 'agents'], mute_mic: true },
       },
     ];
     expect(describePlayerAudioZone(ZERO, entities)).toBeUndefined();
@@ -153,6 +164,7 @@ describe('describePlayerAudioZone', () => {
       gain: 0.1,
       targets: ['voice', 'agents'],
       active_ids: ['quiet-zone'],
+      mute_mic: true,
     });
   });
 });

@@ -50,6 +50,7 @@ export function createPlayerVoice({ session, kept, attach, follow, games, gamesC
   engine.setSilenced(gameVoice.paused);
   let graceTimer = 0;
   let muted = handed ? handed.micMuted : kept.micMuted();
+  let zoneMuted = false;
   let friendMuted = handed?.remoteMuted ?? false;
   /** The friend's voice is paused for a game of theirs, as last reported. */
   let friendPaused = false;
@@ -58,15 +59,24 @@ export function createPlayerVoice({ session, kept, attach, follow, games, gamesC
   let request: Promise<void> | null = null;
 
   const friendId = (): string => `peer-${session.remotePeerId}`;
-  /** The player's voice is being sent: not muted by them, nor paused for a game. Talking to an agent leaves it on. */
-  const isOn = (): boolean => !muted && !gameVoice.paused;
+  /** The player's voice is being sent: not muted by them, muted by a zone, nor paused for a game. Talking to an agent leaves it on. */
+  const isOn = (): boolean => !muted && !gameVoice.paused && !zoneMuted;
 
   function render(): void {
-    button.textContent = gameVoice.paused ? 'Resume Voice' : muted ? 'Unmute Mic' : 'Mute Mic';
-    button.title = gameVoice.paused
-      ? 'Lobby voice is paused because a game is using your microphone. It comes back when you close the game; press to bring it back now.'
-      : '';
-    button.classList.toggle('danger', muted || gameVoice.paused);
+    if (gameVoice.paused) {
+      button.textContent = 'Resume Voice';
+      button.title = 'Lobby voice is paused because a game is using your microphone. It comes back when you close the game; press to bring it back now.';
+    } else if (muted) {
+      button.textContent = 'Unmute Mic';
+      button.title = '';
+    } else if (zoneMuted) {
+      button.textContent = 'Mic Muted (Zone)';
+      button.title = 'Your microphone is muted for others because you are inside an audio zone. Step out or toggle Bypass zones (me) in the zone menu to speak again.';
+    } else {
+      button.textContent = 'Mute Mic';
+      button.title = '';
+    }
+    button.classList.toggle('danger', muted || gameVoice.paused || zoneMuted);
   }
 
   function tellFriend(): void {
@@ -87,6 +97,16 @@ export function createPlayerVoice({ session, kept, attach, follow, games, gamesC
     engine.setSilenced(gameVoice.paused);
     render();
     tellFriend();
+  }
+
+  /** Gates outgoing voice when standing inside an audio zone with `mute_mic: true`. Does not persist or silence incoming audio. */
+  function setZoneMuted(on: boolean): void {
+    if (on === zoneMuted) return;
+    const wasOn = isOn();
+    zoneMuted = on;
+    if (track) track.enabled = isOn();
+    render();
+    if (isOn() !== wasOn) tellFriend();
   }
 
   button.onclick = () => {
@@ -177,6 +197,11 @@ export function createPlayerVoice({ session, kept, attach, follow, games, gamesC
     get muted(): boolean {
       return muted;
     },
+    /** True while an audio zone with `mute_mic: true` mutes outgoing mic audio. */
+    get zoneMuted(): boolean {
+      return zoneMuted;
+    },
+    setZoneMuted,
     /** For a game with a voice chat of its own. */
     get paused(): boolean {
       return gameVoice.paused;
@@ -196,7 +221,7 @@ export function createPlayerVoice({ session, kept, attach, follow, games, gamesC
     },
     get state(): 'paused' | 'muted' | 'sending' | 'none' {
       if (gameVoice.paused) return 'paused';
-      if (muted) return 'muted';
+      if (muted || zoneMuted) return 'muted';
       return track ? 'sending' : 'none';
     },
     friendPeak: (): number => engine.getRemoteAudioPeak(friendId()),
@@ -217,6 +242,6 @@ export function createPlayerVoice({ session, kept, attach, follow, games, gamesC
       if (stream && track) await follow(stream, context);
     },
     /** For automated tests. */
-    diagnostics: () => ({ ...gameVoice.state, paused: gameVoice.paused, sending: track?.enabled ?? null, remoteMuted: friendMuted }),
+    diagnostics: () => ({ ...gameVoice.state, paused: gameVoice.paused, zoneMuted, sending: track?.enabled ?? null, remoteMuted: friendMuted }),
   } satisfies Feature<VoiceFrame, VoiceHandoff> & Record<string, unknown>;
 }

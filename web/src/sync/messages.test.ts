@@ -7,7 +7,7 @@ const entry = { born: 'b1', dead: ['b0'], fields: { name: { value: 'Golf', v: { 
 describe('the messages about what is kept', () => {
   it('arrive as they were sent, without the fields that only a newer build knows', () => {
     for (const message of [
-      { t: 'hello', v: 1, kinds: ['persona'], reply: true, again: true, audio_zones: true },
+      { t: 'hello', v: 1, kinds: ['persona'], reply: true, again: true, audio_zones: true, audio_zones_mic: true },
       { t: 'state', kind: 'persona', entries: { guppi: entry } },
     ]) {
       expect(readSyncMessage(message)).toEqual(message);

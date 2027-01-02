@@ -242,6 +242,40 @@ describe('the windows agents and games put up, over a reload of the page', () =>
     expect(poseOf(later.ui, 'window:other')).toEqual(fresh);
   });
 
+  it('with HTML in them keep the size the player pulled them to: as they tick, over a reload, and closed in between', async () => {
+    const disk = browser();
+    const board = (left: string): string => `root = Window("Board", [a])\na = Html("<h1>${left}</h1>")`;
+    const widthOf = (ui: RoomUiImpl): number => near([...ui.elements()].map((w) => w.placement().size))[0]!;
+    /** Points at the window `x` and `y` metres from its middle. */
+    const pointAt = (ui: RoomUiImpl, x: number, y: number): void => {
+      const { pos, yaw } = [...ui.elements()][0]!.placement();
+      const at = new THREE.Vector3(x, y, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw).add(new THREE.Vector3(...pos));
+      const out = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+      ui.panel.aim(at.clone().add(out), out.negate());
+    };
+    const before = await page(disk);
+    await before.ui.ops.window_show({ id: 'board', place: 'left', code: board('9:59') });
+    const opened = widthOf(before.ui);
+    const top = before.ui.movables()[0]!.top(new THREE.Vector3()).y;
+    const low = [...before.ui.elements()][0]!.placement().pos[1] - top;
+    pointAt(before.ui, opened / 2 - 0.01, low + 0.01);
+    expect(before.ui.panel.press()).toBe(true);
+    pointAt(before.ui, opened / 2 + 0.3, low - 0.2);
+    before.ui.panel.release();
+    const pulled = widthOf(before.ui);
+    const stood = poseOf(before.ui, 'window:board');
+    expect(pulled).toBeGreaterThan(opened + 0.25);
+    await before.ui.ops.window_show({ id: 'board', place: 'left', code: board('9:58') });
+    expect([widthOf(before.ui), poseOf(before.ui, 'window:board')]).toEqual([pulled, stood]);
+    before.ui.dispose();
+
+    const after = await page(disk);
+    expect([widthOf(after.ui), poseOf(after.ui, 'window:board')]).toEqual([pulled, stood]);
+    await after.ui.ops.window_close({ id: 'board' });
+    await after.ui.ops.window_show({ id: 'board', place: 'left', code: board('9:57') });
+    expect([widthOf(after.ui), poseOf(after.ui, 'window:board')]).toEqual([pulled, stood]);
+  });
+
   it('are gone for good once closed, and one that no longer reads is dropped', async () => {
     const disk = browser();
     const before = await page(disk);

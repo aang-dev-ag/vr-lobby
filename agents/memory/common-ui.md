@@ -51,3 +51,7 @@ use components and to build missing ones as components (2026-12-29).
 - `depthTest: false` also stops depth writes, so all drawn later paints over it, nearer or not (2026-12-29: a move
   handle behind a puppet's name covered the letters). For what shows through things but must not cover a nearer name,
   use `drawThrough` (`ui/layers.ts`) with an alpha test, and keep names on a layer after it.
+- **HTML reflows when its window is pulled, it is never zoomed** (the owner, 2027-01-02). `UiWindow` decides by its
+  content (`hasHtml`), so every window with an `Html` does. Only the one document at the top level gets the window's
+  height (`giveRoom`); a document with fixed widths inside its body cannot follow. While it is pulled, one picture at a
+  time is drawn for each document and the one before is shown cut, not squeezed. Seen in headless Chromium.

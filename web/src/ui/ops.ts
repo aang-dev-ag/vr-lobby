@@ -14,8 +14,8 @@ export type Op =
   | { op: 'switch'; x: number; y: number; w: number; h: number; on: boolean }
   | { op: 'slider'; x: number; y: number; w: number; frac: number }
   | { op: 'icon'; x: number; y: number; size: number; icon: StatusIcon; color: string }
-  /** A picture that is ready to be drawn. */
-  | { op: 'image'; x: number; y: number; w: number; h: number; image: CanvasImageSource }
+  /** A picture that is ready to be drawn. `cut`: `w` by `h` of it from its top left, at its own size, in place of all of it. */
+  | { op: 'image'; x: number; y: number; w: number; h: number; image: CanvasImageSource; cut?: true }
   /** A tile of controls.ts, lit like a box while it is pointed at. */
   | { op: 'tile'; x: number; y: number; w: number; h: number; label: string; selected: boolean; picture?: HTMLCanvasElement; swatch: readonly string[]; hit: number }
   /** A place the window lays something of its own over, such as a video; nothing is drawn for it. */

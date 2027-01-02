@@ -14,7 +14,7 @@ function roundGain(value: number): number {
   return Math.min(AUDIO_ZONE_MAX_GAIN, Math.max(0, Number(stepped.toFixed(2))));
 }
 
-function patchZone(store: Pick<WorldStore, 'get' | 'update'>, id: string, patch: { gain?: number; profile?: AudioZoneProfile }): void {
+function patchZone(store: Pick<WorldStore, 'get' | 'update'>, id: string, patch: { gain?: number; profile?: AudioZoneProfile; mute_mic?: boolean }): void {
   const entity = store.get(id);
   if (!entity?.audio_zone) return;
   store.update(id, { audio_zone: { ...entity.audio_zone, ...patch } });
@@ -56,6 +56,13 @@ export function audioZoneOptions(
       })),
     },
   ];
+  options.push({
+    kind: 'toggle',
+    id: 'zone-mute-mic',
+    label: 'Mute mic inside',
+    value: zone.mute_mic === true,
+    set: (on) => patchZone(store, entity.id, { mute_mic: on }),
+  });
   if (bypass) {
     options.push({
       kind: 'toggle',

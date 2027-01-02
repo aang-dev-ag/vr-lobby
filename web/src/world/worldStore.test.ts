@@ -342,7 +342,7 @@ describe('joining', () => {
     host.store.spawn({});
     host.store.peerOpened();
     expect(host.out).toEqual([
-      { type: 'world_hello', v: 1, peer_id: 0, engines: ['none', 'simple'], entities: 1, audio_zones: true },
+      { type: 'world_hello', v: 1, peer_id: 0, engines: ['none', 'simple'], entities: 1, audio_zones: true, audio_zones_mic: true },
     ]);
     expect(peerEngines(host.store)).toBeNull();
   });
@@ -946,10 +946,25 @@ describe('audio_zone compatibility', () => {
     // Local update cannot remove shape while audio_zone remains.
     expect(() => host.update('booth', { shape: null })).toThrow(/audio_zone/);
 
-    // Capable peer receives audio_zone intact.
+    // Peer with audio_zones: true but without audio_zones_mic: true receives audio_zone with only mute_mic stripped.
+    const midOut: WorldMessage[] = [];
+    const midHost = createWorldStore({ localPeerId: 0, engines: () => ['simple'], send: (m) => midOut.push(structuredClone(m)) });
+    midHost.peerOpened();
+    midHost.handleMessage({ type: 'world_hello', v: 1, peer_id: 1, engines: ['simple'], entities: 0, audio_zones: true });
+    midOut.length = 0;
+
+    midHost.spawn({ id: 'booth', shape: sphere, audio_zone: { profile: 'muffled', gain: 0, mute_mic: true } });
+    expect((midOut[0] as Extract<WorldMessage, { type: 'world_spawn' }>).entity.audio_zone).toEqual({ profile: 'muffled', gain: 0 });
+    expect(midHost.get('booth')?.audio_zone).toEqual({ profile: 'muffled', gain: 0, mute_mic: true });
+
+    midOut.length = 0;
+    midHost.update('booth', { audio_zone: { profile: 'reverb', gain: 0.2, mute_mic: true } });
+    expect((midOut[0] as Extract<WorldMessage, { type: 'world_update' }>).patch.audio_zone).toEqual({ profile: 'reverb', gain: 0.2 });
+
+    // Capable peer receives audio_zone including mute_mic intact.
     const { host: h2, guest: g2 } = connected();
-    h2.store.spawn({ id: 'booth', shape: sphere, audio_zone: { profile: 'cathedral', gain: 0.6 } });
+    h2.store.spawn({ id: 'booth', shape: sphere, audio_zone: { profile: 'cathedral', gain: 0.6, mute_mic: true } });
     deliver(h2, g2);
-    expect(g2.store.get('booth')?.audio_zone).toEqual({ profile: 'cathedral', gain: 0.6 });
+    expect(g2.store.get('booth')?.audio_zone).toEqual({ profile: 'cathedral', gain: 0.6, mute_mic: true });
   });
 });
