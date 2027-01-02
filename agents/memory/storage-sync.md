@@ -19,6 +19,9 @@ Design: [docs/STORAGE.md](../../docs/STORAGE.md). Built 2026-12-29.
   (`stands` in `session.ts`, `Stands` in `ledger.ts`) and nobody is asked. Do not make a new source that can ask
   while the two are together. To reproduce the old fault: the test "asks nothing about changes that cross on the
   way" in `session.test.ts` fails without `stands`.
+- **Reading a value must not change it** (2027-01-02). `quat` in `world/wire/parts.ts` divided every rotation by its length each time it was read, which can
+  change the last digit: after a reload both pages had a "change" of their own to a turned part, and a player was asked to pick (`room/….rot`). The same
+  holds for any other field that is tidied on reading.
 - **A thing carried by a hand or a gizmo says no change** (2026-12-31). It moves with `setPose` (`moveHeld`), so
   `RoomKeeper.note` never hears of it. Until then only simulated bodies had their places written down, and a
   carried fixed part was saved where it stood before unless something updated it later (`save` takes the whole

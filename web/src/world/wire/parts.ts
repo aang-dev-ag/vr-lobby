@@ -24,6 +24,9 @@ export const quat = z.tuple([part, part, part, part], must('a quaternion [x, y, 
   ),
   z.overwrite((q) => {
     const length = Math.hypot(...q);
+    // What was normalised once stays as it is: dividing again can change its last digit, and after a reload the
+    // pages of both players took that for a change of their own and asked which one to keep.
+    if (Math.abs(length - 1) < 1e-12) return [...q];
     return q.map((c) => c / length) as QuatTuple;
   }),
 );
